@@ -2,10 +2,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{GateEvaluator, JevResult};
+use crate::engine::{CallReport, GateEvaluator};
+use crate::flags::GuardOverrides;
 use crate::gate::DecisionOrigin;
 use crate::state::JevState;
-use crate::types::{IdGate, JevError, UsageTokens};
+use crate::types::{GuardId, GuardStage, IdGate, JevError, JevResponse, UsageTokens};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabeledCase {
@@ -226,94 +227,141 @@ impl EvalReport {
     }
 }
 
+struct CaseDecision<'a> {
+    choice: Option<&'a str>,
+    origin: DecisionOrigin,
+    confidence: f64,
+    reason: Option<&'a str>,
+    ms: u64,
+}
+
+impl EvalReport {
+    fn new(gate: &str, cases: usize) -> Self {
+        Self {
+            gate: gate.to_owned(),
+            cases,
+            correct: 0,
+            errors: 0,
+            abstentions: 0,
+            call_failures: 0,
+            latencies_ms: Vec::with_capacity(cases),
+            mean_confidence: 0.0,
+            usage: UsageTokens::default(),
+            details: Vec::with_capacity(cases),
+        }
+    }
+
+    fn record(
+        &mut self,
+        case: &LabeledCase,
+        call: &CallReport,
+        raw: Option<&JevResponse>,
+        decision: Option<CaseDecision<'_>>,
+    ) {
+        self.call_failures += usize::from(call.failure.is_some());
+        self.usage = self.usage.plus(call.usage);
+        let mut detail = CaseDetail {
+            expected: case.expected.clone(),
+            obtained: None,
+            choice: raw.and_then(|response| response.choice.clone()),
+            confidence: "0.00".to_owned(),
+            motivo: None,
+            failure: call.failure.clone(),
+            category: case.category.clone(),
+            resultado: "nao_aplicavel".to_owned(),
+        };
+        let mut elapsed = call.ms;
+        if let Some(decision) = decision {
+            elapsed = elapsed.max(decision.ms);
+            detail.confidence = format!("{:.2}", decision.confidence);
+            detail.motivo = decision.reason.map(str::to_owned);
+            if decision.origin == DecisionOrigin::Fallback {
+                detail.resultado = "abstencao".to_owned();
+                self.abstentions += 1;
+            } else {
+                self.mean_confidence += decision.confidence;
+                detail.obtained = decision.choice.map(str::to_owned);
+                if decision.choice == Some(case.expected.as_str()) {
+                    self.correct += 1;
+                    detail.resultado = "acerto".to_owned();
+                } else {
+                    self.errors += 1;
+                    detail.resultado = "erro".to_owned();
+                }
+            }
+        } else {
+            self.abstentions += 1;
+        }
+        self.latencies_ms.push(elapsed);
+        self.details.push(detail);
+    }
+
+    fn finish(mut self) -> Self {
+        let reliable_count = self.correct + self.errors;
+        if reliable_count > 0 {
+            self.mean_confidence /= reliable_count as f64;
+        }
+        self
+    }
+}
+
 pub async fn evaluate_dataset(
     evaluator: &dyn GateEvaluator,
     gate: IdGate,
     cases: &[LabeledCase],
 ) -> EvalReport {
-    let mut report = EvalReport {
-        gate: gate.as_text().to_owned(),
-        cases: cases.len(),
-        correct: 0,
-        errors: 0,
-        abstentions: 0,
-        call_failures: 0,
-        latencies_ms: Vec::with_capacity(cases.len()),
-        mean_confidence: 0.0,
-        usage: UsageTokens::default(),
-        details: Vec::with_capacity(cases.len()),
-    };
-    let mut confidence_sum = 0.0_f64;
-    let mut reliable_count = 0_usize;
-
+    let mut report = EvalReport::new(gate.as_text(), cases.len());
+    let adjustment = gate_override(gate);
     for case in cases {
-        let r#override = gate_override(gate);
-        let resultado: JevResult = evaluator
-            .evaluate(case.estado.clone(), Some(r#override))
+        let result = evaluator
+            .evaluate(case.estado.clone(), Some(adjustment))
             .await;
-        if resultado.failed() {
-            report.call_failures += 1;
-        }
-        report.usage = report.usage.plus(resultado.call.usage);
-        let model_choice = resultado
-            .response(gate)
-            .and_then(|response| response.choice.clone());
-        let motivo = resultado
-            .decision(gate)
-            .and_then(|decisao| decisao.motivo.clone());
-        let failure_value = resultado.call.failure.clone();
-        let decisao = resultado.decision(gate);
-        let (obtained_value, confidence_text, outcome_text) = match decisao {
-            Some(decisao) if decisao.origin != DecisionOrigin::Fallback => {
-                confidence_sum += decisao.confidence;
-                reliable_count += 1;
-                let chosen_value = decisao.choice.clone();
-                let correct = chosen_value.as_deref() == Some(case.expected.as_str());
-                if correct {
-                    report.correct += 1;
-                } else {
-                    report.errors += 1;
-                }
-                (
-                    chosen_value,
-                    format!("{:.2}", decisao.confidence),
-                    if correct { "acerto" } else { "erro" }.to_owned(),
-                )
-            }
-            Some(decisao) => {
-                report.abstentions += 1;
-                (
-                    None,
-                    format!("{:.2}", decisao.confidence),
-                    "abstencao".to_owned(),
-                )
-            }
-            None => {
-                report.abstentions += 1;
-                (None, "0.00".to_owned(), "nao_aplicavel".to_owned())
-            }
-        };
-        report
-            .latencies_ms
-            .push(resultado.call.ms.max(decisao.map(|d| d.ms).unwrap_or(0)));
-        report.details.push(CaseDetail {
-            expected: case.expected.clone(),
-            obtained: obtained_value,
-            choice: model_choice,
-            confidence: confidence_text,
-            motivo,
-            failure: failure_value,
-            category: case.category.clone(),
-            resultado: outcome_text,
-        });
+        report.record(
+            case,
+            &result.call,
+            result.response(gate),
+            result.decision(gate).map(|decision| CaseDecision {
+                choice: decision.choice.as_deref(),
+                origin: decision.origin,
+                confidence: decision.confidence,
+                reason: decision.motivo.as_deref(),
+                ms: decision.ms,
+            }),
+        );
     }
+    report.finish()
+}
 
-    report.mean_confidence = if reliable_count == 0 {
-        0.0
-    } else {
-        confidence_sum / reliable_count as f64
-    };
-    report
+pub async fn evaluate_guard_dataset(
+    evaluator: &dyn GateEvaluator,
+    id: GuardId,
+    cases: &[LabeledCase],
+) -> EvalReport {
+    let mut report = EvalReport::new(id.as_text(), cases.len());
+    let overrides = GuardOverrides::only(id);
+    for case in cases {
+        let stage = if case.estado.tool_output.is_some() && id.runs_at(GuardStage::PostTool) {
+            GuardStage::PostTool
+        } else {
+            id.stage()
+        };
+        let result = evaluator
+            .evaluate_guards(case.estado.clone(), stage, &overrides)
+            .await;
+        report.record(
+            case,
+            &result.call,
+            result.raw.get(&id),
+            result.decisions.get(&id).map(|decision| CaseDecision {
+                choice: Some(&decision.choice),
+                origin: decision.origin,
+                confidence: decision.confidence,
+                reason: decision.reason.as_deref(),
+                ms: decision.ms,
+            }),
+        );
+    }
+    report.finish()
 }
 
 pub fn gate_override(gate: IdGate) -> crate::flags::GateOverrides {
@@ -322,4 +370,32 @@ pub fn gate_override(gate: IdGate) -> crate::flags::GateOverrides {
 
 pub fn missing_key_error() -> JevError {
     JevError::MissingKey
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_datasets_still_load_without_guard_fields() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/jev");
+        for gate in IdGate::ALL {
+            let cases = read_dataset(&dir.join(format!("{gate}.jsonl"))).unwrap();
+            assert!(!cases.is_empty(), "{gate}");
+            for case in cases {
+                let wire = case.estado.to_json();
+                for key in [
+                    "contexto_sistema",
+                    "saida_ferramenta",
+                    "execucoes_ferramentas",
+                    "transferencia_realizada",
+                ] {
+                    assert!(wire.get(key).is_none(), "{gate}: {key}");
+                }
+                let round_trip = serde_json::to_value(&case.estado).unwrap();
+                let again: JevState = serde_json::from_value(round_trip).unwrap();
+                assert_eq!(again.hash(), case.estado.hash());
+            }
+        }
+    }
 }

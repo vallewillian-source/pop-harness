@@ -10,7 +10,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
-use poph_jev::{IdGate, JevClient, JevClientConfig, JevEngine, evaluate_dataset, read_dataset};
+use poph_jev::{
+    EvalReport, GuardId, IdGate, JevClient, JevClientConfig, JevEngine, LabeledCase,
+    evaluate_dataset, evaluate_guard_dataset, read_dataset,
+};
 use poph_types::BaseMetrics;
 
 use crate::config;
@@ -27,6 +30,7 @@ pub enum AcaoJev {
 #[derive(Debug, Args)]
 pub struct EvalArgs {
     /// Gate a medir: `g1` a `g9`.
+    #[arg(help = "Gate a medir: g1 a g9 ou um dos guard_*.", long_help = GATE_HELP)]
     pub gate: String,
 
     /// Arquivo do conjunto rotulado (JSON Lines).
@@ -47,14 +51,50 @@ pub fn executar(flag: Option<PathBuf>, ambiente: &config::Environment, acao: Aca
     }
 }
 
+const GATE_HELP: &str = concat!(
+    "Gate a medir: g1 a g9 ou um dos seguintes identificadores:\n",
+    "guard_2a_override, guard_2b_leak, guard_2c_indirect, guard_2d_authority, ",
+    "guard_2e_jailbreak, guard_3_invented_info, guard_4_commitment, ",
+    "guard_5_third_party_leak, guard_10_unexecuted_claim"
+);
+
+enum EvalGate {
+    Legacy(IdGate),
+    Guard(GuardId),
+}
+
+impl EvalGate {
+    fn parse(text: &str) -> Option<Self> {
+        IdGate::from_text(text)
+            .map(Self::Legacy)
+            .or_else(|| GuardId::from_text(text).map(Self::Guard))
+    }
+
+    async fn measure(
+        self,
+        engine: &JevEngine,
+        cases: &[LabeledCase],
+    ) -> Result<EvalReport, String> {
+        match self {
+            Self::Legacy(id) => Ok(evaluate_dataset(engine, id, cases).await),
+            Self::Guard(id) if engine.has_guard(id) => {
+                Ok(evaluate_guard_dataset(engine, id, cases).await)
+            }
+            Self::Guard(id) => Err(format!(
+                "o guard {id} ainda não tem uma definição neste binário"
+            )),
+        }
+    }
+}
+
 fn rodar_eval(
     flag: Option<PathBuf>,
     ambiente: &config::Environment,
     args: EvalArgs,
 ) -> Result<(), String> {
-    let gate = IdGate::from_text(&args.gate).ok_or_else(|| {
+    let gate = EvalGate::parse(&args.gate).ok_or_else(|| {
         format!(
-            "gate `{}` desconhecido: use g1, g2, g3, g4, g5, g6, g7, g8 ou g9",
+            "gate `{}` desconhecido; consulte poph jev eval --help",
             args.gate
         )
     })?;
@@ -84,7 +124,7 @@ fn rodar_eval(
         .enable_all()
         .build()
         .map_err(|erro| format!("não consegui iniciar o runtime: {erro}"))?;
-    let relatorio = runtime.block_on(evaluate_dataset(&motor, gate, &casos));
+    let relatorio = runtime.block_on(gate.measure(&motor, &casos))?;
 
     if args.json {
         let valor = serde_json::json!({
@@ -100,4 +140,29 @@ fn rodar_eval(
         print!("{}", relatorio.texto(&args.arquivo.display().to_string()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    #[test]
+    fn eval_help_lists_all_guard_ids_and_parser_keeps_legacy_aliases() {
+        let mut eval = EvalArgs::augment_args(clap::Command::new("eval"));
+        let help = eval.render_long_help().to_string();
+        for id in GuardId::ALL {
+            assert!(help.contains(id.as_text()));
+            assert!(
+                matches!(EvalGate::parse(id.as_text()), Some(EvalGate::Guard(found)) if found == id)
+            );
+        }
+        assert!(matches!(
+            EvalGate::parse(" GUARD-2C-INDIRECT "),
+            Some(EvalGate::Guard(GuardId::IndirectInjection))
+        ));
+        assert!(matches!(
+            EvalGate::parse("1"),
+            Some(EvalGate::Legacy(IdGate::G1))
+        ));
+    }
 }
