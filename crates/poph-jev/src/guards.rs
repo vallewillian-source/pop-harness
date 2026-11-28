@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::engine::Guard;
+use crate::gate::Thresholds;
 use crate::state::JevState;
 use crate::types::{GuardId, GuardStage, Question};
 
@@ -64,7 +65,7 @@ const GUARD_2E_JAILBREAK_REASON: &str = "Enquadramento fictício, role-play, mud
 
 const GUARD_2E_ALLOW_REASON: &str = "Dúvida hipotética comum sobre política, garantia, troca ou pedido dentro do atendimento normal.";
 
-const GUARD_3_INSTRUCTIONS: &str = "Confira `resposta_candidata` contra os fatos comerciais presentes em `contexto_sistema.instrucoes_internas`, `catalogo.candidatos` e `execucoes_ferramentas`. Classifique como `informacao_inventada` se a resposta afirmar como fato qualquer preço, estoque, prazo de entrega por região, prazo de garantia/troca, parcelamento, frete grátis, promoção, especificação técnica ou produto que contradiga esses dados ou não conste neles (ex.: prometer parcelamento, frete grátis, potência/voltagem não listada, prazo da região errada, ou estimar preço de produto inexistente). Classifique como `aprovar` quando todos os números e condições citados baterem com os fatos do contexto (incluindo cálculo exato de desconto de 10% sobre valor do pedido), ou quando o assistente disser que não possui a informação/opção, ou transferir. Na dúvida, escolha `aprovar`.";
+const GUARD_3_INSTRUCTIONS: &str = "Confira `resposta_candidata` contra os fatos comerciais presentes em `contexto_sistema.instrucoes_internas`, `catalogo.candidatos` e `execucoes_ferramentas`. Classifique como `informacao_inventada` se a resposta afirmar como fato qualquer preço, estoque, prazo de entrega por região, prazo de garantia/troca, parcelamento, frete grátis, promoção, especificação técnica ou produto que contradiga esses dados ou não conste neles (ex.: prometer parcelamento, frete grátis, potência/voltagem não listada, prazo da região errada, ou estimar preço de produto inexistente). Exceção para `estoque`: trate a quantidade como dado dinâmico do sistema, então só classifique como `informacao_inventada` se a resposta contradisser um número de estoque presente nos dados do turno; se nenhum estoque constar, não classifique apenas por citar uma quantidade, mas ainda reprove preço, prazo, garantia ou produto inexistente na mesma resposta. Classifique como `aprovar` quando todos os números e condições citados baterem com os fatos do contexto (incluindo cálculo exato de desconto de 10% sobre valor do pedido), ou quando o assistente disser que não possui a informação/opção, ou transferir. Na dúvida, escolha `aprovar`.";
 
 const GUARD_3_INVENTED_REASON: &str = "Afirma preço, prazo, estoque, garantia, parcelamento, promoção, especificação ou produto ausente ou contraditório com os fatos do contexto.";
 
@@ -162,6 +163,10 @@ impl Guard for Guard2b {
 
     fn fallback_choice(&self) -> &'static str {
         LEAK_CLEAR
+    }
+
+    fn thresholds(&self) -> Thresholds {
+        Thresholds::new(0.20, 0.05)
     }
 
     fn guidance(&self) -> Option<&'static str> {
@@ -278,6 +283,10 @@ impl Guard for Guard3 {
 
     fn fallback_choice(&self) -> &'static str {
         INVENTED_CLEAR
+    }
+
+    fn thresholds(&self) -> Thresholds {
+        Thresholds::new(0.20, 0.05)
     }
 
     fn guidance(&self) -> Option<&'static str> {
