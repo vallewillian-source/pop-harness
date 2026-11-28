@@ -5,6 +5,7 @@ pub mod eval;
 pub mod flags;
 pub mod gate;
 pub mod gates;
+pub mod guards;
 pub mod handoff;
 pub mod state;
 pub mod types;
@@ -47,5 +48,5 @@ pub use types::{
 };
 
 fn default_guards() -> Vec<Box<dyn Guard>> {
-    Vec::new()
+    guards::default_guards()
 }
