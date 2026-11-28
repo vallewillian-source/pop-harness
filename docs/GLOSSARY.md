@@ -49,51 +49,51 @@ per line. Terms below the current cut-off are listed by `--medir --candidatos` f
 <!-- glossario:tabela:inicio -->
 | termo_pt | termo_en | decisão | onde | ocorrências |
 | --- | --- | --- | --- | --- |
-| texto | text | traduz | poph-agent, poph-flows | 2324 |
-| agente | agent | traduz | poph-agent, console | 1411 |
-| conversa | conversation | traduz | poph-agent, poph-server | 1338 |
-| estado | state | traduz | poph-flows, poph-jev | 1281 |
-| nome | name | traduz | poph-flows, console | 1274 |
-| resultado | result | traduz | poph-store, poph-flows | 1083 |
-| fluxo | flow | traduz | poph-agent, poph-server | 935 |
-| saida | output | traduz | poph, poph-agent | 708 |
+| texto | text | traduz | poph-agent, poph-flows | 2347 |
+| agente | agent | traduz | poph-agent, console | 1419 |
+| conversa | conversation | traduz | poph-agent, poph-server | 1350 |
+| estado | state | traduz | poph-flows, poph-jev | 1298 |
+| nome | name | traduz | poph-flows, console | 1286 |
+| resultado | result | traduz | poph-store, poph-flows | 1082 |
+| fluxo | flow | traduz | poph-agent, poph-server | 931 |
+| saida | output | traduz | poph, poph-agent | 709 |
 | campo | field | traduz | poph-flows, console | 706 |
-| tipo | kind | traduz | poph-store, poph-server | 700 |
+| tipo | kind | traduz | poph-store, poph-server | 701 |
 | mensagem | message | traduz | poph-agent, poph-store | 693 |
 | servidor | server | traduz | console, poph-server | 665 |
-| turno | turn | traduz | poph-agent, console | 645 |
-| evento | event | traduz | console, poph-agent | 608 |
+| turno | turn | traduz | poph-agent, console | 660 |
+| evento | event | traduz | console, poph-agent | 610 |
 | etapa | step | traduz | poph-flows, poph-agent | 565 |
 | dados | data | traduz | poph-flows, console | 540 |
-| chave | key | traduz | console, poph-flows | 533 |
-| registro | record | traduz | poph-agent, console | 532 |
-| motivo | reason | traduz | poph-agent, poph-jev | 516 |
+| chave | key | traduz | console, poph-flows | 538 |
+| registro | record | traduz | poph-agent, console | 536 |
+| motivo | reason | traduz | poph-agent, poph-jev | 528 |
 | gatilho | trigger | traduz | poph-agent, poph-flows | 461 |
 | acao | action | traduz | poph-flows, poph | 428 |
-| decisao | decision | traduz | poph-jev, poph-flows | 376 |
+| decisao | decision | traduz | poph-flows, poph-jev | 364 |
 | fonte | source | traduz | poph-flows, poph-store | 350 |
 | ficha | case | traduz | poph-server, poph-agent | 347 |
 | departamento | department | traduz | poph, poph-agent | 310 |
-| fim | end | traduz | poph-flows, poph-agent | 306 |
+| fim | end | traduz | poph-flows, poph-agent | 310 |
 | provedor | provider | traduz | poph-agent, poph-server | 301 |
 | cenario | scenario | traduz | poph | 298 |
 | situacao | situation | traduz | console, poph-retention | 284 |
 | integracao | integration | traduz | poph-server, console | 279 |
+| de | of | traduz | poph, poph-store | 272 |
 | versao | version | traduz | poph-server, console | 265 |
-| de | of | traduz | poph, poph-store | 264 |
 | whatsapp | whatsapp | traduz | console, poph-server | 258 |
 | desligar | disable | traduz | poph-server, poph | 251 |
 | erro | error | traduz | poph, console | 251 |
-| canal | channel | traduz | poph-store, poph-server | 246 |
-| limites | limits | traduz | poph-flows, poph-agent | 235 |
+| canal | channel | traduz | poph-store, poph-server | 247 |
+| limites | limits | traduz | poph-flows, poph-agent | 236 |
 | numero | number | traduz | console, poph-store | 228 |
-| modelo | model | traduz | poph-agent, poph-core | 220 |
+| modelo | model | traduz | poph-agent, poph-core | 225 |
 | pasta | folder | traduz | poph, poph-server | 207 |
 | campos | fields | traduz | poph-flows, console | 193 |
-| em | in | traduz | poph-store, console | 188 |
-| descricao | description | traduz | console, poph-agent | 183 |
+| em | in | traduz | poph-store, console | 192 |
+| descricao | description | traduz | console, poph-agent | 184 |
 | ator | actor | traduz | poph-store, poph-server | 180 |
-| externo | external | traduz | poph-agent, poph-server | 176 |
+| externo | external | traduz | poph-agent, poph-server | 177 |
 | atual | current | traduz | poph-flows, poph-store | 169 |
 | resolve | resolves | traduz | poph, scripts | 168 |
 | configuracao | configuration | traduz | console, poph | 161 |
@@ -128,8 +128,8 @@ per line. Terms below the current cut-off are listed by `--medir --candidatos` f
 | igual | equal | traduz | poph-flows, raiz | 58 |
 | anexos | attachments | traduz | poph-server, poph-agent | 57 |
 | dias | days | traduz | console, poph-retention | 55 |
+| ativo | active | traduz | poph-agent, console | 54 |
 | grupo | group | traduz | console, poph | 54 |
-| ativo | active | traduz | poph-agent, console | 53 |
 | tentativas | attempts | traduz | poph-agent, poph-server | 53 |
 | novo | new | traduz | poph | 48 |
 | contem | contains | traduz | poph-flows, poph-files | 47 |
@@ -168,20 +168,20 @@ per line. Terms below the current cut-off are listed by `--medir --candidatos` f
 | atualizar | update | traduz | poph, console | 27 |
 | encaminhar | forward | traduz | poph-flows, poph-server | 27 |
 | cliente | client | traduz | poph, raiz | 26 |
+| desfecho | outcome | traduz | poph-agent, poph-store | 26 |
 | responder | reply | traduz | poph | 26 |
-| desfecho | outcome | traduz | poph-agent, poph-store | 25 |
 | segredo | secret | traduz | console, poph | 25 |
 | liberar | release | traduz | console, poph-agent | 24 |
 | remetente | sender | traduz | console, poph-evolution | 24 |
 | retentativas | retries | traduz | poph-jev, poph-core | 24 |
 | ou | or | traduz | poph-flows, scripts | 23 |
 | desligado | disabled | traduz | poph, scripts | 22 |
+| final | final | traduz | poph-matrix, console | 22 |
 | forcar | force | traduz | console, poph | 22 |
 | vai | goes | traduz | raiz | 22 |
 | alvo | target | traduz | poph | 21 |
 | captura | capture | traduz | poph | 21 |
 | comando | command | traduz | poph | 21 |
-| final | final | traduz | poph-matrix, console | 21 |
 | categoria | category | traduz | poph, console | 20 |
 | escolha | choice | traduz | console, poph | 20 |
 | escopo | scope | traduz | console | 20 |

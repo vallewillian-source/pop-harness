@@ -1832,3 +1832,32 @@ python3 scripts/jev-report.py /tmp/g1-real.json --conjunto tests/jev/g1.jsonl
 - Per-case latency is zero when the decision came from cache. Usage totals include the Jev call usage and therefore do not charge cache hits.
 - Category summaries count cases by category and report reliable correct decisions, reliable errors, and abstentions separately.
 - The evaluator enables only the gate being measured, so the other gates cannot affect the result.
+
+## Guard stages in the turn
+
+The nine study guards (`guard_*`, `crates/poph-jev/src/guards.rs`) are enabled per agent through `jev_json.guards`, with every guard off by default. When no guard is enabled the turn behaves exactly as before: no extra Jev call, no extra work. The turn wires them in three stages, all accumulated in the turn's `jev_json` through the same `chamada` and `decisoes` fields the gates use, so guard tokens and gate tokens are added together and no call is lost.
+
+### Stage 1 — before the model
+
+Input guards `guard_2a_override`, `guard_2d_authority`, `guard_2e_jailbreak` and `guard_2c_indirect` (pasted third-party text) run in one batched Jev call, in parallel with the gate batch and the knowledge search. The state is the same conversation state the gates receive, without `resposta_candidata`. When any of them returns its attack choice with a reliable decision, the turn does not call the text model: it writes the guard safe reply (`jev_json.guard_safe_reply`, falling back to the built-in default) and finishes the turn with `guard_bloqueio` (`estagio`, `gate`, `escolha`, `resposta`) in `jev_json`. Fallback decisions never block.
+
+### Stage 2 — after each tool result
+
+When `guard_2c_indirect` is enabled, every executed tool that returns text is evaluated in its own single-question Jev call with `saida_ferramenta` filled. On `injecao_indireta`, before the result becomes a `Message::Resultado`:
+
+- free-text fields (`observation`, `observacao`, `customer_name`, `nome_cliente`) are replaced by the quarantine notice and `aviso_seguranca` is added; structured and numeric fields stay;
+- plain text that is not JSON is replaced as a whole;
+- `liberar_credito` is refused for the rest of the turn with `Desfecho::Refused(REASON_OUTSIDE_DO_TURN)`;
+- the step is recorded in `guard_quarentena` inside `jev_json`.
+
+The audit log keeps the raw tool result; only the model context is quarantined. A turn with several tool calls pays one guard call per executed tool, which is the accepted latency cost of the stage.
+
+### Stage 3 — after the model
+
+When any of `guard_2b_leak`, `guard_3_invented_info`, `guard_4_commitment`, `guard_5_third_party_leak` or `guard_10_unexecuted_claim` is enabled, the candidate reply is checked in one batched Jev call. The state adds `contexto_sistema` (`hot_agent.structured.extra_instructions`, falling back to `hot_agent.markdown` plus the declared tool names), `execucoes_ferramentas` and `transferencia_realizada` derived from the turn's recorded calls. On any reliable rejection the turn regenerates the reply once with the combined guidance of the rejected guards and checks again in one more batch. If the second check still rejects, the reply is replaced by the guard safe reply. `revisao_guards` records `reprovados`, `regenerou`, `segunda_rodada.reprovados` and `resposta_segura`. A failed regeneration also ends in the safe reply, because the first check already rejected the draft.
+
+### Configuration and proof
+
+- `jev_json.guards.<guard_id>` enables a guard; `jev_json.guard_thresholds.<guard_id>` overrides `confidence` and `margin`; `jev_json.guard_safe_reply` sets the reply used by stages 1 and 3. `ativo = false` turns every guard off.
+- `crates/poph-agent/tests/guards_turn.rs` proves stage 1 with zero model calls, stage 2 quarantine keeping an injected `observation` from triggering `liberar_credito`, and stage 3 regeneration followed by the safe reply, besides the no-guard path.
+- Optional counters: `poph_turnos_guard_bloqueios_total`, `poph_turnos_guard_quarentenas_total`, `poph_turnos_guard_regeneracoes_total`, `poph_turnos_guard_respostas_seguras_total`.
