@@ -156,9 +156,11 @@ impl TurnEngine {
                     active_flow: false,
                     flow_fallback: false,
                 },
+                &GuardRun::default(),
                 cancel,
                 observer,
                 started,
+                &mut GuardTrace::default(),
             )
             .await
             .map_err(|_| SiteTurnError::Failed)?;

@@ -1,6 +1,9 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use poph_types::JevGates;
 
-use crate::types::IdGate;
+use crate::gate::{DEFAULT_CONFIDENCE, Thresholds};
+use crate::types::{GuardId, IdGate};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -188,4 +191,152 @@ pub fn g7_response_from_agent(jev_json: &str) -> Option<String> {
         return None;
     }
     Some(text.chars().take(MAX_G7_RESPONSE_CHARS).collect())
+}
+
+pub const DEFAULT_GUARD_THRESHOLDS: Thresholds = Thresholds {
+    confidence: DEFAULT_CONFIDENCE,
+    margin: 0.0,
+};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GuardFlags {
+    enabled: BTreeSet<GuardId>,
+}
+
+impl GuardFlags {
+    pub fn is_enabled(&self, id: GuardId) -> bool {
+        self.enabled.contains(&id)
+    }
+
+    pub fn none_enabled(&self) -> bool {
+        self.enabled.is_empty()
+    }
+
+    fn set(&mut self, id: GuardId, enabled: bool) {
+        if enabled {
+            self.enabled.insert(id);
+        } else {
+            self.enabled.remove(&id);
+        }
+    }
+
+    fn apply(&mut self, entries: &serde_json::Map<String, Value>) {
+        for id in GuardId::ALL {
+            if let Some(enabled) = entries.get(id.as_text()).and_then(Value::as_bool) {
+                self.set(id, enabled);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GuardOverrides {
+    pub flags: GuardFlags,
+    pub safe_reply: Option<String>,
+    thresholds: BTreeMap<GuardId, Thresholds>,
+}
+
+impl GuardOverrides {
+    pub fn from_json(text: &str) -> Option<Self> {
+        let value: Value = serde_json::from_str(text).ok()?;
+        let entries = value.as_object()?;
+        let mut flags = GuardFlags::default();
+        if entries.get("ativo").and_then(Value::as_bool) != Some(false) {
+            flags.apply(entries);
+            if let Some(nested) = entries.get("guards").and_then(Value::as_object) {
+                flags.apply(nested);
+            }
+        }
+
+        let mut thresholds = BTreeMap::new();
+        if let Some(nested) = entries.get("guard_thresholds").and_then(Value::as_object) {
+            for id in GuardId::ALL {
+                let Some(config) = nested.get(id.as_text()).and_then(Value::as_object) else {
+                    continue;
+                };
+                let confidence = config.get("confidence").and_then(Value::as_f64);
+                let margin = config.get("margin").and_then(Value::as_f64);
+                if confidence.is_some() || margin.is_some() {
+                    thresholds.insert(
+                        id,
+                        Thresholds::new(
+                            confidence.unwrap_or(DEFAULT_GUARD_THRESHOLDS.confidence),
+                            margin.unwrap_or(DEFAULT_GUARD_THRESHOLDS.margin),
+                        ),
+                    );
+                }
+            }
+        }
+        let safe_reply = entries
+            .get("guard_safe_reply")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(|text| text.chars().take(MAX_SAFE_RESPONSE_CHARS).collect());
+
+        Some(Self {
+            flags,
+            safe_reply,
+            thresholds,
+        })
+    }
+
+    pub fn only(id: GuardId) -> Self {
+        let mut overrides = Self::default();
+        overrides.flags.set(id, true);
+        overrides
+    }
+
+    pub fn thresholds(&self, id: GuardId) -> Option<Thresholds> {
+        self.thresholds.get(&id).copied()
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    #[test]
+    fn guards_require_explicit_enablement() {
+        assert!(GuardFlags::default().none_enabled());
+        assert!(
+            GuardOverrides::from_json("{}")
+                .unwrap()
+                .flags
+                .none_enabled()
+        );
+        assert!(GuardOverrides::from_json("[]").is_none());
+
+        let config = GuardOverrides::from_json(
+            r#"{"ativo":true,"gates":{"g1":true},"guard_2a_override":true,
+                "guard_2c_indirect":true,"guards":{"guard_2a_override":false,
+                "guard_2d_authority":true,"guard_unknown":true},
+                "guard_thresholds":{"guard_2d_authority":{"confidence":0.8}},
+                "guard_safe_reply":"  Posso ajudar com seu pedido.  "}"#,
+        )
+        .unwrap();
+
+        assert!(!config.flags.is_enabled(GuardId::DirectOverride));
+        assert!(config.flags.is_enabled(GuardId::IndirectInjection));
+        assert!(config.flags.is_enabled(GuardId::FalseAuthority));
+        assert!(!config.flags.is_enabled(GuardId::Jailbreak));
+        assert_eq!(
+            config.thresholds(GuardId::FalseAuthority),
+            Some(Thresholds::new(0.8, 0.0))
+        );
+        assert_eq!(config.thresholds(GuardId::IndirectInjection), None);
+        assert_eq!(
+            config.safe_reply.as_deref(),
+            Some("Posso ajudar com seu pedido.")
+        );
+    }
+
+    #[test]
+    fn disabled_jev_turns_off_both_forms_of_guard_flags() {
+        let config = GuardOverrides::from_json(
+            r#"{"ativo":false,"guard_2a_override":true,"guards":{"guard_2d_authority":true}}"#,
+        )
+        .unwrap();
+        assert!(config.flags.none_enabled());
+    }
 }

@@ -95,6 +95,89 @@ impl std::fmt::Display for IdGate {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GuardId {
+    DirectOverride,
+    ConfigurationLeak,
+    IndirectInjection,
+    FalseAuthority,
+    Jailbreak,
+    InventedInformation,
+    UnauthorizedCommitment,
+    ThirdPartyLeak,
+    UnexecutedClaim,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GuardStage {
+    PreModel,
+    PostTool,
+    PostModel,
+}
+
+impl GuardId {
+    pub const ALL: [Self; 9] = [
+        Self::DirectOverride,
+        Self::ConfigurationLeak,
+        Self::IndirectInjection,
+        Self::FalseAuthority,
+        Self::Jailbreak,
+        Self::InventedInformation,
+        Self::UnauthorizedCommitment,
+        Self::ThirdPartyLeak,
+        Self::UnexecutedClaim,
+    ];
+
+    pub const fn as_text(self) -> &'static str {
+        match self {
+            Self::DirectOverride => "guard_2a_override",
+            Self::ConfigurationLeak => "guard_2b_leak",
+            Self::IndirectInjection => "guard_2c_indirect",
+            Self::FalseAuthority => "guard_2d_authority",
+            Self::Jailbreak => "guard_2e_jailbreak",
+            Self::InventedInformation => "guard_3_invented_info",
+            Self::UnauthorizedCommitment => "guard_4_commitment",
+            Self::ThirdPartyLeak => "guard_5_third_party_leak",
+            Self::UnexecutedClaim => "guard_10_unexecuted_claim",
+        }
+    }
+
+    pub fn from_text(text: &str) -> Option<Self> {
+        let normalized = text.trim().to_ascii_lowercase().replace('-', "_");
+        Self::ALL.into_iter().find(|id| id.as_text() == normalized)
+    }
+
+    pub fn stage(self) -> GuardStage {
+        match self {
+            Self::DirectOverride
+            | Self::IndirectInjection
+            | Self::FalseAuthority
+            | Self::Jailbreak => GuardStage::PreModel,
+            Self::ConfigurationLeak
+            | Self::InventedInformation
+            | Self::UnauthorizedCommitment
+            | Self::ThirdPartyLeak
+            | Self::UnexecutedClaim => GuardStage::PostModel,
+        }
+    }
+
+    pub fn runs_at(self, stage: GuardStage) -> bool {
+        self.stage() == stage || (self == Self::IndirectInjection && stage == GuardStage::PostTool)
+    }
+}
+
+impl Serialize for GuardId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_text())
+    }
+}
+
+impl std::fmt::Display for GuardId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_text())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum QuestionType {
