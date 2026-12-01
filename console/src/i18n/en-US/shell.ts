@@ -98,6 +98,7 @@ export const shell: Record<keyof typeof ptBRShell, string> = {
     accountName: "Account",
     accountSession: "Signed in as {name}",
     accountOrg: "Company: {name}",
+    accountCompanies: "Manage companies",
     accountLanguage: "Language: {language}",
     accountLanguageSwitch: "Switch to {language}",
     accountAccess: "Access keys",

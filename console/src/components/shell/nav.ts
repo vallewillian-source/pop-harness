@@ -84,7 +84,6 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         icon: IconBookOpen,
         route: (orgId) => shellRoute("conhecimento", orgId),
         section: 1,
-        counter: "knowledge",
     },
     {
         id: "canais",

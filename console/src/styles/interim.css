@@ -64,6 +64,7 @@
     border-color: var(--poph-line);
     background: transparent;
     color: var(--poph-text-muted);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10px;
     font-weight: var(--poph-weight-regular);
     letter-spacing: 0;
@@ -293,6 +294,10 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--poph-column-gap);
+}
+
+.poph-interim__split--single {
+    grid-template-columns: minmax(0, 1fr);
 }
 
 .poph-interim__card-heading {

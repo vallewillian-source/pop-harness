@@ -97,6 +97,7 @@ export const shell = {
     accountName: "Conta",
     accountSession: "Sessão de {name}",
     accountOrg: "Empresa: {name}",
+    accountCompanies: "Gerenciar empresas",
     accountLanguage: "Idioma: {language}",
     accountLanguageSwitch: "Mudar para {language}",
     accountAccess: "Chaves de acesso",

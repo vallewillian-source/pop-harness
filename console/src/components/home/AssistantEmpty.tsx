@@ -14,7 +14,7 @@ export function AssistantEmpty({ orgId }: AssistantEmptyProps) {
         <SofaCard padding="none" className="poph-hm-assistant-empty">
             <SofaEmptyState
                 className="poph-hm-empty-state"
-                icon={<IconBotOutline size={18} />}
+                icon={<IconBotOutline size={22} />}
                 title={translate("home.emptyAssistantsTitle")}
                 description={translate("home.emptyAssistantsBody")}
                 action={

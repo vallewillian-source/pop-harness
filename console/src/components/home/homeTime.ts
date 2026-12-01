@@ -49,12 +49,22 @@ export function relativeLabel(at: number, now: number = Date.now()): string {
 
 export function activityTime(at: number, now: number = Date.now()): string {
     const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
-    return sameDay ? formatTime(at) : relativeLabel(at, now);
+    if (!sameDay) return relativeText(at, now);
+    if (getLocale() === "en-US") {
+        return new Intl.DateTimeFormat("en-US", {
+            hour: "numeric",
+            minute: "2-digit",
+        }).format(at);
+    }
+    return formatTime(at);
 }
 
 export function shortDate(at: number): string {
-    return new Intl.DateTimeFormat(getLocale(), {
-        day: "2-digit",
-        month: "2-digit",
-    }).format(at);
+    const locale = getLocale();
+    return new Intl.DateTimeFormat(
+        locale,
+        locale === "pt-BR"
+            ? { day: "2-digit", month: "2-digit" }
+            : { day: "numeric", month: "short" },
+    ).format(at);
 }

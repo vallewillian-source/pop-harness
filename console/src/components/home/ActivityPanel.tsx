@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
     IconBuilding,
-    IconCheck,
     IconLink,
     IconMessage,
     IconTag,
@@ -22,7 +21,7 @@ export type ActivityPanelProps = {
 function iconFor(kind: HomeActivity["kind"]): ReactNode {
     switch (kind) {
         case "test":
-            return <IconCheck size={13} />;
+            return <IconMessage size={13} />;
         case "knowledge":
             return <IconBookOpen size={13} />;
         case "channel":
@@ -84,7 +83,7 @@ export function ActivityPanel({ orgId, activities }: ActivityPanelProps) {
                 </div>
                 <div className="poph-hm-activity__empty">
                     <span className="poph-hm-activity__empty-icon">
-                        <IconMessage size={20} />
+                        <IconMessage size={18} />
                     </span>
                     <p className="poph-hm-activity__empty-title">
                         {translate("home.activityEmptyTitle")}

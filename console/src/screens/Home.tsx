@@ -162,6 +162,21 @@ function setupSteps(translate: Translate, orgId: string): HomeStep[] {
     ];
 }
 
+function agentChannel(
+    data: HomeData,
+    agentId: string,
+    translate: Translate,
+): string | null {
+    const list = data.integrations[agentId] ?? [];
+    if (list.some((item) => item.kind === "whatsapp")) {
+        return translate("home.channelWhatsapp");
+    }
+    if (list.some((item) => ["site", "website", "web", "chat"].includes(item.kind))) {
+        return translate("home.channelSite");
+    }
+    return null;
+}
+
 function agentMeta(
     tests: TestConversation[] | undefined,
     translate: Translate,
@@ -301,13 +316,11 @@ export function Home() {
                                             key={agent.id}
                                             orgId={orgId}
                                             agent={agent}
-                                            channel={
-                                                (data.integrations[agent.id] ?? []).some(
-                                                    (item) => item.kind === "whatsapp",
-                                                )
-                                                    ? translate("home.channelWhatsapp")
-                                                    : translate("home.channelSite")
-                                            }
+                                            channel={agentChannel(
+                                                data,
+                                                agent.id,
+                                                translate,
+                                            )}
                                             meta={agentMeta(data.tests[agent.id], translate)}
                                         />
                                     ))}

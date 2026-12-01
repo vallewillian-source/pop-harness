@@ -2,6 +2,7 @@ import { IconBuilding, SofaStatusIndicator } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { useHealth } from "../health";
+import { homeReadiness, useHomeData } from "./homeData";
 import { AccountMenu } from "./AccountMenu";
 import { GlobalSearch } from "./GlobalSearch";
 import { ModeChip } from "./ModeChip";
@@ -18,13 +19,19 @@ export function AppTopbar({ orgs, orgId, orgName, onOpenShortcuts }: AppTopbarPr
     const { translate } = useI18n();
     const { session } = useSession();
     const { health, disconnected, degraded } = useHealth();
+    const { data } = useHomeData(orgId);
     const healthy = health?.status === "ok" && !disconnected && !degraded;
-    const label = healthy
-        ? translate("shell.statusOk")
-        : disconnected
-          ? translate("shell.statusOffline")
+    const readiness = homeReadiness(data);
+    const configured =
+        data === null
+            ? healthy
+            : readiness.activeAgents > 0 && readiness.channelConnected;
+    const label = disconnected
+        ? translate("shell.statusOffline")
+        : healthy && configured
+          ? translate("shell.statusOk")
           : translate("shell.statusNotConfigured");
-    const tone = healthy ? "success" : disconnected ? "danger" : "attention";
+    const tone = disconnected ? "danger" : healthy && configured ? "success" : "attention";
 
     return (
         <header className="poph-topbar-shell poph-topbar-app">
@@ -43,7 +50,7 @@ export function AppTopbar({ orgs, orgId, orgName, onOpenShortcuts }: AppTopbarPr
                 <SofaStatusIndicator
                     tone={tone}
                     className={
-                        healthy
+                        healthy && configured
                             ? "poph-topbar-app__status poph-topbar-app__status--ok"
                             : "poph-topbar-app__status"
                     }

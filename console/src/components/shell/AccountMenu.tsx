@@ -1,6 +1,7 @@
 import {
     IconBuilding,
     IconChevronDown,
+    IconGrid,
     IconKey,
     IconLogOut,
     IconSliders,
@@ -34,7 +35,7 @@ function IconGlobe(props: SofaIconProps) {
 
 export function AccountMenu({ orgId, orgName, onOpenShortcuts }: AccountMenuProps) {
     const { translate, locale, setLocale } = useI18n();
-    const { signOut } = useSession();
+    const { session, signOut } = useSession();
     const { advanced, toggleMode } = useConsoleMode();
     const navigate = useNavigate();
     const nextLocale = locale === "pt-BR" ? "en-US" : "pt-BR";
@@ -50,6 +51,16 @@ export function AccountMenu({ orgId, orgName, onOpenShortcuts }: AccountMenuProp
             disabled: true,
             onSelect: () => undefined,
         },
+        ...(session?.scope === "global"
+            ? [
+                  {
+                      id: "companies",
+                      label: translate("shell.accountCompanies"),
+                      icon: <IconGrid size={14} />,
+                      onSelect: () => navigate("/orgs"),
+                  },
+              ]
+            : []),
         {
             id: "language",
             label: translate("shell.accountLanguageSwitch", { language: nextLanguage }),

@@ -134,7 +134,13 @@ export function Help() {
                 </div>
             </section>
 
-            <div className="poph-interim__split">
+            <div
+                className={
+                    advanced
+                        ? "poph-interim__split"
+                        : "poph-interim__split poph-interim__split--single"
+                }
+            >
                 <SofaCard padding="md">
                     <h2 className="poph-interim__card-heading">{t("helpCenter.shortcutsTitle")}</h2>
                     <ul className="poph-interim__shortcuts">
@@ -153,19 +159,21 @@ export function Help() {
                     </ul>
                 </SofaCard>
 
-                <SofaCard padding="md">
-                    <div className="poph-interim__support-inner">
-                        <h2 className="poph-interim__card-heading">{t("helpCenter.supportTitle")}</h2>
-                        <p className="poph-interim__support-body">{t("helpCenter.supportBody")}</p>
-                        <SofaButton
-                            variant="secondary"
-                            className="poph-interim__button"
-                            onClick={() => navigate(shellRoute("diagnostico", orgId))}
-                        >
-                            {advanced ? t("helpCenter.supportAction") : t("home.heroAction")}
-                        </SofaButton>
-                    </div>
-                </SofaCard>
+                {advanced && (
+                    <SofaCard padding="md">
+                        <div className="poph-interim__support-inner">
+                            <h2 className="poph-interim__card-heading">{t("helpCenter.supportTitle")}</h2>
+                            <p className="poph-interim__support-body">{t("helpCenter.supportBody")}</p>
+                            <SofaButton
+                                variant="secondary"
+                                className="poph-interim__button"
+                                onClick={() => navigate(shellRoute("diagnostico", orgId))}
+                            >
+                                {t("helpCenter.supportAction")}
+                            </SofaButton>
+                        </div>
+                    </SofaCard>
+                )}
             </div>
         </div>
     );

@@ -7,11 +7,12 @@ import { ITEMS_COCKPIT_AGENT } from "../navigation";
 import {
     GROUPS_SEARCH,
     SEARCH_GROUP_KEYS,
+    pophCommands,
     searchEverything,
     type OptionSearch,
     type ScreenSearchable,
 } from "../search";
-import { SHELL_NAV, SHELL_NAV_ADVANCED } from "./nav";
+import { SHELL_NAV, SHELL_NAV_ADVANCED, type ShellNavId } from "./nav";
 import { useConsoleMode } from "./mode";
 
 export type GlobalSearchProps = {
@@ -20,6 +21,18 @@ export type GlobalSearchProps = {
 };
 
 const DURATION_NOTICE_MS = 3000;
+
+const NAV_KEYWORDS: Record<ShellNavId, string[]> = {
+    inicio: ["home", "inicio", "start"],
+    assistentes: ["agentes", "assistants", "agents"],
+    conhecimento: ["knowledge", "base", "conhecimento", "trechos"],
+    canais: ["whatsapp", "channels", "canal", "canais", "site", "conectar"],
+    catalogo: ["catalog", "produtos", "products", "categorias"],
+    equipe: ["team", "setores", "departments", "equipe", "atendimento"],
+    empresa: ["company", "empresa", "dados", "acesso", "backup", "chaves"],
+    ajuda: ["help", "ajuda", "glossario", "atalhos", "shortcuts"],
+    diagnostico: ["diagnostico", "diagnostics", "operacao", "health", "saude", "plugins"],
+};
 
 function agentFromPath(pathname: string): string | null {
     const parts = pathname.split("/").filter(Boolean);
@@ -47,6 +60,7 @@ function screensFor(
     const screens: ScreenSearchable[] = items.map((item) => ({
         label: translate(item.labelKey),
         path: item.route(orgId),
+        keywords: NAV_KEYWORDS[item.id],
     }));
     if (agentId === null) return screens;
     for (const item of ITEMS_COCKPIT_AGENT) {
@@ -73,6 +87,7 @@ export function GlobalSearch({ orgs, orgId }: GlobalSearchProps) {
         term,
         orgs.map((org) => ({ id: org.id, name: org.name, slug: org.slug ?? "" })),
         screens,
+        advanced ? pophCommands() : [],
     );
     const showList = opened && term.trim() !== "";
     const indexActive = options.length === 0 ? -1 : Math.min(index, options.length - 1);

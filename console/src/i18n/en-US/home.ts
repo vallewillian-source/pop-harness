@@ -86,5 +86,5 @@ export const home = {
     agoNow: "just now",
     agoMinutes: "{count} min ago",
     agoHours: "{count} h ago",
-    agoDays: "{count} d ago",
+    agoDays: "{count} days ago",
 } as const satisfies Record<string, string>;

@@ -32,7 +32,7 @@ export const home = {
     stepChannelMeta: "2 minutos",
     stepTest: "Teste",
     stepTestTitle: "Faça um teste real",
-    stepTestMeta: "Veja como {name} responde",
+    stepTestMeta: "Veja como a {name} responde",
     stepTestMetaGeneric: "Veja como seu assistente responde",
     stepTestAction: "Testar agora",
     stepActionCreate: "Criar empresa",
@@ -86,5 +86,5 @@ export const home = {
     agoNow: "agora",
     agoMinutes: "há {count} min",
     agoHours: "há {count} h",
-    agoDays: "há {count} d",
+    agoDays: "há {count} dias",
 } as const satisfies Record<string, string>;

@@ -61,7 +61,9 @@ export type HomeActivity = {
 export function homeCounts(data: HomeData | null): HomeCounts {
     if (!data) return { agents: 0, knowledge: 0, channels: 0 };
     let channels = 0;
-    for (const list of Object.values(data.integrations)) channels += list.length;
+    for (const list of Object.values(data.integrations)) {
+        channels += list.filter((item) => integrationConnected(item)).length;
+    }
     return {
         agents: data.agents.length,
         knowledge: data.groups.length,
@@ -138,10 +140,11 @@ export function homeActivities(data: HomeData | null): HomeActivity[] {
             });
         }
         for (const integration of data.integrations[agent.id] ?? []) {
+            if (integration.kind !== "whatsapp" || !integrationConnected(integration)) continue;
             events.push({
                 id: `channel-${integration.id}`,
                 kind: "channel",
-                at: integration.connection_state === "connected" ? agent.updated_at : agent.updated_at,
+                at: agent.updated_at,
                 agentId: agent.id,
                 agentName: agent.name,
                 subject: integrationPhone(integration),
@@ -269,7 +272,9 @@ export function useHomeData(orgId: string): UseHomeData {
     useEffect(() => {
         if (!orgId) return;
         let current = true;
-        setLoading(data === null);
+        const cached = values.get(orgId)?.data ?? null;
+        setData(cached);
+        setLoading(cached === null);
         setError(null);
         homeData(orgId)
             .then((result) => {

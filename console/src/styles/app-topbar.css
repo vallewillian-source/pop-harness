@@ -65,9 +65,10 @@
 }
 
 .poph-topbar-app__status {
+    min-height: 20px;
     color: var(--poph-text-secondary);
     font-size: 12px;
-    line-height: 1;
+    line-height: 16px;
     white-space: nowrap;
 }
 
@@ -110,7 +111,7 @@
     font-family: inherit;
     font-size: 12px;
     font-weight: var(--poph-weight-regular);
-    line-height: 1;
+    line-height: 16px;
 }
 
 .poph-gsearch__field:focus {
@@ -277,7 +278,9 @@
     display: inline-flex;
     flex: none;
     align-items: center;
+    justify-content: flex-start;
     height: 28px;
+    min-width: 87px;
     padding: 0;
     gap: 6px;
     border: 0;
