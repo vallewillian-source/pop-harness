@@ -1,0 +1,215 @@
+.sofa-sidebar-rail.poph-navrail {
+    width: var(--poph-rail-width);
+    border-right: none;
+    background: var(--poph-rail-bg);
+    box-shadow: inset -1px 0 0 var(--poph-line);
+}
+
+.poph-navrail .sofa-sidebar-rail__list {
+    gap: 0;
+    padding: 12px 8px;
+}
+
+.poph-navrail__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: 40px;
+    padding: 0 12px 0 16px;
+    border-radius: var(--poph-radius-control);
+    color: var(--poph-text-secondary);
+    font-size: 12.5px;
+    font-weight: var(--poph-weight-regular);
+    text-decoration: none;
+    transition:
+        background-color 0.12s ease,
+        color 0.12s ease;
+}
+
+.poph-navrail__item:hover {
+    background: var(--poph-surface-raised);
+}
+
+.poph-navrail__item--active,
+.poph-navrail__item--active:hover {
+    background: var(--poph-surface-raised);
+    color: var(--poph-accent);
+    font-weight: var(--poph-weight-semibold);
+}
+
+.poph-navrail__item:focus-visible {
+    outline: 2px solid var(--poph-accent);
+    outline-offset: -2px;
+}
+
+.poph-navrail__label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.poph-navrail__icon {
+    flex: none;
+    color: var(--poph-text-muted);
+    transition: color 0.12s ease;
+}
+
+.poph-navrail__item--active .poph-navrail__icon {
+    color: var(--poph-accent);
+}
+
+.poph-navrail__text {
+    overflow: hidden;
+    font-size: 12.5px;
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-navrail .poph-navrail__count {
+    flex: none;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 6px;
+    border: 1px solid var(--poph-line);
+    border-radius: var(--poph-radius-chip);
+    background: transparent;
+    color: var(--poph-text-muted);
+    font-size: 10px;
+    font-weight: var(--poph-weight-regular);
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.poph-navrail__divider {
+    flex: none;
+    height: 1px;
+    margin: 8px 8px 7px;
+    background: var(--poph-line);
+}
+
+.poph-navrail__section {
+    display: block;
+    padding: 4px 16px 6px;
+    color: var(--poph-text-muted);
+    font-size: 10px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 14px;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+}
+
+.poph-navrail .sofa-sidebar-rail__footer {
+    flex: none;
+    padding: 24px 16px;
+}
+
+.poph-navrail__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: 24px;
+}
+
+.poph-navrail__version {
+    overflow: hidden;
+    color: var(--poph-text-muted);
+    font-size: 10px;
+    line-height: 1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-navrail .poph-navrail__help {
+    flex: none;
+    border-radius: var(--poph-radius-control);
+    background: transparent;
+    color: var(--poph-text-muted);
+    font-size: 11px;
+    font-weight: var(--poph-weight-medium);
+    line-height: 1;
+}
+
+.poph-navrail .poph-navrail__help:hover:not(:disabled) {
+    background: var(--poph-surface-raised);
+    color: var(--poph-text-primary);
+}
+
+.poph-footer {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 7px;
+    margin: 32px 32px 0;
+}
+
+.poph-footer__rule {
+    height: 1px;
+    background: var(--poph-line);
+}
+
+.poph-footer__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 16px;
+    color: var(--poph-text-muted);
+    font-size: 10.5px;
+    line-height: 16px;
+}
+
+.poph-footer__version,
+.poph-footer__updated {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-footer__updated {
+    flex: none;
+    margin-left: 24px;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+    .sofa-sidebar-rail.poph-navrail {
+        width: 68px;
+    }
+
+    .poph-navrail__item {
+        justify-content: center;
+        gap: 0;
+        padding: 0;
+    }
+
+    .poph-navrail__text,
+    .poph-navrail__count,
+    .poph-navrail__section,
+    .poph-navrail__version {
+        display: none;
+    }
+
+    .poph-navrail__divider {
+        margin: 8px 4px 7px;
+    }
+
+    .poph-navrail .sofa-sidebar-rail__footer {
+        padding: 16px 8px;
+    }
+
+    .poph-navrail__footer {
+        justify-content: center;
+    }
+}
+
+@media (max-width: 640px) {
+    .poph-footer {
+        margin-right: 16px;
+        margin-left: 16px;
+    }
+}
