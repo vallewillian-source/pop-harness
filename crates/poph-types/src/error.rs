@@ -51,6 +51,9 @@ pub enum DomainError {
     #[error("ação `{action}` recusada: {reason}")]
     InvalidAction { action: String, reason: String },
 
+    #[error("a execução está na etapa `{current}`, mas a ação agendada esperava `{expected}`")]
+    StepDiverged { expected: String, current: String },
+
     #[error("campos recusados na ficha {ficha_id}: {}", .errors.join("; "))]
     InvalidFields {
         ficha_id: String,
@@ -95,6 +98,7 @@ impl DomainError {
             DomainError::ExecutionAlreadyActive { .. } => "execucao_ativa",
             DomainError::FlowNotAllowed { .. } => "fluxo_nao_liberado",
             DomainError::InvalidAction { .. } => "acao_invalida",
+            DomainError::StepDiverged { .. } => "etapa_divergente",
             DomainError::InvalidFields { .. } => "campos_invalidos",
             DomainError::InvalidStepFields { .. } => "campos_invalidos",
             DomainError::ConversationClosed { .. } => "conversa_encerrada",
@@ -116,6 +120,7 @@ impl DomainError {
             | DomainError::RecordClosed { .. }
             | DomainError::ExecutionAlreadyActive { .. }
             | DomainError::InvalidAction { .. }
+            | DomainError::StepDiverged { .. }
             | DomainError::ConversationClosed { .. }
             | DomainError::IrDivergent { .. }
             | DomainError::FlowLimitPerAgent { .. } => 409,
@@ -169,6 +174,14 @@ mod tests {
                 },
                 "campos_invalidos",
                 400,
+            ),
+            (
+                DomainError::StepDiverged {
+                    expected: "execucao".to_owned(),
+                    current: "em_analise".to_owned(),
+                },
+                "etapa_divergente",
+                409,
             ),
             (
                 DomainError::ConversationClosed {

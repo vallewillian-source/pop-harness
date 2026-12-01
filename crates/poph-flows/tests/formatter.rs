@@ -770,3 +770,64 @@ fn calendar_effect_round_trips_through_the_canonical_form() {
         "a operação sai posicional, sem o nome do argumento:\n{printed}"
     );
 }
+
+const SCHEDULED: &str = r#"fluxo(
+    id = "execucao_por_tempo",
+    nome = "Execução por tempo",
+    inicio = "execucao",
+    gatilho = gatilho(
+        quando = "O cliente pede o serviço.",
+        nao_quando = "O cliente quer outra coisa.",
+        exemplos = ["quero o serviço"],
+    ),
+)
+
+etapa(
+    id = "execucao",
+    nome = "Execução",
+    campos = [campo("fim", "Fim", tipo = "texto")],
+    acoes = [acao(
+        "fechar",
+        "Fechar",
+        efeitos = [agendar_transicao(
+            "finalizar",
+            run_at = "{execucao.fim}",
+            campos = {"fim": "{execucao.fim}"},
+        )],
+        vai_para = "em_analise",
+    )],
+)
+
+etapa(
+    id = "em_analise",
+    nome = "Em análise",
+    acoes = [acao("finalizar", "Finalizar", vai_para = "encerrado")],
+)
+
+etapa(
+    id = "encerrado",
+    nome = "Encerrado",
+    acoes = [acao("ok", "Ok", vai_para = fim("pronto"))],
+)
+"#;
+
+#[test]
+fn scheduled_transition_round_trips_through_the_canonical_form() {
+    let first = compiles(SCHEDULED);
+    let printed = print(&first);
+    let second = compiles(&printed);
+    assert_eq!(first, second, "a ida e volta mudou a IR:\n{printed}");
+    assert_eq!(
+        format(&printed).expect("o texto canônico compila"),
+        printed,
+        "o texto impresso não é ponto fixo"
+    );
+    assert!(
+        printed.contains("agendar_transicao(\"finalizar\""),
+        "a ação agendada sai posicional:\n{printed}"
+    );
+    assert!(
+        printed.contains("campos = {\"fim\": \"{execucao.fim}\"}"),
+        "os campos saem como dicionário:\n{printed}"
+    );
+}

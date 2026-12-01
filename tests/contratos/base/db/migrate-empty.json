@@ -80,12 +80,20 @@
       {
         "nome": "0021_adapter_conversations",
         "versao": 21
+      },
+      {
+        "nome": "0022_adapter_turns",
+        "versao": 22
+      },
+      {
+        "nome": "0023_adapter_events",
+        "versao": 23
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
     "versao_antes": 0,
-    "versao_depois": 21
+    "versao_depois": 23
   },
   "ja_estava_em_dia": false,
   "rag": {

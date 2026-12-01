@@ -83,7 +83,7 @@ Todo nome que um script pode usar, e nada além disso. O compilador registra **e
 |---|---|---|
 | Declarações | `fluxo`, `etapa`, `decisao` | estrutura do fluxo |
 | Valores de declaração | `gatilho`, `campo`, `acao`, `fim`, `funcao` | partes de uma declaração |
-| Efeitos | `mensagem_ao_cliente`, `notificar_whatsapp`, `encaminhar`, `sincronizar_agenda` | o que acontece fora do fluxo |
+| Efeitos | `mensagem_ao_cliente`, `notificar_whatsapp`, `encaminhar`, `sincronizar_agenda`, `agendar_transicao` | o que acontece fora do fluxo |
 | Combinadores | `igual`, `diferente`, `maior`, `menor`, `contem`, `vazio`, `e`, `ou`, `nao` | regra declarativa |
 | Constantes | `True`, `False`, `None` | valores |
 | Funções puras (só dentro de `def`) | `abs`, `all`, `any`, `bool`, `dict`, `enumerate`, `float`, `int`, `len`, `list`, `max`, `min`, `range`, `reversed`, `sorted`, `str`, `tuple`, `zip` | cálculo de regra |
@@ -155,7 +155,7 @@ Convenções desta seção: **posicional** = argumento sem nome, na ordem mostra
 
 **O valor de um argumento é sempre literal** — texto entre aspas, número, `True`/`False`/`None`, lista de literais, ou uma chamada de declaração (`campo(...)`, `acao(...)`, `fim(...)`, `gatilho(...)`, um combinador). Expressão calculada (`"a" + "b"`, `"x" * 3`, f-string, indexação) dá `FLX06`: calcule o valor antes de escrever o fluxo. Cálculo existe só dentro de `def`.
 
-Cada declaração aceita **uma** forma de chamada, a dos exemplos: `campo`, `acao`, `fim`, `mensagem_ao_cliente`, `encaminhar` e os combinadores recebem os primeiros argumentos por posição; `fluxo`, `etapa`, `decisao`, `gatilho` e `notificar_whatsapp` são todos nomeados; `sincronizar_agenda` recebe a operação por posição e o resto por nome. A outra forma é `FLX12`.
+Cada declaração aceita **uma** forma de chamada, a dos exemplos: `campo`, `acao`, `fim`, `mensagem_ao_cliente`, `encaminhar` e os combinadores recebem os primeiros argumentos por posição; `fluxo`, `etapa`, `decisao`, `gatilho` e `notificar_whatsapp` são todos nomeados; `sincronizar_agenda` e `agendar_transicao` recebem o primeiro argumento por posição e o resto por nome. A outra forma é `FLX12`.
 
 ### 4.1 `fluxo(...)` — o cabeçalho do fluxo
 
@@ -487,6 +487,7 @@ Efeito é o que acontece **fora** do fluxo: falar com o cliente, avisar a equipe
 | `notificar_whatsapp` | `notificar_whatsapp(para = "5521999990000", mensagem = "texto")` | manda mensagem para **outro número** (equipe) | fila própria do fluxo (`fluxo_efeitos`), porque a `outbox` é por conversa |
 | `encaminhar` | `encaminhar("Logística")` | transfere a conversa para o departamento (nome na org) | mesma operação de transferência do turno; a Ficha **continua aberta** e o agente deixa de responder |
 | `sincronizar_agenda` | `sincronizar_agenda("create", inicio = "{agendamento.data}", fim = "{agendamento.fim}")` | cria, atualiza ou remove o evento da Ficha no calendário | fila própria do fluxo (`fluxo_efeitos`), entregue por HTTP ao serviço de calendário (A-04); o motor só interpola e enfileira |
+| `agendar_transicao` | `agendar_transicao("finalizar", run_at = "{execucao.fim}", campos = {"fim": "{execucao.fim}"})` | agenda uma ação da etapa para um instante: quando o instante chega, o pop-api executa a ação **como sistema** | fila própria do fluxo (`fluxo_efeitos`), entregue por HTTP ao serviço de agendamento (PA-138b); o motor só interpola e enfileira — não existe timer no Harness |
 
 **Configurar → o que acontece no atendimento**
 
@@ -501,6 +502,11 @@ Efeito é o que acontece **fora** do fluxo: falar com o cliente, avisar a equipe
 | `sincronizar_agenda("create"...)` em `ao_entrar` | o evento nasce quando a etapa é entrada; use `ao_entrar` para criar na entrada e `efeitos` da ação para criar/atualizar/remover na saída |
 | `sincronizar_agenda` com `inicio` fixo fora do ISO 8601 com fuso | erro `FLX29` na publicação (valor interpolado só é conferido na produção e no receptor) |
 | `sincronizar_agenda("remove")` | remove o evento da Ficha; não aceita nenhum outro argumento (`FLX12`) |
+| `agendar_transicao` em `ao_entrar` | a etapa esperada é a própria etapa: a ação agendada tem de ser uma ação dela |
+| `agendar_transicao` em `efeitos` de ação | a etapa esperada é o destino dessa ação; o pai precisa ir **direto** para uma etapa (destino `fim` ou decisão é `FLX29`) |
+| `agendar_transicao` com ação agendada indo para `fim`/decisão | `FLX29`: o agendamento precisa da etapa de destino |
+| `agendar_transicao` com `run_at` fixo fora do ISO 8601 com fuso | erro `FLX29` na publicação (valor interpolado só é conferido na produção e no receptor) |
+| `agendar_transicao` com `campos` de campo que a etapa esperada não declara | erro `FLX29`: os valores voltam quando a ação agendada roda |
 | efeito sem variável | aviso `FLX58` (a equipe recebe sempre o mesmo texto) |
 | efeito com variável inexistente | aviso `FLX59` na publicação; no atendimento, o trecho sai vazio |
 | falha de entrega | o efeito fica `falhou` com tentativas e espera crescente; **a transição não é desfeita** e o caso vira evento na Ficha |
@@ -519,6 +525,10 @@ sincronizar_agenda("create")                                  # FLX11: falta `in
 sincronizar_agenda("create", inicio = "10/01/2027 18:00")      # FLX29: não é ISO 8601 com fuso
 sincronizar_agenda("create", inicio = "2027-01-10T18:00:00-03:00", fim = "2027-01-10T17:00:00-03:00")  # FLX29: fim antes do inicio
 sincronizar_agenda("remove", titulo = "Visita")                # FLX12: remove não aceita outro argumento
+agendar_transicao(run_at = "2027-01-10T18:00:00-03:00")        # FLX11: falta a ação
+agendar_transicao("finalizar", run_at = "10/01/2027 18:00")    # FLX29: não é ISO 8601 com fuso
+agendar_transicao("nao_existe", run_at = "2027-01-10T18:00:00-03:00")  # FLX29: a etapa esperada não tem essa ação
+agendar_transicao("finalizar", run_at = "2027-01-10T18:00:00-03:00", campos = {"nao_existe": "x"})  # FLX29: campo fora da etapa esperada
 ```
 
 **`sincronizar_agenda(operacao, ...)`**
@@ -533,6 +543,16 @@ sincronizar_agenda("remove", titulo = "Visita")                # FLX12: remove n
 | `remove` | não aceita nenhum outro argumento (`FLX12`) |
 
 A IR guarda o efeito aditivamente, no schema versão 1, com os seis campos sempre presentes: `{"tipo":"sincronizar_agenda","operacao":"create","inicio":"{agendamento.data}","fim":null,"titulo":"Visita {ficha.id}","local":null,"executor":null}`. A chave de deduplicação continua sendo `<no>/<índice>`: uma declaração produz um efeito por execução.
+
+**`agendar_transicao(acao, run_at, campos)`**
+
+| Argumento | Regra |
+|---|---|
+| ação, posicional | id de uma `acao` da **etapa esperada**; `ao_entrar` espera a própria etapa, e um efeito de ação espera o destino dessa ação. Ação inexistente é erro (`FLX29`) |
+| `run_at` | obrigatório; interpolado na produção e tem de resolver para ISO 8601 **com fuso**. Valor fixo fora do formato é erro `FLX29`; valor interpolado é conferido pelo serviço de agendamento |
+| `campos` | dicionário opcional de `{"campo": "valor interpolado"}`; as chaves têm de ser campos da etapa esperada (`FLX29`) e os valores são entregues de volta quando a ação roda |
+
+A IR guarda `{"tipo":"agendar_transicao","acao":"finalizar","run_at":"{execucao.fim}","campos":{"fim":"{execucao.fim}"}}`. Quando o efeito é produzido, o payload leva ainda `expected_step` (a etapa esperada) e `to_step_key` (o destino da ação agendada), que o serviço de agendamento usa para recusar um agendamento velho quando a execução já andou. A ação agendada roda como **sistema**: não precisa de `agente` nem de `atendente` em `atores`, o histórico registra `sistema` e a etapa avança quando os campos são válidos.
 
 ## 5. Tipos de campo e os dados de uma execução
 
@@ -654,7 +674,7 @@ Só existem três formas, e só nos textos que são enviados:
 | `{ficha.id}` | o id da Ficha do atendimento | `"(ficha {ficha.id})"` para a equipe localizar |
 | `{cliente.peer}` | o identificador do cliente no canal (no WhatsApp, o número) | `"Cliente {cliente.peer} pediu retorno."` |
 
-Onde interpolam: `mensagem_ao_cliente(texto)`, `notificar_whatsapp(mensagem = ...)` e os argumentos `inicio`, `fim`, `titulo`, `local` e `executor` de `sincronizar_agenda`. **Em qualquer outro texto** (`nome`, `rotulo`, `instrucao`, `quando`, `nao_quando`, `descricao`, `resultado`, `ajuda`), `{...}` é **erro** (`FLX26`): esses textos são lidos como estão pelo agente, pelo Jev e pelas telas.
+Onde interpolam: `mensagem_ao_cliente(texto)`, `notificar_whatsapp(mensagem = ...)`, os argumentos `inicio`, `fim`, `titulo`, `local` e `executor` de `sincronizar_agenda`, e `run_at` e os valores de `campos` de `agendar_transicao`. **Em qualquer outro texto** (`nome`, `rotulo`, `instrucao`, `quando`, `nao_quando`, `descricao`, `resultado`, `ajuda`), `{...}` é **erro** (`FLX26`): esses textos são lidos como estão pelo agente, pelo Jev e pelas telas.
 
 Comportamento:
 
@@ -958,7 +978,7 @@ O validador existe para a estrutura que **não** passou pelo compilador agora: f
 | `FLX26` | `{...}` em texto que não interpola | "A `instrucao` da etapa `coleta` tem `{...}`, mas instrução não interpola: o agente lê o texto como está. Use variável só em `mensagem_ao_cliente`, `notificar_whatsapp` e `sincronizar_agenda`." |
 | `FLX27` | acima de 60 nós (etapas + decisões + fins) | "O fluxo tem 72 nós e o limite é 60. Junte etapas parecidas ou divida o fluxo." |
 | `FLX28` | `notificar_whatsapp` com número inválido | "O número `123` não serve: use dígitos com DDI, por exemplo `5521999990000`." |
-| `FLX29` | `sincronizar_agenda` malformado: operação fora de `create`/`update`/`remove`, `inicio`/`fim` fixo fora do ISO 8601 com fuso, `fim` que não é depois do `inicio` (o validador repete sobre a IR) | "`sincronizar_agenda` não tem a operação `delete`: use `create`, `update` ou `remove`." |
+| `FLX29` | `sincronizar_agenda` ou `agendar_transicao` malformados: operação fora de `create`/`update`/`remove`, `inicio`/`fim` fixo fora do ISO 8601 com fuso, `fim` que não é depois do `inicio` (o validador repete sobre a IR) | "`sincronizar_agenda` não tem a operação `delete`: use `create`, `update` ou `remove`." |
 
 ### 10.2 Avisos (não bloqueiam)
 

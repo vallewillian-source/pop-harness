@@ -79,6 +79,7 @@ Formato único em toda a API (PRD §8.1):
 | `instancia_fora` | 503 | a instância dona da org não respondeu ao encaminhamento (detalhe em `details.instancia` e `details.url`) |
 | `conversa_encerrada` | 409 | reabrir conversa `closed`: nada muda, nada é auditado (FX-07) |
 | `ficha_encerrada` | 409 | a Ficha já está fechada: não abre fluxo, não age, não abandona e não fecha de novo |
+| `etapa_divergente` | 409 | a ação agendada esperava uma etapa e a execução está em outra: nada é escrito |
 | `execucao_ativa` | 409 | a Ficha já tem uma execução de fluxo ativa; nada é aberto |
 | `fluxo_nao_liberado` | 403 | fluxo não liberado ao agente da Ficha; nenhuma execução é aberta |
 | `acao_invalida` | 409 | ação que o motor não aceita naquela etapa, inclusive ação que só o agente pode fazer |
@@ -342,6 +343,7 @@ Colunas:
 | Fichas | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close` | exceção: CLI vem na FX-31 | sim | sim | sim |
 | Execuções de fluxo | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs` | exceção: CLI vem na FX-31 | sim | sim | sim |
 | Execuções de fluxo | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions` | exceção: CLI vem na FX-31 | sim | sim | sim |
+| Execuções de fluxo | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/timed-actions` | exceção: só o serviço de agendamento | sim | sim | sim |
 | Execuções de fluxo | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon` | exceção: CLI vem na FX-31 | sim | sim | sim |
 | Conversation analytics | GET | `/admin/v1/orgs/{org_id}/analytics/conversations` | exceção: sem equivalente na CLI | n/a | n/a | sim |
 | SLA analytics | GET | `/admin/v1/orgs/{org_id}/analytics/sla` | exceção: sem equivalente na CLI | n/a | n/a | sim |
@@ -1327,6 +1329,7 @@ abertura).
 | `POST …/fichas/{ficha_id}/flow-runs` | `{"fluxo_id", "chave_idempotencia"}` | a Ficha | abre um fluxo liberado ao agente, sem o Jev | `201` (aberto) ou `200` (chave repetida) |
 | `POST …/flow-runs/{run_id}/actions` | `{"acao", "campos", "chave_idempotencia"}` | a execução | o atendente executa uma ação da etapa atual; a ação fica com ator `atendente` e o id do token em `ator_ref` | `200` com a execução |
 | `POST …/flow-runs/{run_id}/abandon` | `{"motivo", "chave_idempotencia"}` | a execução | para a execução onde ela está; não gera efeito | `200` com a execução |
+| `POST …/flow-runs/{run_id}/timed-actions` | `{"acao", "etapa", "campos", "chave_idempotencia"}` | a execução | a ação que o tempo disparou: roda como `sistema`, sem ator externo, depois de conferir a etapa esperada; a chave do agendamento é a chave de idempotência e repetir devolve `repetida: true` | `200` com a execução; `409 etapa_divergente` se a etapa mudou; `400` para corpo ou campos inválidos |
 | `POST …/fichas/{ficha_id}/close` | sem corpo | a Ficha | fecha a conversa (quando há) e a Ficha; a execução ativa vai para `abandonada` com motivo `atendimento_encerrado` | `200` com a Ficha |
 
 | Situação | Resposta |

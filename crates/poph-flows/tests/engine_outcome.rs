@@ -1190,3 +1190,143 @@ fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
         "cada efeito entra na fila com o seu evento"
     );
 }
+
+fn schedule_effect(run_at: &str, campo: &str, valor: &str) -> Effect {
+    let mut campos = std::collections::BTreeMap::new();
+    campos.insert(campo.to_owned(), valor.to_owned());
+    Effect::ScheduleTransition {
+        acao: "finalizar".to_owned(),
+        run_at: run_at.to_owned(),
+        campos,
+        expected_step: None,
+        to_step_key: None,
+    }
+}
+
+fn flow_with_scheduled_transition() -> Ir {
+    fluxo(
+        vec![
+            etapa(
+                "execucao",
+                vec![campo("fim", FieldKind::Text, false)],
+                vec![action_for(
+                    "fechar",
+                    None,
+                    goes_for("em_analise"),
+                    vec![schedule_effect("{execucao.fim}", "fim", "{execucao.fim}")],
+                )],
+                Vec::new(),
+            ),
+            etapa(
+                "em_analise",
+                Vec::new(),
+                vec![action_for(
+                    "finalizar",
+                    None,
+                    goes_for("encerrado"),
+                    Vec::new(),
+                )],
+                vec![schedule_effect(
+                    "2027-01-10T18:00:00-03:00",
+                    "fim",
+                    "2027-01-10T18:00:00-03:00",
+                )],
+            ),
+            etapa(
+                "encerrado",
+                Vec::new(),
+                vec![action_for("ok", None, fim("pronto", false), Vec::new())],
+                Vec::new(),
+            ),
+        ],
+        Vec::new(),
+    )
+}
+
+#[test]
+fn scheduled_transition_carries_the_expected_step_and_destination() {
+    let ir = flow_with_scheduled_transition();
+    let estado = start(&ir).expect("início");
+    let evaluator = RuleEvaluator::without_functions();
+    let context = Context::new(&evaluator)
+        .with_case("ficha-7")
+        .with_client("5521900000000");
+
+    let resultado = execute_action(
+        &ir,
+        &estado,
+        "fechar",
+        &campos(json!({ "fim": "2027-02-01T09:00:00-03:00" })),
+        ActionActor::Agent,
+        None,
+        &context,
+    )
+    .expect("a ação fecha a etapa e agenda a próxima");
+
+    let keys: Vec<(&str, &str)> = resultado
+        .effects
+        .iter()
+        .map(|effect| (effect.chave.as_str(), effect.tipo()))
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            ("acao:execucao.fechar/0", "agendar_transicao"),
+            ("etapa:em_analise/0", "agendar_transicao"),
+        ]
+    );
+    let Effect::ScheduleTransition {
+        acao,
+        run_at,
+        campos,
+        expected_step,
+        to_step_key,
+    } = &resultado.effects[0].effect
+    else {
+        panic!(
+            "esperava agendar_transicao, veio {:?}",
+            resultado.effects[0]
+        );
+    };
+    assert_eq!(acao, "finalizar");
+    assert_eq!(
+        run_at, "2027-02-01T09:00:00-03:00",
+        "o run_at interpola o campo da etapa"
+    );
+    assert_eq!(
+        campos.get("fim"),
+        Some(&"2027-02-01T09:00:00-03:00".to_owned())
+    );
+    assert_eq!(expected_step.as_deref(), Some("em_analise"));
+    assert_eq!(to_step_key.as_deref(), Some("encerrado"));
+    let json = serde_json::to_value(&resultado.effects[0].effect).expect("JSON do efeito");
+    assert_eq!(
+        json,
+        json!({
+            "tipo": "agendar_transicao",
+            "acao": "finalizar",
+            "run_at": "2027-02-01T09:00:00-03:00",
+            "campos": { "fim": "2027-02-01T09:00:00-03:00" },
+            "expected_step": "em_analise",
+            "to_step_key": "encerrado",
+        })
+    );
+
+    let entry = &resultado.effects[1].effect;
+    let Effect::ScheduleTransition {
+        run_at,
+        expected_step,
+        to_step_key,
+        ..
+    } = entry
+    else {
+        panic!("esperava agendar_transicao na entrada, veio {entry:?}");
+    };
+    assert_eq!(run_at, "2027-01-10T18:00:00-03:00");
+    assert_eq!(expected_step.as_deref(), Some("em_analise"));
+    assert_eq!(
+        to_step_key.as_deref(),
+        Some("encerrado"),
+        "a etapa de entrada resolve a ação dela mesma"
+    );
+}

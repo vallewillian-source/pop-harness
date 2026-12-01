@@ -1099,3 +1099,203 @@ async fn action_routes_isolated_by_org_and_case() {
     assert_eq!(c.execution(&a.org, &run_a).version, run_version);
     let _ = version_a2;
 }
+
+impl Scenario {
+    #[allow(clippy::too_many_arguments)]
+    async fn timed_action(
+        &self,
+        org: &str,
+        token: &str,
+        ficha: RecordId,
+        run: &str,
+        versao: Option<u64>,
+        acao: &str,
+        etapa: &str,
+        campos: Value,
+        chave: &str,
+    ) -> (StatusCode, Value) {
+        self.send_request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/fichas/{ficha}/flow-runs/{run}/timed-actions"),
+            token,
+            versao,
+            Some(json!({
+                "acao": acao,
+                "etapa": etapa,
+                "campos": campos,
+                "chave_idempotencia": chave,
+            })),
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn timed_action_moves_the_step_as_system_and_replays_without_writing() {
+    let c = Scenario::new("agendada").await;
+    let b = base(&c, "agendada").await;
+    let ficha = c.standalone_case(&b.org, &b.agente);
+    let versao = c.case_version(&b.org, ficha);
+    let (_, opened) = c
+        .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "abrir")
+        .await;
+    let run = opened["id"].as_str().expect("id").to_owned();
+    let (status, partial) = c
+        .acao(
+            &b.org,
+            &b.token,
+            ficha,
+            &run,
+            Some(c.execution(&b.org, &run).version),
+            "confirmar",
+            json!({}),
+            "atendente-confirma",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{partial}");
+    c.agent_acts(
+        &b.org,
+        &run,
+        "registrar",
+        json!({ "nome": "Ana Teste" }),
+        "agente-registra",
+    );
+    assert_eq!(c.execution(&b.org, &run).no_atual, "revisao");
+
+    let version = c.execution(&b.org, &run).version;
+    let (status, applied) = c
+        .timed_action(
+            &b.org,
+            &b.token,
+            ficha,
+            &run,
+            Some(version),
+            "concluir",
+            "revisao",
+            json!({}),
+            "fst_0123456789abcdef",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_eq!(applied["repetida"], json!(false), "{applied}");
+    assert_eq!(applied["status"], json!("concluida"), "{applied}");
+    assert_eq!(applied["resultado"], json!("Agendado"));
+    let executed = applied["eventos"]
+        .as_array()
+        .expect("eventos")
+        .iter()
+        .find(|evento| evento["tipo"] == json!("acao_executada"))
+        .expect("a ação agendada entra no histórico");
+    assert_eq!(
+        executed["ator_tipo"],
+        json!("sistema"),
+        "a ação agendada não finge ser atendente nem agente: {executed}"
+    );
+    assert_eq!(executed["ator_ref"], json!("fst_0123456789abcdef"));
+
+    let (status, replay) = c
+        .timed_action(
+            &b.org,
+            &b.token,
+            ficha,
+            &run,
+            Some(version),
+            "concluir",
+            "revisao",
+            json!({}),
+            "fst_0123456789abcdef",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(replay["repetida"], json!(true), "{replay}");
+    assert_eq!(
+        replay["eventos"].as_array().map(Vec::len),
+        Some(0),
+        "repetir a chave não grava evento novo: {replay}"
+    );
+}
+
+#[tokio::test]
+async fn timed_action_on_a_diverged_step_returns_409_and_writes_nothing() {
+    let c = Scenario::new("agendada-divergente").await;
+    let b = base(&c, "agendada-divergente").await;
+    let ficha = c.standalone_case(&b.org, &b.agente);
+    let versao = c.case_version(&b.org, ficha);
+    let (_, opened) = c
+        .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "abrir")
+        .await;
+    let run = opened["id"].as_str().expect("id").to_owned();
+
+    let version = c.execution(&b.org, &run).version;
+    let (status, body) = c
+        .timed_action(
+            &b.org,
+            &b.token,
+            ficha,
+            &run,
+            Some(version),
+            "concluir",
+            "revisao",
+            json!({}),
+            "fst_divergente",
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "etapa_divergente", "{body}");
+    let unchanged = c.execution(&b.org, &run);
+    assert_eq!(unchanged.no_atual, "coleta");
+    assert_eq!(unchanged.version, version, "nada foi escrito");
+}
+
+#[tokio::test]
+async fn timed_action_requires_if_match_and_ignores_an_external_actor() {
+    let c = Scenario::new("agendada-if-match").await;
+    let b = base(&c, "agendada-if-match").await;
+    let ficha = c.standalone_case(&b.org, &b.agente);
+    let versao = c.case_version(&b.org, ficha);
+    let (_, opened) = c
+        .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "abrir")
+        .await;
+    let run = opened["id"].as_str().expect("id").to_owned();
+
+    let (status, body) = c
+        .timed_action(
+            &b.org,
+            &b.token,
+            ficha,
+            &run,
+            None,
+            "concluir",
+            "revisao",
+            json!({}),
+            "fst_sem_if_match",
+        )
+        .await;
+    assert_eq!(status, StatusCode::PRECONDITION_REQUIRED, "{body}");
+    assert_eq!(code(&body), "precondition_required", "{body}");
+
+    let version = c.execution(&b.org, &run).version;
+    let (status, body) = c
+        .send_request(
+            Method::POST,
+            &format!(
+                "/admin/v1/orgs/{}/fichas/{}/flow-runs/{run}/timed-actions",
+                b.org, ficha
+            ),
+            &b.token,
+            Some(version),
+            Some(json!({
+                "acao": "concluir",
+                "etapa": "revisao",
+                "campos": {},
+                "chave_idempotencia": "fst_com_ator",
+                "ator": "atendente",
+            })),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "o corpo não aceita ator externo: {body}"
+    );
+}

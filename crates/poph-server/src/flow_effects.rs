@@ -11,7 +11,8 @@ use serde_json::Value;
 use crate::evolution::EvolutionChannel;
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::{
-    CALENDAR_KIND, CalendarContext, HttpEffect, HttpEffectRegistry, calendar_body,
+    CALENDAR_KIND, CalendarContext, HttpEffect, HttpEffectRegistry, SCHEDULE_KIND, calendar_body,
+    schedule_body,
 };
 use crate::state::ServerState;
 
@@ -388,6 +389,35 @@ impl FlowEffects {
                     flow: execution.fluxo_id,
                 };
                 match calendar_body(&context, &payload) {
+                    Ok(body) => Ok(Plan::Deliver(Delivery::Http {
+                        endpoint,
+                        key: effect.id.to_string(),
+                        body,
+                    })),
+                    Err(reason) => Ok(Plan::Fail(reason)),
+                }
+            }
+            SCHEDULE_KIND => {
+                let Some(endpoint) = self.http_effects.get(org, SCHEDULE_KIND) else {
+                    return Ok(Plan::Wait(
+                        "o agendamento de transição não tem endereço configurado para esta organização",
+                    ));
+                };
+                if !endpoint.is_authorized() {
+                    return Ok(Plan::Wait(
+                        "a credencial do agendamento não está no ambiente",
+                    ));
+                }
+                let execution = self.store.executions().get(org, effect.execucao_id)?;
+                let context = CalendarContext {
+                    org,
+                    ficha: effect.ficha_id,
+                    execution: effect.execucao_id,
+                    effect: effect.id,
+                    key: &effect.key,
+                    flow: execution.fluxo_id,
+                };
+                match schedule_body(&context, &payload) {
                     Ok(body) => Ok(Plan::Deliver(Delivery::Http {
                         endpoint,
                         key: effect.id.to_string(),

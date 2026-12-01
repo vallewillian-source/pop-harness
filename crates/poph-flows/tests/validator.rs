@@ -820,3 +820,146 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
         );
     }
 }
+
+fn scheduled_value() -> Value {
+    let compiled = compile(&scheduled_script(), &Limites::default());
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != poph_flows::Severity::Error),
+        "o fluxo agendado tem de compilar: {:?}",
+        compiled.diagnostics
+    );
+    let ir = compiled.ir.expect("IR do fluxo agendado");
+    serde_json::to_value(&ir).expect("IR em JSON")
+}
+
+fn scheduled_script() -> String {
+    r#"fluxo(
+    id = "execucao_por_tempo",
+    nome = "Execução por tempo",
+    inicio = "execucao",
+    gatilho = gatilho(
+        quando = "O cliente pede o serviço.",
+        nao_quando = "O cliente quer outra coisa.",
+        exemplos = ["quero o serviço"],
+    ),
+)
+
+etapa(
+    id = "execucao",
+    nome = "Execução",
+    campos = [campo("fim", "Fim", tipo = "texto")],
+    acoes = [acao(
+        "fechar",
+        "Fechar",
+        efeitos = [agendar_transicao(
+            "finalizar",
+            run_at = "{execucao.fim}",
+            campos = {"fim": "{execucao.fim}"},
+        )],
+        vai_para = "em_analise",
+    )],
+)
+
+etapa(
+    id = "em_analise",
+    nome = "Em análise",
+    campos = [campo("fim", "Fim", tipo = "texto")],
+    ao_entrar = [agendar_transicao("finalizar", run_at = "2027-01-10T18:00:00-03:00")],
+    acoes = [acao("finalizar", "Finalizar", exige = ["fim"], vai_para = "encerrado")],
+)
+
+etapa(
+    id = "encerrado",
+    nome = "Encerrado",
+    acoes = [acao("ok", "Ok", vai_para = fim("pronto"))],
+)
+"#
+    .to_owned()
+}
+
+#[test]
+fn scheduled_transition_valid_ir_has_no_error() {
+    let diagnostic = validar(&ir(&scheduled_value()));
+    assert!(
+        diagnostic
+            .iter()
+            .all(|d| d.severity != poph_flows::Severity::Error),
+        "{diagnostic:?}"
+    );
+}
+
+#[test]
+fn scheduled_transition_shape_is_validated_on_external_ir() {
+    type Mutation = fn(&mut Value);
+    let mutations: Vec<(&str, Mutation, Code)> = vec![
+        (
+            "ação inexistente na etapa esperada",
+            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["acao"] = json!("nao_existe"),
+            Code::InvalidEffect,
+        ),
+        (
+            "run_at fora do ISO 8601",
+            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["run_at"] = json!("10/01/2027 18:00"),
+            Code::InvalidEffect,
+        ),
+        (
+            "run_at vazio",
+            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["run_at"] = json!(""),
+            Code::InvalidEffect,
+        ),
+        (
+            "campo que a etapa esperada não declara",
+            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["campos"] = json!({"nao_existe": "x"}),
+            Code::InvalidEffect,
+        ),
+    ];
+    for (nome, mutation, code) in mutations {
+        let mut value = scheduled_value();
+        mutation(&mut value);
+        let diagnostics = validar(&ir(&value));
+        assert!(
+            diagnostics.iter().any(|d| d.code == code),
+            "`{nome}` devia dar {code:?}: {diagnostics:?}"
+        );
+    }
+}
+
+#[test]
+fn scheduled_transition_outside_a_step_destination_is_refused() {
+    let mut value = scheduled_value();
+    value["etapas"][0]["acoes"][0]["efeitos"] = json!([{
+        "tipo": "agendar_transicao",
+        "acao": "finalizar",
+        "run_at": "2027-01-10T18:00:00-03:00",
+        "campos": {},
+    }]);
+    value["etapas"][0]["acoes"][0]["vai_para"] =
+        json!({"tipo": "fim", "id": "pronto", "resultado": null, "encerra_atendimento": false});
+    let diagnostics = validar(&ir(&value));
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.code == Code::InvalidEffect && d.mensagem.contains("etapa seguinte")),
+        "uma ação que vai para um fim não pode agendar a próxima etapa: {diagnostics:?}"
+    );
+
+    let mut value = scheduled_value();
+    value["etapas"][1]["acoes"][0]["efeitos"] = json!([{
+        "tipo": "agendar_transicao",
+        "acao": "finalizar",
+        "run_at": "2027-01-10T18:00:00-03:00",
+        "campos": {},
+    }]);
+    value["etapas"][1]["acoes"][0]["vai_para"] =
+        json!({"tipo": "fim", "id": "pronto", "resultado": null, "encerra_atendimento": false});
+    let diagnostics = validar(&ir(&value));
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.code == Code::InvalidEffect && d.mensagem.contains("não vai direto")),
+        "a ação agendada precisa de uma etapa de destino: {diagnostics:?}"
+    );
+}

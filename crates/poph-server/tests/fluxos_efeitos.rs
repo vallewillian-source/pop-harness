@@ -1110,6 +1110,7 @@ async fn start_fake_calendar(
     };
     let router = Router::new()
         .route(CALENDAR_PATH, post(receive_calendar))
+        .route(SCHEDULE_PATH, post(receive_calendar))
         .with_state(receiver.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -1603,5 +1604,148 @@ async fn calendar_and_whatsapp_effects_share_one_cycle() {
             .iter()
             .all(|effect| effect.state == EffectState::Sent)
     );
+    task.abort();
+}
+
+const SCHEDULE_AUTH: &str = "Bearer segredo-agendamento-fx-teste";
+const SCHEDULE_VAR: &str = "POPH_HTTP_EFFECT_SCHEDULE_AUTHORIZATION";
+const SCHEDULE_PATH: &str = "/internal/v1/scheduling/scheduled-transitions";
+
+fn schedule_registry(org: OrgId, base: &str, secret: Option<&str>) -> Arc<HttpEffectRegistry> {
+    let mut kinds = BTreeMap::new();
+    kinds.insert(
+        "agendar_transicao".to_owned(),
+        HttpEffectConfig {
+            url: format!("{base}{SCHEDULE_PATH}"),
+            authorization_env: SCHEDULE_VAR.to_owned(),
+            timeout_ms: 5_000,
+        },
+    );
+    let mut config: HttpEffectsConfig = BTreeMap::new();
+    config.insert(org, kinds);
+    let secret = secret.map(str::to_owned);
+    Arc::new(
+        HttpEffectRegistry::from_config(&config, |name| {
+            if name == SCHEDULE_VAR {
+                secret.clone().map(Secret::new)
+            } else {
+                None
+            }
+        })
+        .expect("registro do agendamento"),
+    )
+}
+
+fn schedule_effect(run_at: &str) -> TransitionEffect {
+    let mut campos = BTreeMap::new();
+    campos.insert("fim".to_owned(), run_at.to_owned());
+    effect_of_transition(&ProducedEffect {
+        chave: "etapa:execucao/0".to_owned(),
+        no: "etapa:execucao".to_owned(),
+        index: 0,
+        effect: Effect::ScheduleTransition {
+            acao: "finalizar".to_owned(),
+            run_at: run_at.to_owned(),
+            campos,
+            expected_step: Some("execucao".to_owned()),
+            to_step_key: Some("em_analise".to_owned()),
+        },
+    })
+}
+
+#[tokio::test]
+async fn scheduled_transition_sends_the_literal_body_and_headers() {
+    let (base, receiver, task) =
+        start_fake_calendar(vec![(202, json!({"status": "queued"}))], Duration::ZERO).await;
+    let scenario = Scenario::fresh("agendamento", Instancia::NoChannel, Vec::new()).await;
+    let opened = scenario.open(vec![schedule_effect("2027-01-10T18:00:00-03:00")]);
+    let execution = opened.execution.id;
+    let effect = scenario.case_effects(execution).remove(0);
+
+    let report = scenario
+        .effects()
+        .with_http_effects(schedule_registry(scenario.org, &base, Some(SCHEDULE_AUTH)))
+        .cycle_for_org(scenario.org)
+        .await
+        .expect("ciclo");
+    assert_eq!(report.sent, 1);
+
+    let calls = calendar_calls(&receiver);
+    assert_eq!(calls.len(), 1);
+    let call = &calls[0];
+    assert_eq!(call.authorization.as_deref(), Some(SCHEDULE_AUTH));
+    assert_eq!(
+        call.idempotency.as_deref(),
+        Some(effect.id.to_string().as_str())
+    );
+    assert_eq!(call.content_type.as_deref(), Some("application/json"));
+    assert_eq!(
+        call.body,
+        json!({
+            "context": {
+                "org_id": scenario.org.to_string(),
+                "ficha_id": scenario.ficha.to_string(),
+                "execution_id": execution.to_string(),
+                "effect_id": effect.id.to_string(),
+                "effect_key": "etapa:execucao/0",
+                "flow_id": scenario.fluxo.to_string(),
+            },
+            "action": "finalizar",
+            "expected_step": "execucao",
+            "to_step_key": "em_analise",
+            "run_at": "2027-01-10T18:00:00-03:00",
+            "fields": {"fim": "2027-01-10T18:00:00-03:00"},
+        })
+    );
+    assert_eq!(scenario.case_effects(execution)[0].state, EffectState::Sent);
+    task.abort();
+}
+
+#[tokio::test]
+async fn scheduled_transition_without_configuration_waits_without_request() {
+    let (base, receiver, task) = start_fake_calendar(Vec::new(), Duration::ZERO).await;
+    let scenario =
+        Scenario::fresh("agendamento-sem-config", Instancia::NoChannel, Vec::new()).await;
+    scenario.open(vec![schedule_effect("2027-01-10T18:00:00-03:00")]);
+
+    let report = scenario
+        .effects()
+        .with_http_effects(schedule_registry(scenario.org, &base, None))
+        .cycle_for_org(scenario.org)
+        .await
+        .expect("ciclo");
+    assert_eq!(report.deferred, 1);
+    assert_eq!(report.sent, 0);
+    assert!(calendar_calls(&receiver).is_empty());
+    task.abort();
+}
+
+#[tokio::test]
+async fn scheduled_transition_without_run_at_fails_without_request() {
+    let (base, receiver, task) = start_fake_calendar(Vec::new(), Duration::ZERO).await;
+    let scenario =
+        Scenario::fresh("agendamento-sem-run-at", Instancia::NoChannel, Vec::new()).await;
+    let broken = effect_of_transition(&ProducedEffect {
+        chave: "etapa:execucao/0".to_owned(),
+        no: "etapa:execucao".to_owned(),
+        index: 0,
+        effect: Effect::ScheduleTransition {
+            acao: "finalizar".to_owned(),
+            run_at: String::new(),
+            campos: BTreeMap::new(),
+            expected_step: Some("execucao".to_owned()),
+            to_step_key: Some("em_analise".to_owned()),
+        },
+    });
+    scenario.open(vec![broken]);
+
+    let report = scenario
+        .effects()
+        .with_http_effects(schedule_registry(scenario.org, &base, Some(SCHEDULE_AUTH)))
+        .cycle_for_org(scenario.org)
+        .await
+        .expect("ciclo");
+    assert_eq!(report.permanent_failures, 1);
+    assert!(calendar_calls(&receiver).is_empty());
     task.abort();
 }

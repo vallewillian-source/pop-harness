@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use poph_types::{ActionActor, FieldKind};
@@ -212,6 +214,18 @@ pub enum Effect {
         #[serde(default)]
         executor: Option<String>,
     },
+    #[serde(rename = "agendar_transicao")]
+    ScheduleTransition {
+        acao: String,
+        #[serde(rename = "run_at")]
+        run_at: String,
+        #[serde(default)]
+        campos: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_step: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_step_key: Option<String>,
+    },
 }
 
 impl Effect {
@@ -221,6 +235,7 @@ impl Effect {
             Self::NotifyWhatsApp { .. } => "notificar_whatsapp",
             Self::Encaminhar { .. } => "encaminhar",
             Self::SyncCalendar { .. } => "sincronizar_agenda",
+            Self::ScheduleTransition { .. } => "agendar_transicao",
         }
     }
 }

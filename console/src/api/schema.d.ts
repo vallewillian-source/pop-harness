@@ -954,6 +954,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/timed-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /fichas/{ficha_id}/flow-runs/{run_id}/timed-actions`: a ação que o tempo disparou.
+         * @description Roda como sistema: o token de org é o único ator aceito, não há troca de ator no corpo, a ação não
+         *     precisa de `agente` nem de `atendente` em `atores` e o histórico registra `sistema`. A chave do
+         *     agendamento é a chave de idempotência: repetir a mesma chamada devolve `repetida: true` sem evento
+         *     nem efeito novo.
+         */
+        post: operations["fichas_acao_agendada"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/flows": {
         parameters: {
             query?: never;
@@ -1644,6 +1667,16 @@ export interface components {
             acao: string;
             campos?: unknown;
             chave_idempotencia: string;
+        };
+        /**
+         * @description Corpo de `POST …/timed-actions`: a ação agendada, a etapa que a agendou, os campos que ela grava e
+         *     a chave do agendamento.
+         */
+        DadosAcaoAgendada: {
+            acao: string;
+            campos?: unknown;
+            chave_idempotencia: string;
+            etapa: string;
         };
         DadosAgente: {
             category?: string | null;
@@ -5435,6 +5468,82 @@ export interface operations {
                 };
             };
             /** @description Versão da execução diferente da atual (corrida com o agente) */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaErro"];
+                };
+            };
+            /** @description Falta o `If-Match` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaErro"];
+                };
+            };
+        };
+    };
+    fichas_acao_agendada: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versão atual da Ficha ou da execução, como lida antes */
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                ficha_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DadosAcaoAgendada"];
+            };
+        };
+        responses: {
+            /** @description Execução depois da ação agendada; chave repetida devolve a execução atual, com `repetida: true` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Chave vazia ou campos inválidos (`campos_invalidos`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaErro"];
+                };
+            };
+            /** @description Execução fora da Ficha ou da org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaErro"];
+                };
+            };
+            /** @description Ação fora da etapa esperada (`etapa_divergente`), ação inválida (`acao_invalida`) ou Ficha fechada (`ficha_encerrada`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaErro"];
+                };
+            };
+            /** @description Versão da execução diferente da atual */
             412: {
                 headers: {
                     [name: string]: unknown;

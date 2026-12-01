@@ -198,6 +198,7 @@ fn comment_above(fonte: &str, start_byte: usize) -> Vec<String> {
 enum Value {
     Literal(String),
     List(List),
+    Dict(Vec<(Value, Value)>),
     Call(Call),
 }
 
@@ -248,6 +249,10 @@ fn list(items: Vec<Value>) -> Value {
 
 fn open_list(items: Vec<Value>) -> Value {
     Value::List(List { items, open: true })
+}
+
+fn dict(pairs: Vec<(Value, Value)>) -> Value {
+    Value::Dict(pairs)
 }
 
 fn text_list(items: &[String]) -> Value {
@@ -481,6 +486,22 @@ fn effect_value(effect: &Effect) -> Value {
             }
             call("sincronizar_agenda", args)
         }
+        Effect::ScheduleTransition {
+            acao,
+            run_at,
+            campos,
+            ..
+        } => {
+            let mut args = vec![positional(literal(acao)), named("run_at", literal(run_at))];
+            if !campos.is_empty() {
+                let pairs: Vec<(Value, Value)> = campos
+                    .iter()
+                    .map(|(campo, valor)| (literal(campo), literal(valor)))
+                    .collect();
+                args.push(named("campos", dict(pairs)));
+            }
+            call("agendar_transicao", args)
+        }
     }
 }
 
@@ -552,6 +573,23 @@ fn write_value(value: &Value, indent: usize, column: usize, output: &mut String)
             output.push_str(&" ".repeat(indent));
             output.push(']');
         }
+        Value::Dict(pairs) => {
+            if pairs.is_empty() {
+                output.push_str("{}");
+                return;
+            }
+            output.push_str("{\n");
+            let inner_indent = indent + INDENT;
+            for (key, value) in pairs {
+                output.push_str(&" ".repeat(inner_indent));
+                output.push_str(&value_in_one_line(key));
+                output.push_str(": ");
+                write_value(value, inner_indent, inner_indent, output);
+                output.push_str(",\n");
+            }
+            output.push_str(&" ".repeat(indent));
+            output.push('}');
+        }
         Value::Call(_) => write_open(value, indent, output),
     }
 }
@@ -562,6 +600,15 @@ fn value_in_one_line(value: &Value) -> String {
         Value::List(list) => {
             let inside: Vec<String> = list.items.iter().map(value_in_one_line).collect();
             format!("[{}]", inside.join(", "))
+        }
+        Value::Dict(pairs) => {
+            let inside: Vec<String> = pairs
+                .iter()
+                .map(|(key, value)| {
+                    format!("{}: {}", value_in_one_line(key), value_in_one_line(value))
+                })
+                .collect();
+            format!("{{{}}}", inside.join(", "))
         }
         Value::Call(call) => {
             let inside: Vec<String> = call.args.iter().map(argument_in_one_line).collect();
@@ -581,7 +628,7 @@ fn always_open(value: &Value) -> bool {
     match value {
         Value::List(list) => list.open,
         Value::Call(call) => matches!(call.nome, "e" | "ou" | "nao"),
-        Value::Literal(_) => false,
+        Value::Literal(_) | Value::Dict(_) => false,
     }
 }
 

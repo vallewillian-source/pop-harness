@@ -356,20 +356,143 @@ impl<'a> Validator<'a> {
     fn check_variables(&mut self, etapa: &'a Etapa, base: &str) {
         for (j, effect) in etapa.on_enter.iter().enumerate() {
             let path = sub(base, &format!("ao_entrar[{j}]"));
-            self.check_effect_shape(effect, &path);
+            self.check_effect_shape(effect, &path, Some(etapa));
             self.check_effect_variables(effect, &path, Some(etapa));
         }
         for (j, acao) in etapa.actions.iter().enumerate() {
             let path_action = sub(base, &format!("acoes[{j}]"));
+            let expected_step = match &acao.goes_to {
+                Destination::Etapa { id } => self.stage(id),
+                Destination::Decisao { .. } | Destination::Fim { .. } => None,
+            };
             for (k, effect) in acao.effects.iter().enumerate() {
                 let path = sub(&path_action, &format!("efeitos[{k}]"));
-                self.check_effect_shape(effect, &path);
+                self.check_effect_shape(effect, &path, expected_step);
                 self.check_effect_variables(effect, &path, None);
             }
         }
     }
 
-    fn check_effect_shape(&mut self, effect: &Effect, path: &str) {
+    fn stage(&self, id: &str) -> Option<&'a Etapa> {
+        let index = *self.stages.get(id)?;
+        self.ir.stages.get(index)
+    }
+
+    fn check_effect_shape(
+        &mut self,
+        effect: &Effect,
+        path: &str,
+        expected_step: Option<&'a Etapa>,
+    ) {
+        match effect {
+            Effect::SyncCalendar { .. } => self.check_calendar_effect(effect, path),
+            Effect::ScheduleTransition {
+                acao,
+                run_at,
+                campos,
+                ..
+            } => self.check_schedule_effect(acao, run_at, campos, path, expected_step),
+            Effect::MessageToCustomer { .. }
+            | Effect::NotifyWhatsApp { .. }
+            | Effect::Encaminhar { .. } => {}
+        }
+    }
+
+    fn check_schedule_effect(
+        &mut self,
+        acao: &str,
+        run_at: &str,
+        campos: &BTreeMap<String, String>,
+        path: &str,
+        expected_step: Option<&'a Etapa>,
+    ) {
+        let Some(etapa) = expected_step else {
+            self.error_at(
+                Code::InvalidEffect,
+                "`agendar_transicao` só vale quando a etapa seguinte é conhecida: declare-o em `ao_entrar` ou no efeito de uma ação que vai direto para uma etapa.",
+                path,
+            );
+            return;
+        };
+        let acao = acao.trim();
+        let Some(action) = etapa.actions.iter().find(|candidate| candidate.id == acao) else {
+            let known: Vec<&str> = etapa
+                .actions
+                .iter()
+                .map(|candidate| candidate.id.as_str())
+                .collect();
+            self.error_at(
+                Code::InvalidEffect,
+                format!(
+                    "`agendar_transicao` aponta a ação `{acao}`, que a etapa `{}` não tem; ações dela: {}.",
+                    etapa.id,
+                    if known.is_empty() {
+                        "nenhuma".to_owned()
+                    } else {
+                        known.join(", ")
+                    }
+                ),
+                sub(path, "acao"),
+            );
+            return;
+        };
+        match &action.goes_to {
+            Destination::Etapa { .. } => {}
+            Destination::Decisao { .. } | Destination::Fim { .. } => {
+                self.error_at(
+                    Code::InvalidEffect,
+                    format!(
+                        "`agendar_transicao` agenda a ação `{acao}` da etapa `{}`, que não vai direto para uma etapa: o agendamento precisa saber a etapa de destino.",
+                        etapa.id
+                    ),
+                    sub(path, "acao"),
+                );
+            }
+        }
+        if run_at.trim().is_empty() {
+            self.error_at(
+                Code::InvalidEffect,
+                format!(
+                    "`agendar_transicao` da etapa `{}` precisa de `run_at`, o instante em que a ação roda.",
+                    etapa.id
+                ),
+                sub(path, "run_at"),
+            );
+        } else if crate::engine::schedule_instant_issue(run_at) {
+            self.error_at(
+                Code::InvalidEffect,
+                format!(
+                    "O `run_at` de `agendar_transicao` é `{}`, que não é ISO 8601 com fuso: use `AAAA-MM-DDTHH:MM:SS-03:00` (ou uma variável que resolva nesse formato).",
+                    run_at.trim()
+                ),
+                sub(path, "run_at"),
+            );
+        }
+        let mut unknown: Vec<&str> = Vec::new();
+        for campo in campos.keys() {
+            if !etapa
+                .campos
+                .iter()
+                .any(|declaration| declaration.id == *campo)
+            {
+                unknown.push(campo.as_str());
+            }
+        }
+        if !unknown.is_empty() {
+            unknown.sort_unstable();
+            self.error_at(
+                Code::InvalidEffect,
+                format!(
+                    "`agendar_transicao` grava {} na etapa `{}`, que não declara esse campo.",
+                    unknown.join(", "),
+                    etapa.id
+                ),
+                sub(path, "campos"),
+            );
+        }
+    }
+
+    fn check_calendar_effect(&mut self, effect: &Effect, path: &str) {
         let Effect::SyncCalendar {
             operation,
             start,
@@ -466,7 +589,7 @@ impl<'a> Validator<'a> {
         to_enter_of_stage: Option<&'a Etapa>,
     ) {
         for (field, text, what) in effect_texts(effect) {
-            self.check_text_variables(field, text, what, path, to_enter_of_stage);
+            self.check_text_variables(&field, text, what, path, to_enter_of_stage);
         }
     }
 
@@ -1008,13 +1131,17 @@ impl<'a> Validator<'a> {
     }
 }
 
-fn effect_texts(effect: &Effect) -> Vec<(&'static str, &str, &'static str)> {
+fn effect_texts(effect: &Effect) -> Vec<(String, &str, &'static str)> {
     match effect {
         Effect::MessageToCustomer { texto } => {
-            vec![("texto", texto.as_str(), "mensagem ao cliente")]
+            vec![("texto".to_owned(), texto.as_str(), "mensagem ao cliente")]
         }
         Effect::NotifyWhatsApp { mensagem, .. } => {
-            vec![("mensagem", mensagem.as_str(), "notificação para a equipe")]
+            vec![(
+                "mensagem".to_owned(),
+                mensagem.as_str(),
+                "notificação para a equipe",
+            )]
         }
         Effect::SyncCalendar {
             start,
@@ -1036,10 +1163,18 @@ fn effect_texts(effect: &Effect) -> Vec<(&'static str, &str, &'static str)> {
                 .as_deref()
                 .map(str::trim)
                 .filter(|text| !text.is_empty())?;
-            Some((field, value, "sincronização de agenda"))
+            Some((field.to_owned(), value, "sincronização de agenda"))
         })
         .collect(),
         Effect::Encaminhar { .. } => Vec::new(),
+        Effect::ScheduleTransition { run_at, campos, .. } => {
+            let mut texts: Vec<(String, &str, &'static str)> =
+                vec![("run_at".to_owned(), run_at.as_str(), "transição agendada")];
+            for (campo, valor) in campos {
+                texts.push((campo.clone(), valor.as_str(), "transição agendada"));
+            }
+            texts
+        }
     }
 }
 

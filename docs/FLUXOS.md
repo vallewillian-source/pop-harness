@@ -80,7 +80,7 @@ Se já existe execução ativa, o turno não pergunta nada ao Jev: o bloco da et
 
 ## 4. Efeitos
 
-Efeitos são o que sai do atendimento para fora da conversa. O motor só **produz** efeitos; a entrega é feita por um laço do servidor. São quatro tipos:
+Efeitos são o que sai do atendimento para fora da conversa. O motor só **produz** efeitos; a entrega é feita por um laço do servidor. São cinco tipos:
 
 | Efeito | O que faz | Por onde sai |
 |---|---|---|
@@ -88,8 +88,11 @@ Efeitos são o que sai do atendimento para fora da conversa. O motor só **produ
 | `notificar_whatsapp(para, mensagem)` | Aviso para outro número (equipe) | Integração de WhatsApp do agente da Ficha. Não usa a fila da conversa. |
 | `encaminhar(departamento)` | Transfere a conversa para o departamento pelo nome | Transferência pela operação do turno. A Ficha continua aberta e o agente para de responder. |
 | `sincronizar_agenda(operacao, ...)` | Cria, atualiza ou remove o evento da Ficha no calendário | Fila de efeitos do fluxo (`fluxo_efeitos`), entregue por HTTP ao serviço de calendário da A-04. O motor só resolve as variáveis e enfileira; não chama CalDAV. |
+| `agendar_transicao(acao, run_at, campos)` | Agenda uma ação da etapa esperada para um instante; o serviço de agendamento a executa como `sistema` | Fila de efeitos do fluxo (`fluxo_efeitos`), entregue por HTTP ao serviço de agendamento da PA-138b. Não existe timer no Harness: o relógio é do pop-api. |
 
 **Agenda.** `sincronizar_agenda` guarda `operacao` (`create`, `update`, `remove`), `inicio`, `fim`, `titulo`, `local` e `executor` no payload do efeito, com os opcionais como `null` quando ausentes (schema versão 1, mudança aditiva). A chave de deduplicação continua sendo `<nó>/<índice>`, então uma declaração produz um efeito por execução. **Entrega da agenda.** O laço envia cada efeito de `sincronizar_agenda` por `POST` ao endereço de `[http_effects]` da organização (ver [CONFIGURACAO.md](CONFIGURACAO.md#flow-effect-http-delivery)), com `Idempotency-Key` igual ao id do efeito e um corpo JSON de até 16 KiB: `context` (organização, Ficha, execução, id do efeito, chave `<nó>/<índice>` e fluxo), `operation` e, em `create` e `update`, `event` com `start`, e os opcionais `end`, `title`, `location` e `executor_id` quando preenchidos. Em `remove` não há `event`. O status da resposta mapeia assim: `200`, `201` e `202` viram `enviado`; `408`, `425`, `429`, `5xx`, estouro de tempo e queda de conexão voltam a `pendente` com a mesma espera e o mesmo limite de tentativas; qualquer outro `4xx` (e qualquer status fora desses) vai a `falhou`. O motivo gravado é fixo e leva só o `error.code` do serviço, quando ele vem em `error.code`; o corpo cru e a credencial não são gravados nem logados. Sem endereço, credencial ou com a credencial ausente no ambiente, o efeito fica `pendente` e não consome tentativa. Quem decide se a agenda muda é o serviço de casos (pop-api), que confere organização, Ficha e executor; o Harness só entrega.
+
+**Transição agendada.** `agendar_transicao` guarda `acao`, `run_at` e `campos` na IR e, no payload do efeito, também `expected_step` (a etapa que agendou: a própria etapa em `ao_entrar`, o destino da ação em `efeitos`) e `to_step_key` (o destino da ação agendada). A entrega faz `POST` ao endereço de `[http_effects]` da organização, com `Idempotency-Key` igual ao id do efeito, e o corpo leva `context`, `action`, `expected_step`, `to_step_key`, `run_at` e `fields`. O serviço de agendamento grava a linha em `v1_ficha_scheduled_transitions` e, quando o instante vence, chama `POST /admin/v1/orgs/{org}/fichas/{ficha}/flow-runs/{run}/timed-actions`, que aplica a ação sem ator externo: o histórico registra `sistema` e a etapa avança quando os campos são válidos. Recusa por etapa divergente volta `409 etapa_divergente` e o serviço marca o agendamento como `done`; falha transitória volta a tentar. A rota está em [API.md](API.md) e a linguagem em [FLUXOS_LINGUAGEM.md](FLUXOS_LINGUAGEM.md).
 
 **Gravação e entrega.** Os efeitos são gravados na mesma transação que a transição da etapa. O laço de entrega roda uma vez por segundo, e só com o motor ligado.
 

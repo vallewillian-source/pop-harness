@@ -40,6 +40,7 @@ const ARGS_END: &[&str] = &["id", "resultado", "encerra_atendimento"];
 const ARGS_DECISION: &[&str] = &["id", "se", "entao", "senao"];
 const ARGS_NOTIFY: &[&str] = &["para", "mensagem"];
 const ARGS_CALENDAR: &[&str] = &["inicio", "fim", "titulo", "local", "executor"];
+const ARGS_SCHEDULE: &[&str] = &["run_at", "campos"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pos {
@@ -942,10 +943,18 @@ impl<'a> Form<'a> {
                     texts = collected;
                     effect
                 }
+                "agendar_transicao" => {
+                    let Some((effect, collected)) = self.collect_schedule(location, pos, items)
+                    else {
+                        continue;
+                    };
+                    texts = collected;
+                    effect
+                }
                 other => {
                     self.error(
                         Code::InvalidTopLevel,
-                        format!("{location} usa o efeito `{other}(...)`; use `mensagem_ao_cliente`, `notificar_whatsapp`, `encaminhar` ou `sincronizar_agenda`."),
+                        format!("{location} usa o efeito `{other}(...)`; use `mensagem_ao_cliente`, `notificar_whatsapp`, `encaminhar`, `sincronizar_agenda` ou `agendar_transicao`."),
                         pos,
                     );
                     continue;
@@ -1060,6 +1069,112 @@ impl<'a> Form<'a> {
             },
             texts,
         ))
+    }
+
+    fn collect_schedule(
+        &mut self,
+        location: &str,
+        pos: Pos,
+        items: Vec<Item<'a>>,
+    ) -> Option<(Effect, Vec<(String, Pos)>)> {
+        let mut reader = Reader::new("`agendar_transicao`", pos, ARGS_SCHEDULE, items);
+        let acao = reader.positional_text(self, 0);
+        let run_at = reader.texto(self, "run_at");
+        let run_at_pos = reader.pos_of("run_at").unwrap_or(pos);
+        let campos_expr = reader.item(self, "campos");
+        reader.close(self);
+
+        let acao = match acao {
+            Some(acao) => acao,
+            None => {
+                self.error(
+                    Code::MissingArgument,
+                    format!(
+                        "{location} tem `agendar_transicao` sem a ação: `agendar_transicao(\"confirmar\", run_at = \"2027-01-10T18:00:00-03:00\")`."
+                    ),
+                    pos,
+                );
+                return None;
+            }
+        };
+        let run_at = match run_at {
+            Some(run_at) if !run_at.trim().is_empty() => run_at,
+            _ => {
+                self.error(
+                    Code::MissingArgument,
+                    format!(
+                        "{location} tem `agendar_transicao(\"{acao}\")` sem `run_at`: o agendamento precisa do instante em ISO 8601 com fuso, por exemplo `2027-01-10T18:00:00-03:00` ou `{{agendamento.fim}}`."
+                    ),
+                    pos,
+                );
+                return None;
+            }
+        };
+        if crate::engine::schedule_instant_issue(&run_at) {
+            self.error(
+                Code::InvalidEffect,
+                format!(
+                    "O `run_at` de `agendar_transicao` é `{}`, que não é ISO 8601 com fuso: use `AAAA-MM-DDTHH:MM:SS-03:00` (ou uma variável que resolva nesse formato).",
+                    run_at.trim()
+                ),
+                run_at_pos,
+            );
+        }
+        let mut texts: Vec<(String, Pos)> = Vec::new();
+        self.check_variable_format(&run_at, location, run_at_pos);
+        texts.push((run_at.clone(), run_at_pos));
+
+        let mut campos = BTreeMap::new();
+        if let Some(expr) = campos_expr {
+            for (key, value) in self.dict_pairs(expr) {
+                let Some(name) = self.texto(key, &format!("a chave de `campos` em {location}"))
+                else {
+                    continue;
+                };
+                let value_pos = self.pos(value.span);
+                let Some(text) =
+                    self.texto(value, &format!("o valor de `campos.{name}` em {location}"))
+                else {
+                    continue;
+                };
+                self.check_variable_format(&text, location, value_pos);
+                texts.push((text.clone(), value_pos));
+                if campos.insert(name.clone(), text).is_some() {
+                    self.error(
+                        Code::DuplicateId,
+                        format!("`agendar_transicao` grava o campo `{name}` duas vezes: cada campo tem um valor."),
+                        self.pos(key.span),
+                    );
+                }
+            }
+        }
+        Some((
+            Effect::ScheduleTransition {
+                acao,
+                run_at,
+                campos,
+                expected_step: None,
+                to_step_key: None,
+            },
+            texts,
+        ))
+    }
+
+    fn dict_pairs(&mut self, expr: &'a AstExpr) -> Vec<(&'a AstExpr, &'a AstExpr)> {
+        match &expr.node {
+            Expr::Dict(pairs) => pairs.iter().map(|(key, value)| (key, value)).collect(),
+            _ => {
+                self.error(
+                    Code::WrongType,
+                    format!(
+                        "`campos` de `agendar_transicao` precisa ser um dicionário `{{\"campo\": \"valor\"}}`, não {}.",
+                        descreve(expr)
+                    ),
+                    self.pos(expr.span),
+                );
+                Vec::new()
+            }
+        }
     }
 
     fn check_calendar_window(
@@ -2061,6 +2176,7 @@ impl<'a> Form<'a> {
                 Effect::MessageToCustomer { .. } => "mensagem ao cliente",
                 Effect::NotifyWhatsApp { .. } => "notificação para a equipe",
                 Effect::SyncCalendar { .. } => "sincronização de agenda",
+                Effect::ScheduleTransition { .. } => "transição agendada",
                 Effect::Encaminhar { .. } => continue,
             };
             for (texto, text_pos) in &coletado.texts {
