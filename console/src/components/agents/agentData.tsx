@@ -11,11 +11,27 @@ import { getOrg } from "../../api/orgs";
 import { getAgent, listAgents, type Agente } from "../../api/agents";
 import { readInstructions, type Instructions } from "../../api/instructions";
 import { listIntegrations, type Integracao } from "../../api/integrations";
-import { listGroups, type KnowledgeGroup } from "../../api/knowledge";
+import { getGroup, listGroups, type KnowledgeGroup } from "../../api/knowledge";
 import { listFiles, type LibraryFile } from "../../api/files";
 import { listTestConversations, type TestConversation } from "../../api/testChat";
 import { listStructure, type Departamento } from "../../api/structure";
 import type { Org } from "../../api/client";
+
+
+async function withLinkedAgents(orgId: string, groups: KnowledgeGroup[]): Promise<KnowledgeGroup[]> {
+    return Promise.all(
+        groups.map(async (group) => {
+            if (group.agents !== undefined) return group;
+            try {
+                const full = await getGroup(orgId, group.id);
+                return { ...group, agents: full.agents };
+            } catch {
+                return group;
+            }
+        }),
+    );
+}
+
 
 export type AgentWorkspaceValue = {
     orgId: string;
@@ -89,7 +105,9 @@ export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWork
             listAgents(orgId),
             readInstructions(orgId, agentId).catch(() => null),
             listIntegrations(orgId, agentId).catch(() => [] as Integracao[]),
-            listGroups(orgId).catch(() => [] as KnowledgeGroup[]),
+            listGroups(orgId)
+                .then((items) => withLinkedAgents(orgId, items))
+                .catch(() => [] as KnowledgeGroup[]),
             listFiles(orgId, agentId).catch(() => [] as LibraryFile[]),
             listTestConversations(orgId, agentId).then(
                 (result) => result.items,
@@ -141,7 +159,7 @@ export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWork
 
     const refreshGroups = useCallback(async () => {
         const items = await listGroups(orgId).catch(() => [] as KnowledgeGroup[]);
-        setGroups(items);
+        setGroups(await withLinkedAgents(orgId, items));
     }, [orgId]);
 
     const refreshTests = useCallback(async () => {
@@ -225,7 +243,9 @@ export function useAgentsOverview(orgId: string): AgentsOverview {
         setError(null);
         Promise.all([
             listAgents(orgId),
-            listGroups(orgId).catch(() => [] as KnowledgeGroup[]),
+            listGroups(orgId)
+                .then((items) => withLinkedAgents(orgId, items))
+                .catch(() => [] as KnowledgeGroup[]),
             listStructure("departamento", orgId).catch(() => [] as Departamento[]),
         ])
             .then(async ([nextAgents, nextGroups, nextDepartments]) => {

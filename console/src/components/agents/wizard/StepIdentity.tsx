@@ -55,6 +55,7 @@ export function StepIdentity({
                     <SofaInput
                         id={id}
                         value={draft.name}
+                        autoFocus
                         maxLength={120}
                         autoComplete="off"
                         aria-describedby={describedBy}
