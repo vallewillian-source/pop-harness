@@ -48,9 +48,9 @@ export function KnowledgeLibrary() {
 
     const agentsLabel = (group: KnowledgeGroup): string => {
         const count = group.agents?.length ?? 0;
-        return count === 0
-            ? t("library.groupAgentsNone")
-            : t("library.groupAgents", { count });
+        if (count === 0) return t("library.groupAgentsNone");
+        if (count === 1) return t("library.groupAgentsOne");
+        return t("library.groupAgents", { count });
     };
 
     const body = (() => {

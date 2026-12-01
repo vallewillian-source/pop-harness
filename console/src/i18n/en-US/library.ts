@@ -7,6 +7,7 @@ export const library = {
     emptyBody: "Create a group to teach your assistant answers.",
     emptyAction: "Create first group",
     groupAgents: "{count} assistants use it",
+    groupAgentsOne: "1 assistant uses it",
     groupAgentsNone: "No assistant uses it",
     groupUpdated: "Updated {when}",
     groupItems: "{count} passages",
