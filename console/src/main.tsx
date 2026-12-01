@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import "@sofacoding/sofa-ui/styles.css";
+import "./styles/tokens.css";
 import "./main.css";
 import "./styles/relayout.css";
 import { App } from "./App";

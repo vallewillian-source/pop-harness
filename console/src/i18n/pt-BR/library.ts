@@ -1,0 +1,18 @@
+export const library = {
+    pageTitle: "Conhecimento",
+    pageDescription: "O que seus assistentes podem consultar",
+    newGroup: "Novo grupo",
+    groupsTitle: "Grupos de conhecimento",
+    emptyTitle: "Nenhum grupo de conhecimento ainda",
+    emptyBody: "Crie um grupo para ensinar respostas ao seu assistente.",
+    emptyAction: "Criar primeiro grupo",
+    groupAgents: "{count} assistentes usam",
+    groupAgentsNone: "Nenhum assistente usa",
+    groupUpdated: "Atualizado {when}",
+    groupItems: "{count} trechos",
+    groupItemsOne: "1 trecho",
+    openAgent: "Abrir base do assistente",
+    loadError: "Não consegui carregar o conhecimento",
+    retry: "Tentar de novo",
+    searchPlaceholder: "Buscar grupo",
+} as const satisfies Record<string, string>;

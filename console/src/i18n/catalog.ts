@@ -16,6 +16,10 @@ import { routing as ptBRRouting } from "./pt-BR/routing";
 import { shell as ptBRShell } from "./pt-BR/shell";
 import { structure as ptBRStructure } from "./pt-BR/structure";
 import { testChat as ptBRTestChat } from "./pt-BR/testChat";
+import { home as ptBRHome } from "./pt-BR/home";
+import { library as ptBRLibrary } from "./pt-BR/library";
+import { channels as ptBRChannels } from "./pt-BR/channels";
+import { helpCenter as ptBRHelpCenter } from "./pt-BR/helpCenter";
 import { agents as enUSAgents } from "./en-US/agents";
 import { client as enUSClient } from "./en-US/client";
 import { common as enUSCommon } from "./en-US/common";
@@ -34,6 +38,10 @@ import { routing as enUSRouting } from "./en-US/routing";
 import { shell as enUSShell } from "./en-US/shell";
 import { structure as enUSStructure } from "./en-US/structure";
 import { testChat as enUSTestChat } from "./en-US/testChat";
+import { home as enUSHome } from "./en-US/home";
+import { library as enUSLibrary } from "./en-US/library";
+import { channels as enUSChannels } from "./en-US/channels";
+import { helpCenter as enUSHelpCenter } from "./en-US/helpCenter";
 import type { Locale } from "./types";
 
 export const ptBR = {
@@ -55,6 +63,10 @@ export const ptBR = {
     modelJev: ptBRModelJev,
     integrations: ptBRIntegrations,
     testChat: ptBRTestChat,
+    home: ptBRHome,
+    library: ptBRLibrary,
+    channels: ptBRChannels,
+    helpCenter: ptBRHelpCenter,
 };
 
 export const enUS = {
@@ -76,6 +88,10 @@ export const enUS = {
     modelJev: enUSModelJev,
     integrations: enUSIntegrations,
     testChat: enUSTestChat,
+    home: enUSHome,
+    library: enUSLibrary,
+    channels: enUSChannels,
+    helpCenter: enUSHelpCenter,
 };
 
 export type Catalog = {

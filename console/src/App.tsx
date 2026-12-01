@@ -2,7 +2,11 @@
 import { useEffect } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { GuardChangesProvider } from "./components/GuardChanges";
-import { Shell } from "./components/Shell";
+import { Shell } from "./components/shell/Shell";
+import { Home } from "./screens/Home";
+import { KnowledgeLibrary } from "./screens/KnowledgeLibrary";
+import { Channels } from "./screens/Channels";
+import { Help } from "./screens/Help";
 import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
 import { AgentKnowledge } from "./screens/AgentKnowledge";
 import { AgentFiles } from "./screens/AgentFiles";
@@ -67,8 +71,14 @@ export function App() {
             <Route path="/login" element={<LoginOrSignIn />} />
             <Route element={<Protegido />}>
                 <Route path="/" element={<SessionHome />} />
+                <Route path="/inicio" element={<SessionHome />} />
                 <Route path="/orgs" element={<Orgs />} />
-                <Route path="/orgs/:orgId" element={<OrgPanel />} />
+                <Route path="/orgs/:orgId" element={<Home />} />
+                <Route path="/orgs/:orgId/inicio" element={<Home />} />
+                <Route path="/orgs/:orgId/empresa" element={<OrgPanel />} />
+                <Route path="/orgs/:orgId/knowledge" element={<KnowledgeLibrary />} />
+                <Route path="/orgs/:orgId/channels" element={<Channels />} />
+                <Route path="/orgs/:orgId/ajuda" element={<Help />} />
                 <Route path="/orgs/:orgId/structure" element={<Structure />} />
                 <Route path="/orgs/:orgId/products" element={<Products />} />
                 <Route path="/orgs/:orgId/operacao" element={<Operation />} />

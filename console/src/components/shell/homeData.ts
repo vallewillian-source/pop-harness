@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getOrg } from "../../api/orgs";
+import { listAgents, type Agente } from "../../api/agents";
+import { listGroups, type KnowledgeGroup } from "../../api/knowledge";
+import { listProducts, type Product } from "../../api/products";
+import { listIntegrations, type Integracao } from "../../api/integrations";
+import {
+    listTestConversations,
+    type TestConversation,
+} from "../../api/testChat";
+import { readInstructions, type Instructions } from "../../api/instructions";
+import type { Org } from "../../api/client";
+
+export const HOME_ACTIVITY_LIMIT = 3;
+
+export type HomeData = {
+    org: Org;
+    agents: Agente[];
+    groups: KnowledgeGroup[];
+    products: Product[];
+    integrations: Record<string, Integracao[]>;
+    tests: Record<string, TestConversation[]>;
+    instructions: Record<string, Instructions | null>;
+};
+
+export type HomeCounts = {
+    agents: number;
+    knowledge: number;
+    channels: number;
+};
+
+export type HomeStepId = "company" | "assistant" | "channel" | "test";
+
+export type HomeReadiness = {
+    activeAgents: number;
+    aiConnected: boolean;
+    channelConnected: boolean;
+    testDone: boolean;
+    done: Record<HomeStepId, boolean>;
+    pending: HomeStepId[];
+};
+
+export type HomeActivityKind =
+    | "test"
+    | "knowledge"
+    | "channel"
+    | "agent"
+    | "product"
+    | "company";
+
+export type HomeActivity = {
+    id: string;
+    kind: HomeActivityKind;
+    at: number;
+    agentId?: string;
+    agentName?: string;
+    subject?: string;
+    messageCount?: number;
+};
+
+export function homeCounts(data: HomeData | null): HomeCounts {
+    if (!data) return { agents: 0, knowledge: 0, channels: 0 };
+    let channels = 0;
+    for (const list of Object.values(data.integrations)) channels += list.length;
+    return {
+        agents: data.agents.length,
+        knowledge: data.groups.length,
+        channels,
+    };
+}
+
+function integrationConnected(item: Integracao): boolean {
+    return item.status === "active" && item.connection_state === "connected";
+}
+
+export function whatsappIntegration(data: HomeData): Integracao | null {
+    for (const list of Object.values(data.integrations)) {
+        const found = list.find((item) => item.kind === "whatsapp");
+        if (found) return found;
+    }
+    return null;
+}
+
+export function homeReadiness(data: HomeData | null): HomeReadiness {
+    const empty: HomeReadiness = {
+        activeAgents: 0,
+        aiConnected: false,
+        channelConnected: false,
+        testDone: false,
+        done: { company: false, assistant: false, channel: false, test: false },
+        pending: ["company", "assistant", "channel", "test"],
+    };
+    if (!data) return empty;
+    const activeAgents = data.agents.filter((agent) => agent.status === "active").length;
+    const aiConnected = data.agents.some(
+        (agent) => Boolean(agent.provider) && Boolean(agent.model),
+    );
+    const channelConnected = Object.values(data.integrations).some((list) =>
+        list.some((item) => item.kind === "whatsapp" && integrationConnected(item)),
+    );
+    const testDone = Object.values(data.tests).some((list) =>
+        list.some((item) => item.message_count > 0 || item.last_message_at !== null),
+    );
+    const done: Record<HomeStepId, boolean> = {
+        company: true,
+        assistant: data.agents.length > 0,
+        channel: channelConnected,
+        test: testDone,
+    };
+    const pending = (Object.keys(done) as HomeStepId[]).filter((step) => !done[step]);
+    return { activeAgents, aiConnected, channelConnected, testDone, done, pending };
+}
+
+export function homeActivities(data: HomeData | null): HomeActivity[] {
+    if (!data) return [];
+    const events: HomeActivity[] = [];
+    for (const agent of data.agents) {
+        const tests = data.tests[agent.id] ?? [];
+        for (const test of tests) {
+            events.push({
+                id: `test-${test.id}`,
+                kind: "test",
+                at: test.last_message_at ?? test.updated_at,
+                agentId: agent.id,
+                agentName: agent.name,
+                messageCount: test.message_count,
+            });
+        }
+        const instructions = data.instructions[agent.id];
+        if (instructions) {
+            events.push({
+                id: `agent-${agent.id}`,
+                kind: "agent",
+                at: instructions.updated_at,
+                agentId: agent.id,
+                agentName: agent.name,
+                subject: agent.name,
+            });
+        }
+        for (const integration of data.integrations[agent.id] ?? []) {
+            events.push({
+                id: `channel-${integration.id}`,
+                kind: "channel",
+                at: integration.connection_state === "connected" ? agent.updated_at : agent.updated_at,
+                agentId: agent.id,
+                agentName: agent.name,
+                subject: integrationPhone(integration),
+            });
+        }
+    }
+    for (const group of data.groups) {
+        events.push({
+            id: `knowledge-${group.id}`,
+            kind: "knowledge",
+            at: group.updated_at,
+            subject: group.name,
+        });
+    }
+    for (const product of data.products) {
+        events.push({
+            id: `product-${product.id}`,
+            kind: "product",
+            at: product.updated_at,
+            subject: product.name,
+        });
+    }
+    events.push({
+        id: `company-${data.org.id}`,
+        kind: "company",
+        at: data.org.updated_at,
+        subject: data.org.name,
+    });
+    return events.sort((a, b) => b.at - a.at).slice(0, HOME_ACTIVITY_LIMIT);
+}
+
+export function integrationPhone(item: Integracao): string | undefined {
+    const config = item.configuracao;
+    if (!config || typeof config !== "object") return undefined;
+    const value = config["phone"] ?? config["telefone"] ?? config["numero"];
+    return typeof value === "string" ? value : undefined;
+}
+
+const CACHE_MS = 15_000;
+const values = new Map<string, { data: HomeData; at: number }>();
+const pending = new Map<string, Promise<HomeData>>();
+
+async function loadHome(orgId: string): Promise<HomeData> {
+    const org = await getOrg(orgId);
+    const agents = await listAgents(orgId);
+    const [groups, products] = await Promise.all([
+        listGroups(orgId).catch(() => [] as KnowledgeGroup[]),
+        listProducts(orgId).catch(() => [] as Product[]),
+    ]);
+    const integrations: Record<string, Integracao[]> = {};
+    const tests: Record<string, TestConversation[]> = {};
+    const instructions: Record<string, Instructions | null> = {};
+    await Promise.all(
+        agents.map(async (agent) => {
+            const [list, conversations, doc] = await Promise.all([
+                listIntegrations(orgId, agent.id).catch(() => [] as Integracao[]),
+                listTestConversations(orgId, agent.id).then(
+                    (result) => result.items,
+                    () => [] as TestConversation[],
+                ),
+                readInstructions(orgId, agent.id).catch(() => null),
+            ]);
+            integrations[agent.id] = list;
+            tests[agent.id] = conversations;
+            instructions[agent.id] = doc;
+        }),
+    );
+    return { org, agents, groups, products, integrations, tests, instructions };
+}
+
+export function homeData(orgId: string): Promise<HomeData> {
+    const cached = values.get(orgId);
+    if (cached && Date.now() - cached.at < CACHE_MS) return Promise.resolve(cached.data);
+    const running = pending.get(orgId);
+    if (running) return running;
+    const request = loadHome(orgId)
+        .then((data) => {
+            values.set(orgId, { data, at: Date.now() });
+            return data;
+        })
+        .finally(() => {
+            pending.delete(orgId);
+        });
+    pending.set(orgId, request);
+    return request;
+}
+
+export function invalidateHomeData(orgId?: string): void {
+    if (orgId) {
+        values.delete(orgId);
+        pending.delete(orgId);
+        return;
+    }
+    values.clear();
+    pending.clear();
+}
+
+export type UseHomeData = {
+    data: HomeData | null;
+    loading: boolean;
+    error: unknown;
+    updatedAt: Date | null;
+    reload: () => void;
+};
+
+export function useHomeData(orgId: string): UseHomeData {
+    const [data, setData] = useState<HomeData | null>(
+        () => values.get(orgId)?.data ?? null,
+    );
+    const [loading, setLoading] = useState(data === null);
+    const [error, setError] = useState<unknown>(null);
+    const [updatedAt, setUpdatedAt] = useState<Date | null>(
+        () => (values.has(orgId) ? new Date(values.get(orgId)!.at) : null),
+    );
+    const alive = useRef(true);
+    const [tick, setTick] = useState(0);
+
+    useEffect(() => {
+        alive.current = true;
+        return () => {
+            alive.current = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!orgId) return;
+        let current = true;
+        setLoading(data === null);
+        setError(null);
+        homeData(orgId)
+            .then((result) => {
+                if (!current || !alive.current) return;
+                setData(result);
+                setUpdatedAt(new Date());
+                setLoading(false);
+            })
+            .catch((failure: unknown) => {
+                if (!current || !alive.current) return;
+                setError(failure);
+                setLoading(false);
+            });
+        return () => {
+            current = false;
+        };
+    }, [orgId, tick]);
+
+    const reload = useCallback(() => {
+        invalidateHomeData(orgId);
+        setTick((value) => value + 1);
+    }, [orgId]);
+
+    return { data, loading, error, updatedAt, reload };
+}

@@ -1,0 +1,18 @@
+export const library = {
+    pageTitle: "Knowledge",
+    pageDescription: "What your assistants can look up",
+    newGroup: "New group",
+    groupsTitle: "Knowledge groups",
+    emptyTitle: "No knowledge groups yet",
+    emptyBody: "Create a group to teach your assistant answers.",
+    emptyAction: "Create first group",
+    groupAgents: "{count} assistants use it",
+    groupAgentsNone: "No assistant uses it",
+    groupUpdated: "Updated {when}",
+    groupItems: "{count} passages",
+    groupItemsOne: "1 passage",
+    openAgent: "Open assistant knowledge",
+    loadError: "I couldn't load knowledge",
+    retry: "Try again",
+    searchPlaceholder: "Search groups",
+} as const satisfies Record<string, string>;

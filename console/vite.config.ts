@@ -1,6 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+const environment = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+    .process?.env;
+const backend = environment?.["POPH_CONSOLE_BACKEND"] || "http://127.0.0.1:7480";
+
 export default defineConfig({
     plugins: [react()],
     build: {
@@ -13,9 +17,10 @@ export default defineConfig({
         port: 5199,
         strictPort: true,
         proxy: {
-            "/admin": "http://127.0.0.1:7480",
-            "/healthz": "http://127.0.0.1:7480",
-            "/metrics": "http://127.0.0.1:7480",
+            "/admin": backend,
+            "/healthz": backend,
+            "/metrics": backend,
+            "/res": backend,
         },
     },
 });

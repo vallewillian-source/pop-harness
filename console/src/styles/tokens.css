@@ -1,0 +1,104 @@
+:root {
+    --poph-topbar-height: 56px;
+    --poph-rail-width: 240px;
+    --poph-content-x: 32px;
+    --poph-content-width: 1136px;
+    --poph-column-main: 760px;
+    --poph-column-side: 352px;
+    --poph-column-gap: 24px;
+    --poph-section-gap: 32px;
+    --poph-header-gap: 12px;
+    --poph-help-gap: 22px;
+
+    --poph-radius-card: 14px;
+    --poph-radius-control: 6px;
+    --poph-radius-chip: 4px;
+    --poph-radius-avatar: 10px;
+    --poph-radius-avatar-sm: 8px;
+
+    --poph-bg: #151719;
+    --poph-topbar-bg: #1c1f22;
+    --poph-rail-bg: #101214;
+    --poph-surface: #1c1f22;
+    --poph-surface-raised: #212529;
+    --poph-surface-hover: #2a2f34;
+    --poph-line: #2c3236;
+    --poph-line-strong: #3a4148;
+    --poph-line-reader: #7c848c;
+
+    --poph-text-primary: #eef1f4;
+    --poph-text-secondary: #c0c7ce;
+    --poph-text-muted: #8d959e;
+    --poph-text-soft: #aab3bc;
+
+    --poph-accent: #f5a623;
+    --poph-accent-text: #16120a;
+    --poph-success: #68d39a;
+    --poph-danger: #f28b8b;
+
+    --poph-hero-success-bg: #1b2620;
+    --poph-hero-success-title: #e6f2ea;
+    --poph-hero-success-body: #a9c6b7;
+    --poph-hero-success-seal: #22352a;
+    --poph-hero-success-chip: #22352a;
+    --poph-hero-success-button: #2a3f33;
+    --poph-hero-success-button-border: #35563f;
+
+    --poph-hero-warning-bg: #211d14;
+    --poph-hero-warning-title: #f3e9d6;
+    --poph-hero-warning-body: #b9a87f;
+    --poph-hero-warning-seal: #2a2418;
+    --poph-hero-warning-chip: #2a2418;
+    --poph-hero-warning-border: #4a3a1c;
+
+    --poph-step-seal-success: #22352a;
+    --poph-step-seal-pending: #2a2418;
+
+    --poph-weight-regular: 400;
+    --poph-weight-medium: 500;
+    --poph-weight-semibold: 600;
+    --poph-weight-bold: 700;
+}
+
+.poph-app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--poph-bg);
+    color: var(--poph-text-primary);
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: 13px;
+    font-weight: var(--poph-weight-regular);
+    line-height: 1.45;
+}
+
+.poph-app__body {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.poph-app__main {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.poph-app__content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 100%;
+    padding-bottom: 36px;
+}
+
+.poph-app__content > .poph-page {
+    width: 100%;
+}
