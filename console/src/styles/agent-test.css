@@ -149,7 +149,7 @@
     align-self: flex-start;
     margin-top: 2px;
     background: var(--poph-surface-hover);
-    color: var(--poph-text-muted);
+    color: var(--poph-text-muted-strong);
 }
 
 .poph-tst__more.sofa-button {
@@ -328,7 +328,7 @@
 }
 
 .poph-tst__stamp {
-    color: var(--poph-text-muted);
+    color: var(--poph-text-muted-strong);
     font-size: 11px;
     line-height: 14px;
 }

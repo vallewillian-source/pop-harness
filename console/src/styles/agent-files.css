@@ -94,7 +94,7 @@
     height: 42px;
     padding: 0 16px;
     background: var(--poph-surface-hover);
-    color: var(--poph-text-muted);
+    color: var(--poph-text-muted-strong);
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     line-height: 13px;
@@ -163,7 +163,7 @@
 .poph-files__file .sofa-tag {
     align-self: flex-start;
     background: var(--poph-surface-hover);
-    color: var(--poph-text-muted);
+    color: var(--poph-text-muted-strong);
     font-weight: var(--poph-weight-semibold);
     letter-spacing: 0.55px;
 }

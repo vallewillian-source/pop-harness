@@ -239,7 +239,7 @@
     padding: 0 16px;
     overflow: hidden;
     background: var(--poph-surface-hover);
-    color: var(--poph-text-muted);
+    color: var(--poph-text-muted-strong);
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     line-height: 13px;

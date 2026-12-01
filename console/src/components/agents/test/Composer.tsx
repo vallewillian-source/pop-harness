@@ -100,6 +100,7 @@ export function Composer({
                     ref={inputRef}
                     id="poph-tst-arquivos"
                     type="file"
+                    aria-label={translate("agentTestTab.attachFile")}
                     multiple
                     accept={accept}
                     className="poph-tst__file-input"
