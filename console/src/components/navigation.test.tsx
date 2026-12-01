@@ -1345,13 +1345,18 @@ describe("CF-09: cockpit do agente no rail", () => {
 
     it("toda rota do cockpit existe no App.tsx", () => {
         const declared = Array.from(AppSource.matchAll(/path="([^"]+)"/g), (finding) => finding[1] ?? "");
+        const agentParent = "/orgs/:orgId/agents/:agentId";
+        const nested = AppSource.includes(`path="${agentParent}"`);
         for (const entry of ITEMS_COCKPIT_AGENT) {
             const route = entry.route({ orgId: "org_1", agentId: "agt_1", totalOrgs: null });
             if (route === null) continue;
             const fallback = route
                 .replace("/orgs/org_1", "/orgs/:orgId")
                 .replace("/agents/agt_1", "/agents/:agentId");
-            expect(declared).toContain(fallback);
+            const child = fallback.startsWith(`${agentParent}/`)
+                ? fallback.slice(agentParent.length + 1)
+                : "";
+            expect(declared.includes(fallback) || (nested && declared.includes(child))).toBe(true);
         }
     });
 

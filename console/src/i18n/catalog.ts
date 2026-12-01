@@ -20,6 +20,16 @@ import { home as ptBRHome } from "./pt-BR/home";
 import { library as ptBRLibrary } from "./pt-BR/library";
 import { channels as ptBRChannels } from "./pt-BR/channels";
 import { helpCenter as ptBRHelpCenter } from "./pt-BR/helpCenter";
+import { agentHeader as ptBRAgentHeader } from "./pt-BR/agentHeader";
+import { agentTabs as ptBRAgentTabs } from "./pt-BR/agentTabs";
+import { assistantsScreen as ptBRAssistantsScreen } from "./pt-BR/assistantsScreen";
+import { agentWizard as ptBRAgentWizard } from "./pt-BR/agentWizard";
+import { agentSpeech as ptBRAgentSpeech } from "./pt-BR/agentSpeech";
+import { agentKnowledgeTab as ptBRAgentKnowledgeTab } from "./pt-BR/agentKnowledgeTab";
+import { agentServiceTab as ptBRAgentServiceTab } from "./pt-BR/agentServiceTab";
+import { agentFilesTab as ptBRAgentFilesTab } from "./pt-BR/agentFilesTab";
+import { agentTestTab as ptBRAgentTestTab } from "./pt-BR/agentTestTab";
+import { agentAdvancedTab as ptBRAgentAdvancedTab } from "./pt-BR/agentAdvancedTab";
 import { agents as enUSAgents } from "./en-US/agents";
 import { client as enUSClient } from "./en-US/client";
 import { common as enUSCommon } from "./en-US/common";
@@ -42,6 +52,16 @@ import { home as enUSHome } from "./en-US/home";
 import { library as enUSLibrary } from "./en-US/library";
 import { channels as enUSChannels } from "./en-US/channels";
 import { helpCenter as enUSHelpCenter } from "./en-US/helpCenter";
+import { agentHeader as enUSAgentHeader } from "./en-US/agentHeader";
+import { agentTabs as enUSAgentTabs } from "./en-US/agentTabs";
+import { assistantsScreen as enUSAssistantsScreen } from "./en-US/assistantsScreen";
+import { agentWizard as enUSAgentWizard } from "./en-US/agentWizard";
+import { agentSpeech as enUSAgentSpeech } from "./en-US/agentSpeech";
+import { agentKnowledgeTab as enUSAgentKnowledgeTab } from "./en-US/agentKnowledgeTab";
+import { agentServiceTab as enUSAgentServiceTab } from "./en-US/agentServiceTab";
+import { agentFilesTab as enUSAgentFilesTab } from "./en-US/agentFilesTab";
+import { agentTestTab as enUSAgentTestTab } from "./en-US/agentTestTab";
+import { agentAdvancedTab as enUSAgentAdvancedTab } from "./en-US/agentAdvancedTab";
 import type { Locale } from "./types";
 
 export const ptBR = {
@@ -67,6 +87,16 @@ export const ptBR = {
     library: ptBRLibrary,
     channels: ptBRChannels,
     helpCenter: ptBRHelpCenter,
+    agentHeader: ptBRAgentHeader,
+    agentTabs: ptBRAgentTabs,
+    assistantsScreen: ptBRAssistantsScreen,
+    agentWizard: ptBRAgentWizard,
+    agentSpeech: ptBRAgentSpeech,
+    agentKnowledgeTab: ptBRAgentKnowledgeTab,
+    agentServiceTab: ptBRAgentServiceTab,
+    agentFilesTab: ptBRAgentFilesTab,
+    agentTestTab: ptBRAgentTestTab,
+    agentAdvancedTab: ptBRAgentAdvancedTab,
 };
 
 export const enUS = {
@@ -92,6 +122,16 @@ export const enUS = {
     library: enUSLibrary,
     channels: enUSChannels,
     helpCenter: enUSHelpCenter,
+    agentHeader: enUSAgentHeader,
+    agentTabs: enUSAgentTabs,
+    assistantsScreen: enUSAssistantsScreen,
+    agentWizard: enUSAgentWizard,
+    agentSpeech: enUSAgentSpeech,
+    agentKnowledgeTab: enUSAgentKnowledgeTab,
+    agentServiceTab: enUSAgentServiceTab,
+    agentFilesTab: enUSAgentFilesTab,
+    agentTestTab: enUSAgentTestTab,
+    agentAdvancedTab: enUSAgentAdvancedTab,
 };
 
 export type Catalog = {

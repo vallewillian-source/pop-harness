@@ -1,6 +1,6 @@
 
 import { useEffect } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { GuardChangesProvider } from "./components/GuardChanges";
 import { Shell } from "./components/shell/Shell";
 import { Home } from "./screens/Home";
@@ -8,14 +8,16 @@ import { KnowledgeLibrary } from "./screens/KnowledgeLibrary";
 import { Channels } from "./screens/Channels";
 import { Help } from "./screens/Help";
 import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
-import { AgentKnowledge } from "./screens/AgentKnowledge";
-import { AgentFiles } from "./screens/AgentFiles";
-import { AgentChatTest } from "./screens/AgentChatTest";
-import { AgentInstructions } from "./screens/AgentInstructions";
-import { AgentModelJev } from "./screens/AgentModelJev";
 import { AgentIntegrations } from "./screens/AgentIntegrations";
-import { AgentRouting } from "./screens/AgentRouting";
-import { Agents } from "./screens/Agents";
+import { AgentLayout } from "./screens/agents/AgentLayout";
+import { AgentSpeech } from "./screens/agents/AgentSpeech";
+import { AgentKnowledgeTab } from "./screens/agents/AgentKnowledgeTab";
+import { AgentServiceTab } from "./screens/agents/AgentServiceTab";
+import { AgentFilesTab } from "./screens/agents/AgentFilesTab";
+import { AgentTestTab } from "./screens/agents/AgentTestTab";
+import { AgentAdvancedTab } from "./screens/agents/AgentAdvancedTab";
+import { AgentsList } from "./screens/agents/AgentsList";
+import { AgentWizard } from "./screens/agents/AgentWizard";
 import { Login } from "./screens/Login";
 import { Structure } from "./screens/Structure";
 import { OrgPanel } from "./screens/OrgPanel";
@@ -60,11 +62,6 @@ function LoginOrSignIn() {
     return session ? <Navigate to={resolveDefaultOrgPath(session.orgs)} replace /> : <Login />;
 }
 
-function AgentWithoutTab() {
-    const { orgId = "", agentId = "" } = useParams();
-    return <Navigate to={`/orgs/${orgId}/agents/${agentId}/instructions`} replace />;
-}
-
 export function App() {
     return (
         <Routes>
@@ -83,32 +80,22 @@ export function App() {
                 <Route path="/orgs/:orgId/products" element={<Products />} />
                 <Route path="/orgs/:orgId/operacao" element={<Operation />} />
                 <Route path="/orgs/:orgId/matrix" element={<Matrix />} />
-                <Route path="/orgs/:orgId/agents" element={<Agents />} />
-                <Route path="/orgs/:orgId/agents/:agentId" element={<AgentWithoutTab />} />
-                <Route
-                    path="/orgs/:orgId/agents/:agentId/instructions"
-                    element={<AgentInstructions />}
-                />
-                <Route
-                    path="/orgs/:orgId/agents/:agentId/knowledge-base"
-                    element={<AgentKnowledge />}
-                />
-                <Route path="/orgs/:orgId/agents/:agentId/files" element={<AgentFiles />} />
-                <Route
-                    path="/orgs/:orgId/agents/:agentId/routing"
-                    element={<AgentRouting />}
-                />
+                <Route path="/orgs/:orgId/agents" element={<AgentsList />} />
+                <Route path="/orgs/:orgId/agents/new" element={<AgentWizard />} />
+                <Route path="/orgs/:orgId/agents/:agentId" element={<AgentLayout />}>
+                    <Route index element={<Navigate to="instructions" replace />} />
+                    <Route path="instructions" element={<AgentSpeech />} />
+                    <Route path="knowledge-base" element={<AgentKnowledgeTab />} />
+                    <Route path="atendimento" element={<AgentServiceTab />} />
+                    <Route path="files" element={<AgentFilesTab />} />
+                    <Route path="test-chat" element={<AgentTestTab />} />
+                    <Route path="avancado" element={<AgentAdvancedTab />} />
+                    <Route path="routing" element={<Navigate to="../atendimento" replace />} />
+                    <Route path="model-jev" element={<Navigate to="../avancado" replace />} />
+                </Route>
                 <Route
                     path="/orgs/:orgId/agents/:agentId/integrations"
                     element={<AgentIntegrations />}
-                />
-                <Route
-                    path="/orgs/:orgId/agents/:agentId/model-jev"
-                    element={<AgentModelJev />}
-                />
-                <Route
-                    path="/orgs/:orgId/agents/:agentId/test-chat"
-                    element={<AgentChatTest />}
                 />
                 <Route path="*" element={<SessionHome />} />
             </Route>

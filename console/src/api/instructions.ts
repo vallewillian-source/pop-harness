@@ -273,3 +273,21 @@ export async function saveInstructions(
               });
     return { ...response, structured: normalizeStructured(response.structured) };
 }
+
+export async function saveInstructionsMarkdown(
+    org: string,
+    agente: string,
+    markdown: string,
+    versao: number | null,
+): Promise<Instructions> {
+    const body = JSON.stringify({ markdown: markdown });
+    const response =
+        versao === null
+            ? await request<Instructions>(basePath(org, agente), { method: "POST", body: body })
+            : await request<Instructions>(`${basePath(org, agente)}/current`, {
+                  method: "PATCH",
+                  headers: { "if-match": String(versao) },
+                  body: body,
+              });
+    return { ...response, structured: normalizeStructured(response.structured) };
+}
