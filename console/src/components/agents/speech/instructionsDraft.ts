@@ -1,0 +1,152 @@
+import type { Agente } from "../../../api/agents";
+import type { Org } from "../../../api/client";
+import {
+    defaultStructured,
+    type Instructions,
+    type Structured,
+} from "../../../api/instructions";
+import { translate } from "../../../i18n";
+
+export type SpeechMode = "guided" | "free";
+
+export function baseStructured(
+    instructions: Instructions | null,
+    agent: Agente | null,
+    org: Org | null,
+): Structured {
+    const base = instructions ? instructions.structured : defaultStructured();
+    if (instructions === null) {
+        if (base.identity.name.trim() === "") base.identity.name = agent?.name ?? "";
+        if (base.identity.role.trim() === "") base.identity.role = agent?.description ?? "";
+        if (base.identity.company.trim() === "") base.identity.company = org?.name ?? "";
+    }
+    return base;
+}
+
+export function initialMode(instructions: Instructions | null): SpeechMode {
+    if (instructions === null) return "guided";
+    if (instructions.derived_from_json) return "guided";
+    return instructions.markdown.trim() === "" ? "guided" : "free";
+}
+
+export function isFreeSource(instructions: Instructions | null): boolean {
+    if (instructions === null) return false;
+    return !instructions.derived_from_json && instructions.markdown.trim() !== "";
+}
+
+function fold(text: string): string {
+    return text
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+}
+
+function bulletize(text: string): string {
+    return text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== "")
+        .map((line) => (line.startsWith("- ") ? line : `- ${line}`))
+        .join("\n");
+}
+
+export function composeMarkdown(
+    value: Structured,
+    agentName: string,
+    orgName: string,
+): string {
+    const name = value.identity.name.trim() === "" ? agentName : value.identity.name.trim();
+    const company =
+        value.identity.company.trim() === "" ? orgName : value.identity.company.trim();
+    const parts: string[] = [company === "" ? `# ${name}` : `# ${name} — ${company}`];
+    if (value.identity.company_description.trim() !== "") {
+        parts.push(value.identity.company_description.trim());
+    }
+    if (value.scope.does.trim() !== "") {
+        parts.push(`## ${translate("agentSpeech.doesLabel")}`, bulletize(value.scope.does));
+    }
+    if (value.scope.does_not.trim() !== "") {
+        parts.push(`## ${translate("agentSpeech.doesNotLabel")}`, bulletize(value.scope.does_not));
+    }
+    if (value.extra_instructions.trim() !== "") {
+        parts.push(value.extra_instructions.trim());
+    }
+    return parts.join("\n\n");
+}
+
+type Section = "intro" | "does" | "doesNot" | "extra";
+
+export function structuredFromMarkdown(
+    markdown: string,
+    current: Structured,
+): { value: Structured; found: boolean } {
+    const next: Structured = {
+        ...current,
+        identity: { ...current.identity },
+        scope: { ...current.scope, handoff: { ...current.scope.handoff } },
+    };
+    let name = "";
+    let company = "";
+    let intro: string[] = [];
+    const does: string[] = [];
+    const doesNot: string[] = [];
+    const extra: string[] = [];
+    let section: Section = "intro";
+    let found = false;
+
+    for (const raw of markdown.split(/\r?\n/)) {
+        const line = raw.trimEnd();
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+        if (heading !== null) {
+            const level = heading[1]?.length ?? 1;
+            const text = heading[2]?.trim() ?? "";
+            if (level === 1 && name === "") {
+                const parts = text.split(/\s+[—–-]\s+/);
+                name = parts[0]?.trim() ?? "";
+                company = parts.slice(1).join(" - ").trim();
+                if (name !== "") found = true;
+                section = "intro";
+                continue;
+            }
+            const key = fold(text);
+            if (key.includes("nao faz") || key.includes("does not") || key.includes("nao pode")) {
+                section = "doesNot";
+                found = true;
+            } else if (key.includes("faz") || key.includes("does") || key.includes("scope")) {
+                section = "does";
+                found = true;
+            } else {
+                section = "extra";
+            }
+            continue;
+        }
+        if (line.trim() === "") continue;
+        const bullet = /^\s*(?:[-*]|\d+[.)])\s+(.*)$/.exec(line);
+        if (bullet !== null) {
+            const item = bullet[1]?.trim() ?? "";
+            if (item === "") continue;
+            if (section === "does") does.push(item);
+            else if (section === "doesNot") doesNot.push(item);
+            else if (section === "extra") extra.push(item);
+            continue;
+        }
+        if (section === "does") does.push(line.trim());
+        else if (section === "doesNot") doesNot.push(line.trim());
+        else if (section === "extra") extra.push(line.trim());
+        else intro.push(line.trim());
+    }
+
+    if (name !== "") next.identity.name = name;
+    if (company !== "") next.identity.company = company;
+    if (intro.length > 0) next.identity.company_description = intro.join(" ");
+    if (does.length > 0) next.scope.does = does.join(" ");
+    if (doesNot.length > 0) next.scope.does_not = doesNot.join(" ");
+    if (extra.length > 0) {
+        const merged = [next.extra_instructions.trim(), extra.join(" ")]
+            .filter((item) => item !== "")
+            .join("\n");
+        next.extra_instructions = merged;
+    }
+    return { value: next, found };
+}
