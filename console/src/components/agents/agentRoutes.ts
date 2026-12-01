@@ -16,12 +16,12 @@ export type AgentTab = {
 };
 
 export const AGENT_TABS: readonly AgentTab[] = [
-    { id: "speech", segment: "instructions", labelKey: "agentTabs.comoFala" },
-    { id: "knowledge", segment: "knowledge-base", labelKey: "agentTabs.conhecimento" },
-    { id: "service", segment: "atendimento", labelKey: "agentTabs.atendimento" },
-    { id: "files", segment: "files", labelKey: "agentTabs.arquivos" },
-    { id: "test", segment: "test-chat", labelKey: "agentTabs.testar" },
-    { id: "advanced", segment: "avancado", labelKey: "agentTabs.avancado", advancedOnly: true },
+    { id: "speech", segment: "instructions", labelKey: "agentTabs.speech" },
+    { id: "knowledge", segment: "knowledge-base", labelKey: "agentTabs.knowledge" },
+    { id: "service", segment: "atendimento", labelKey: "agentTabs.service" },
+    { id: "files", segment: "files", labelKey: "agentTabs.files" },
+    { id: "test", segment: "test-chat", labelKey: "agentTabs.test" },
+    { id: "advanced", segment: "avancado", labelKey: "agentTabs.advanced", advancedOnly: true },
 ];
 
 export function agentsPath(orgId: string): string {

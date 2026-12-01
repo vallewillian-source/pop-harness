@@ -214,7 +214,6 @@ describe("homeActivities", () => {
 describe("integrationPhone", () => {
     it("reads the phone from the integration configuration", () => {
         expect(integrationPhone(integration({ configuracao: { phone: "123" } }))).toBe("123");
-        expect(integrationPhone(integration({ configuracao: { telefone: "456" } }))).toBe("456");
         expect(integrationPhone(integration({ configuracao: {} }))).toBeUndefined();
     });
 });

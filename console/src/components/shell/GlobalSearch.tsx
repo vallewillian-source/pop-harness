@@ -23,15 +23,15 @@ export type GlobalSearchProps = {
 const DURATION_NOTICE_MS = 3000;
 
 const NAV_KEYWORDS: Record<ShellNavId, string[]> = {
-    inicio: ["home", "inicio", "start"],
-    assistentes: ["agentes", "assistants", "agents"],
-    conhecimento: ["knowledge", "base", "conhecimento", "trechos"],
-    canais: ["whatsapp", "channels", "canal", "canais", "site", "conectar"],
-    catalogo: ["catalog", "produtos", "products", "categorias"],
-    equipe: ["team", "setores", "departments", "equipe", "atendimento"],
-    empresa: ["company", "empresa", "dados", "acesso", "backup", "chaves"],
-    ajuda: ["help", "ajuda", "glossario", "atalhos", "shortcuts"],
-    diagnostico: ["diagnostico", "diagnostics", "operacao", "health", "saude", "plugins"],
+    home: ["home", "inicio", "start"],
+    assistants: ["agentes", "assistants", "agents"],
+    knowledge: ["knowledge", "base", "conhecimento", "trechos"],
+    channels: ["whatsapp", "channels", "canal", "canais", "site", "conectar"],
+    catalog: ["catalog", "produtos", "products", "categorias"],
+    team: ["team", "setores", "departments", "equipe", "atendimento"],
+    company: ["company", "empresa", "dados", "acesso", "backup", "chaves"],
+    help: ["help", "ajuda", "glossario", "atalhos", "shortcuts"],
+    diagnostics: ["diagnostico", "diagnostics", "operacao", "health", "saude", "plugins"],
 };
 
 function agentFromPath(pathname: string): string | null {

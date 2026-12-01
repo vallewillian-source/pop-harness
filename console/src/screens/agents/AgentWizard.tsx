@@ -367,8 +367,8 @@ export function AgentWizard() {
 
     const entries: StepperEntry[] = [
         { step: 1, label: t("agentWizard.stepIdentity") },
-        { step: 2, label: t("agentTabs.comoFala") },
-        { step: 3, label: t("agentTabs.conhecimento") },
+        { step: 2, label: t("agentTabs.speech") },
+        { step: 3, label: t("agentTabs.knowledge") },
         { step: 4, label: t("agentWizard.stepReview") },
     ];
     const nextEntry = entries.find((entry) => entry.step === step + 1);

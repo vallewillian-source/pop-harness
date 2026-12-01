@@ -15,15 +15,15 @@ import {
 } from "./icons";
 
 export type ShellNavId =
-    | "inicio"
-    | "assistentes"
-    | "conhecimento"
-    | "canais"
-    | "catalogo"
-    | "equipe"
-    | "empresa"
-    | "ajuda"
-    | "diagnostico";
+    | "home"
+    | "assistants"
+    | "knowledge"
+    | "channels"
+    | "catalog"
+    | "team"
+    | "company"
+    | "help"
+    | "diagnostics";
 
 export type ShellNavCounter = "agents" | "knowledge" | "channels";
 
@@ -40,95 +40,95 @@ export type ShellNavItem = {
 export function shellRoute(id: ShellNavId, orgId: string): string {
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     switch (id) {
-        case "inicio":
+        case "home":
             return `${base}/inicio`;
-        case "assistentes":
+        case "assistants":
             return `${base}/agents`;
-        case "conhecimento":
+        case "knowledge":
             return `${base}/knowledge`;
-        case "canais":
+        case "channels":
             return `${base}/channels`;
-        case "catalogo":
+        case "catalog":
             return `${base}/products`;
-        case "equipe":
+        case "team":
             return `${base}/structure`;
-        case "empresa":
+        case "company":
             return `${base}/empresa`;
-        case "ajuda":
+        case "help":
             return `${base}/ajuda`;
-        case "diagnostico":
+        case "diagnostics":
             return `${base}/operacao`;
     }
 }
 
 export const SHELL_NAV: readonly ShellNavItem[] = [
     {
-        id: "inicio",
+        id: "home",
         labelKey: "shell.navHome",
         icon: IconHome,
-        route: (orgId) => shellRoute("inicio", orgId),
+        route: (orgId) => shellRoute("home", orgId),
         section: 1,
         exact: true,
     },
     {
-        id: "assistentes",
+        id: "assistants",
         labelKey: "shell.navAssistants",
         icon: IconUsers,
-        route: (orgId) => shellRoute("assistentes", orgId),
+        route: (orgId) => shellRoute("assistants", orgId),
         section: 1,
         counter: "agents",
     },
     {
-        id: "conhecimento",
+        id: "knowledge",
         labelKey: "shell.navKnowledge",
         icon: IconBookOpen,
-        route: (orgId) => shellRoute("conhecimento", orgId),
+        route: (orgId) => shellRoute("knowledge", orgId),
         section: 1,
     },
     {
-        id: "canais",
+        id: "channels",
         labelKey: "shell.navChannels",
         icon: IconMessage,
-        route: (orgId) => shellRoute("canais", orgId),
+        route: (orgId) => shellRoute("channels", orgId),
         section: 1,
         counter: "channels",
     },
     {
-        id: "catalogo",
+        id: "catalog",
         labelKey: "shell.navCatalog",
         icon: IconLayoutGrid,
-        route: (orgId) => shellRoute("catalogo", orgId),
+        route: (orgId) => shellRoute("catalog", orgId),
         section: 2,
     },
     {
-        id: "equipe",
+        id: "team",
         labelKey: "shell.navTeam",
         icon: IconUsers,
-        route: (orgId) => shellRoute("equipe", orgId),
+        route: (orgId) => shellRoute("team", orgId),
         section: 2,
     },
     {
-        id: "empresa",
+        id: "company",
         labelKey: "shell.navCompany",
         icon: IconBuilding,
-        route: (orgId) => shellRoute("empresa", orgId),
+        route: (orgId) => shellRoute("company", orgId),
         section: 3,
     },
     {
-        id: "ajuda",
+        id: "help",
         labelKey: "shell.navHelp",
         icon: IconCircleHelp,
-        route: (orgId) => shellRoute("ajuda", orgId),
+        route: (orgId) => shellRoute("help", orgId),
         section: 3,
     },
 ];
 
 export const SHELL_NAV_ADVANCED: readonly ShellNavItem[] = [
     {
-        id: "diagnostico",
+        id: "diagnostics",
         labelKey: "shell.navDiagnostics",
         icon: IconBarChart,
-        route: (orgId) => shellRoute("diagnostico", orgId),
+        route: (orgId) => shellRoute("diagnostics", orgId),
         section: 4,
     },
 ];

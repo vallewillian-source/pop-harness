@@ -167,7 +167,7 @@ export function Help() {
                             <SofaButton
                                 variant="secondary"
                                 className="poph-interim__button"
-                                onClick={() => navigate(shellRoute("diagnostico", orgId))}
+                                onClick={() => navigate(shellRoute("diagnostics", orgId))}
                             >
                                 {t("helpCenter.supportAction")}
                             </SofaButton>

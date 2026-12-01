@@ -1,8 +1,8 @@
 export const agentTabs = {
-    comoFala: "Como ele fala",
-    conhecimento: "O que ele sabe",
-    atendimento: "Atendimento",
-    arquivos: "Arquivos",
-    testar: "Testar",
-    avancado: "Ajustes avançados",
+    speech: "Como ele fala",
+    knowledge: "O que ele sabe",
+    service: "Atendimento",
+    files: "Arquivos",
+    test: "Testar",
+    advanced: "Ajustes avançados",
 } as const satisfies Record<string, string>;

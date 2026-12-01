@@ -42,7 +42,7 @@ export function NextSteps({ steps }: NextStepsProps) {
                 {steps.map((step, index) => {
                     const pending = !step.done;
                     const highlight = pending && index === firstPending;
-                    const classes = [
+                    const classNames = [
                         "poph-hm-step",
                         step.done ? "poph-hm-step--done" : "poph-hm-step--pending",
                         highlight ? "poph-hm-step--highlight" : "",
@@ -52,7 +52,7 @@ export function NextSteps({ steps }: NextStepsProps) {
                         .filter(Boolean)
                         .join(" ");
                     return (
-                        <Link key={step.id} className={classes} to={step.to}>
+                        <Link key={step.id} className={classNames} to={step.to}>
                             <span className="poph-hm-step__seal">
                                 {step.done ? <IconCheck size={12} /> : index + 1}
                             </span>
