@@ -107,6 +107,7 @@ export function AgentSpeech() {
                 const current = await readInstructions(orgId, agentId).catch(() => null);
                 if (current !== null) {
                     setSavedMarkdown(current.markdown);
+                    setVersion(current.version);
                 }
                 setConflict(
                     current !== null
