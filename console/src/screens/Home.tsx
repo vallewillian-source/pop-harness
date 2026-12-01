@@ -1,13 +1,325 @@
-import { useParams } from "react-router-dom";
-import { useHomeData } from "../components/shell/homeData";
+import { useMemo } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { IconArrowRight, SofaCountChip, SofaErrorState } from "@sofacoding/sofa-ui";
+import { useI18n } from "../i18n";
+import type { TranslationKey } from "../i18n/catalog";
+import type { TranslationParams } from "../i18n/types";
+import type { TestConversation } from "../api/testChat";
+import {
+    homeActivities,
+    homeReadiness,
+    useHomeData,
+    type HomeData,
+    type HomeReadiness,
+    type HomeStepId,
+} from "../components/shell/homeData";
+import { HeroStatus, type HeroTone } from "../components/home/HeroStatus";
+import { NextSteps, type HomeStep } from "../components/home/NextSteps";
+import { AssistantCard } from "../components/home/AssistantCard";
+import { AssistantEmpty } from "../components/home/AssistantEmpty";
+import { ActivityPanel } from "../components/home/ActivityPanel";
+import { QuickHelp } from "../components/home/QuickHelp";
+import { TipCard } from "../components/home/TipCard";
+import { HomeSkeleton } from "../components/home/HomeSkeleton";
+import {
+    pageDate,
+    relativeText,
+    shortAgo,
+} from "../components/home/homeTime";
+import "../styles/home.css";
+
+type Translate = (key: TranslationKey, params?: TranslationParams) => string;
+
+function latestTest(tests: TestConversation[] | undefined): TestConversation | null {
+    if (tests === undefined || tests.length === 0) return null;
+    return (
+        [...tests].sort(
+            (a, b) => (b.last_message_at ?? b.updated_at) - (a.last_message_at ?? a.updated_at),
+        )[0] ?? null
+    );
+}
+
+function whatsappConnectedAt(data: HomeData): number | null {
+    for (const agent of data.agents) {
+        const connected = (data.integrations[agent.id] ?? []).some(
+            (item) =>
+                item.kind === "whatsapp" &&
+                item.status === "active" &&
+                item.connection_state === "connected",
+        );
+        if (connected) return agent.updated_at;
+    }
+    return null;
+}
+
+function stepLabel(step: HomeStepId, translate: Translate): string {
+    switch (step) {
+        case "company":
+            return translate("home.stepCompany");
+        case "assistant":
+            return translate("home.stepAssistant");
+        case "channel":
+            return translate("home.stepChannel");
+        case "test":
+            return translate("home.stepTest");
+    }
+}
+
+function readySteps(
+    data: HomeData,
+    readiness: HomeReadiness,
+    orgId: string,
+    translate: Translate,
+): HomeStep[] {
+    const base = `/orgs/${encodeURIComponent(orgId)}`;
+    const first = data.agents[0];
+    const test = first === undefined ? null : latestTest(data.tests[first.id]);
+    const channelAt = whatsappConnectedAt(data);
+    const testTo =
+        first === undefined
+            ? `${base}/agents`
+            : `${base}/agents/${encodeURIComponent(first.id)}/test-chat`;
+    const testMeta =
+        readiness.done.test && test !== null
+            ? translate("home.assistantLastTested", {
+                  when: shortAgo(test.last_message_at ?? test.updated_at),
+              })
+            : first === undefined
+              ? translate("home.stepTestMetaGeneric")
+              : translate("home.stepTestMeta", { name: first.name.split(" ")[0] ?? first.name });
+
+    return [
+        {
+            id: "company",
+            title: translate(readiness.done.company ? "home.stepCompanyDone" : "home.stepCompany"),
+            meta: data.org.name,
+            action: readiness.done.company ? undefined : translate("home.stepActionCreate"),
+            to: `${base}/empresa`,
+            done: readiness.done.company,
+        },
+        {
+            id: "assistant",
+            title: translate(
+                readiness.done.assistant ? "home.stepAssistantDone" : "home.stepAssistant",
+            ),
+            meta: first?.name,
+            to: `${base}/agents`,
+            done: readiness.done.assistant,
+        },
+        {
+            id: "channel",
+            title: translate(readiness.done.channel ? "home.stepChannelDone" : "home.stepChannel"),
+            meta: channelAt === null ? undefined : shortAgo(channelAt),
+            action: readiness.done.channel ? undefined : translate("home.stepChannelPending"),
+            to: `${base}/channels`,
+            done: readiness.done.channel,
+        },
+        {
+            id: "test",
+            title: translate("home.stepTestTitle"),
+            meta: testMeta,
+            action: translate("home.stepTestAction"),
+            to: testTo,
+            done: readiness.done.test,
+        },
+    ];
+}
+
+function setupSteps(translate: Translate, orgId: string): HomeStep[] {
+    const base = `/orgs/${encodeURIComponent(orgId)}`;
+    return [
+        {
+            id: "company",
+            title: translate("home.stepCompany"),
+            action: translate("home.stepActionCreate"),
+            to: `${base}/empresa`,
+            done: false,
+        },
+        {
+            id: "assistant",
+            title: translate("home.stepAssistant"),
+            to: `${base}/agents`,
+            done: false,
+        },
+        {
+            id: "knowledge",
+            title: translate("home.stepKnowledge"),
+            to: `${base}/knowledge`,
+            done: false,
+        },
+        {
+            id: "channel",
+            title: translate("home.stepChannel"),
+            to: `${base}/channels`,
+            done: false,
+        },
+        {
+            id: "test",
+            title: translate("home.stepTest"),
+            to: `${base}/agents`,
+            done: false,
+        },
+    ];
+}
+
+function agentMeta(
+    tests: TestConversation[] | undefined,
+    translate: Translate,
+): string {
+    const latest = latestTest(tests);
+    if (latest === null) return translate("home.assistantNotTested");
+    if (latest.last_message_at !== null) {
+        return translate("home.assistantLastReply", { when: shortAgo(latest.last_message_at) });
+    }
+    return translate("home.assistantLastTested", { when: relativeText(latest.updated_at) });
+}
 
 export function Home() {
     const { orgId = "" } = useParams();
-    const { data, loading, error } = useHomeData(orgId);
+    const navigate = useNavigate();
+    const { translate, locale } = useI18n();
+    const { data, loading, error, reload } = useHomeData(orgId);
+    const readiness = useMemo(() => homeReadiness(data), [data]);
+    const activities = useMemo(
+        () => (data !== null && data.agents.length === 0 ? [] : homeActivities(data)),
+        [data],
+    );
+    const base = `/orgs/${encodeURIComponent(orgId)}`;
+    const date = pageDate(new Date());
+
+    const empty = data === null || data.agents.length === 0;
+    const success = !empty && readiness.pending.length === 0;
+    const tone: HeroTone = success ? "success" : empty ? "empty" : "attention";
+
+    const facts = [
+        readiness.aiConnected ? translate("home.factAiOn") : translate("home.factAiOff"),
+        readiness.channelConnected
+            ? translate("home.factWhatsappOn")
+            : translate("home.factWhatsappOff"),
+        readiness.activeAgents === 0
+            ? translate("home.factAgentsNone")
+            : readiness.activeAgents === 1
+              ? translate("home.factAgentsOne")
+              : translate("home.factAgentsMany", { count: readiness.activeAgents }),
+    ].join(" · ");
+
+    const pendingStep = readiness.pending[0];
+    const attentionCount = readiness.pending.length;
+
+    const heroTitle = success
+        ? translate("home.heroLiveTitle")
+        : empty
+          ? translate("home.heroEmptyTitle")
+          : attentionCount === 1
+            ? translate("home.heroAttentionTitleOne")
+            : translate("home.heroAttentionTitleMany", { count: attentionCount });
+    const heroBody = success
+        ? facts
+        : empty
+          ? translate("home.heroEmptyBody")
+          : translate("home.heroAttentionBody", {
+                step: pendingStep === undefined ? "" : stepLabel(pendingStep, translate),
+            });
+    const heroTag = success
+        ? translate("home.heroTagOk")
+        : empty
+          ? translate("home.heroTagEmpty")
+          : translate("home.heroTagAttention");
+    const heroAction = empty ? translate("home.heroEmptyAction") : translate("home.heroAction");
+    const heroTo = empty ? `${base}/empresa` : `${base}/operacao`;
+
+    const steps = useMemo(() => {
+        if (data === null) return [];
+        return data.agents.length === 0
+            ? setupSteps(translate, orgId)
+            : readySteps(data, readiness, orgId, translate);
+    }, [data, readiness, translate, locale, orgId]);
+
+    const showError = error !== null && data === null;
+    const showSkeleton = loading && data === null && !showError;
+
     return (
-        <div className="poph-home">
-            <h1>{data?.org.name ?? "Início"}</h1>
-            <p>{loading ? "Carregando…" : error ? "Erro" : "Pronto"}</p>
+        <div className="poph-hm">
+            <header className="poph-hm__header">
+                <h1 className="poph-hm__title">{translate("home.pageTitle")}</h1>
+                <div className="poph-hm__support">
+                    <p className="poph-hm__description">{translate("home.pageDescription")}</p>
+                    <span className="poph-hm__date">{date}</span>
+                </div>
+            </header>
+
+            {showError ? (
+                <div className="poph-hm__error">
+                    <SofaErrorState
+                        title={translate("home.loadError")}
+                        retry={{ label: translate("home.loadErrorRetry"), onClick: reload }}
+                    />
+                </div>
+            ) : showSkeleton || data === null ? (
+                <HomeSkeleton />
+            ) : (
+                <div className="poph-hm__content">
+                    <HeroStatus
+                        tone={tone}
+                        title={heroTitle}
+                        body={heroBody}
+                        tag={heroTag}
+                        action={heroAction}
+                        onAction={() => navigate(heroTo)}
+                    />
+                    <NextSteps steps={steps} />
+                    <div className="poph-hm__grid">
+                        <section className="poph-hm-assistants" aria-labelledby="poph-hm-assistants-title">
+                            <div className="poph-hm-section-head">
+                                <div className="poph-hm-section-head__titles">
+                                    <h2
+                                        className="poph-hm-section-head__title"
+                                        id="poph-hm-assistants-title"
+                                    >
+                                        {translate("home.assistantsTitle")}
+                                    </h2>
+                                    {data.agents.length > 0 && (
+                                        <SofaCountChip>{data.agents.length}</SofaCountChip>
+                                    )}
+                                </div>
+                                {data.agents.length > 0 && (
+                                    <Link
+                                        className="poph-hm-section-head__link"
+                                        to={`${base}/agents`}
+                                    >
+                                        {translate("home.assistantsViewAll")}
+                                        <IconArrowRight size={11} />
+                                    </Link>
+                                )}
+                            </div>
+                            {data.agents.length === 0 ? (
+                                <AssistantEmpty orgId={orgId} />
+                            ) : (
+                                <div className="poph-hm-assistants__grid">
+                                    {data.agents.slice(0, 3).map((agent) => (
+                                        <AssistantCard
+                                            key={agent.id}
+                                            orgId={orgId}
+                                            agent={agent}
+                                            channel={
+                                                (data.integrations[agent.id] ?? []).some(
+                                                    (item) => item.kind === "whatsapp",
+                                                )
+                                                    ? translate("home.channelWhatsapp")
+                                                    : translate("home.channelSite")
+                                            }
+                                            meta={agentMeta(data.tests[agent.id], translate)}
+                                        />
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+                        <ActivityPanel orgId={orgId} activities={activities} />
+                        <QuickHelp orgId={orgId} />
+                        <TipCard orgId={orgId} />
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
