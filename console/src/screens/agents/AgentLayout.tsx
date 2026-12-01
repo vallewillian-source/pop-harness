@@ -1,4 +1,5 @@
-import { Outlet, useParams } from "react-router-dom";
+import { useEffect } from "react";
+import { Outlet, useLocation, useParams } from "react-router-dom";
 import { SofaErrorState, SofaSkeleton } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import { AgentHeader } from "../../components/agents/AgentHeader";
@@ -6,12 +7,21 @@ import {
     AgentWorkspaceProvider,
     useAgentWorkspaceData,
 } from "../../components/agents/agentData";
+import { agentTabFromPath } from "../../components/agents/agentRoutes";
+import { useConsoleMode } from "../../components/shell/mode";
 import "../../styles/agent-shell.css";
 
 export function AgentLayout() {
     const { orgId = "", agentId = "" } = useParams();
     const { translate } = useI18n();
+    const { pathname } = useLocation();
+    const { advanced, setMode } = useConsoleMode();
+    const activeTab = agentTabFromPath(pathname);
     const workspace = useAgentWorkspaceData(orgId, agentId);
+
+    useEffect(() => {
+        if (activeTab === "advanced" && !advanced) setMode("advanced");
+    }, [activeTab, advanced, setMode]);
 
     if (workspace.loading) {
         return (

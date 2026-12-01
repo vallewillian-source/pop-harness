@@ -14,6 +14,18 @@ import {
     type JevValues,
 } from "../../../api/modelJev";
 import { useI18n } from "../../../i18n";
+import type { TranslationKey } from "../../../i18n/catalog";
+
+const GATE_KEY: Record<IdGate, TranslationKey> = {
+    g1: "agentAdvancedTab.gateG1",
+    g2: "agentAdvancedTab.gateG2",
+    g3: "agentAdvancedTab.gateG3",
+    g4: "agentAdvancedTab.gateG4",
+    g5: "agentAdvancedTab.gateG5",
+    g6: "agentAdvancedTab.gateG6",
+    g7: "agentAdvancedTab.gateG7",
+    g8: "agentAdvancedTab.gateG8",
+};
 
 export type JevCardProps = {
     value: JevValues;
@@ -25,6 +37,10 @@ export type JevCardProps = {
 
 export function JevCard({ value, preservedKeys, disabled, onChange, onOpenJson }: JevCardProps) {
     const { translate } = useI18n();
+
+    function gateTitle(gate: IdGate): string {
+        return translate(GATE_KEY[gate]);
+    }
 
     function status(gate: IdGate): { "text": string; tone: SofaStatusTone } {
         const state = value.gates[gate];
@@ -89,7 +105,7 @@ export function JevCard({ value, preservedKeys, disabled, onChange, onOpenJson }
                             key={gate}
                             align="end"
                             label={translate("agentAdvancedTab.gateMenuLabel", {
-                                gate: GATE_DESCRIPTION[gate].title,
+                                gate: gateTitle(gate),
                             })}
                             items={[
                                 {
@@ -113,12 +129,13 @@ export function JevCard({ value, preservedKeys, disabled, onChange, onOpenJson }
                                     type="button"
                                     className="poph-av__gate"
                                     disabled={disabled}
+                                    title={GATE_DESCRIPTION[gate].explanation}
                                     aria-label={translate("agentAdvancedTab.gateMenuLabel", {
-                                        gate: GATE_DESCRIPTION[gate].title,
+                                        gate: gateTitle(gate),
                                     })}
                                 >
                                     <span className="poph-av__gate-label">
-                                        {GATE_DESCRIPTION[gate].title}
+                                        {gateTitle(gate)}
                                     </span>
                                     <span className="poph-av__gate-state">
                                         <SofaStatusIndicator tone={current.tone}>
