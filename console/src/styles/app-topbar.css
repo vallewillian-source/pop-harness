@@ -311,24 +311,23 @@
     color: var(--poph-text-muted);
 }
 
-.poph-account__avatar.sofa-avatar {
-    padding: 0;
-    border-width: 1px;
-    border-color: var(--poph-line-strong);
+.poph-account__avatar {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--poph-line-strong);
     border-radius: 8px;
     background: var(--poph-surface-hover);
 }
 
-.poph-account__avatar .sofa-avatar__inner {
-    border-radius: 7px;
-    background: var(--poph-surface-hover);
-}
-
-.poph-account__avatar .sofa-avatar__initials {
+.poph-account__avatar::after {
+    content: attr(data-initial);
     color: var(--poph-text-secondary);
     font-size: 11px;
     font-weight: var(--poph-weight-semibold);
-    letter-spacing: 0;
+    line-height: 1;
 }
 
 .poph-account-menu {

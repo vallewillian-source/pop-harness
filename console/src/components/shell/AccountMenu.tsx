@@ -5,7 +5,6 @@ import {
     IconKey,
     IconLogOut,
     IconSliders,
-    SofaAvatar,
     SofaIcon,
     SofaMenu,
     type SofaIconProps,
@@ -42,6 +41,8 @@ export function AccountMenu({ orgId, orgName, onOpenShortcuts }: AccountMenuProp
     const nextLanguage = translate(
         nextLocale === "pt-BR" ? "common.languagePortuguese" : "common.languageEnglish",
     );
+    const accountName = translate("shell.accountName");
+    const accountInitial = accountName.trim().charAt(0).toLocaleUpperCase(locale);
 
     const items: SofaMenuItemSpec[] = [
         {
@@ -107,14 +108,14 @@ export function AccountMenu({ orgId, orgName, onOpenShortcuts }: AccountMenuProp
                 <button
                     type="button"
                     className="poph-account"
-                    aria-label={translate("shell.accountMenuLabel")}
+                    aria-label={`${accountName} · ${translate("shell.accountMenuLabel")}`}
                 >
-                    <SofaAvatar
-                        name={translate("shell.accountName")}
-                        size={28}
+                    <span
                         className="poph-account__avatar"
+                        data-initial={accountInitial}
+                        aria-hidden="true"
                     />
-                    <span className="poph-account__name">{translate("shell.accountName")}</span>
+                    <span className="poph-account__name">{accountName}</span>
                     <span className="poph-account__chevron" aria-hidden="true">
                         <IconChevronDown size={10} />
                     </span>

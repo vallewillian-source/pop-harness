@@ -52,7 +52,6 @@ function RailItem({
             to={item.route(orgId)}
             className={active ? "poph-navrail__item poph-navrail__item--active" : "poph-navrail__item"}
             aria-current={active ? "page" : undefined}
-            aria-label={label}
         >
             <span className="poph-navrail__label">
                 <Icon size={16} className="poph-navrail__icon" />
