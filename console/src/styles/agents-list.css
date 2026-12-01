@@ -30,11 +30,13 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 24px;
-    margin-bottom: 24px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--poph-line);
+    margin-bottom: 16px;
 }
 
 .poph-al--empty .poph-al-head {
-    margin-bottom: 30px;
+    margin-bottom: 22px;
 }
 
 .poph-al-head__texts {

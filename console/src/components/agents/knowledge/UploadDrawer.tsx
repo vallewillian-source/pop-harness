@@ -271,11 +271,10 @@ export function UploadDrawer({
                     <span className="poph-knw__dropzone-hint">
                         {t("agentKnowledgeTab.uploadFormats")}
                     </span>
+                    <span className="poph-knw__dropzone-note">
+                        {t("agentKnowledgeTab.uploadUnsupportedHint")}
+                    </span>
                 </button>
-
-                <SofaBanner tone="warn">
-                    {t("agentKnowledgeTab.uploadUnsupportedHint")}
-                </SofaBanner>
 
                 <SofaField
                     label={t("agentKnowledgeTab.uploadDestination")}
