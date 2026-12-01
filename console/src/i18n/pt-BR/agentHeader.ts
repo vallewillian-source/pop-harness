@@ -28,6 +28,7 @@ export const agentHeader = {
     tabsLabel: "Abas do agente",
     saveDirty: "Alterações não salvas",
     saveSaved: "Tudo salvo",
+    saveVersion: "Versão {version} · Salvo agora",
     saveSavedAt: "Salvo {when}",
     saveDiscard: "Descartar",
     saveSubmit: "Salvar alterações",

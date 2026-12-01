@@ -28,6 +28,7 @@ export const agentHeader = {
     tabsLabel: "Assistant tabs",
     saveDirty: "Unsaved changes",
     saveSaved: "All saved",
+    saveVersion: "Version {version} · Saved just now",
     saveSavedAt: "Saved {when}",
     saveDiscard: "Discard",
     saveSubmit: "Save changes",

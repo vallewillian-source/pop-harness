@@ -370,6 +370,11 @@ export function AgentAdvancedTab() {
                 saving={saving}
                 onSave={() => void save()}
                 onDiscard={discard}
+                savedText={
+                    !dirty && agent !== null
+                        ? translate("agentHeader.saveVersion", { version: agent.version })
+                        : undefined
+                }
                 className="poph-av__save"
             />
 

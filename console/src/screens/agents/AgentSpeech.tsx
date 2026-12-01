@@ -313,6 +313,11 @@ export function AgentSpeech() {
                 saving={saving}
                 onSave={() => void save()}
                 onDiscard={discard}
+                savedText={
+                    !dirty && version !== null
+                        ? translate("agentHeader.saveVersion", { version })
+                        : undefined
+                }
                 className="poph-sp__save"
             />
 

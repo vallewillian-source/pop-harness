@@ -7,6 +7,7 @@ export type AgentSaveBarProps = {
     onSave: () => void;
     onDiscard: () => void;
     className?: string;
+    savedText?: string;
 };
 
 export function AgentSaveBar({
@@ -15,6 +16,7 @@ export function AgentSaveBar({
     onSave,
     onDiscard,
     className,
+    savedText,
 }: AgentSaveBarProps) {
     const { translate } = useI18n();
     return (
@@ -29,7 +31,9 @@ export function AgentSaveBar({
                     aria-hidden="true"
                 />
                 <span className="poph-ag-save__text">
-                    {translate(dirty ? "agentHeader.saveDirty" : "agentHeader.saveSaved")}
+                    {dirty
+                        ? translate("agentHeader.saveDirty")
+                        : (savedText ?? translate("agentHeader.saveSaved"))}
                 </span>
             </span>
             <span className="poph-ag-save__actions">
