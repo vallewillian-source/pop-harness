@@ -59,6 +59,25 @@ production instance is only confirmed with a real number.
   and `poph_erros_evolution_total` (one per request that failed). Refusals made before anything leaves (file above
   the cap, configuration) do not count as calls.
 
+## Provisioning through the API (G-13)
+
+A WhatsApp integration carries the Evolution instance name in its own configuration
+(`config_json.evolution_instance_name`, 1–120 characters after trimming). Creating a `whatsapp`
+integration with that field makes the server call `POST /instance/create` **before** the row is stored:
+an unreachable Evolution answers `503 evolution_indisponivel`, a refusal answers `502 evolution_recusou`
+and no integration is written. Creating again with the same name is idempotent — Evolution's
+"already in use" refusal is accepted.
+
+The pairing (`qrcode`), state and disconnect routes resolve the instance from the integration
+configuration; `[[evolution.instancias]]` remains only as the fallback for integrations created before
+this path, so no declaration is needed for the new one. `[evolution].url_base` and `EVOLUTION_API_KEY`
+are still required. Without them the integration is stored without provisioning and the WhatsApp routes
+answer `409 whatsapp_nao_configurado` until the environment exists.
+
+Receiving messages is the one path that still uses `[[evolution.instancias]]`: the public webhook
+(`POST /webhook/evolution/{org_id}/{instancia}`) reads the org, the integration and the webhook secret
+from the declaration. Provisioning does not create that declaration.
+
 ## Limits
 
 - **File** (send and download): 16 MB (`ATTACHMENT_CAP`), checked before uploading or decoding. Media refused on send does

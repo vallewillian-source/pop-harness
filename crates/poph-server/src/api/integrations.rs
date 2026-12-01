@@ -5,6 +5,7 @@ use crate::{
     auth::Identity,
     cipher::CipherKey,
     error::{ApiError, id_from_url as parse_path_id},
+    evolution::{WHATSAPP_INSTANCE_FIELD, WHATSAPP_INSTANCE_MAX},
     manifests::{ManifestFailure, validate_object},
     state::ServerState,
 };
@@ -122,6 +123,63 @@ fn without_manifest() -> ApiError {
         "configuração de integração exige o manifesto do plugin, disponível na entrega de \
          hospedagem de plugins",
     )
+}
+
+fn whatsapp_kind(kind: &str) -> bool {
+    kind.trim().eq_ignore_ascii_case("whatsapp")
+}
+
+fn whatsapp_configuration(configuration: Option<&Value>) -> Result<Value, ApiError> {
+    match whatsapp_instance(configuration)? {
+        Some(instance) => Ok(json!({ WHATSAPP_INSTANCE_FIELD: instance })),
+        None => Ok(empty_object()),
+    }
+}
+
+fn whatsapp_instance(configuration: Option<&Value>) -> Result<Option<String>, ApiError> {
+    let Some(value) = configuration else {
+        return Ok(None);
+    };
+    let Some(raw) = value.get(WHATSAPP_INSTANCE_FIELD) else {
+        return Ok(None);
+    };
+    let Some(text) = raw.as_str() else {
+        return Err(ApiError::validation(
+            WHATSAPP_INSTANCE_FIELD,
+            "precisa ser texto",
+        ));
+    };
+    let name = text.trim();
+    if name.is_empty() || name.chars().count() > WHATSAPP_INSTANCE_MAX {
+        return Err(ApiError::validation(
+            WHATSAPP_INSTANCE_FIELD,
+            "entre 1 e 120 caracteres",
+        ));
+    }
+    Ok(Some(name.to_owned()))
+}
+
+async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiError> {
+    let Some(runtime) = e.evolution_runtime() else {
+        tracing::warn!(
+            target: "poph_server::integrations",
+            instance = %instance,
+            "sem `[evolution].url_base`/`EVOLUTION_API_KEY`: a integração fica gravada sem \
+             provisionar a instância (o pareamento responde 409 até a Evolution ser configurada)"
+        );
+        return Ok(());
+    };
+    let client = runtime
+        .client(instance)
+        .map_err(|error| super::whatsapp::evolution_error(error, "provisionar instância"))?;
+    match client.create_instance().await {
+        Ok(_) => Ok(()),
+        Err(error) if error.instance_already_exists() => Ok(()),
+        Err(error) => Err(super::whatsapp::evolution_error(
+            error,
+            "provisionar instância",
+        )),
+    }
 }
 
 struct Prepared {
@@ -281,6 +339,7 @@ pub async fn create(
         .ok_or_else(|| ApiError::validation("kind", "obrigatório"))?;
     let status = validate_status(d.status)?.unwrap_or_else(|| "active".into());
     let send = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
+    let instance = whatsapp_instance(d.config_json.as_ref())?;
     let (configuration, secrets) = match kind_manifest(&e, &kind).await? {
         Some(manifesto) => {
             let without_configuration = empty_object();
@@ -295,9 +354,17 @@ pub async fn create(
                 prepared.secrets.flatten(),
             )
         }
+        None if whatsapp_kind(&kind) && !sent_secrets(&d.secrets) => {
+            (whatsapp_configuration(d.config_json.as_ref())?, None)
+        }
         None if send => return Err(without_manifest()),
         None => (empty_object(), None),
     };
+    if whatsapp_kind(&kind)
+        && let Some(instance) = instance.as_deref()
+    {
+        provision_whatsapp(&e, instance).await?;
+    }
     let v = e.store.create_integration_with_config(
         org,
         agent_id,
@@ -333,6 +400,7 @@ pub async fn update(
         return Err(ApiError::invalid("nada a alterar"));
     }
     let status = validate_status(d.status)?;
+    let instance = whatsapp_instance(d.config_json.as_ref())?;
     let prepared = if touches_configuration {
         let current = e.store.get_integration(org, agent_id, id)?;
         match kind_manifest(&e, &current.kind).await? {
@@ -347,11 +415,18 @@ pub async fn update(
                 };
                 Some(prepare(&e, &manifesto, d.config_json.as_ref(), secrets)?)
             }
+            None if whatsapp_kind(&current.kind) && !sent_secrets(&d.secrets) => Some(Prepared {
+                configuration: Some(whatsapp_configuration(d.config_json.as_ref())?),
+                secrets: None,
+            }),
             None => return Err(without_manifest()),
         }
     } else {
         None
     };
+    if let Some(instance) = instance.as_deref() {
+        provision_whatsapp(&e, instance).await?;
+    }
     let (configuration, secrets) = match prepared {
         None => (None, None),
         Some(prepared) => (prepared.configuration, prepared.secrets),

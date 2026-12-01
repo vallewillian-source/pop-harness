@@ -63,7 +63,7 @@ Formato único em toda a API (PRD §8.1):
 | `version_conflict` | 412 | `If-Match` diferente da versão atual |
 | `conflict` | 409 | slug/nome repetido, org com agentes sem `?force=true`, categoria com produtos ou agentes vinculados sem `?force=true`, produto em itens de carrinho sem `?force=true` |
 | `integracao_nao_e_whatsapp` | 409 | rota de WhatsApp numa integração de outro `kind` |
-| `whatsapp_nao_configurado` | 409 | integração sem instância da Evolution declarada em `[evolution].instancias` |
+| `whatsapp_nao_configurado` | 409 | integração sem `evolution_instance_name` na configuração (e sem declaração em `[evolution].instancias`), ou servidor sem `[evolution].url_base`/`EVOLUTION_API_KEY` |
 | `evolution_recusou` | 502 | a Evolution respondeu erro HTTP (detalhe em `details.evolution_status`) |
 | `evolution_indisponivel` | 503 | não deu para falar com a Evolution (rede, prazo) ou falta `EVOLUTION_API_KEY` |
 | `evolution_sem_qr` | 502 | a Evolution respondeu o pareamento sem QR e sem código de pareamento |
@@ -672,9 +672,10 @@ coleção é paginada por cursor; todo erro sai no formato `{code, message, deta
 **Não entrega:**
 
 - **Configuração de integração.** `POST`/`PATCH` recusam qualquer chave em `config_json` com
-  `422 manifest_indisponivel`: sem o manifesto confiável vindo do servidor, um campo marcado como
-  segredo poderia ser gravado como público. Segredo de integração, cifra e nome da integração entram
-  quando o registro de manifesto existir — o Console vai precisar disso.
+  `422 manifest_indisponivel`, salvo o campo `evolution_instance_name` da integração `whatsapp` (G-13):
+  sem o manifesto confiável vindo do servidor, um campo marcado como segredo poderia ser gravado como
+  público. Segredo de integração, cifra e nome da integração entram quando o registro de manifesto
+  existir — o Console vai precisar disso.
 - **Edição de metadados da biblioteca de arquivos.** O contrato é enviar, listar, mostrar e excluir
   (nem a CLI nem o esquema têm versão de arquivo). Editar nome/descrição exige coluna nova e migração
   aprovada — tarefa própria.
@@ -750,7 +751,8 @@ tipos existem, para a tela não precisar adivinhar o `kind`:
   `minLength`/`maxLength` ou campo que não está no esquema → `400 validation_error`, com
   `details.field` no caminho (`config_json.remetente`, `secrets.token`, e aninhado quando houver).
 - Sem manifesto (tipo não declarado, como `whatsapp`), `config_json`/`secrets` continuam recusados
-  com `422 manifest_indisponivel`; integração **sem** configuração é criada como antes.
+  com `422 manifest_indisponivel`, exceto na integração `whatsapp` o campo `evolution_instance_name`
+  (1–120 caracteres), que é o único gravado; integração **sem** configuração é criada como antes.
 - Com manifesto, a criação já é validada: o que o esquema exige é cobrado na hora, mesmo que o
   corpo não traga configuração.
 - `config_json` no `PATCH` **substitui** a configuração inteira; em `secrets`, só os nomes enviados
@@ -844,11 +846,16 @@ EvolutionAPI correspondente — a mesma que recebe o webhook.
 | estado | `GET …/whatsapp/state` | pergunta o estado ao vivo e grava em `connection_state` |
 | desconectar | `POST …/whatsapp/disconnect` | faz o logout do aparelho e grava `connection_state = disconnected` |
 
-**Onde mora a configuração.** Cada integração precisa estar declarada em `[evolution].instancias`
-(`org_id`, `instancia`, `integracao_id`, `segredo_env`); o endereço vem de `[evolution].url_base` e
-a chave de `EVOLUTION_API_KEY` no ambiente. Sem a declaração, as três rotas respondem
-`409 whatsapp_nao_configurado`; sem a chave, `503 evolution_indisponivel`. A rota não inventa nome
-de instância.
+**Onde mora a configuração.** O nome da instância vem da própria integração, em
+`config_json.evolution_instance_name` (1–120 caracteres); criar a integração com esse campo provisiona a
+instância na Evolution **pela API** (`POST /instance/create`) antes de gravar o registro — se a Evolution
+falhar, a resposta é `502 evolution_recusou`/`503 evolution_indisponivel` e nada é gravado, e criar de
+novo com o mesmo nome é idempotente (a recusa "already in use" é aceita). O endereço vem de
+`[evolution].url_base` e a chave de `EVOLUTION_API_KEY` no ambiente; sem eles a integração é gravada sem
+provisionar e as três rotas respondem `409 whatsapp_nao_configurado` até eles existirem. As declarações
+em `[[evolution.instancias]]` deixaram de ser obrigatórias para este caminho: ficam como fallback para
+integrações antigas e como a origem do org, da integração e do segredo do **webhook de entrada**. A rota
+não inventa nome de instância.
 
 **Corpo do pareamento** (opcional): `{"number": "5511999998888"}` — com número, a Evolution também
 devolve o código de 8 caracteres. Resposta:

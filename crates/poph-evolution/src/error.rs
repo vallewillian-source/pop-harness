@@ -37,6 +37,19 @@ impl EvolutionError {
         }
     }
 
+    pub fn instance_already_exists(&self) -> bool {
+        match self {
+            EvolutionError::Response { status, message } => {
+                let text = message.to_ascii_lowercase();
+                (*status == 403 || *status == 409 || *status == 422)
+                    && ["already", "in use", "existe"]
+                        .iter()
+                        .any(|hint| text.contains(hint))
+            }
+            _ => false,
+        }
+    }
+
     pub fn to_integration(&self, operation: &str) -> IntegrationError {
         match self {
             EvolutionError::Network(reason) => IntegrationError::Unavailable {

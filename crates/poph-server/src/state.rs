@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use argon2::password_hash::PasswordHash;
 use poph_agent::entry_output::Fluxo;
 use poph_agent::turno::TurnEngine;
+use poph_evolution::EvolutionClient;
 use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limites, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_store::Store;
@@ -13,7 +14,7 @@ use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry};
 
 use crate::cipher::CipherKey;
 use crate::cluster::LiveCluster;
-use crate::evolution::EvolutionChannel;
+use crate::evolution::{EvolutionChannel, EvolutionRuntime};
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::HttpEffectRegistry;
 use crate::manifests::ManifestCatalog;
@@ -33,6 +34,8 @@ pub struct ServerState {
     pub global_tokens: Vec<GlobalToken>,
     pub started_at: SystemTime,
     pub evolution_channels: Arc<Vec<EvolutionChannel>>,
+    evolution_runtime: Option<Arc<EvolutionRuntime>>,
+    evolution_clients: Arc<Mutex<HashMap<String, EvolutionClient>>>,
     pub turn: Option<Fluxo>,
     pub turn_interval: Duration,
     pub manifests: Arc<ManifestCatalog>,
@@ -103,6 +106,8 @@ impl ServerState {
             global_tokens,
             started_at: SystemTime::now(),
             evolution_channels: Arc::new(Vec::new()),
+            evolution_runtime: None,
+            evolution_clients: Arc::new(Mutex::new(HashMap::new())),
             turn: None,
             turn_interval: Duration::from_millis(1000),
             manifests,
@@ -233,6 +238,37 @@ impl ServerState {
     pub fn with_evolution_channels(mut self, channels: Vec<EvolutionChannel>) -> Self {
         self.evolution_channels = Arc::new(channels);
         self
+    }
+
+    pub fn with_evolution_runtime(mut self, runtime: EvolutionRuntime) -> Self {
+        self.evolution_runtime = Some(Arc::new(runtime));
+        self
+    }
+
+    pub fn evolution_runtime(&self) -> Option<&EvolutionRuntime> {
+        self.evolution_runtime.as_deref()
+    }
+
+    pub fn evolution_client(&self, instance: &str) -> Option<EvolutionClient> {
+        let instance = instance.trim();
+        if instance.is_empty() {
+            return None;
+        }
+        if let Some(client) = self
+            .evolution_clients
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(instance)
+            .cloned()
+        {
+            return Some(client);
+        }
+        let client = self.evolution_runtime.as_deref()?.client(instance).ok()?;
+        self.evolution_clients
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .insert(instance.to_owned(), client.clone());
+        Some(client)
     }
 
     pub fn with_matrix_as(mut self, receiver: Arc<crate::api::matrix_as::AsReceiver>) -> Self {

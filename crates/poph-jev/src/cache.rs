@@ -2,7 +2,13 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::types::JevResponse;
+use crate::types::{GuardId, GuardStage, JevResponse};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum DecisionKey {
+    Legacy(u64),
+    Guard(GuardId, GuardStage, u64),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CacheOptions {
@@ -33,8 +39,8 @@ pub struct DecisionCache {
 
 #[derive(Debug, Default)]
 struct Estado {
-    map: HashMap<u64, Entry>,
-    ordem: VecDeque<u64>,
+    map: HashMap<DecisionKey, Entry>,
+    ordem: VecDeque<DecisionKey>,
 }
 
 impl DecisionCache {
@@ -46,6 +52,10 @@ impl DecisionCache {
     }
 
     pub fn get(&self, chave: u64) -> Option<JevResponse> {
+        self.get_key(DecisionKey::Legacy(chave))
+    }
+
+    pub(crate) fn get_key(&self, chave: DecisionKey) -> Option<JevResponse> {
         let mut estado = self.lock();
         let entry = estado.map.get(&chave)?;
         if entry.created.elapsed() > self.options.ttl {
@@ -57,6 +67,10 @@ impl DecisionCache {
     }
 
     pub fn insert(&self, chave: u64, response: JevResponse) {
+        self.insert_key(DecisionKey::Legacy(chave), response);
+    }
+
+    pub(crate) fn insert_key(&self, chave: DecisionKey, response: JevResponse) {
         let mut estado = self.lock();
         self.remove_expired(&mut estado);
         while estado.map.len() >= self.options.capacity.max(1) {
@@ -99,7 +113,7 @@ impl DecisionCache {
     fn remove_expired(&self, estado: &mut Estado) {
         let ttl = self.options.ttl;
         estado.map.retain(|_, entry| entry.created.elapsed() <= ttl);
-        let live_keys: Vec<u64> = estado.map.keys().copied().collect();
+        let live_keys: Vec<DecisionKey> = estado.map.keys().copied().collect();
         estado.ordem.retain(|chave| live_keys.contains(chave));
     }
 

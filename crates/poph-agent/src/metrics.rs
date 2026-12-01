@@ -217,6 +217,10 @@ pub struct MetricsTurn {
     pub g7_detectados: Counter,
     pub g7_responses_default: Counter,
     pub g7_transfer: Counter,
+    pub guard_blocks: Counter,
+    pub guard_quarantines: Counter,
+    pub guard_regenerations: Counter,
+    pub guard_safe_replies: Counter,
 }
 
 impl MetricsTurn {
@@ -328,6 +332,22 @@ impl MetricsTurn {
             g7_transfer: registro.counter(
                 "poph_turnos_g7_transferidos_total",
                 "Turnos em que o G7 transferiu a conversa para humano pelo caminho do G1.",
+            )?,
+            guard_blocks: registro.counter(
+                "poph_turnos_guard_bloqueios_total",
+                "Turnos bloqueados pelo Estágio 1 dos guards antes do modelo de texto.",
+            )?,
+            guard_quarantines: registro.counter(
+                "poph_turnos_guard_quarentenas_total",
+                "Saídas de ferramenta colocadas em quarentena pelo Estágio 2 dos guards.",
+            )?,
+            guard_regenerations: registro.counter(
+                "poph_turnos_guard_regeneracoes_total",
+                "Respostas reprovadas pelo Estágio 3 dos guards que custaram uma regeneração.",
+            )?,
+            guard_safe_replies: registro.counter(
+                "poph_turnos_guard_respostas_seguras_total",
+                "Respostas trocadas pela resposta segura depois da segunda reprovação dos guards.",
             )?,
         })
     }

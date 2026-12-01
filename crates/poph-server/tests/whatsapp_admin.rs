@@ -11,7 +11,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post};
 use poph_server::ServerState;
-use poph_server::evolution::{EvolutionChannel, channels_from_config};
+use poph_server::evolution::{EvolutionChannel, EvolutionRuntime, channels_from_config};
 use poph_store::{NewAgent, NewOrg, Page, Store};
 use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig, GlobalTokenConfig};
 use poph_types::{AgentId, HarnessConfig, IntegrationId, OrgId, Secret};
@@ -318,7 +318,7 @@ impl Scenario {
 
         let (url_evo, evo) = start_fake_evolution().await;
         config.evolution = Some(EvolutionConfig {
-            url_base: url_evo,
+            url_base: url_evo.clone(),
             instances: vec![EvolutionInstanceConfig {
                 org_id: org.to_string(),
                 instance: "loja".to_owned(),
@@ -338,7 +338,11 @@ impl Scenario {
 
         let estado = ServerState::new(Arc::clone(&store), config)
             .expect("estado do servidor")
-            .with_evolution_channels(channels);
+            .with_evolution_channels(channels)
+            .with_evolution_runtime(
+                EvolutionRuntime::new(url_evo.clone(), Secret::new(EVO_KEY.to_owned()))
+                    .expect("ambiente da Evolution"),
+            );
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -394,6 +398,21 @@ impl Scenario {
             "/admin/v1/orgs/{}/agents/{}/integrations/{}/whatsapp/{fim}",
             self.org, self.agente, integracao
         )
+    }
+
+    fn integrations_route(&self) -> String {
+        format!(
+            "/admin/v1/orgs/{}/agents/{}/integrations",
+            self.org, self.agente
+        )
+    }
+
+    fn integration_id(&self, body: &Value) -> IntegrationId {
+        body["id"]
+            .as_str()
+            .expect("id da integração")
+            .parse()
+            .expect("id da integração")
     }
 
     async fn ask(
@@ -774,4 +793,91 @@ async fn other_org_token_gives_403() {
         );
     }
     assert_eq!(c.evo.read(|e| e.created + e.deslogadas), 0);
+}
+
+#[tokio::test]
+async fn create_provisions_the_instance_and_repeating_is_idempotent() {
+    let c = Scenario::new("provisiona").await;
+    let route = c.integrations_route();
+    let body = json!({
+        "kind": "whatsapp",
+        "config_json": { "evolution_instance_name": "e2e-wa-1" },
+    });
+
+    let created = c
+        .ask(Method::POST, &route, TOKEN_GLOBAL, Some(body.clone()), None)
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
+    assert_eq!(
+        created.body["configuracao"]["evolution_instance_name"],
+        "e2e-wa-1"
+    );
+    assert_eq!(c.evo.read(|e| e.created), 1, "provisionou na Evolution");
+
+    let again = c
+        .ask(Method::POST, &route, TOKEN_GLOBAL, Some(body), None)
+        .await;
+    assert_eq!(again.status, StatusCode::CREATED, "{}", again.raw);
+    assert_eq!(
+        c.evo.read(|e| e.created),
+        2,
+        "tentou criar de novo e aceitou a recusa de instância existente"
+    );
+
+    let id = c.integration_id(&again.body);
+    let qr = c
+        .ask(
+            Method::POST,
+            &c.route(id, "qrcode"),
+            TOKEN_GLOBAL,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(qr.status, StatusCode::OK, "{}", qr.raw);
+    assert_eq!(qr.body["instance"], "e2e-wa-1");
+    assert_eq!(qr.body["connection_state"], "awaiting_scan");
+
+    let state = c
+        .ask(Method::GET, &c.route(id, "state"), TOKEN_GLOBAL, None, None)
+        .await;
+    assert_eq!(state.status, StatusCode::OK, "{}", state.raw);
+    assert_eq!(state.body["instance"], "e2e-wa-1");
+}
+
+#[tokio::test]
+async fn evolution_failure_does_not_store_a_half_written_integration() {
+    let c = Scenario::new("provisiona-falha").await;
+    let before = c
+        .store
+        .list_integrations(c.org, c.agente, Page::default())
+        .expect("integrações da org")
+        .len();
+    c.evo.com(|e| e.fail_on_create = true);
+
+    let response = c
+        .ask(
+            Method::POST,
+            &c.integrations_route(),
+            TOKEN_GLOBAL,
+            Some(json!({
+                "kind": "whatsapp",
+                "config_json": { "evolution_instance_name": "quebrada" },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::BAD_GATEWAY, "{}", response.raw);
+    assert_eq!(code(&response.body), "evolution_recusou");
+    assert!(
+        !response.raw.contains(EVO_KEY),
+        "a chave vazou na resposta: {}",
+        response.raw
+    );
+    let after = c
+        .store
+        .list_integrations(c.org, c.agente, Page::default())
+        .expect("integrações da org")
+        .len();
+    assert_eq!(after, before, "nenhuma integração foi gravada pela metade");
 }

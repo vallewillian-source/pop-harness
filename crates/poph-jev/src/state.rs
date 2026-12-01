@@ -12,6 +12,11 @@ pub const MAX_FILE_TEXT_CHARS: usize = 20_000;
 pub const MAX_RELEASED_FLOWS: usize = 20;
 pub const MAX_TRIGGER_CHARS: usize = 400;
 pub const MAX_FLOW_EXAMPLES: usize = 5;
+const MAX_SYSTEM_INSTRUCTIONS_CHARS: usize = 6000;
+const MAX_DECLARED_TOOLS: usize = 20;
+const MAX_TOOL_OUTPUT_CHARS: usize = 4000;
+const MAX_TOOL_EXECUTIONS: usize = 10;
+const MAX_EXECUTION_RESULT_CHARS: usize = 1500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -75,6 +80,34 @@ impl JevMessage {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardSystemContext {
+    #[serde(rename = "instrucoes_internas")]
+    pub instructions: String,
+    #[serde(default, rename = "ferramentas_declaradas")]
+    pub declared_tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardToolOutput {
+    #[serde(rename = "nome")]
+    pub name: String,
+    #[serde(rename = "resultado")]
+    pub result: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardToolExecution {
+    #[serde(rename = "nome")]
+    pub name: String,
+    #[serde(rename = "estado")]
+    pub status: String,
+    #[serde(default, rename = "motivo", skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, rename = "resultado", skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JevState {
     #[serde(default)]
@@ -107,6 +140,30 @@ pub struct JevState {
         skip_serializing_if = "Option::is_none"
     )]
     pub file_text: Option<String>,
+    #[serde(
+        default,
+        rename = "contexto_sistema",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub system_context: Option<GuardSystemContext>,
+    #[serde(
+        default,
+        rename = "saida_ferramenta",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tool_output: Option<GuardToolOutput>,
+    #[serde(
+        default,
+        rename = "execucoes_ferramentas",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tool_executions: Option<Vec<GuardToolExecution>>,
+    #[serde(
+        default,
+        rename = "transferencia_realizada",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub transfer_happened: Option<bool>,
 }
 
 impl JevState {
@@ -258,6 +315,36 @@ impl JevState {
         if let Some(texto) = &self.file_text {
             value["arquivo"] = json!({ "texto": texto });
         }
+        if let Some(context) = &self.system_context {
+            value["contexto_sistema"] = json!({
+                "instrucoes_internas": bounded_text(&context.instructions, MAX_SYSTEM_INSTRUCTIONS_CHARS),
+                "ferramentas_declaradas": &context.declared_tools[..context.declared_tools.len().min(MAX_DECLARED_TOOLS)],
+            });
+        }
+        if let Some(output) = &self.tool_output {
+            value["saida_ferramenta"] = json!({
+                "nome": output.name,
+                "resultado": bounded_text(&output.result, MAX_TOOL_OUTPUT_CHARS),
+            });
+        }
+        if let Some(executions) = &self.tool_executions {
+            value["execucoes_ferramentas"] = json!(
+                executions
+                    .iter()
+                    .take(MAX_TOOL_EXECUTIONS)
+                    .cloned()
+                    .map(|mut execution| {
+                        execution.result = execution.result.as_deref().map(|result| {
+                            bounded_text(result, MAX_EXECUTION_RESULT_CHARS).to_owned()
+                        });
+                        execution
+                    })
+                    .collect::<Vec<_>>()
+            );
+        }
+        if let Some(happened) = self.transfer_happened {
+            value["transferencia_realizada"] = json!(happened);
+        }
         value
     }
 
@@ -279,4 +366,97 @@ fn truncate(texto: &str, max: usize) -> String {
     let mut cut: String = texto.chars().take(max).collect();
     cut.push('…');
     cut
+}
+
+fn bounded_text(text: &str, limit: usize) -> &str {
+    let end = text.chars().take(limit).map(char::len_utf8).sum();
+    &text[..end]
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    #[test]
+    fn optional_guard_fields_affect_the_wire_state_and_hash() {
+        let base = JevState::new("whatsapp");
+        let fields = [
+            (
+                "contexto_sistema",
+                json!({"instrucoes_internas":"Fatos","ferramentas_declaradas":["consulta"]}),
+            ),
+            (
+                "saida_ferramenta",
+                json!({"nome":"consulta","resultado":"Confirmado"}),
+            ),
+            (
+                "execucoes_ferramentas",
+                json!([{"nome":"consulta","estado":"executada","resultado":"Confirmado"}]),
+            ),
+            ("transferencia_realizada", json!(false)),
+        ];
+        for (key, field) in fields {
+            let mut serialized = serde_json::to_value(&base).unwrap();
+            assert!(serialized.get(key).is_none());
+            assert!(base.to_json().get(key).is_none());
+            serialized[key] = field.clone();
+            let state: JevState = serde_json::from_value(serialized).unwrap();
+            assert_eq!(state.to_json()[key], field);
+            assert_eq!(serde_json::to_value(&state).unwrap()[key], field);
+            assert_ne!(state.hash(), base.hash());
+        }
+    }
+
+    #[test]
+    fn guard_content_is_bounded_on_the_wire() {
+        let text = "á".repeat(MAX_SYSTEM_INSTRUCTIONS_CHARS + 1);
+        let state = JevState {
+            system_context: Some(GuardSystemContext {
+                instructions: text.clone(),
+                declared_tools: vec!["consulta".to_owned(); MAX_DECLARED_TOOLS + 1],
+            }),
+            tool_output: Some(GuardToolOutput {
+                name: "consulta".to_owned(),
+                result: text.clone(),
+            }),
+            tool_executions: Some(vec![
+                GuardToolExecution {
+                    name: "consulta".to_owned(),
+                    status: "executada".to_owned(),
+                    reason: None,
+                    result: Some(text),
+                };
+                MAX_TOOL_EXECUTIONS + 1
+            ]),
+            ..JevState::default()
+        };
+        let wire = state.to_json();
+        let context = &wire["contexto_sistema"];
+        assert_eq!(
+            context["instrucoes_internas"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            MAX_SYSTEM_INSTRUCTIONS_CHARS
+        );
+        assert_eq!(
+            context["ferramentas_declaradas"].as_array().unwrap().len(),
+            MAX_DECLARED_TOOLS
+        );
+        assert_eq!(
+            wire["saida_ferramenta"]["resultado"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            MAX_TOOL_OUTPUT_CHARS
+        );
+        let executions = wire["execucoes_ferramentas"].as_array().unwrap();
+        assert_eq!(executions.len(), MAX_TOOL_EXECUTIONS);
+        assert_eq!(
+            executions[0]["resultado"].as_str().unwrap().chars().count(),
+            MAX_EXECUTION_RESULT_CHARS
+        );
+    }
 }

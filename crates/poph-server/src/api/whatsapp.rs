@@ -13,6 +13,7 @@ use super::if_match_version;
 use crate::{
     auth::Identity,
     error::{ApiError, id_from_url as parse_path_id},
+    evolution::whatsapp_instance_name,
     state::ServerState,
 };
 
@@ -64,29 +65,46 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
         )
         .with_details(json!({ "kind": integration.kind })));
     }
-    let channel = e
-        .evolution_channel_for_integration(org, id)
+    let channel = e.evolution_channel_for_integration(org, id);
+    let instancia = whatsapp_instance_name(&integration.configuracao)
+        .map(str::to_owned)
+        .or_else(|| channel.map(|channel| channel.instance.clone()))
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::CONFLICT,
                 "whatsapp_nao_configurado",
-                "esta integração não tem instância da Evolution declarada na configuração \
-                 do servidor (`[evolution].instancias`: org, instância e integração)",
+                "esta integração não tem o nome da instância da Evolution: informe \
+                 `evolution_instance_name` na configuração da integração (ou declare-a em \
+                 `[evolution].instancias` no servidor)",
             )
             .with_details(json!({ "integration_id": id.to_string() }))
         })?;
-    let client = channel.client.clone().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "evolution_indisponivel",
-            "o servidor não tem como falar com a Evolution: falta `EVOLUTION_API_KEY` no ambiente",
-        )
-    })?;
+    let client = channel
+        .filter(|channel| channel.instance == instancia)
+        .and_then(|channel| channel.client.clone())
+        .or_else(|| e.evolution_client(&instancia));
+    let Some(client) = client else {
+        return Err(match e.evolution_runtime() {
+            None => ApiError::new(
+                StatusCode::CONFLICT,
+                "whatsapp_nao_configurado",
+                "este servidor não tem ambiente da Evolution (`[evolution].url_base` e \
+                 `EVOLUTION_API_KEY`): a instância não pode ser provisionada nem pareada",
+            )
+            .with_details(json!({ "integration_id": id.to_string() })),
+            Some(_) => ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "evolution_indisponivel",
+                "o servidor não conseguiu montar o cliente da Evolution para esta instância; \
+                 confira o nome da instância e a chave `EVOLUTION_API_KEY`",
+            ),
+        });
+    };
     Ok(Target {
         org,
         id,
         integration,
-        instancia: channel.instance.clone(),
+        instancia,
         client,
     })
 }
@@ -110,8 +128,8 @@ fn write_state(e: &ServerState, target: &Target, state: &str) -> Result<(), ApiE
     Ok(())
 }
 
-fn evolution_error(error: EvolutionError, operation: &str) -> ApiError {
-    match &error {
+pub(crate) fn evolution_error(error: EvolutionError, operation: &str) -> ApiError {
+    match error {
         EvolutionError::Network(_) => ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "evolution_indisponivel",
@@ -133,19 +151,6 @@ fn evolution_error(error: EvolutionError, operation: &str) -> ApiError {
             "evolution_falhou",
             format!("falha em `{operation}` com a Evolution: {other}"),
         ),
-    }
-}
-
-fn instance_already_exists(error: &EvolutionError) -> bool {
-    match error {
-        EvolutionError::Response { status, message } => {
-            let text = message.to_ascii_lowercase();
-            (*status == 403 || *status == 409 || *status == 422)
-                && ["already", "in use", "existe"]
-                    .iter()
-                    .any(|pista| text.contains(pista))
-        }
-        _ => false,
     }
 }
 
@@ -196,7 +201,7 @@ pub async fn qrcode(
 
     match target.client.create_instance().await {
         Ok(_) => {}
-        Err(error) if instance_already_exists(&error) => {}
+        Err(error) if error.instance_already_exists() => {}
         Err(error) => return Err(evolution_error(error, "criar instância")),
     }
     let pairing = target

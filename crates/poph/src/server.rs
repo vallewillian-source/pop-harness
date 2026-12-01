@@ -75,6 +75,18 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         "cluster"
     );
     let segredos = config::secrets(environment);
+    let evolution_runtime = match (configuracao.evolution.as_ref(), segredos.evolution.clone()) {
+        (Some(evolution), Some(key)) => {
+            match poph_server::evolution::EvolutionRuntime::new(evolution.url_base.clone(), key) {
+                Ok(runtime) => Some(runtime),
+                Err(error) => {
+                    eprintln!("ambiente da Evolution: {error}");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        _ => None,
+    };
     let channels = match poph_server::evolution::channels_from_config(
         &configuracao,
         segredos.evolution.clone(),
@@ -112,9 +124,15 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
             }
         };
         let estado = match ServerState::new(Arc::clone(&store), configuracao.clone()) {
-            Ok(estado) => estado
-                .with_evolution_channels(channels)
-                .with_cluster(cluster),
+            Ok(estado) => {
+                let estado = estado
+                    .with_evolution_channels(channels)
+                    .with_cluster(cluster);
+                match evolution_runtime {
+                    Some(runtime) => estado.with_evolution_runtime(runtime),
+                    None => estado,
+                }
+            }
             Err(error) => {
                 eprintln!("{error}");
                 return ExitCode::from(1);

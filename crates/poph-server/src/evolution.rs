@@ -28,6 +28,44 @@ pub struct EvolutionChannel {
     pub attachment_limit: u64,
 }
 
+#[derive(Clone)]
+pub struct EvolutionRuntime {
+    url_base: String,
+    key: Secret,
+}
+
+impl EvolutionRuntime {
+    pub fn new(url_base: impl Into<String>, key: Secret) -> Result<Self, EvolutionError> {
+        let url_base = url_base.into().trim().trim_end_matches('/').to_owned();
+        ConfigEvolution::new(url_base.clone(), "runtime", key.clone())?;
+        Ok(Self { url_base, key })
+    }
+
+    pub fn client(&self, instance: &str) -> Result<EvolutionClient, EvolutionError> {
+        ConfigEvolution::new(self.url_base.clone(), instance, self.key.clone())
+            .and_then(EvolutionClient::new)
+    }
+}
+
+impl std::fmt::Debug for EvolutionRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EvolutionRuntime")
+            .field("url_base", &self.url_base)
+            .finish_non_exhaustive()
+    }
+}
+
+pub const WHATSAPP_INSTANCE_FIELD: &str = "evolution_instance_name";
+pub const WHATSAPP_INSTANCE_MAX: usize = 120;
+
+pub fn whatsapp_instance_name(configuration: &Value) -> Option<&str> {
+    configuration
+        .get(WHATSAPP_INSTANCE_FIELD)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
 impl std::fmt::Debug for EvolutionChannel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CanalEvolution")

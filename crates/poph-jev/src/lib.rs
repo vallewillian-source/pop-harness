@@ -5,6 +5,7 @@ pub mod eval;
 pub mod flags;
 pub mod gate;
 pub mod gates;
+pub mod guards;
 pub mod handoff;
 pub mod state;
 pub mod types;
@@ -12,13 +13,17 @@ pub mod types;
 pub use cache::{CacheOptions, DecisionCache};
 pub use client::{FakeJev, JevClient, JevClientConfig, JevRequest, JevTransport};
 pub use engine::{
-    CallReport, DEFAULT_BATCH_TIMEOUT, GateEvaluator, JevEngine, JevOptions, JevResult,
+    CallReport, DEFAULT_BATCH_TIMEOUT, GateEvaluator, Guard, GuardDecision, GuardResult, JevEngine,
+    JevOptions, JevResult,
 };
-pub use eval::{CaseDetail, DatasetError, EvalReport, LabeledCase, evaluate_dataset, read_dataset};
+pub use eval::{
+    CaseDetail, DatasetError, EvalReport, LabeledCase, evaluate_dataset, evaluate_guard_dataset,
+    read_dataset,
+};
 pub use flags::{
-    G7Action, GateOverrides, farewell_from_agent, from_agent as agent_overrides,
-    g7_action_from_agent, g7_response_from_agent, handoff_situations_from_agent,
-    safe_response_from_agent,
+    G7Action, GateOverrides, GuardFlags, GuardOverrides, farewell_from_agent,
+    from_agent as agent_overrides, g7_action_from_agent, g7_response_from_agent,
+    handoff_situations_from_agent, safe_response_from_agent,
 };
 pub use gate::{DEFAULT_CONFIDENCE, DEFAULT_MARGIN, Decisao, DecisionOrigin, Gate, Thresholds};
 pub use gates::{
@@ -33,10 +38,15 @@ pub use handoff::{
     OTHER_RISK, RISK_QUESTION_ID, RISK_TYPES, risk_question,
 };
 pub use state::{
-    JevFlow, JevMessage, JevRole, JevState, MAX_CANDIDATE_RESPONSE_CHARS, MAX_FILE_TEXT_CHARS,
-    MAX_MESSAGE_CHARS, MAX_MESSAGES, MAX_PRODUCT_CANDIDATES, MAX_RELEASED_FLOWS, MAX_TRIGGER_CHARS,
-    ProductCandidate,
+    GuardSystemContext, GuardToolExecution, GuardToolOutput, JevFlow, JevMessage, JevRole,
+    JevState, MAX_CANDIDATE_RESPONSE_CHARS, MAX_FILE_TEXT_CHARS, MAX_MESSAGE_CHARS, MAX_MESSAGES,
+    MAX_PRODUCT_CANDIDATES, MAX_RELEASED_FLOWS, MAX_TRIGGER_CHARS, ProductCandidate,
 };
 pub use types::{
-    BatchResponse, IdGate, JevError, JevResponse, Question, QuestionType, UsageTokens,
+    BatchResponse, GuardId, GuardStage, IdGate, JevError, JevResponse, Question, QuestionType,
+    UsageTokens,
 };
+
+fn default_guards() -> Vec<Box<dyn Guard>> {
+    guards::default_guards()
+}
