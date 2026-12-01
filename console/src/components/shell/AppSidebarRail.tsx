@@ -1,7 +1,6 @@
 import { Fragment, type ComponentType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
-    IconUser,
     SofaCountChip,
     SofaIconButton,
     SofaSidebarRail,
@@ -10,6 +9,7 @@ import {
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 import { useHealth } from "../health";
+import { IconBotOutline } from "./icons";
 import { useConsoleMode } from "./mode";
 import type { HomeCounts } from "./homeData";
 import {
@@ -21,7 +21,7 @@ import {
 import "../../styles/app-rail.css";
 
 const RAIL_ICONS: Partial<Record<TranslationKey, ComponentType<SofaIconProps>>> = {
-    "shell.navAssistants": IconUser,
+    "shell.navAssistants": IconBotOutline,
 };
 
 export type AppSidebarRailProps = {
