@@ -43,6 +43,7 @@ export function Help() {
         <div className="poph-interim">
             <header className="poph-interim__header">
                 <div className="poph-interim__heading">
+                    <p className="poph-interim__eyebrow">{t("helpCenter.pageEyebrow")}</p>
                     <h1 className="poph-interim__title">{t("helpCenter.pageTitle")}</h1>
                     <p className="poph-interim__description">{t("helpCenter.pageDescription")}</p>
                 </div>

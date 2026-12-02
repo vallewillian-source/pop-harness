@@ -1,4 +1,5 @@
 export const helpCenter = {
+    pageEyebrow: "Help center",
     pageTitle: "Help",
     pageDescription: "How the Console works",
     glossaryTitle: "Glossary",

@@ -20,6 +20,7 @@ export type AccountMenuProps = {
     orgId: string;
     orgName: string;
     onOpenShortcuts: () => void;
+    global?: boolean;
 };
 
 function IconGlobe(props: SofaIconProps) {
@@ -32,7 +33,12 @@ function IconGlobe(props: SofaIconProps) {
     );
 }
 
-export function AccountMenu({ orgId, orgName, onOpenShortcuts }: AccountMenuProps) {
+export function AccountMenu({
+    orgId,
+    orgName,
+    onOpenShortcuts,
+    global = false,
+}: AccountMenuProps) {
     const { translate, locale, setLocale } = useI18n();
     const { session, signOut } = useSession();
     const { advanced, toggleMode } = useConsoleMode();
@@ -47,21 +53,35 @@ export function AccountMenu({ orgId, orgName, onOpenShortcuts }: AccountMenuProp
     const items: SofaMenuItemSpec[] = [
         {
             id: "company",
-            label: translate("shell.accountOrg", { name: orgName }),
+            label: global
+                ? translate("shell.globalCompanies")
+                : translate("shell.accountOrg", { name: orgName }),
             icon: <IconBuilding size={14} />,
             disabled: true,
             onSelect: () => undefined,
         },
-        ...(session?.scope === "global"
+        ...(global
             ? [
                   {
-                      id: "companies",
-                      label: translate("shell.accountCompanies"),
+                      id: "back",
+                      label: translate("shell.accountBackToConsole"),
                       icon: <IconGrid size={14} />,
-                      onSelect: () => navigate("/orgs"),
+                      onSelect: () =>
+                          orgId !== ""
+                              ? navigate(`/orgs/${encodeURIComponent(orgId)}/inicio`)
+                              : navigate("/orgs"),
                   },
               ]
-            : []),
+            : session?.scope === "global"
+              ? [
+                    {
+                        id: "companies",
+                        label: translate("shell.accountCompanies"),
+                        icon: <IconGrid size={14} />,
+                        onSelect: () => navigate("/orgs"),
+                    },
+                ]
+              : []),
         {
             id: "language",
             label: translate("shell.accountLanguageSwitch", { language: nextLanguage }),
@@ -74,12 +94,17 @@ export function AccountMenu({ orgId, orgName, onOpenShortcuts }: AccountMenuProp
             icon: <IconSliders size={14} />,
             onSelect: toggleMode,
         },
-        {
-            id: "access",
-            label: translate("shell.accountAccess"),
-            icon: <IconKey size={14} />,
-            onSelect: () => navigate(`/orgs/${encodeURIComponent(orgId)}/empresa`),
-        },
+        ...(!global
+            ? [
+                  {
+                      id: "access",
+                      label: translate("shell.accountAccess"),
+                      icon: <IconKey size={14} />,
+                      onSelect: () =>
+                          navigate(`/orgs/${encodeURIComponent(orgId)}/empresa/acesso`),
+                  },
+              ]
+            : []),
         {
             id: "help",
             label: translate("shell.accountHelp"),

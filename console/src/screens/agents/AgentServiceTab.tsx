@@ -171,7 +171,9 @@ export function AgentServiceTab() {
         );
     }
 
-    const openIntegrations = () => guard.tryNavigate(`${base}/integrations`);
+    const openChannels = () => guard.tryNavigate(`/orgs/${encodeURIComponent(orgId)}/channels`);
+    const openElement = () =>
+        guard.tryNavigate(`/orgs/${encodeURIComponent(orgId)}/channels/element`);
     const openTest = () => guard.tryNavigate(`${base}/test-chat`);
 
     return (
@@ -186,7 +188,7 @@ export function AgentServiceTab() {
                     <ChannelCard
                         key={id}
                         state={channelState(integrations, id)}
-                        onManage={openIntegrations}
+                        onManage={id === "element" ? openElement : openChannels}
                         onTest={openTest}
                     />
                 ))}

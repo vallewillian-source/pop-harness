@@ -57,7 +57,7 @@ export function shellRoute(id: ShellNavId, orgId: string): string {
         case "help":
             return `${base}/ajuda`;
         case "diagnostics":
-            return `${base}/operacao`;
+            return `${base}/diagnostico`;
     }
 }
 
@@ -138,7 +138,9 @@ export function isShellNavActive(item: ShellNavItem, pathname: string, orgId: st
     const legacy =
         item.id === "team"
             ? `/orgs/${encodeURIComponent(orgId)}/structure`
-            : null;
+            : item.id === "diagnostics"
+              ? `/orgs/${encodeURIComponent(orgId)}/operacao`
+              : null;
     if (item.exact) {
         return pathname === target || pathname === `/orgs/${encodeURIComponent(orgId)}`;
     }

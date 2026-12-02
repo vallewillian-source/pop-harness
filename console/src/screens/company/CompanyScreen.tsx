@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { SofaButton, SofaCard, SofaErrorState, SofaSkeleton } from "@sofacoding/sofa-ui";
+import type { Org } from "../../api/client";
+import { getOrg } from "../../api/orgs";
+import { useI18n } from "../../i18n";
+import { useConsoleMode } from "../../components/shell/mode";
+import { useSession } from "../../session/Session";
+import { CompanyHeader } from "../../components/company/CompanyHeader";
+import { CompanyDataTab } from "../../components/company/CompanyDataTab";
+import { CompanyAiTab } from "../../components/company/CompanyAiTab";
+import { CompanyAccessTab } from "../../components/company/CompanyAccessTab";
+import { CompanyBackupTab } from "../../components/company/CompanyBackupTab";
+import type { CompanyTab } from "../../components/company/companyData";
+import "../../styles/company.css";
+
+export function CompanyScreen({ tab }: { tab: CompanyTab }) {
+    const { orgId = "" } = useParams();
+    const navigate = useNavigate();
+    const { translate: t } = useI18n();
+    const { advanced } = useConsoleMode();
+    const { reloadOrgs } = useSession();
+
+    const [org, setOrg] = useState<Org | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+
+    const load = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            setOrg(await getOrg(orgId));
+        } catch (failure) {
+            setOrg(null);
+            setError(
+                failure instanceof Error && failure.message !== ""
+                    ? failure.message
+                    : t("company.loadErrorBody"),
+            );
+        } finally {
+            setLoading(false);
+        }
+    }, [orgId, t]);
+
+    useEffect(() => {
+        void load();
+    }, [load]);
+
+    const changeTab = (next: CompanyTab) => {
+        navigate(`/orgs/${encodeURIComponent(orgId)}/empresa/${next}`);
+    };
+
+    const onSaved = (saved: Org) => {
+        setOrg(saved);
+        void reloadOrgs();
+    };
+
+    const onDeleted = () => {
+        void reloadOrgs();
+        navigate("/orgs", { replace: true });
+    };
+
+    if (loading && org === null) {
+        return (
+            <main className="poph-co">
+                <div className="poph-co-loading" aria-busy="true" aria-label={t("company.loading")}>
+                    <SofaSkeleton width={120} height={12} />
+                    <SofaSkeleton width={260} height={28} />
+                    <SofaSkeleton lines={6} />
+                </div>
+            </main>
+        );
+    }
+
+    if (error !== null || org === null) {
+        return (
+            <main className="poph-co">
+                <SofaCard className="poph-co-state">
+                    <SofaErrorState
+                        title={t("company.loadErrorTitle")}
+                        description={error ?? t("company.loadErrorBody")}
+                        action={
+                            <>
+                                <SofaButton variant="primary" onClick={() => void load()}>
+                                    {t("company.retry")}
+                                </SofaButton>
+                                <SofaButton
+                                    variant="secondary"
+                                    onClick={() =>
+                                        navigate(
+                                            `/orgs/${encodeURIComponent(orgId)}/inicio`,
+                                        )
+                                    }
+                                >
+                                    {t("company.backHome")}
+                                </SofaButton>
+                            </>
+                        }
+                    />
+                </SofaCard>
+            </main>
+        );
+    }
+
+    return (
+        <main className="poph-co">
+            <CompanyHeader org={org} tab={tab} onChangeTab={changeTab} />
+            {tab === "data" && (
+                <CompanyDataTab
+                    org={org}
+                    advanced={advanced}
+                    onSaved={onSaved}
+                    onDeleted={onDeleted}
+                />
+            )}
+            {tab === "ai" && <CompanyAiTab org={org} advanced={advanced} />}
+            {tab === "access" && <CompanyAccessTab org={org} advanced={advanced} />}
+            {tab === "backup" && <CompanyBackupTab org={org} />}
+        </main>
+    );
+}

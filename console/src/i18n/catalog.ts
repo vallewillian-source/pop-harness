@@ -17,6 +17,9 @@ import { routing as ptBRRouting } from "./pt-BR/routing";
 import { shell as ptBRShell } from "./pt-BR/shell";
 import { structure as ptBRStructure } from "./pt-BR/structure";
 import { team as ptBRTeam } from "./pt-BR/team";
+import { company as ptBRCompany } from "./pt-BR/company";
+import { diagnostics as ptBRDiagnostics } from "./pt-BR/diagnostics";
+import { companies as ptBRCompanies } from "./pt-BR/companies";
 import { testChat as ptBRTestChat } from "./pt-BR/testChat";
 import { home as ptBRHome } from "./pt-BR/home";
 import { library as ptBRLibrary } from "./pt-BR/library";
@@ -53,6 +56,9 @@ import { routing as enUSRouting } from "./en-US/routing";
 import { shell as enUSShell } from "./en-US/shell";
 import { structure as enUSStructure } from "./en-US/structure";
 import { team as enUSTeam } from "./en-US/team";
+import { company as enUSCompany } from "./en-US/company";
+import { diagnostics as enUSDiagnostics } from "./en-US/diagnostics";
+import { companies as enUSCompanies } from "./en-US/companies";
 import { testChat as enUSTestChat } from "./en-US/testChat";
 import { home as enUSHome } from "./en-US/home";
 import { library as enUSLibrary } from "./en-US/library";
@@ -82,6 +88,9 @@ export const ptBR = {
     agents: ptBRAgents,
     structure: ptBRStructure,
     team: ptBRTeam,
+    company: ptBRCompany,
+    diagnostics: ptBRDiagnostics,
+    companies: ptBRCompanies,
     products: ptBRProducts,
     catalog: ptBRCatalog,
     operation: ptBROperation,
@@ -121,6 +130,9 @@ export const enUS = {
     agents: enUSAgents,
     structure: enUSStructure,
     team: enUSTeam,
+    company: enUSCompany,
+    diagnostics: enUSDiagnostics,
+    companies: enUSCompanies,
     products: enUSProducts,
     catalog: enUSCatalog,
     operation: enUSOperation,

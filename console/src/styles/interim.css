@@ -21,19 +21,31 @@
     min-width: 0;
 }
 
+.poph-interim__eyebrow {
+    margin: 0;
+    color: var(--poph-text-muted);
+    font-size: 10.5px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 14px;
+    letter-spacing: 1.15px;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
 .poph-interim__title {
     margin: 0;
     color: var(--poph-text-primary);
-    font-size: 28px;
+    font-size: 24px;
     font-weight: var(--poph-weight-semibold);
-    line-height: 34px;
+    line-height: 28px;
+    letter-spacing: -0.5px;
 }
 
 .poph-interim__description {
     margin: 0;
     color: var(--poph-text-muted);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: 12px;
+    line-height: 16px;
 }
 
 .poph-interim__section {
@@ -53,9 +65,10 @@
 .poph-interim__section-title {
     margin: 0;
     color: var(--poph-text-primary);
-    font-size: 15px;
+    font-size: 14px;
     font-weight: var(--poph-weight-semibold);
-    line-height: 20px;
+    line-height: 19px;
+    letter-spacing: -0.1px;
 }
 
 .sofa-count-chip.poph-interim__count {

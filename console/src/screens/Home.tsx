@@ -241,7 +241,7 @@ export function Home() {
           ? translate("home.heroTagEmpty")
           : translate("home.heroTagAttention");
     const heroAction = empty ? translate("home.heroEmptyAction") : translate("home.heroAction");
-    const heroTo = empty ? `${base}/empresa` : `${base}/operacao`;
+    const heroTo = empty ? `${base}/empresa` : `${base}/diagnostico`;
 
     const steps = useMemo(() => {
         if (data === null) return [];

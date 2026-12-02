@@ -1,6 +1,13 @@
 
 import { useEffect } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import {
+    Navigate,
+    Outlet,
+    Route,
+    Routes,
+    useLocation,
+    useParams,
+} from "react-router-dom";
 import { GuardChangesProvider } from "./components/GuardChanges";
 import { Shell } from "./components/shell/Shell";
 import { Home } from "./screens/Home";
@@ -10,7 +17,6 @@ import { ConnectWhatsapp } from "./screens/channels/ConnectWhatsapp";
 import { ElementMatrix } from "./screens/channels/ElementMatrix";
 import { Help } from "./screens/Help";
 import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
-import { AgentIntegrations } from "./screens/AgentIntegrations";
 import { AgentLayout } from "./screens/agents/AgentLayout";
 import { AgentSpeech } from "./screens/agents/AgentSpeech";
 import { AgentKnowledgeTab } from "./screens/agents/AgentKnowledgeTab";
@@ -22,11 +28,10 @@ import { AgentsList } from "./screens/agents/AgentsList";
 import { AgentWizard } from "./screens/agents/AgentWizard";
 import { Login } from "./screens/Login";
 import { TeamScreen } from "./screens/team/TeamScreen";
-import { OrgPanel } from "./screens/OrgPanel";
-import { Orgs } from "./screens/Orgs";
 import { CatalogScreen } from "./screens/catalog/CatalogScreen";
-import { Operation } from "./screens/Operation";
-import { Matrix } from "./screens/Matrix";
+import { CompanyScreen } from "./screens/company/CompanyScreen";
+import { DiagnosticsScreen } from "./screens/diagnostics/DiagnosticsScreen";
+import { CompaniesScreen } from "./screens/companies/CompaniesScreen";
 
 function RememberLastOrg() {
     const { session } = useSession();
@@ -59,6 +64,16 @@ function SessionHome() {
     return <Navigate to={resolveDefaultOrgPath(session?.orgs ?? [])} replace />;
 }
 
+function IntegrationsRedirect() {
+    const { orgId = "" } = useParams();
+    return <Navigate to={`/orgs/${encodeURIComponent(orgId)}/channels`} replace />;
+}
+
+function MatrixRedirect() {
+    const { orgId = "" } = useParams();
+    return <Navigate to={`/orgs/${encodeURIComponent(orgId)}/channels/element`} replace />;
+}
+
 function LoginOrSignIn() {
     const { session } = useSession();
     return session ? <Navigate to={resolveDefaultOrgPath(session.orgs)} replace /> : <Login />;
@@ -71,10 +86,24 @@ export function App() {
             <Route element={<Protegido />}>
                 <Route path="/" element={<SessionHome />} />
                 <Route path="/inicio" element={<SessionHome />} />
-                <Route path="/orgs" element={<Orgs />} />
+                <Route path="/orgs" element={<CompaniesScreen />} />
+                <Route path="/empresas" element={<CompaniesScreen />} />
                 <Route path="/orgs/:orgId" element={<Home />} />
                 <Route path="/orgs/:orgId/inicio" element={<Home />} />
-                <Route path="/orgs/:orgId/empresa" element={<OrgPanel />} />
+                <Route path="/orgs/:orgId/empresa" element={<CompanyScreen tab="data" />} />
+                <Route
+                    path="/orgs/:orgId/empresa/dados"
+                    element={<CompanyScreen tab="data" />}
+                />
+                <Route path="/orgs/:orgId/empresa/ia" element={<CompanyScreen tab="ai" />} />
+                <Route
+                    path="/orgs/:orgId/empresa/acesso"
+                    element={<CompanyScreen tab="access" />}
+                />
+                <Route
+                    path="/orgs/:orgId/empresa/backup"
+                    element={<CompanyScreen tab="backup" />}
+                />
                 <Route path="/orgs/:orgId/knowledge" element={<KnowledgeScreen />} />
                 <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
                 <Route
@@ -93,8 +122,15 @@ export function App() {
                     path="/orgs/:orgId/products/categories"
                     element={<CatalogScreen tab="categories" />}
                 />
-                <Route path="/orgs/:orgId/operacao" element={<Operation />} />
-                <Route path="/orgs/:orgId/matrix" element={<Matrix />} />
+                <Route
+                    path="/orgs/:orgId/operacao"
+                    element={<DiagnosticsScreen />}
+                />
+                <Route
+                    path="/orgs/:orgId/diagnostico"
+                    element={<DiagnosticsScreen />}
+                />
+                <Route path="/orgs/:orgId/matrix" element={<MatrixRedirect />} />
                 <Route path="/orgs/:orgId/agents" element={<AgentsList />} />
                 <Route path="/orgs/:orgId/agents/new" element={<AgentWizard />} />
                 <Route path="/orgs/:orgId/agents/:agentId" element={<AgentLayout />}>
@@ -110,7 +146,7 @@ export function App() {
                 </Route>
                 <Route
                     path="/orgs/:orgId/agents/:agentId/integrations"
-                    element={<AgentIntegrations />}
+                    element={<IntegrationsRedirect />}
                 />
                 <Route path="*" element={<SessionHome />} />
             </Route>
