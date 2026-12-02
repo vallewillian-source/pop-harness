@@ -64,6 +64,12 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const { session } = useSession();
     const { data, updatedAt } = useHomeData(orgId);
     const [shortcuts, setShortcuts] = useState(false);
+    const [navOpen, setNavOpen] = useState(false);
+    const { pathname } = useLocation();
+
+    useEffect(() => {
+        setNavOpen(false);
+    }, [pathname]);
     const org = session?.orgs.find((item) => item.id === orgId) ?? data?.org ?? null;
     const counts = homeCounts(data);
     const openShortcuts = () => setShortcuts(true);
@@ -78,9 +84,18 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     orgId={orgId}
                     orgName={org?.name ?? ""}
                     onOpenShortcuts={openShortcuts}
+                    onOpenNav={() => setNavOpen(true)}
                 />
-                <div className="poph-app__body">
+                <div className={`poph-app__body ${navOpen ? "poph-app__body--nav-open" : ""}`}>
                     <AppSidebarRail orgId={orgId} counts={counts} onOpenShortcuts={openShortcuts} />
+                    {navOpen && (
+                        <button
+                            type="button"
+                            className="poph-app__nav-backdrop"
+                            aria-label="Fechar navegação"
+                            onClick={() => setNavOpen(false)}
+                        />
+                    )}
                     <main className="poph-app__main">
                         <div className="poph-app__content">
                             {children}

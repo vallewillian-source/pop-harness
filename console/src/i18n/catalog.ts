@@ -19,6 +19,8 @@ import { testChat as ptBRTestChat } from "./pt-BR/testChat";
 import { home as ptBRHome } from "./pt-BR/home";
 import { library as ptBRLibrary } from "./pt-BR/library";
 import { channels as ptBRChannels } from "./pt-BR/channels";
+import { whatsapp as ptBRWhatsapp } from "./pt-BR/whatsapp";
+import { element as ptBRElement } from "./pt-BR/element";
 import { helpCenter as ptBRHelpCenter } from "./pt-BR/helpCenter";
 import { agentHeader as ptBRAgentHeader } from "./pt-BR/agentHeader";
 import { agentTabs as ptBRAgentTabs } from "./pt-BR/agentTabs";
@@ -51,6 +53,8 @@ import { testChat as enUSTestChat } from "./en-US/testChat";
 import { home as enUSHome } from "./en-US/home";
 import { library as enUSLibrary } from "./en-US/library";
 import { channels as enUSChannels } from "./en-US/channels";
+import { whatsapp as enUSWhatsapp } from "./en-US/whatsapp";
+import { element as enUSElement } from "./en-US/element";
 import { helpCenter as enUSHelpCenter } from "./en-US/helpCenter";
 import { agentHeader as enUSAgentHeader } from "./en-US/agentHeader";
 import { agentTabs as enUSAgentTabs } from "./en-US/agentTabs";
@@ -86,6 +90,8 @@ export const ptBR = {
     home: ptBRHome,
     library: ptBRLibrary,
     channels: ptBRChannels,
+    whatsapp: ptBRWhatsapp,
+    element: ptBRElement,
     helpCenter: ptBRHelpCenter,
     agentHeader: ptBRAgentHeader,
     agentTabs: ptBRAgentTabs,
@@ -121,6 +127,8 @@ export const enUS = {
     home: enUSHome,
     library: enUSLibrary,
     channels: enUSChannels,
+    whatsapp: enUSWhatsapp,
+    element: enUSElement,
     helpCenter: enUSHelpCenter,
     agentHeader: enUSAgentHeader,
     agentTabs: enUSAgentTabs,

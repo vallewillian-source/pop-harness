@@ -79,6 +79,7 @@ export const shell = {
     advancedGroup: "AVANÇADO",
     helpButton: "?",
     helpTitle: "Ajuda e atalhos",
+    openNavigation: "Abrir navegação",
     railVersion: "POP Harness {version}",
     footerVersion: "POP Harness {version} · Ambiente de demonstração",
     footerUpdatedNow: "Atualizado agora",

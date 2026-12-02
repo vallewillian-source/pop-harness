@@ -232,10 +232,10 @@ describe("catalog parity", () => {
         }
     });
 
-    it("covers the thirty-two domains", async () => {
+    it("covers the thirty-four domains", async () => {
         const { ptBR } = await import("./catalog");
 
-        expect(Object.keys(ptBR)).toHaveLength(32);
+        expect(Object.keys(ptBR)).toHaveLength(34);
     });
 
     it("mirrors every domain without orphan or empty keys", async () => {

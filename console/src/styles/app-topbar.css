@@ -76,6 +76,10 @@
     color: var(--poph-success);
 }
 
+.poph-topbar-app__status-short {
+    display: none;
+}
+
 .poph-gsearch {
     box-sizing: border-box;
     position: relative;
@@ -362,4 +366,72 @@
     .poph-topbar-app__search {
         display: none;
     }
+}
+
+.poph-topbar-app__menu {
+    display: none;
+}
+
+@media (max-width: 780px) {
+    .poph-topbar-app {
+        padding: 0 12px;
+    }
+
+    .poph-topbar-app__brand {
+        flex: 1 1 auto;
+        gap: 8px;
+    }
+
+    .poph-topbar-app__menu {
+        display: inline-flex;
+    }
+
+    .poph-topbar-app__divider,
+    .poph-topbar-app__search,
+    .poph-topbar-app__org svg {
+        display: none;
+    }
+
+    .poph-topbar-app__org-name {
+        display: block;
+        max-width: 110px;
+    }
+
+    .poph-topbar-app__org::before {
+        content: "·";
+        color: var(--poph-text-muted);
+        font-size: 12px;
+    }
+
+    .poph-topbar-app__actions {
+        gap: 8px;
+    }
+
+    .poph-topbar-app__status {
+        font-size: 11px;
+    }
+
+    .poph-mode-chip {
+        display: none;
+    }
+
+    .poph-account__name,
+    .poph-account__chevron {
+        display: none;
+    }
+
+    .poph-account {
+        gap: 0;
+        width: 28px;
+        min-width: 0;
+    }
+
+    .poph-topbar-app__status-long {
+        display: none;
+    }
+
+    .poph-topbar-app__status-short {
+        display: inline;
+    }
+
 }

@@ -1,4 +1,5 @@
-import { IconBuilding, SofaStatusIndicator } from "@sofacoding/sofa-ui";
+import { IconBuilding, SofaIconButton, SofaStatusIndicator } from "@sofacoding/sofa-ui";
+import { IconMenu } from "./icons";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { useHealth } from "../health";
@@ -13,9 +14,16 @@ export type AppTopbarProps = {
     orgId: string;
     orgName: string;
     onOpenShortcuts: () => void;
+    onOpenNav?: () => void;
 };
 
-export function AppTopbar({ orgs, orgId, orgName, onOpenShortcuts }: AppTopbarProps) {
+export function AppTopbar({
+    orgs,
+    orgId,
+    orgName,
+    onOpenShortcuts,
+    onOpenNav,
+}: AppTopbarProps) {
     const { translate } = useI18n();
     const { session } = useSession();
     const { health, disconnected, degraded } = useHealth();
@@ -36,6 +44,16 @@ export function AppTopbar({ orgs, orgId, orgName, onOpenShortcuts }: AppTopbarPr
     return (
         <header className="poph-topbar-shell poph-topbar-app">
             <div className="poph-topbar-app__brand">
+                {onOpenNav !== undefined && (
+                    <SofaIconButton
+                        label={translate("shell.openNavigation")}
+                        size={32}
+                        className="poph-topbar-app__menu"
+                        onClick={onOpenNav}
+                    >
+                        <IconMenu size={16} aria-hidden="true" />
+                    </SofaIconButton>
+                )}
                 <span className="poph-topbar-app__mark">{translate("shell.brandName")}</span>
                 <span className="poph-topbar-app__divider" aria-hidden="true" />
                 <span className="poph-topbar-app__org">
@@ -55,7 +73,10 @@ export function AppTopbar({ orgs, orgId, orgName, onOpenShortcuts }: AppTopbarPr
                             : "poph-topbar-app__status"
                     }
                 >
-                    {label}
+                    <span className="poph-topbar-app__status-long">{label}</span>
+                    {healthy && configured && (
+                        <span className="poph-topbar-app__status-short">OK</span>
+                    )}
                 </SofaStatusIndicator>
                 <ModeChip />
                 <AccountMenu orgId={orgId} orgName={orgName} onOpenShortcuts={onOpenShortcuts} />

@@ -73,3 +73,23 @@ export function IconBotOutline(props: SofaIconProps) {
         </SofaIcon>
     );
 }
+
+export function IconGlobe(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <circle cx="12" cy="12" r="10" />
+            <path d="M2 12h20" />
+            <path d="M12 2a15.3 15.3 0 0 1 0 20a15.3 15.3 0 0 1 0-20" />
+        </SofaIcon>
+    );
+}
+
+export function IconMenu(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <path d="M4 6h16" />
+            <path d="M4 12h16" />
+            <path d="M4 18h16" />
+        </SofaIcon>
+    );
+}

@@ -80,6 +80,7 @@ export const shell: Record<keyof typeof ptBRShell, string> = {
     advancedGroup: "ADVANCED",
     helpButton: "?",
     helpTitle: "Help and shortcuts",
+    openNavigation: "Open navigation",
     railVersion: "POP Harness {version}",
     footerVersion: "POP Harness {version} · Demo environment",
     footerUpdatedNow: "Updated just now",

@@ -5,7 +5,9 @@ import { GuardChangesProvider } from "./components/GuardChanges";
 import { Shell } from "./components/shell/Shell";
 import { Home } from "./screens/Home";
 import { KnowledgeLibrary } from "./screens/KnowledgeLibrary";
-import { Channels } from "./screens/Channels";
+import { ChannelsScreen } from "./screens/channels/ChannelsScreen";
+import { ConnectWhatsapp } from "./screens/channels/ConnectWhatsapp";
+import { ElementMatrix } from "./screens/channels/ElementMatrix";
 import { Help } from "./screens/Help";
 import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
 import { AgentIntegrations } from "./screens/AgentIntegrations";
@@ -74,7 +76,12 @@ export function App() {
                 <Route path="/orgs/:orgId/inicio" element={<Home />} />
                 <Route path="/orgs/:orgId/empresa" element={<OrgPanel />} />
                 <Route path="/orgs/:orgId/knowledge" element={<KnowledgeLibrary />} />
-                <Route path="/orgs/:orgId/channels" element={<Channels />} />
+                <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
+                <Route
+                    path="/orgs/:orgId/channels/whatsapp/connect"
+                    element={<ConnectWhatsapp />}
+                />
+                <Route path="/orgs/:orgId/channels/element" element={<ElementMatrix />} />
                 <Route path="/orgs/:orgId/ajuda" element={<Help />} />
                 <Route path="/orgs/:orgId/structure" element={<Structure />} />
                 <Route path="/orgs/:orgId/products" element={<Products />} />
