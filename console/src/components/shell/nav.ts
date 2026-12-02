@@ -51,7 +51,7 @@ export function shellRoute(id: ShellNavId, orgId: string): string {
         case "catalog":
             return `${base}/products`;
         case "team":
-            return `${base}/structure`;
+            return `${base}/equipe`;
         case "company":
             return `${base}/empresa`;
         case "help":
@@ -135,8 +135,15 @@ export const SHELL_NAV_ADVANCED: readonly ShellNavItem[] = [
 
 export function isShellNavActive(item: ShellNavItem, pathname: string, orgId: string): boolean {
     const target = item.route(orgId);
+    const legacy =
+        item.id === "team"
+            ? `/orgs/${encodeURIComponent(orgId)}/structure`
+            : null;
     if (item.exact) {
         return pathname === target || pathname === `/orgs/${encodeURIComponent(orgId)}`;
+    }
+    if (legacy !== null && (pathname === legacy || pathname.startsWith(`${legacy}/`))) {
+        return true;
     }
     return pathname === target || pathname.startsWith(`${target}/`);
 }

@@ -21,7 +21,7 @@ import { AgentAdvancedTab } from "./screens/agents/AgentAdvancedTab";
 import { AgentsList } from "./screens/agents/AgentsList";
 import { AgentWizard } from "./screens/agents/AgentWizard";
 import { Login } from "./screens/Login";
-import { Structure } from "./screens/Structure";
+import { TeamScreen } from "./screens/team/TeamScreen";
 import { OrgPanel } from "./screens/OrgPanel";
 import { Orgs } from "./screens/Orgs";
 import { CatalogScreen } from "./screens/catalog/CatalogScreen";
@@ -83,7 +83,8 @@ export function App() {
                 />
                 <Route path="/orgs/:orgId/channels/element" element={<ElementMatrix />} />
                 <Route path="/orgs/:orgId/ajuda" element={<Help />} />
-                <Route path="/orgs/:orgId/structure" element={<Structure />} />
+                <Route path="/orgs/:orgId/structure" element={<TeamScreen />} />
+                <Route path="/orgs/:orgId/equipe" element={<TeamScreen />} />
                 <Route
                     path="/orgs/:orgId/products"
                     element={<CatalogScreen tab="products" />}
