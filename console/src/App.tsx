@@ -24,7 +24,7 @@ import { Login } from "./screens/Login";
 import { Structure } from "./screens/Structure";
 import { OrgPanel } from "./screens/OrgPanel";
 import { Orgs } from "./screens/Orgs";
-import { Products } from "./screens/Products";
+import { CatalogScreen } from "./screens/catalog/CatalogScreen";
 import { Operation } from "./screens/Operation";
 import { Matrix } from "./screens/Matrix";
 
@@ -84,7 +84,14 @@ export function App() {
                 <Route path="/orgs/:orgId/channels/element" element={<ElementMatrix />} />
                 <Route path="/orgs/:orgId/ajuda" element={<Help />} />
                 <Route path="/orgs/:orgId/structure" element={<Structure />} />
-                <Route path="/orgs/:orgId/products" element={<Products />} />
+                <Route
+                    path="/orgs/:orgId/products"
+                    element={<CatalogScreen tab="products" />}
+                />
+                <Route
+                    path="/orgs/:orgId/products/categories"
+                    element={<CatalogScreen tab="categories" />}
+                />
                 <Route path="/orgs/:orgId/operacao" element={<Operation />} />
                 <Route path="/orgs/:orgId/matrix" element={<Matrix />} />
                 <Route path="/orgs/:orgId/agents" element={<AgentsList />} />

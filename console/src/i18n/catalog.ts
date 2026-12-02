@@ -12,6 +12,7 @@ import { navigation as ptBRNavigation } from "./pt-BR/navigation";
 import { operation as ptBROperation } from "./pt-BR/operation";
 import { orgs as ptBROrgs } from "./pt-BR/orgs";
 import { products as ptBRProducts } from "./pt-BR/products";
+import { catalog as ptBRCatalog } from "./pt-BR/catalog";
 import { routing as ptBRRouting } from "./pt-BR/routing";
 import { shell as ptBRShell } from "./pt-BR/shell";
 import { structure as ptBRStructure } from "./pt-BR/structure";
@@ -46,6 +47,7 @@ import { navigation as enUSNavigation } from "./en-US/navigation";
 import { operation as enUSOperation } from "./en-US/operation";
 import { orgs as enUSOrgs } from "./en-US/orgs";
 import { products as enUSProducts } from "./en-US/products";
+import { catalog as enUSCatalog } from "./en-US/catalog";
 import { routing as enUSRouting } from "./en-US/routing";
 import { shell as enUSShell } from "./en-US/shell";
 import { structure as enUSStructure } from "./en-US/structure";
@@ -78,6 +80,7 @@ export const ptBR = {
     agents: ptBRAgents,
     structure: ptBRStructure,
     products: ptBRProducts,
+    catalog: ptBRCatalog,
     operation: ptBROperation,
     matrix: ptBRMatrix,
     instructions: ptBRInstructions,
@@ -115,6 +118,7 @@ export const enUS = {
     agents: enUSAgents,
     structure: enUSStructure,
     products: enUSProducts,
+    catalog: enUSCatalog,
     operation: enUSOperation,
     matrix: enUSMatrix,
     instructions: enUSInstructions,

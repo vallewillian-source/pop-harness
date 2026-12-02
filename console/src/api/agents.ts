@@ -59,6 +59,7 @@ export type AgentChange = {
     handoff_department?: string | null;
     provider?: string;
     model?: string;
+    product_category_ids?: string[];
 };
 
 export async function createAgent(org: string, input: AgentCreate): Promise<Agente> {
