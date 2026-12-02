@@ -4,7 +4,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { GuardChangesProvider } from "./components/GuardChanges";
 import { Shell } from "./components/shell/Shell";
 import { Home } from "./screens/Home";
-import { KnowledgeLibrary } from "./screens/KnowledgeLibrary";
+import { KnowledgeScreen } from "./screens/knowledge/KnowledgeScreen";
 import { ChannelsScreen } from "./screens/channels/ChannelsScreen";
 import { ConnectWhatsapp } from "./screens/channels/ConnectWhatsapp";
 import { ElementMatrix } from "./screens/channels/ElementMatrix";
@@ -75,7 +75,7 @@ export function App() {
                 <Route path="/orgs/:orgId" element={<Home />} />
                 <Route path="/orgs/:orgId/inicio" element={<Home />} />
                 <Route path="/orgs/:orgId/empresa" element={<OrgPanel />} />
-                <Route path="/orgs/:orgId/knowledge" element={<KnowledgeLibrary />} />
+                <Route path="/orgs/:orgId/knowledge" element={<KnowledgeScreen />} />
                 <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
                 <Route
                     path="/orgs/:orgId/channels/whatsapp/connect"
