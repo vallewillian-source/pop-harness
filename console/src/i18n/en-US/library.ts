@@ -130,6 +130,8 @@ export const library = {
     uploadCount: "Uploaded files ({count})",
     uploadSuccess: "{count} files uploaded. The ready snippets can already be used in search.",
     uploadSuccessOne: "1 file uploaded. The ready snippets can already be used in search.",
+    uploadFailedShort: "Failed",
+    uploadCreateGroupHint: "Each file creates a group named after the file.",
     uploadLocked: "Wait for the upload to finish.",
     siteTitle: "Paste a site link",
     siteDescription:

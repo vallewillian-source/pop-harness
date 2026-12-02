@@ -363,7 +363,11 @@ export function UploadDrawer({
 
                 <SofaField
                     label={t("agentKnowledgeTab.uploadDestination")}
-                    hint={t("library.siteGroupHint")}
+                    hint={
+                        destination === ""
+                            ? t("library.uploadCreateGroupHint")
+                            : t("library.siteGroupHint")
+                    }
                     htmlFor="poph-klib-upload-grupo"
                 >
                     {(control) => (
@@ -443,9 +447,7 @@ export function UploadDrawer({
                                                   { count: entry.snippets },
                                               )
                                             : entry.state === "failed"
-                                              ? t("agentKnowledgeTab.uploadFailed", {
-                                                    reason: entry.reason ?? "",
-                                                })
+                                              ? t("library.uploadFailedShort")
                                               : entry.state === "saving"
                                                 ? t("agentKnowledgeTab.uploadIndexing")
                                                 : entry.state === "reading"
@@ -463,6 +465,12 @@ export function UploadDrawer({
                                         </SofaButton>
                                     )}
                                 </div>
+                                {entry.state === "failed" &&
+                                    entry.reason !== undefined && (
+                                        <p className="poph-klib-upload__reason">
+                                            {entry.reason}
+                                        </p>
+                                    )}
                                 <SofaProgress
                                     value={progressOf(entry)}
                                     height={6}

@@ -1128,6 +1128,13 @@
     color: var(--poph-danger);
 }
 
+.poph-klib-upload__reason {
+    margin: 0;
+    color: var(--poph-danger);
+    font-size: 11px;
+    line-height: 15px;
+}
+
 .poph-klib-site {
     display: flex;
     flex-direction: column;

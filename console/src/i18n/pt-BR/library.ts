@@ -131,6 +131,8 @@ export const library = {
     uploadCount: "Arquivos enviados ({count})",
     uploadSuccess: "{count} arquivos enviados. Os trechos prontos já podem ser usados na busca.",
     uploadSuccessOne: "1 arquivo enviado. Os trechos prontos já podem ser usados na busca.",
+    uploadFailedShort: "Falhou",
+    uploadCreateGroupHint: "Cada arquivo cria um grupo com o nome do arquivo.",
     uploadLocked: "Aguarde o envio terminar.",
     siteTitle: "Colar link do site",
     siteDescription:
