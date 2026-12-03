@@ -62,8 +62,8 @@ HEADER = "| termo_pt | termo_en | decisão | onde | ocorrências |"
 SEPARATOR = "| --- | --- | --- | --- | --- |"
 
 MIGRATIONS = ROOT / "crates" / "poph-store" / "migrations" / "harness"
-CONTRACTS_BASE = ROOT / "tests" / "contratos" / "base"
-DEFAULT_TOML = ROOT / "tests" / "contratos" / "base" / "config" / "default.toml"
+CONTRACTS_BASE = ROOT / "tests" / "contracts" / "base"
+DEFAULT_TOML = ROOT / "tests" / "contracts" / "base" / "config" / "default.toml"
 
 DESIGN_ASSETS = "design_assets/"
 DESIGN_ASSETS_SCRIPTS = re.compile(r"^design_assets/[^/]+/scripts/")

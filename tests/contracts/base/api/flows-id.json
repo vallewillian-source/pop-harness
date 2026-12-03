@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "body": {
+    "id": "<uuid>",
+    "slug": "schedule_visit",
+    "name": "Schedule visit",
+    "description": "Schedules the technical visit",
+    "status": "active",
+    "current_revision": 2,
+    "version": 3,
+    "draft_source": "# Exemplo 1 — o mais simples possível: duas etapas e dois fins, sem decisão.\n# Serve para conferir a forma mínima de um fluxo válido.\nflow(\n    id = \"agendar_visita\",\n    name = \"Agendar visita\",\n    description = \"Marca uma visita técnica no endereço do cliente.\",\n    start = \"coleta\",\n    trigger = trigger(\n        when = \"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\n        not_when = \"Só quer saber preço ou prazo, sem pedir visita.\",\n        examples = [\"queria agendar uma visita\", \"pode vir aqui amanhã?\"],\n    ),\n)\n\nstep(\n    id = \"coleta\",\n    name = \"Coletar dados\",\n    instruction = \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\n    fields = [\n        field(\"endereco\", \"Endereço completo\", kind = \"texto\", required = True),\n        field(\"periodo\", \"Período\", kind = \"opcao\", options = [\"manhã\", \"tarde\"], required = True),\n    ],\n    actions = [\n        action(\"confirmar\", \"Dados completos\", requires = [\"endereco\", \"periodo\"], goes_to = \"confirmacao\"),\n        action(\"desistir\", \"Cliente desistiu\", goes_to = end(\"desistencia\", result = \"Cliente desistiu\")),\n    ],\n)\n\nstep(\n    id = \"confirmacao\",\n    name = \"Confirmar visita\",\n    instruction = \"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\n    actions = [\n        action(\"ok\", \"Visita combinada\", goes_to = end(\"concluida\", result = \"Visita agendada\")),\n    ],\n)\n",
+    "revision": {
+      "id": "<uuid>",
+      "flow_id": "<uuid>",
+      "number": 2,
+      "schema_version": 1,
+      "source_sha256": "60e1ffcf99603cd9caae0babdad19f173a0840ce396172d38cb0ff2795819e25",
+      "published_at": 1700000000000,
+      "published_by": "cli",
+      "resolutions": {}
+    }
+  }
+}

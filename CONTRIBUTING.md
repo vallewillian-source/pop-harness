@@ -112,7 +112,7 @@ bash scripts/contracts.sh compare
 It has to print `0 differences` and exit `0`. It compares the external contract — the OpenAPI document,
 the `--help` of every command, the schema of a fresh and of an upgraded database, the JSON of the read
 routes, `poph.toml`, the metric names, the example flow scripts with their IR, the plugin protocol and
-the backup format — against the baseline in `tests/contratos/base/`, whose `README.md` explains how to
+the backup format — against the baseline in `tests/contracts/base/`, whose `README.md` explains how to
 recapture it. A difference fails the task even with the tests green: changing the contract is a decision
 taken before the code, not after. When a published description cannot be reproduced as an attribute,
 return the change instead of deleting the description.

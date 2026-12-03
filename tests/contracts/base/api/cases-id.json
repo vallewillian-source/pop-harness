@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "body": {
+    "id": "<uuid>",
+    "conversation_id": "<uuid>",
+    "agent_id": "<uuid>",
+    "channel": "whatsapp",
+    "external_peer": "5521000000000",
+    "status": "open",
+    "opened_at": 1700000000000,
+    "closed_at": null,
+    "closed_by": null,
+    "closed_reason": null,
+    "version": 1,
+    "executions": [],
+    "permissions": {
+      "flows_released_to_agent": [
+        {
+          "id": "<uuid>",
+          "slug": "schedule_visit",
+          "name": "Schedule visit",
+          "status": "active"
+        }
+      ]
+    }
+  }
+}
