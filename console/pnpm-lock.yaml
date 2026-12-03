@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@sofacoding/sofa-ui':
-        specifier: npm:@popatende/sofa-ui@0.1.0
-        version: '@popatende/sofa-ui@0.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)'
+        specifier: npm:@popatende/sofa-ui@0.1.1
+        version: '@popatende/sofa-ui@0.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)'
       '@tanstack/react-table':
         specifier: ^8.21.3
         version: 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -377,8 +377,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@popatende/sofa-ui@0.1.0':
-    resolution: {integrity: sha512-aZQDOCGjbEfXitIvYYlgOXxIBO4EWtuTDLli7qjKeDHDTM1BpNAih7HcFWHOStcoD9E2yvGOHwb7dl39qtEiHw==}
+  '@popatende/sofa-ui@0.1.1':
+    resolution: {integrity: sha512-KGt0hAoYiNchlk9MTVWYW/2BCrajM/JJfVrWsYZthkDp6CQeLT9VGTjnlow4b9RMl+nnKeNHfiEMPwFA1gRa7Q==}
     engines: {node: '>=22.18.0'}
     peerDependencies:
       react: ^19.0.0
@@ -1502,7 +1502,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@popatende/sofa-ui@0.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@popatende/sofa-ui@0.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@floating-ui/react': 0.27.20(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-table': 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
