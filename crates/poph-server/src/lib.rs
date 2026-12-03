@@ -1,6 +1,7 @@
 mod adapter_chat;
 pub mod api;
 pub mod auth;
+pub mod auth_external;
 pub mod case_service;
 pub mod cipher;
 pub mod cluster;
