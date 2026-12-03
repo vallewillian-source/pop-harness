@@ -6,7 +6,7 @@ use support::{MIN_COSINE, available_model, cosine, reference_vectors};
 
 #[tokio::test]
 async fn vectors_match_spike_reference() {
-    let Some(folder) = available_model("vetores_batem_com_a_referencia_do_spike") else {
+    let Some(folder) = available_model("vectors_match_the_spike_reference") else {
         return;
     };
     let modelo = OrtEmbedder::open_model(
@@ -16,27 +16,30 @@ async fn vectors_match_spike_reference() {
         },
         None,
     )
-    .expect("abre o modelo instalado");
+    .expect("open the installed model");
     let (texts, reference_vectors) = reference_vectors();
 
-    let actual_vectors = modelo.embed_batch(&texts).await.expect("gera os vetores");
+    let actual_vectors = modelo
+        .embed_batch(&texts)
+        .await
+        .expect("generate the vectors");
 
     assert_eq!(actual_vectors.len(), reference_vectors.len());
     let mut worst = 1.0f32;
     for (expected, actual) in reference_vectors.iter().zip(&actual_vectors) {
-        assert_eq!(actual.len(), 384, "dimensão dos vetores");
+        assert_eq!(actual.len(), 384, "vector dimension");
         worst = worst.min(cosine(expected, actual));
     }
-    println!("vetores: pior cosseno contra a referência = {worst:.7} (mínimo {MIN_COSINE})");
+    println!("vectors: worst cosine against the reference = {worst:.7} (minimum {MIN_COSINE})");
     assert!(
         worst >= MIN_COSINE,
-        "vetor diferente da referência do spike: cosseno {worst}"
+        "vector different from the spike reference: cosine {worst}"
     );
 }
 
 #[tokio::test]
 async fn batch_and_single_text_return_same_vector() {
-    let Some(folder) = available_model("lote_e_texto_unico_dao_o_mesmo_vetor") else {
+    let Some(folder) = available_model("batch_and_single_text_give_the_same_vector") else {
         return;
     };
     let modelo = OrtEmbedder::open_model(
@@ -46,28 +49,28 @@ async fn batch_and_single_text_return_same_vector() {
         },
         None,
     )
-    .expect("abre o modelo");
+    .expect("open the model");
     let (texts, _) = reference_vectors();
 
-    let batched = modelo.embed_batch(&texts).await.expect("lote");
+    let batched = modelo.embed_batch(&texts).await.expect("batch");
     let mut worst = 1.0f32;
     for (index, texto) in texts.iter().enumerate() {
         let single = modelo
             .embed_batch(std::slice::from_ref(texto))
             .await
-            .expect("texto único");
+            .expect("single text");
         worst = worst.min(cosine(&batched[index], &single[0]));
     }
-    println!("lote x texto único: pior cosseno = {worst:.7}");
+    println!("batch x single text: worst cosine = {worst:.7}");
     assert!(
         worst >= MIN_COSINE,
-        "o preenchimento do lote muda o vetor: cosseno {worst}"
+        "the batch padding changes the vector: cosine {worst}"
     );
 }
 
 #[tokio::test]
 async fn repeated_text_returns_same_vector() {
-    let Some(folder) = available_model("mesmo_texto_mesmo_vetor_nas_duas_vezes") else {
+    let Some(folder) = available_model("same_text_same_vector_twice") else {
         return;
     };
     let modelo = OrtEmbedder::open_model(
@@ -77,13 +80,13 @@ async fn repeated_text_returns_same_vector() {
         },
         None,
     )
-    .expect("abre o modelo");
+    .expect("open the model");
     let (texts, _) = reference_vectors();
 
-    let first = modelo.embed_batch(&texts).await.expect("primeira");
-    let second = modelo.embed_batch(&texts).await.expect("segunda");
+    let first = modelo.embed_batch(&texts).await.expect("first");
+    let second = modelo.embed_batch(&texts).await.expect("second");
     assert_eq!(
         first, second,
-        "a mesma entrada deve dar o mesmo vetor, bit a bit"
+        "the same input must give the same vector, bit by bit"
     );
 }

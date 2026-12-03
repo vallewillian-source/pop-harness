@@ -36,23 +36,23 @@ impl FileConfig {
     pub fn validate(&self) -> Result<(), FileError> {
         if self.byte_limit == 0 || self.byte_limit > MAX_FILE_LIMIT {
             return Err(FileError::Configuracao(format!(
-                "o limite de arquivo precisa estar entre 1 byte e {} MB",
+                "the file limit must be between 1 byte and {} MB",
                 MAX_FILE_LIMIT / (1024 * 1024)
             )));
         }
         if self.character_limit == 0 {
             return Err(FileError::Configuracao(
-                "o limite de caracteres do texto extraído precisa ser maior que zero".to_owned(),
+                "the character limit of the extracted text must be greater than zero".to_owned(),
             ));
         }
         if self.extraction_time.is_zero() {
             return Err(FileError::Configuracao(
-                "o tempo máximo de leitura precisa ser maior que zero".to_owned(),
+                "the maximum reading time must be greater than zero".to_owned(),
             ));
         }
         if self.extraction_memory_bytes < MIN_MEMORY {
             return Err(FileError::Configuracao(format!(
-                "o teto de memória do leitor precisa ser de pelo menos {} MB",
+                "the reader memory cap must be at least {} MB",
                 MIN_MEMORY / (1024 * 1024)
             )));
         }
@@ -64,11 +64,11 @@ impl FileConfig {
             return Ok(path.clone());
         }
         let executavel = std::env::current_exe().map_err(|error| {
-            FileError::Extrator(format!("não sei onde estou ({})", error.kind()))
+            FileError::Extrator(format!("I do not know where I am ({})", error.kind()))
         })?;
-        let folder = executavel.parent().ok_or_else(|| {
-            FileError::Extrator("o executável não tem pasta conhecida".to_owned())
-        })?;
+        let folder = executavel
+            .parent()
+            .ok_or_else(|| FileError::Extrator("the executable has no known folder".to_owned()))?;
         Ok(folder.join("poph-extrator"))
     }
 }

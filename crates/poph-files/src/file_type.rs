@@ -41,15 +41,15 @@ impl Tipo {
 
     pub fn nome(self) -> &'static str {
         match self {
-            Tipo::Jpeg => "uma imagem JPEG",
-            Tipo::Png => "uma imagem PNG",
-            Tipo::Webp => "uma imagem WebP",
-            Tipo::Gif => "uma imagem GIF",
-            Tipo::Pdf => "um PDF",
-            Tipo::Docx => "um documento Word (.docx)",
-            Tipo::Xlsx => "uma planilha Excel (.xlsx)",
-            Tipo::Pptx => "uma apresentação PowerPoint (.pptx)",
-            Tipo::Xls => "uma planilha Excel antiga (.xls)",
+            Tipo::Jpeg => "a JPEG image",
+            Tipo::Png => "a PNG image",
+            Tipo::Webp => "a WebP image",
+            Tipo::Gif => "a GIF image",
+            Tipo::Pdf => "a PDF",
+            Tipo::Docx => "a Word document (.docx)",
+            Tipo::Xlsx => "an Excel spreadsheet (.xlsx)",
+            Tipo::Pptx => "a PowerPoint presentation (.pptx)",
+            Tipo::Xls => "a legacy Excel spreadsheet (.xls)",
         }
     }
 
@@ -95,32 +95,30 @@ enum Refusal {
 impl Refusal {
     fn descricao(&self) -> String {
         match self {
-            Refusal::Executavel => "um programa executável".to_owned(),
-            Refusal::Script => "um script".to_owned(),
-            Refusal::Audio => "um áudio".to_owned(),
-            Refusal::Video => "um vídeo".to_owned(),
-            Refusal::LegacyOffice => {
-                "um arquivo do Word ou PowerPoint antigo (.doc ou .ppt)".to_owned()
-            }
-            Refusal::Compactado => "um arquivo compactado (zip, rar ou similar)".to_owned(),
-            Refusal::PlainText => "um texto simples".to_owned(),
-            Refusal::Unknown => "um formato que não reconheço".to_owned(),
-            Refusal::Other => "um arquivo de outro formato".to_owned(),
+            Refusal::Executavel => "an executable program".to_owned(),
+            Refusal::Script => "a script".to_owned(),
+            Refusal::Audio => "an audio file".to_owned(),
+            Refusal::Video => "a video".to_owned(),
+            Refusal::LegacyOffice => "a legacy Word or PowerPoint file (.doc or .ppt)".to_owned(),
+            Refusal::Compactado => "a compressed file (zip, rar or similar)".to_owned(),
+            Refusal::PlainText => "a plain text".to_owned(),
+            Refusal::Unknown => "a format I do not recognize".to_owned(),
+            Refusal::Other => "a file of another format".to_owned(),
         }
     }
 
     fn mensagem(&self) -> String {
-        let accepted_list = "PDF, Word (.docx), Excel (.xlsx ou .xls), PowerPoint (.pptx) ou imagem (JPEG, PNG, WebP ou GIF)";
+        let accepted_list = "PDF, Word (.docx), Excel (.xlsx or .xls), PowerPoint (.pptx) or an image (JPEG, PNG, WebP or GIF)";
         match self {
             Refusal::LegacyOffice => {
-                "Word e PowerPoint no formato antigo (.doc e .ppt) não são aceitos. Salve como .docx ou .pptx, ou envie em PDF.".to_owned()
+                "Legacy Word and PowerPoint (.doc and .ppt) are not accepted. Save it as .docx or .pptx, or send it as PDF.".to_owned()
             }
             Refusal::Audio | Refusal::Video => format!(
-                "{} não é aceito nesta versão. Envie {accepted_list}.",
+                "{} is not accepted in this version. Send {accepted_list}.",
                 capitalizar(&self.descricao())
             ),
             _ => format!(
-                "{} não é aceito. Envie {accepted_list}.",
+                "{} is not accepted. Send {accepted_list}.",
                 capitalizar(&self.descricao())
             ),
         }
@@ -144,7 +142,7 @@ pub fn classify(bytes: &[u8], nome: &str) -> Result<Tipo, FileError> {
             Err(refusal) => refusal.descricao(),
         };
         return Err(FileError::UnsupportedType(format!(
-            "o nome termina em .{ext}, que é extensão de programa ou script, e o conteúdo é {descricao}"
+            "the name ends in .{ext}, which is a program or script extension, and the content is {descricao}"
         )));
     }
 
@@ -295,34 +293,34 @@ mod tests {
     #[test]
     fn extension_from_path_lowercased() {
         assert_eq!(
-            lowercase_extension("pasta/Contrato.PDF").as_deref(),
+            lowercase_extension("folder/Contract.PDF").as_deref(),
             Some("pdf")
         );
         assert_eq!(
-            lowercase_extension("..\\x\\foto.JPeG").as_deref(),
+            lowercase_extension("..\\x\\photo.JPeG").as_deref(),
             Some("jpeg")
         );
-        assert_eq!(lowercase_extension("sem_extensao"), None);
-        assert_eq!(lowercase_extension("termina_com_ponto."), None);
+        assert_eq!(lowercase_extension("no_extension"), None);
+        assert_eq!(lowercase_extension("ends_with_dot."), None);
     }
 
     #[test]
     fn script_with_shebang_recognized() {
-        assert!(looks_like_script(b"#!/bin/sh\necho oi\n"));
+        assert!(looks_like_script(b"#!/bin/sh\necho hi\n"));
         assert!(looks_like_script(b"  @echo off\r\n"));
-        assert!(!looks_like_script(b"Relatorio do mes de novembro"));
+        assert!(!looks_like_script(b"November monthly report"));
     }
 
     #[test]
     fn plain_text_without_signature_refused() {
-        let error = classify("oi, tudo bem?".as_bytes(), "nota.txt").unwrap_err();
-        assert!(matches!(error, FileError::UnsupportedType(ref m) if m.contains("texto simples")));
+        let error = classify("hi, how are you?".as_bytes(), "note.txt").unwrap_err();
+        assert!(matches!(error, FileError::UnsupportedType(ref m) if m.contains("plain text")));
     }
 
     #[test]
     fn pdf_signature_with_pdf_name_accepted() {
         let pdf = b"%PDF-1.4\n%fake\n";
-        assert_eq!(classify(pdf, "contrato.pdf").unwrap(), Tipo::Pdf);
+        assert_eq!(classify(pdf, "contract.pdf").unwrap(), Tipo::Pdf);
     }
 
     #[test]
@@ -337,7 +335,7 @@ mod tests {
     #[test]
     fn pdf_named_docx_misleading_extension() {
         let pdf = b"%PDF-1.4\n%fake\n";
-        let error = classify(pdf, "contrato.docx").unwrap_err();
+        let error = classify(pdf, "contract.docx").unwrap_err();
         assert!(matches!(error, FileError::MisleadingExtension { .. }));
     }
 }

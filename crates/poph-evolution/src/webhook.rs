@@ -13,11 +13,11 @@ pub const ATTACHMENT_DAYS: i64 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum WebhookError {
-    #[error("webhook recusado: a integração não tem segredo configurado")]
+    #[error("webhook refused: the integration has no secret configured")]
     NoSecretConfigured,
-    #[error("webhook recusado: falta o cabeçalho `{SECRET_HEADER}`")]
+    #[error("webhook refused: missing the `{SECRET_HEADER}` header")]
     SecretMissing,
-    #[error("webhook recusado: segredo inválido")]
+    #[error("webhook refused: invalid secret")]
     SecretMismatch,
 }
 
@@ -145,7 +145,7 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
             text = text_in(image, "caption");
         }
         attachments.push(AttachmentToDownload {
-            name: attachment_name(image, &id, &mime, "imagem"),
+            name: attachment_name(image, &id, &mime, "image"),
             mime,
             message_id: id.clone(),
             declared_size: declared_size(image),
@@ -161,7 +161,7 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
             return Decision::Ignored(IgnoreReason::MimeNotSupported(mime));
         }
         attachments.push(AttachmentToDownload {
-            name: attachment_name(document, &id, &mime, "documento"),
+            name: attachment_name(document, &id, &mime, "document"),
             mime,
             message_id: id.clone(),
             declared_size: declared_size(document),
@@ -243,11 +243,11 @@ fn channel_state(body: &Value, event: &str) -> StateEvent {
     match situacao.as_str() {
         "open" | "connected" | "conectado" => StateEvent::Connected { since: now_ms() },
         "close" | "closed" | "disconnected" | "desconectado" => StateEvent::Disconnected {
-            reason: Some("a Evolution reportou a instância desconectada".to_owned()),
+            reason: Some("Evolution reported the instance disconnected".to_owned()),
         },
         other => StateEvent::Error {
             code: "connection_state".to_owned(),
-            message: format!("estado de conexão `{other}`"),
+            message: format!("connection state `{other}`"),
             transient: true,
         },
     }

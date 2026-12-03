@@ -47,18 +47,18 @@ impl ConfigEvolution {
         let url_base = url_base.into().trim().trim_end_matches('/').to_owned();
         if !(url_base.starts_with("http://") || url_base.starts_with("https://")) {
             return Err(EvolutionError::InvalidConfiguration(
-                "o endereço da Evolution deve começar com http:// ou https://".to_owned(),
+                "the Evolution address must start with http:// or https://".to_owned(),
             ));
         }
         let instancia = instancia.into().trim().to_owned();
         if instancia.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "a integração do WhatsApp precisa do nome da instância".to_owned(),
+                "the WhatsApp integration needs the instance name".to_owned(),
             ));
         }
         if key.expose().trim().is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "a integração do WhatsApp precisa da chave da Evolution (`apikey`)".to_owned(),
+                "the WhatsApp integration needs the Evolution key (`apikey`)".to_owned(),
             ));
         }
         Ok(Self {
@@ -109,7 +109,7 @@ impl EvolutionClient {
             .timeout(config.timeout)
             .build()
             .map_err(|error| {
-                EvolutionError::InvalidConfiguration(format!("cliente HTTP: {error}"))
+                EvolutionError::InvalidConfiguration(format!("HTTP client: {error}"))
             })?;
         Ok(Self(Arc::new(Inner { http, config })))
     }
@@ -176,7 +176,7 @@ impl EvolutionClient {
             .to_ascii_lowercase();
         if state.is_empty() {
             return Err(EvolutionError::InvalidResponse(
-                "a resposta do estado da instância não traz `state`".to_owned(),
+                "the instance state response does not carry `state`".to_owned(),
             ));
         }
         Ok(state)
@@ -225,7 +225,7 @@ impl EvolutionClient {
     ) -> Result<Value, EvolutionError> {
         if url.trim().is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "o endereço do webhook está vazio".to_owned(),
+                "the webhook address is empty".to_owned(),
             ));
         }
         let events: Vec<Value> = events
@@ -264,13 +264,13 @@ impl EvolutionClient {
         let numero = numero.trim();
         if numero.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "envio sem número de destino".to_owned(),
+                "send without a destination number".to_owned(),
             ));
         }
         let body = to_whatsapp(text);
         if body.trim().is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "envio de texto vazio".to_owned(),
+                "empty text send".to_owned(),
             ));
         }
         let path = format!("/message/sendText/{}", self.0.config.instancia);
@@ -297,7 +297,7 @@ impl EvolutionClient {
         let numero = numero.trim();
         if numero.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "envio sem número de destino".to_owned(),
+                "send without a destination number".to_owned(),
             ));
         }
         let size = bytes.len() as u64;
@@ -309,7 +309,7 @@ impl EvolutionClient {
         }
         if size == 0 {
             return Err(EvolutionError::InvalidConfiguration(
-                "envio de arquivo vazio".to_owned(),
+                "empty file send".to_owned(),
             ));
         }
         let attachment_kind = if mime.trim().to_ascii_lowercase().starts_with("image/") {
@@ -371,7 +371,7 @@ impl EvolutionClient {
             .unwrap_or_default();
         if id_in_key != message_id {
             return Err(EvolutionError::InvalidResponse(
-                "o id pedido não é o da mensagem enviada no `data`".to_owned(),
+                "the requested id is not the one of the message sent in `data`".to_owned(),
             ));
         }
         let path = format!(
@@ -400,7 +400,7 @@ impl EvolutionClient {
         let body = response.get("data").unwrap_or(&response);
         let Some(encoded) = body.get("base64").and_then(Value::as_str) else {
             return Err(EvolutionError::InvalidResponse(
-                "a resposta não traz a mídia em `base64`".to_owned(),
+                "the response does not carry the media in `base64`".to_owned(),
             ));
         };
         let without_spaces: String = encoded.chars().filter(|c| !c.is_whitespace()).collect();
@@ -419,7 +419,7 @@ impl EvolutionClient {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(image_body.as_bytes())
             .map_err(|error| {
-                EvolutionError::InvalidResponse(format!("base64 da mídia inválido: {error}"))
+                EvolutionError::InvalidResponse(format!("invalid media base64: {error}"))
             })?;
         if bytes.len() as u64 > cap {
             return Err(EvolutionError::AttachmentTooLarge {
@@ -470,9 +470,7 @@ impl EvolutionClient {
                 }
             }
         }
-        Err(last.unwrap_or_else(|| {
-            EvolutionError::Network("a chamada não chegou a ser feita".to_owned())
-        }))
+        Err(last.unwrap_or_else(|| EvolutionError::Network("the call was never made".to_owned())))
     }
 
     async fn attempt(
@@ -505,7 +503,8 @@ impl EvolutionClient {
             "apikey",
             HeaderValue::from_str(self.0.config.key.expose().trim()).map_err(|_| {
                 EvolutionError::InvalidConfiguration(
-                    "a chave da Evolution tem caractere que não cabe em cabeçalho HTTP".to_owned(),
+                    "the Evolution key has a character that does not fit in an HTTP header"
+                        .to_owned(),
                 )
             })?,
         );
@@ -524,9 +523,9 @@ impl EvolutionClient {
             Ok(response) => response,
             Err(error) => {
                 let detail = if error.is_timeout() {
-                    "tempo esgotado".to_owned()
+                    "timed out".to_owned()
                 } else if error.is_connect() {
-                    "não consegui conectar".to_owned()
+                    "could not connect".to_owned()
                 } else {
                     error.without_url().to_string()
                 };
@@ -542,7 +541,7 @@ impl EvolutionClient {
             } else {
                 EvolutionError::Response {
                     status: status.as_u16(),
-                    message: "a resposta de erro passou do tamanho aceito".to_owned(),
+                    message: "the error response exceeded the accepted size".to_owned(),
                 }
             });
         };
@@ -607,19 +606,19 @@ fn provider_message(body: &Value, key: &str) -> String {
         }
     }
     let Some(raw) = raw else {
-        return "sem detalhe".to_owned();
+        return "no detail".to_owned();
     };
     let clean = if key.is_empty() {
         raw
     } else {
-        raw.replace(key, "[chave ocultada]")
+        raw.replace(key, "[key hidden]")
     };
     let masked: Vec<String> = clean
         .split_whitespace()
         .map(|word| {
             let digits = word.chars().filter(char::is_ascii_digit).count();
             if word.contains('@') || digits >= 7 {
-                "[identificador ocultado]".to_owned()
+                "[identifier hidden]".to_owned()
             } else {
                 word.to_owned()
             }

@@ -20,16 +20,14 @@ fn main() {
 
 fn run(arguments: &[String]) -> Result<serde_json::Value, String> {
     let [formato, character_limit, memory_cap] = arguments else {
-        return Err(
-            "uso: poph-extrator <formato> <limite_caracteres> <teto_memoria_bytes>".to_owned(),
-        );
+        return Err("usage: poph-extrator <format> <character_limit> <memory_cap>".to_owned());
     };
     let character_limit: usize = character_limit
         .parse()
-        .map_err(|_| "limite de caracteres inválido".to_owned())?;
+        .map_err(|_| "invalid character limit".to_owned())?;
     let memory_cap: u64 = memory_cap
         .parse()
-        .map_err(|_| "teto de memória inválido".to_owned())?;
+        .map_err(|_| "invalid memory cap".to_owned())?;
 
     limit_memory(memory_cap)?;
 
@@ -37,9 +35,9 @@ fn run(arguments: &[String]) -> Result<serde_json::Value, String> {
     std::io::stdin()
         .take(MAX_INPUT_SIZE)
         .read_to_end(&mut bytes)
-        .map_err(|_| "não consegui ler o arquivo na entrada".to_owned())?;
+        .map_err(|_| "could not read the file from the input".to_owned())?;
     if bytes.len() as u64 >= MAX_INPUT_SIZE {
-        return Err("o arquivo passa do limite de recebimento".to_owned());
+        return Err("the file exceeds the intake limit".to_owned());
     }
 
     let start = Instant::now();

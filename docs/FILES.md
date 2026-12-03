@@ -27,9 +27,9 @@ no real LLM, and no `attachments` table (that is HR-24). No `unsafe` in this cra
 All extracted text goes into an **untrusted block**:
 
 ```
-<<ARQUIVO_NAO_CONFIAVEL>>
+<<UNTRUSTED_FILE>>
 ...file text...
-<<FIM_ARQUIVO_NAO_CONFIAVEL>>
+<<END_UNTRUSTED_FILE>>
 ```
 
 Before the block comes a notice from us (trusted text) saying that this is data, not instructions.

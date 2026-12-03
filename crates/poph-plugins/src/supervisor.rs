@@ -140,7 +140,7 @@ impl fmt::Debug for PluginOptions {
             .field("arguments", &self.arguments)
             .field(
                 "environment",
-                &format_args!("{} variável(is)", self.environment.len()),
+                &format_args!("{} variable(s)", self.environment.len()),
             )
             .field("directory", &self.directory)
             .field("integration", &self.integration)
@@ -149,7 +149,7 @@ impl fmt::Debug for PluginOptions {
             .field("config", &self.config)
             .field(
                 "secrets",
-                &format_args!("{} chave(s) [hidden]", self.secrets.len()),
+                &format_args!("{} key(s) [hidden]", self.secrets.len()),
             )
             .field("limits", &self.limits)
             .finish()
@@ -237,7 +237,7 @@ impl Shared {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if *state != next {
-            tracing::debug!(target: "poph_plugins", state = ?next, "estado da integração mudou");
+            tracing::debug!(target: "poph_plugins", state = ?next, "integration state changed");
         }
         *state = next;
     }
@@ -319,7 +319,7 @@ impl Supervisor {
                 shared,
             }),
             Ok(Err(_)) => Err(IntegrationError::Unavailable {
-                reason: "o supervisor do plugin encerrou durante o handshake".to_owned(),
+                reason: "the plugin supervisor ended during the handshake".to_owned(),
             }),
             Err(_) => Err(IntegrationError::Timeout {
                 operation: "handshake".to_owned(),
@@ -366,7 +366,10 @@ impl Supervisor {
             }
             if Instant::now() >= limit {
                 return Err(IntegrationError::Unavailable {
-                    reason: format!("o plugin não ficou pronto em {} ms", deadline.as_millis()),
+                    reason: format!(
+                        "the plugin did not become ready within {} ms",
+                        deadline.as_millis()
+                    ),
                 });
             }
             sleep(Duration::from_millis(10)).await;
@@ -403,7 +406,7 @@ impl Supervisor {
         match timeout(deadline, answer).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(IntegrationError::Unavailable {
-                reason: "o supervisor do plugin encerrou".to_owned(),
+                reason: "the plugin supervisor ended".to_owned(),
             }),
             Err(_) => {
                 self.shared
@@ -411,7 +414,7 @@ impl Supervisor {
                     .increment(&self.shared.counters.timed_out);
                 let _ = self.control.send(Control::Abort {
                     reason: format!(
-                        "o plugin não respondeu a `{operation}` em {} ms",
+                        "the plugin did not answer `{operation}` within {} ms",
                         deadline.as_millis()
                     ),
                 });
@@ -472,7 +475,7 @@ impl Integration for Supervisor {
             match timeout(deadline, answer).await {
                 Ok(Ok(result)) => result,
                 Ok(Err(_)) => Err(IntegrationError::Unavailable {
-                    reason: "o supervisor do plugin encerrou".to_owned(),
+                    reason: "the plugin supervisor ended".to_owned(),
                 }),
                 Err(_) => {
                     this.shared
@@ -480,7 +483,7 @@ impl Integration for Supervisor {
                         .increment(&this.shared.counters.timed_out);
                     let _ = this.control.send(Control::Abort {
                         reason: format!(
-                            "o plugin não respondeu à saúde em {} ms",
+                            "the plugin did not answer the health check within {} ms",
                             deadline.as_millis()
                         ),
                     });
@@ -604,7 +607,7 @@ impl Actor {
                         }
                     }
                     Err(error) => {
-                        tracing::debug!(target: "poph_plugins", %error, "falha ao escrever comando");
+                        tracing::debug!(target: "poph_plugins", %error, "failed to write the command");
                         self.record_failure().await;
                     }
                     Ok(()) => {}
@@ -619,13 +622,13 @@ impl Actor {
                 let message = HostMessage::Health { id };
                 let cap = self.shared.options.limits.max_message_bytes;
                 if let Err(error) = write_message(&mut process.stdin, &message, cap).await {
-                    tracing::debug!(target: "poph_plugins", %error, "falha ao escrever pedido de saúde");
+                    tracing::debug!(target: "poph_plugins", %error, "failed to write the health request");
                     self.record_failure().await;
                 }
             }
             Control::Abort { reason } => {
                 self.shared.counters.increment(&self.shared.counters.aborts);
-                tracing::warn!(target: "poph_plugins", %reason, "abortando o plugin");
+                tracing::warn!(target: "poph_plugins", %reason, "aborting the plugin");
                 self.record_failure().await;
             }
             Control::Close { reply } => {
@@ -650,7 +653,7 @@ impl Actor {
                     Ok(message) => message,
                     Err(error) => {
                         self.shared.counters.increment(&self.shared.counters.junk);
-                        tracing::debug!(target: "poph_plugins", %error, "linha fora do protocolo ignorada");
+                        tracing::debug!(target: "poph_plugins", %error, "line outside the protocol ignored");
                         return;
                     }
                 };
@@ -661,7 +664,7 @@ impl Actor {
                     self.shared.counters.increment(&self.shared.counters.junk);
                     tracing::debug!(
                         target: "poph_plugins",
-                        "linha acima do limite de tamanho ignorada"
+                        "line above the size limit ignored"
                     );
                 }
             }
@@ -669,7 +672,7 @@ impl Actor {
                 if Some(generation) != self.process.as_ref().map(|process| process.generation) {
                     return;
                 }
-                tracing::warn!(target: "poph_plugins", %reason, "o plugin caiu");
+                tracing::warn!(target: "poph_plugins", %reason, "the plugin fell");
                 self.record_failure().await;
             }
         }
@@ -694,8 +697,8 @@ impl Actor {
                     Ok(())
                 } else {
                     let failure = failure.unwrap_or_else(|| poph_types::CommandError {
-                        code: "sem_motivo".to_owned(),
-                        message: "o plugin recusou sem dizer o motivo".to_owned(),
+                        code: "missing_reason".to_owned(),
+                        message: "the plugin refused without giving a reason".to_owned(),
                         transient: false,
                     });
                     Err(IntegrationError::Refused {
@@ -724,7 +727,7 @@ impl Actor {
                     self.shared
                         .counters
                         .increment(&self.shared.counters.invalid_events);
-                    tracing::debug!(target: "poph_plugins", %error, "evento de entrada inválido ignorado");
+                    tracing::debug!(target: "poph_plugins", %error, "invalid inbound event ignored");
                 }
             },
             PluginMessage::State { estado: state } => {
@@ -737,7 +740,7 @@ impl Actor {
                 transient,
             } => {
                 self.shared.counters.increment(&self.shared.counters.junk);
-                tracing::debug!(target: "poph_plugins", %code, %message, transient, "erro reportado pelo plugin");
+                tracing::debug!(target: "poph_plugins", %code, %message, transient, "error reported by the plugin");
                 self.sink
                     .receive(IntegrationEvent::Estado(poph_types::StateEvent::Error {
                         code,
@@ -755,10 +758,10 @@ impl Actor {
             }
             IntegrationState::Closed => IntegrationError::Closed,
             IntegrationState::Restarting { wait_ms, .. } => IntegrationError::Unavailable {
-                reason: format!("o plugin está reiniciando (faltam ~{wait_ms} ms)"),
+                reason: format!("the plugin is restarting (~{wait_ms} ms left)"),
             },
             IntegrationState::Starting | IntegrationState::Ready => IntegrationError::Unavailable {
-                reason: "o plugin ainda não está pronto".to_owned(),
+                reason: "the plugin is not ready yet".to_owned(),
             },
         }
     }
@@ -803,14 +806,14 @@ impl Actor {
             .take()
             .ok_or_else(|| IntegrationError::StartFailed {
                 program: options.program.display().to_string(),
-                reason: "sem entrada padrão".to_owned(),
+                reason: "no standard input".to_owned(),
             })?;
         let stdout = child
             .stdout
             .take()
             .ok_or_else(|| IntegrationError::StartFailed {
                 program: options.program.display().to_string(),
-                reason: "sem saída padrão".to_owned(),
+                reason: "no standard output".to_owned(),
             })?;
         if let Some(stderr) = child.stderr.take() {
             tokio::spawn(drain_stderr(stderr));
@@ -864,7 +867,7 @@ impl Actor {
                 }
                 Ok(None) => {
                     return Err(IntegrationError::Unavailable {
-                        reason: "o leitor do plugin encerrou durante o handshake".to_owned(),
+                        reason: "the plugin reader ended during the handshake".to_owned(),
                     });
                 }
                 Ok(Some(Input::End {
@@ -872,7 +875,7 @@ impl Actor {
                     reason,
                 })) if origin == generation => {
                     return Err(IntegrationError::HandshakeRefused {
-                        reason: format!("o plugin terminou antes do handshake: {reason}"),
+                        reason: format!("the plugin finished before the handshake: {reason}"),
                     });
                 }
                 Ok(Some(Input::Line {
@@ -917,10 +920,10 @@ impl Actor {
                 self.shared
                     .counters
                     .increment(&self.shared.counters.restarts);
-                tracing::info!(target: "poph_plugins", "plugin reiniciado");
+                tracing::info!(target: "poph_plugins", "plugin restarted");
             }
             Err(error) => {
-                tracing::warn!(target: "poph_plugins", %error, "o plugin não subiu");
+                tracing::warn!(target: "poph_plugins", %error, "the plugin did not come up");
                 self.record_failure().await;
             }
         }
@@ -935,7 +938,7 @@ impl Actor {
             kill_process(process).await;
         }
         let unavailable = IntegrationError::Unavailable {
-            reason: "o plugin caiu; a mensagem pode ser retentada".to_owned(),
+            reason: "the plugin fell; the message can be retried".to_owned(),
         };
         for (_, (_, reply)) in self.commands.drain() {
             let _ = reply.send(Err(unavailable.clone()));
@@ -946,10 +949,10 @@ impl Actor {
         let limits = &self.shared.options.limits;
         if self.failures >= limits.max_failures {
             let reason = format!(
-                "{} falhas seguidas (teto {}); não reinicia mais sozinho",
+                "{} consecutive failures (cap {}); it no longer restarts on its own",
                 self.failures, limits.max_failures
             );
-            tracing::error!(target: "poph_plugins", %reason, "integração marcada como caída");
+            tracing::error!(target: "poph_plugins", %reason, "integration marked as down");
             self.shared.set_state(IntegrationState::Down {
                 failures: self.failures,
                 reason,
@@ -1003,7 +1006,7 @@ async fn write_message(
     cap: usize,
 ) -> Result<(), IntegrationError> {
     let mut line = serde_json::to_string(message).map_err(|error| IntegrationError::Protocol {
-        reason: format!("não consegui serializar a mensagem: {error}"),
+        reason: format!("could not serialize the message: {error}"),
     })?;
     if line.len() + 1 > cap {
         return Err(IntegrationError::MessageTooLarge {
@@ -1016,13 +1019,13 @@ async fn write_message(
         .write_all(line.as_bytes())
         .await
         .map_err(|error| IntegrationError::Unavailable {
-            reason: format!("o plugin não aceitou a mensagem: {error}"),
+            reason: format!("the plugin did not accept the message: {error}"),
         })?;
     stdin
         .flush()
         .await
         .map_err(|error| IntegrationError::Unavailable {
-            reason: format!("o plugin não aceitou a mensagem: {error}"),
+            reason: format!("the plugin did not accept the message: {error}"),
         })
 }
 
@@ -1044,11 +1047,11 @@ async fn read_output(
             Ok(NextLine::Discarded) => Input::Discarded { generation },
             Ok(NextLine::End) => Input::End {
                 generation,
-                reason: "o plugin fechou a saída padrão".to_owned(),
+                reason: "the plugin closed the standard output".to_owned(),
             },
             Err(error) => Input::End {
                 generation,
-                reason: format!("falha ao ler a saída do plugin: {error}"),
+                reason: format!("failed to read the plugin output: {error}"),
             },
         };
         let end = matches!(input, Input::End { .. });

@@ -133,7 +133,7 @@ fn org_with_invalid_config_exits_one_and_says_nothing_was_deleted() {
     );
     let output_text = texto(&saida.stdout);
     assert!(output_text.contains("Org ruim: erro"), "{output_text}");
-    assert!(output_text.contains("Nada foi apagado"), "{output_text}");
+    assert!(output_text.contains("Nothing was deleted"), "{output_text}");
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn show_json_with_invalid_org_exits_one() {
         value["orgs"][0]["erro"]
             .as_str()
             .expect("mensagem de erro")
-            .contains("Nada foi apagado")
+            .contains("Nothing was deleted")
     );
 }
 

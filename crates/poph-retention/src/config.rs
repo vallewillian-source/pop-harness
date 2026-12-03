@@ -16,32 +16,32 @@ pub fn days_of_org(org: &str, config_json: &str, default_days: u32) -> Result<u3
         return Ok(default_days);
     }
     let value: Value = serde_json::from_str(texto)
-        .map_err(|e| error(format!("a configuração não é um JSON válido ({e})")))?;
+        .map_err(|e| error(format!("the configuration is not valid JSON ({e})")))?;
     let Some(root) = value.as_object() else {
-        return Err(error("a configuração não é um objeto JSON".to_owned()));
+        return Err(error("the configuration is not a JSON object".to_owned()));
     };
     let Some(retencao) = root.get("retencao") else {
         return Ok(default_days);
     };
     let Some(retencao) = retencao.as_object() else {
-        return Err(error("`retencao` deve ser um objeto".to_owned()));
+        return Err(error("`retention` must be an object".to_owned()));
     };
     let Some(dias) = retencao.get("dias") else {
         return Ok(default_days);
     };
     if let Some(negative) = dias.as_i64().filter(|n| *n < 0) {
         return Err(error(format!(
-            "`retention.days` não pode ser negativo ({negative})"
+            "`retention.days` cannot be negative ({negative})"
         )));
     }
     let Some(n) = dias.as_u64() else {
         return Err(error(format!(
-            "`retention.days` deve ser um número inteiro de 0 a {MAX_DAYS} (recebido: {dias})"
+            "`retention.days` must be an integer from 0 to {MAX_DAYS} (received: {dias})"
         )));
     };
     if n > u64::from(MAX_DAYS) {
         return Err(error(format!(
-            "`retention.days` passa do máximo de {MAX_DAYS} dias (recebido: {n})"
+            "`retention.days` exceeds the maximum of {MAX_DAYS} days (received: {n})"
         )));
     }
     Ok(n as u32)
@@ -93,7 +93,7 @@ mod tests {
             let resultado = days_of_org(ORG, bad, 30);
             assert!(
                 matches!(resultado, Err(RetentionError::InvalidConfig { .. })),
-                "devia recusar {bad}, veio {resultado:?}"
+                "it should refuse {bad}, got {resultado:?}"
             );
         }
     }
@@ -102,8 +102,8 @@ mod tests {
     fn negative_message_is_readable() {
         let error = days_of_org(ORG, r#"{"retencao":{"dias":-7}}"#, 30).unwrap_err();
         let texto = error.to_string();
-        assert!(texto.contains("não pode ser negativo"), "{texto}");
-        assert!(texto.contains("Nada foi apagado"), "{texto}");
+        assert!(texto.contains("cannot be negative"), "{texto}");
+        assert!(texto.contains("Nothing was deleted"), "{texto}");
     }
 
     #[test]

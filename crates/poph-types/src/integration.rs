@@ -28,10 +28,8 @@ pub struct Manifest {
     #[serde(default)]
     #[serde(rename = "limites")]
     pub limits: ChannelLimits,
-    #[serde(rename = "configuracao")]
     pub configuration: JsonSchema,
     #[serde(default)]
-    #[serde(rename = "segredos")]
     pub secrets: JsonSchema,
 }
 
@@ -412,7 +410,6 @@ pub struct Handshake {
     #[serde(default)]
     pub config: serde_json::Value,
     #[serde(default)]
-    #[serde(rename = "segredos")]
     pub secrets: BTreeMap<String, String>,
 }
 
@@ -425,7 +422,7 @@ impl fmt::Debug for Handshake {
             .field("kind", &self.kind)
             .field("config", &self.config)
             .field(
-                "segredos",
+                "secrets",
                 &format_args!("{} key(s) [hidden]", self.secrets.len()),
             )
             .finish()

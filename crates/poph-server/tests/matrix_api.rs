@@ -1031,7 +1031,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
         .as_str()
         .unwrap_or_default();
     assert!(
-        message.contains("convite") || message.contains("convite") || message.contains("poder"),
+        message.contains("invite") || message.contains("power"),
         "the error says what the operator does in Element: {message}"
     );
     assert!(

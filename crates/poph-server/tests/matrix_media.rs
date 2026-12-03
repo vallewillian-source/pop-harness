@@ -638,7 +638,7 @@ async fn attachment_without_disk_blob_becomes_notice_without_blocking_cursor() {
     let notices = fake.notices();
     assert_eq!(notices.len(), 1);
     assert!(
-        notices[0].body.contains("não pôde ser lido"),
+        notices[0].body.contains("could not be read"),
         "aviso: {}",
         notices[0].body
     );
@@ -672,7 +672,7 @@ async fn definitively_refused_media_leaves_notice_before_isolation() {
         "the notice entered only once: {notices:?}"
     );
     assert!(
-        notices[0].body.contains("recusou o arquivo"),
+        notices[0].body.contains("refused the file"),
         "aviso: {}",
         notices[0].body
     );

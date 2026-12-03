@@ -55,9 +55,9 @@ pub enum NotMirrorReason {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FormatError {
-    #[error("não foi possível montar o usuário virtual da mensagem: {0}")]
+    #[error("could not build the message virtual user: {0}")]
     Ghost(#[from] GhostsError),
-    #[error("papel e sentido da mensagem não combinam")]
+    #[error("the message role and meaning do not match")]
     Inconsistente,
 }
 
@@ -155,8 +155,8 @@ fn decide_from_device(ids: &GhostIds, message: &MessageForMirror<'_>) -> Decisio
     }
     let Some(instance) = message.id_integration else {
         return Decision::Error(FormatError::Ghost(GhostsError::Identifier {
-            target: "aparelho",
-            reason: "conversa sem integração",
+            target: "device",
+            reason: "conversation without integration",
         }));
     };
     match ids.device(instance) {
@@ -219,13 +219,13 @@ mod tests {
     const SERVER: &str = "matrix-dev.local";
 
     fn ids() -> GhostIds {
-        GhostIds::new("ph", SERVER).expect("prefixo e servidor válidos")
+        GhostIds::new("ph", SERVER).expect("valid prefix and server")
     }
 
     fn message_id(n: u64) -> MessageId {
         format!("0190a000-0000-7000-8000-{n:012x}")
             .parse::<MessageId>()
-            .expect("UUID v7 válido")
+            .expect("valid UUID v7")
     }
 
     fn conversation() -> ConversationId {
@@ -254,14 +254,14 @@ mod tests {
     fn mirrored(decision: Decision) -> Outbound {
         match decision {
             Decision::Mirror(send) => send,
-            other_one => panic!("esperava espelhar, veio {other_one:?}"),
+            other_one => panic!("expected to mirror, got {other_one:?}"),
         }
     }
 
     #[test]
     fn agent_message_goes_out_through_agent_ghost() {
         let m = base(
-            "Olá, em que posso ajudar?",
+            "Hello, how can I help?",
             MessageOrigin::Agent,
             MessageRole::Agent,
             Meaning::Output,
@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn client_message_goes_out_through_client_ghost() {
         let m = base(
-            "Quero saber o preço",
+            "I want to know the price",
             MessageOrigin::Agent,
             MessageRole::Client,
             Meaning::Entry,
@@ -284,10 +284,10 @@ mod tests {
         let send = mirrored(decide(&ids(), &m));
         assert!(
             send.sender.user_id().starts_with("@ph_wa_"),
-            "fantasma do cliente esperado, veio {}",
+            "expected the client ghost, got {}",
             send.sender
         );
-        assert_eq!(send.body, "Quero saber o preço");
+        assert_eq!(send.body, "I want to know the price");
     }
 
     #[test]
@@ -296,7 +296,7 @@ mod tests {
             (MessageRole::Agent, Meaning::Output),
             (MessageRole::Client, Meaning::Entry),
         ] {
-            let m = base("Resposta do atendente", MessageOrigin::Human, role, meaning);
+            let m = base("Attendant reply", MessageOrigin::Human, role, meaning);
             assert_eq!(
                 decide(&ids(), &m),
                 Decision::NotMirror(NotMirrorReason::HumanOrigin)
@@ -307,14 +307,14 @@ mod tests {
     #[test]
     fn device_origin_mirrors_through_device_ghost() {
         let m = base(
-            "digitada no celular",
+            "typed on the phone",
             MessageOrigin::Device,
             MessageRole::Agent,
             Meaning::Output,
         );
         let send = mirrored(decide(&ids(), &m));
         assert_eq!(send.origin, MessageOrigin::Device);
-        assert_eq!(send.body, "digitada no celular");
+        assert_eq!(send.body, "typed on the phone");
         assert_eq!(send.sender, ids().device("inst-1").unwrap());
         assert!(send.sender.localpart().starts_with("ph_ap_"));
         assert_ne!(send.sender, ids().agent("agente-1").unwrap());
@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn device_origin_without_integration_becomes_format_error() {
         let mut m = base(
-            "digitada no celular",
+            "typed on the phone",
             MessageOrigin::Device,
             MessageRole::Agent,
             Meaning::Output,
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn device_origin_not_from_agent_output_becomes_error() {
         let m = base(
-            "digitada no celular",
+            "typed on the phone",
             MessageOrigin::Device,
             MessageRole::Client,
             Meaning::Entry,
@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn agent_message_continues_through_agent_ghost() {
         let m = base(
-            "resposta do agente",
+            "agent reply",
             MessageOrigin::Agent,
             MessageRole::Agent,
             Meaning::Output,
@@ -393,7 +393,7 @@ mod tests {
             assert_eq!(send.body, kind.room_notice(), "{kind:?}");
             assert!(
                 send.sender.user_id().starts_with("@ph_ag_agente-1:"),
-                "aviso sai pelo fantasma do agente, veio {}",
+                "the notice goes out through the agent ghost, got {}",
                 send.sender
             );
             assert_eq!(send.txn_id, message_txn_id(message_id(1)));
@@ -416,7 +416,7 @@ mod tests {
     #[test]
     fn sentence_like_history_continues_as_client_text() {
         let m = base(
-            "[O cliente enviou um áudio]",
+            "[The customer sent an audio]",
             MessageOrigin::Agent,
             MessageRole::Client,
             Meaning::Entry,
@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn tool_and_system_do_not_go_to_room() {
         let m = base(
-            "resultado de ferramenta",
+            "tool result",
             MessageOrigin::Agent,
             MessageRole::Other,
             Meaning::Output,
@@ -452,7 +452,7 @@ mod tests {
             assert_eq!(
                 decide(&ids(), &m),
                 Decision::NotMirror(NotMirrorReason::TextEmpty),
-                "texto {text:?} deveria ser tratado como vazio"
+                "text {text:?} should be treated as empty"
             );
         }
     }
@@ -460,7 +460,7 @@ mod tests {
     #[test]
     fn role_and_meaning_that_do_not_match_become_error_not_silence() {
         let swapped_client = base(
-            "oi",
+            "hi",
             MessageOrigin::Agent,
             MessageRole::Client,
             Meaning::Output,
@@ -470,7 +470,7 @@ mod tests {
             Decision::Error(FormatError::Inconsistente)
         );
         let swapped_agent = base(
-            "oi",
+            "hi",
             MessageOrigin::Agent,
             MessageRole::Agent,
             Meaning::Entry,
@@ -484,7 +484,7 @@ mod tests {
     #[test]
     fn identifier_that_builds_no_user_becomes_format_error() {
         let mut m = base(
-            "oi",
+            "hi",
             MessageOrigin::Agent,
             MessageRole::Client,
             Meaning::Entry,
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn body_goes_out_as_written() {
-        let text = "  *Oi*, tudo bem?\n\n- item 1\n- item 2  \n  ";
+        let text = "  *Hi*, how are you?\n\n- item 1\n- item 2  \n  ";
         let m = base(
             text,
             MessageOrigin::Agent,
@@ -506,7 +506,7 @@ mod tests {
             Meaning::Entry,
         );
         let send = mirrored(decide(&ids(), &m));
-        assert_eq!(send.body, text, "o corpo não pode ser reformatado");
+        assert_eq!(send.body, text, "the body cannot be reformatted");
     }
 
     #[test]
@@ -538,7 +538,7 @@ mod tests {
         assert!(json_size(&body) <= JSON_BODY_LIMIT);
         assert!(body.ends_with(RETICENCIAS));
 
-        let acentuado = "ç".repeat(JSON_BODY_LIMIT);
+        let acentuado = "\u{e7}".repeat(JSON_BODY_LIMIT);
         let (body, cut) = cut_at_limit(&acentuado);
         assert!(cut);
         assert!(json_size(&body) <= JSON_BODY_LIMIT);
@@ -565,13 +565,13 @@ mod tests {
         let id = message_id(7);
         assert_eq!(message_txn_id(id), message_txn_id(id));
         let a = base(
-            "um",
+            "one",
             MessageOrigin::Agent,
             MessageRole::Agent,
             Meaning::Output,
         );
         let mut b = base(
-            "outro texto",
+            "another text",
             MessageOrigin::Agent,
             MessageRole::Agent,
             Meaning::Output,
@@ -580,7 +580,7 @@ mod tests {
         b.conversation = a.conversation;
         let txn_a = mirrored(decide(&ids(), &a)).txn_id;
         let txn_b = mirrored(decide(&ids(), &b)).txn_id;
-        assert_eq!(txn_a, txn_b, "o txnId depende só do id da mensagem");
+        assert_eq!(txn_a, txn_b, "the txnId depends only on the message id");
     }
 
     #[test]
@@ -591,14 +591,14 @@ mod tests {
         assert!(a.starts_with(PREFIX_TXN));
         assert!(
             a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
-            "txnId com caractere fora de letra, número e hífen: {a}"
+            "txnId with a character other than letter, number and hyphen: {a}"
         );
     }
 
     #[test]
     fn whole_decision_is_reproducible() {
         let m = base(
-            "mesma entrada",
+            "same input",
             MessageOrigin::Agent,
             MessageRole::Agent,
             Meaning::Output,

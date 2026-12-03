@@ -11,7 +11,7 @@ pub enum MatrixError {
     #[error(transparent)]
     Configuration(#[from] DomainError),
     #[error(
-        "{variable}: defina a variável de ambiente (o módulo Matrix está ligado em `matrix.enabled`)"
+        "{variable}: set the environment variable (the Matrix module is on in `matrix.enabled`)"
     )]
     TokenMissing { variable: &'static str },
 }
@@ -87,7 +87,7 @@ mod tests {
 
     use super::*;
 
-    const CANARIO: &str = "CANARIO-MATRIX-9f3a-TAO-SECRETO";
+    const CANARIO: &str = "CANARY-MATRIX-9f3a-SO-SECRET";
 
     fn linked() -> MatrixConfig {
         MatrixConfig {
@@ -112,9 +112,9 @@ mod tests {
     #[test]
     fn missing_section_leaves_module_dead_without_reading_token() {
         let module = MatrixModule::prepare_with(None, |name| {
-            panic!("não deveria ler {name} com a seção ausente")
+            panic!("it should not read {name} with the section absent")
         })
-        .expect("seção ausente é válida");
+        .expect("an absent section is valid");
         assert!(module.is_none());
     }
 
@@ -123,17 +123,17 @@ mod tests {
         let mut disabled = linked();
         disabled.enabled = false;
         let module = MatrixModule::prepare_with(Some(disabled), |name| {
-            panic!("não deveria ler {name} com o módulo desligado")
+            panic!("it should not read {name} with the module off")
         })
-        .expect("módulo desligado é válido");
+        .expect("a disabled module is valid");
         assert!(module.is_none());
     }
 
     #[test]
     fn enabled_loads_configuration_and_both_tokens() {
         let module = MatrixModule::prepare_with(Some(linked()), source(environment()))
-            .expect("configuração válida")
-            .expect("módulo ligado");
+            .expect("valid configuration")
+            .expect("module on");
         assert_eq!(module.config.prefix, "ph");
         assert_eq!(module.secrets.as_token.expose(), CANARIO);
         assert_eq!(module.secrets.hs_token.expose(), &format!("hs-{CANARIO}"));
@@ -155,16 +155,19 @@ mod tests {
                 variables.insert(VAR_HS_TOKEN.to_owned(), value.clone());
             }
             let error = MatrixModule::prepare_with(Some(linked()), source(variables))
-                .expect_err("token faltando deve recusar o módulo");
+                .expect_err("a missing token must refuse the module");
             let message = error.to_string();
             assert_eq!(error, MatrixError::TokenMissing { variable: expected });
             assert!(
                 message.contains(expected),
-                "o erro deve nomear a variável: {message}"
+                "the error must name the variable: {message}"
             );
             for value in [as_token, hs_token].into_iter().flatten() {
                 if !value.trim().is_empty() {
-                    assert!(!message.contains(&value), "vazou valor no erro: {message}");
+                    assert!(
+                        !message.contains(&value),
+                        "value leaked in the error: {message}"
+                    );
                 }
             }
         }
@@ -175,12 +178,12 @@ mod tests {
         let mut invalid = linked();
         invalid.prefix = "PH!".to_owned();
         let error = MatrixModule::prepare_with(Some(invalid), |_| None)
-            .expect_err("prefixo inválido deve recusar o módulo");
+            .expect_err("an invalid prefix must refuse the module");
         match &error {
             MatrixError::Configuration(DomainError::Validation { field, .. }) => {
                 assert_eq!(*field, "matrix.prefix")
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
         assert!(!error.to_string().contains("PH!"));
     }
@@ -188,18 +191,18 @@ mod tests {
     #[test]
     fn canary_value_never_appears_in_debug_display_or_log() {
         let module = MatrixModule::prepare_with(Some(linked()), source(environment()))
-            .expect("configuração válida")
-            .expect("módulo ligado");
+            .expect("valid configuration")
+            .expect("module on");
 
         let debug = format!("{module:?}");
-        assert!(debug.contains("[hidden]"), "debug sem máscara: {debug}");
-        assert!(!debug.contains(CANARIO), "vazou em Debug: {debug}");
+        assert!(debug.contains("[hidden]"), "debug without a mask: {debug}");
+        assert!(!debug.contains(CANARIO), "leaked in Debug: {debug}");
         let display = format!("{}", module.secrets.as_token);
         assert_eq!(display, "[hidden]");
         assert!(!format!("{:?}", module.secrets).contains(CANARIO));
 
         let captured = Arc::new(Mutex::new(Vec::<u8>::new()));
-        let assinante = tracing_subscriber::fmt()
+        let subscriber = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::TRACE)
             .with_ansi(false)
             .with_writer({
@@ -207,23 +210,26 @@ mod tests {
                 move || Writer(Arc::clone(&captured))
             })
             .finish();
-        tracing::subscriber::with_default(assinante, || {
+        tracing::subscriber::with_default(subscriber, || {
             tracing::info!(
                 as_token = ?module.secrets.as_token,
                 hs_token = %module.secrets.hs_token,
-                "módulo Matrix pronto"
+                "Matrix module ready"
             );
         });
-        let log = String::from_utf8(captured.lock().expect("trava").clone()).expect("utf-8");
-        assert!(log.contains("módulo Matrix pronto"), "log não saiu: {log}");
-        assert!(!log.contains(CANARIO), "vazou no log: {log}");
+        let log = String::from_utf8(captured.lock().expect("lock").clone()).expect("utf-8");
+        assert!(
+            log.contains("Matrix module ready"),
+            "the log did not come out: {log}"
+        );
+        assert!(!log.contains(CANARIO), "leaked in the log: {log}");
     }
 
     struct Writer(Arc<Mutex<Vec<u8>>>);
 
     impl Write for Writer {
         fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().expect("trava").extend_from_slice(data);
+            self.0.lock().expect("lock").extend_from_slice(data);
             Ok(data.len())
         }
 

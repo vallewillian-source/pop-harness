@@ -215,7 +215,7 @@ impl Index {
         for item in items {
             if !seen.insert(item.id) {
                 return Err(RagError::Item(format!(
-                    "item repetido na lista: {}",
+                    "repeated item in the list: {}",
                     item.id
                 )));
             }
@@ -278,7 +278,7 @@ impl Index {
             let generated = self.embedder.embed_batch(block).await?;
             if generated.len() != block.len() {
                 return Err(RagError::Inference(format!(
-                    "o modelo devolveu {} vetores para {} textos",
+                    "the model returned {} vectors for {} texts",
                     generated.len(),
                     block.len()
                 )));
@@ -290,11 +290,11 @@ impl Index {
         for prepared in to_write.iter_mut() {
             for _ in 0..prepared.chunks.len() {
                 let vector = remaining.next().ok_or_else(|| {
-                    RagError::Inference("faltam vetores para os trechos do item".to_owned())
+                    RagError::Inference("missing vectors for the item chunks".to_owned())
                 })?;
                 if vector.len() != DIMENSION {
                     return Err(RagError::Inference(format!(
-                        "vetor com {} posições; o esperado é {DIMENSION}",
+                        "vector with {} positions; the expected is {DIMENSION}",
                         vector.len()
                     )));
                 }
@@ -369,7 +369,7 @@ impl Index {
             unchanged = report.unchanged_items,
             removed = report.removed_items,
             chunks = report.stored_chunks,
-            "índice do agente atualizado"
+            "agent index updated"
         );
         Ok(report)
     }
@@ -383,7 +383,7 @@ impl Index {
     ) -> Result<Vec<Found>, RagError> {
         if limit == 0 {
             return Err(RagError::Configuration(
-                "o limite de resultados deve ser maior que zero".to_owned(),
+                "the result limit must be greater than zero".to_owned(),
             ));
         }
         if query.trim().is_empty() {
@@ -391,12 +391,13 @@ impl Index {
         }
         let texts = vec![query.to_owned()];
         let generated = self.embedder.embed_batch(&texts).await?;
-        let vector = generated.into_iter().next().ok_or_else(|| {
-            RagError::Inference("o modelo não devolveu vetor da consulta".to_owned())
-        })?;
+        let vector = generated
+            .into_iter()
+            .next()
+            .ok_or_else(|| RagError::Inference("the model returned no query vector".to_owned()))?;
         if vector.len() != DIMENSION {
             return Err(RagError::Inference(format!(
-                "vetor da consulta com {} posições; o esperado é {DIMENSION}",
+                "query vector with {} positions; the expected is {DIMENSION}",
                 vector.len()
             )));
         }
@@ -425,7 +426,7 @@ impl Index {
     ) -> Result<Vec<Found>, RagError> {
         if limit == 0 {
             return Err(RagError::Configuration(
-                "o limite de resultados deve ser maior que zero".to_owned(),
+                "the result limit must be greater than zero".to_owned(),
             ));
         }
         let matches = self.words_with_rowid(org, agente, query, limit)?;
@@ -486,7 +487,7 @@ impl Index {
     ) -> Result<Vec<Hit>, RagError> {
         if config.top_k == 0 {
             return Err(RagError::Configuration(
-                "o top-k da busca deve ser maior que zero".to_owned(),
+                "the search top-k must be greater than zero".to_owned(),
             ));
         }
         if query.trim().is_empty() {
@@ -495,12 +496,13 @@ impl Index {
         let depth = config.depth.max(config.top_k);
         let texts = vec![query.to_owned()];
         let generated = self.embedder.embed_batch(&texts).await?;
-        let vector = generated.into_iter().next().ok_or_else(|| {
-            RagError::Inference("o modelo não devolveu vetor da consulta".to_owned())
-        })?;
+        let vector = generated
+            .into_iter()
+            .next()
+            .ok_or_else(|| RagError::Inference("the model returned no query vector".to_owned()))?;
         if vector.len() != DIMENSION {
             return Err(RagError::Inference(format!(
-                "vetor da consulta com {} posições; o esperado é {DIMENSION}",
+                "query vector with {} positions; the expected is {DIMENSION}",
                 vector.len()
             )));
         }
@@ -631,7 +633,7 @@ impl Index {
         for product in products {
             if !seen.insert(product.id) {
                 return Err(RagError::Item(format!(
-                    "produto repetido na lista: {}",
+                    "repeated product in the list: {}",
                     product.id
                 )));
             }
@@ -687,7 +689,7 @@ impl Index {
             target.clear();
             for _ in 0..chunks.len() {
                 let vector = vectors.next().ok_or_else(|| {
-                    RagError::Inference("faltam vetores para os trechos do produto".to_owned())
+                    RagError::Inference("missing vectors for the product chunks".to_owned())
                 })?;
                 target.push(vector);
             }
@@ -757,7 +759,7 @@ impl Index {
             unchanged = report.unchanged_items,
             removed = report.removed_items,
             chunks = report.stored_chunks,
-            "índice de produtos do agente atualizado"
+            "agent product index updated"
         );
         Ok(report)
     }
@@ -771,7 +773,7 @@ impl Index {
     ) -> Result<Vec<ProductHit>, RagError> {
         if config.top_k == 0 {
             return Err(RagError::Configuration(
-                "o top-k da busca deve ser maior que zero".to_owned(),
+                "the search top-k must be greater than zero".to_owned(),
             ));
         }
         if query.trim().is_empty() {
@@ -856,7 +858,7 @@ impl Index {
     ) -> Result<Vec<ProductHit>, RagError> {
         if limit == 0 {
             return Err(RagError::Configuration(
-                "o limite de resultados deve ser maior que zero".to_owned(),
+                "the result limit must be greater than zero".to_owned(),
             ));
         }
         if query.trim().is_empty() {
@@ -912,9 +914,8 @@ impl Index {
         for row in rows {
             let (id, hash) = row.map_err(database_error)?;
             map.insert(
-                ProductId::from_str(&id).map_err(|_| {
-                    RagError::Database("id de produto inválido no rag.db".to_owned())
-                })?,
+                ProductId::from_str(&id)
+                    .map_err(|_| RagError::Database("invalid product id in rag.db".to_owned()))?,
                 hash,
             );
         }
@@ -924,12 +925,13 @@ impl Index {
     async fn query_vector(&self, query: &str) -> Result<(Vec<i8>, f32), RagError> {
         let texts = vec![query.to_owned()];
         let generated = self.embedder.embed_batch(&texts).await?;
-        let vector = generated.into_iter().next().ok_or_else(|| {
-            RagError::Inference("o modelo não devolveu vetor da consulta".to_owned())
-        })?;
+        let vector = generated
+            .into_iter()
+            .next()
+            .ok_or_else(|| RagError::Inference("the model returned no query vector".to_owned()))?;
         if vector.len() != DIMENSION {
             return Err(RagError::Inference(format!(
-                "vetor da consulta com {} posições; o esperado é {DIMENSION}",
+                "query vector with {} positions; the expected is {DIMENSION}",
                 vector.len()
             )));
         }
@@ -944,7 +946,7 @@ impl Index {
             let generated = self.embedder.embed_batch(block).await?;
             if generated.len() != block.len() {
                 return Err(RagError::Inference(format!(
-                    "o modelo devolveu {} vetores para {} textos",
+                    "the model returned {} vectors for {} texts",
                     generated.len(),
                     block.len()
                 )));
@@ -955,7 +957,7 @@ impl Index {
         for vector in vectors {
             if vector.len() != DIMENSION {
                 return Err(RagError::Inference(format!(
-                    "vetor com {} posições; o esperado é {DIMENSION}",
+                    "vector with {} positions; the expected is {DIMENSION}",
                     vector.len()
                 )));
             }
@@ -1055,7 +1057,7 @@ impl Index {
             let (id, bytes, n) = row.map_err(database_error)?;
             if bytes.len() != DIMENSION {
                 return Err(RagError::Database(format!(
-                    "vetor gravado com {} posições; o esperado é {DIMENSION}. Reindexe o agente",
+                    "stored vector with {} positions; the expected is {DIMENSION}. Reindex the agent",
                     bytes.len()
                 )));
             }
@@ -1117,13 +1119,14 @@ fn scan_with_targets(
 }
 
 const STOPWORDS: &[&str] = &[
-    "aos", "aquela", "aquele", "as", "ate", "com", "como", "da", "das", "de", "dela", "dele",
-    "depois", "do", "dos", "e", "ela", "elas", "ele", "eles", "em", "entre", "era", "essa", "esse",
-    "esta", "este", "eu", "foi", "for", "ha", "isso", "isto", "ja", "mais", "mas", "me", "mesmo",
-    "meu", "minha", "muito", "na", "nas", "nem", "no", "nos", "nossa", "nosso", "num", "o", "os",
-    "ou", "para", "pela", "pelo", "por", "pra", "qual", "que", "quem", "se", "sem", "ser", "seu",
-    "sua", "suas", "seus", "so", "sou", "sua", "ta", "tem", "tenho", "ter", "teu", "tu", "tua",
-    "um", "uma", "voce", "voces", "vos",
+    "about", "after", "again", "all", "also", "and", "any", "are", "because", "been", "before",
+    "being", "between", "both", "but", "can", "could", "did", "does", "doing", "down", "each",
+    "for", "from", "further", "had", "has", "have", "having", "her", "here", "hers", "him", "his",
+    "how", "into", "its", "just", "more", "most", "not", "now", "off", "once", "only", "other",
+    "our", "ours", "out", "over", "own", "same", "she", "should", "some", "such", "than", "that",
+    "the", "their", "theirs", "them", "then", "there", "these", "they", "this", "those", "through",
+    "too", "under", "until", "very", "was", "were", "what", "when", "where", "which", "while",
+    "who", "whom", "why", "will", "with", "would", "you", "your", "yours",
 ];
 
 fn fts_expression(query: &str) -> Option<String> {
@@ -1166,7 +1169,7 @@ fn fts_expression(query: &str) -> Option<String> {
 
 fn item_id(texto: &str) -> Result<KnowledgeItemId, RagError> {
     KnowledgeItemId::from_str(texto)
-        .map_err(|_| RagError::Database("id de item inválido no rag.db".to_owned()))
+        .map_err(|_| RagError::Database("invalid item id in rag.db".to_owned()))
 }
 
 fn read_hashes(
@@ -1353,7 +1356,7 @@ fn read_product_index(
         let (id, bytes, n) = row.map_err(database_error)?;
         if bytes.len() != DIMENSION {
             return Err(RagError::Database(format!(
-                "vetor de produto gravado com {} posições; o esperado é {DIMENSION}. Reindexe o agente",
+                "stored product vector with {} positions; the expected is {DIMENSION}. Reindex the agent",
                 bytes.len()
             )));
         }
@@ -1425,7 +1428,7 @@ fn product_detail(
     match row {
         Some((product, nome, texto)) => {
             let id = ProductId::from_str(&product)
-                .map_err(|_| RagError::Database("id de produto inválido no rag.db".to_owned()))?;
+                .map_err(|_| RagError::Database("invalid product id in rag.db".to_owned()))?;
             Ok(Some((id, nome, texto)))
         }
         None => Ok(None),

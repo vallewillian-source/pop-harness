@@ -9,7 +9,7 @@ use poph_types::{OrgId, Registry};
 
 fn queue_with(embedder: Arc<FakeEmbedder>, config: QueueConfig) -> Arc<EmbeddingQueue> {
     let dyn_embedder: Arc<dyn Embedder> = embedder;
-    Arc::new(EmbeddingQueue::start(dyn_embedder, config, None).expect("fila sobe"))
+    Arc::new(EmbeddingQueue::start(dyn_embedder, config, None).expect("queue starts"))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -32,8 +32,8 @@ async fn hundred_requests_across_three_orgs_obey_limits_and_return_expected_vect
         let org = orgs[i % 3];
         tasks.push(tokio::spawn(async move {
             let texts = vec![
-                format!("pedido {i} primeiro trecho"),
-                format!("pedido {i} segundo"),
+                format!("request {i} first passage"),
+                format!("request {i} second"),
             ];
             let expected: Vec<Vec<f32>> = texts.iter().map(|t| fake_vector(t)).collect();
             let actual = queue.embed(org, texts).await.expect("embedding");
@@ -42,25 +42,29 @@ async fn hundred_requests_across_three_orgs_obey_limits_and_return_expected_vect
     }
     for task in tasks {
         assert!(
-            task.await.expect("tarefa"),
-            "vetores trocados entre pedidos"
+            task.await.expect("task"),
+            "vectors swapped between requests"
         );
     }
 
     assert!(
         queue.peak_requests() <= 8,
-        "passou do limite total: {}",
+        "it exceeded the total limit: {}",
         queue.peak_requests()
     );
-    assert!(queue.peak_requests() >= 2, "a concorrência não aconteceu");
+    assert!(queue.peak_requests() >= 2, "concurrency did not happen");
     for org in orgs {
         assert!(
             queue.peak_org_requests(org) <= 3,
-            "org passou do próprio limite"
+            "the org exceeded its own limit"
         );
     }
-    assert_eq!(queue.pending_chunks(), 0, "nada pode ficar parado na fila");
-    assert_eq!(queue.active_requests(), 0, "vagas devolvidas ao fim");
+    assert_eq!(
+        queue.pending_chunks(),
+        0,
+        "nothing can stay stuck in the queue"
+    );
+    assert_eq!(queue.active_requests(), 0, "slots returned at the end");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -85,33 +89,33 @@ async fn saturated_org_does_not_delay_another_org() {
         let completions = Arc::clone(&saturated_completions);
         tasks.push(tokio::spawn(async move {
             queue
-                .embed(saturada, vec![format!("org saturada {i}")])
+                .embed(saturada, vec![format!("saturated org {i}")])
                 .await
                 .expect("embedding");
-            *completions.lock().expect("trava") += 1;
+            *completions.lock().expect("lock") += 1;
         }));
     }
     tokio::time::sleep(Duration::from_millis(5)).await;
 
     let start = Instant::now();
     let vectors = queue
-        .embed(other_org, vec!["org livre".to_owned()])
+        .embed(other_org, vec!["free org".to_owned()])
         .await
-        .expect("a outra org é atendida");
+        .expect("the other org is served");
     let other_org_elapsed = start.elapsed();
-    let completions_when_other_org_finished = *saturated_completions.lock().expect("trava");
+    let completions_when_other_org_finished = *saturated_completions.lock().expect("lock");
 
-    assert_eq!(vectors, vec![fake_vector("org livre")]);
+    assert_eq!(vectors, vec![fake_vector("free org")]);
     assert!(
         other_org_elapsed < Duration::from_millis(150),
-        "a outra org esperou {other_org_elapsed:?}, como se a saturada travasse a fila"
+        "the other org waited {other_org_elapsed:?}, as if the saturated one blocked the queue"
     );
     assert!(
         completions_when_other_org_finished < 40,
-        "a outra org só terminou depois de toda a saturada ({completions_when_other_org_finished}/40)"
+        "the other org only finished after the entire saturated one ({completions_when_other_org_finished}/40)"
     );
     for task in tasks {
-        task.await.expect("tarefa da saturada");
+        task.await.expect("saturated task");
     }
     assert!(queue.peak_org_requests(saturada) <= 2);
 }
@@ -128,7 +132,7 @@ async fn batch_never_exceeds_configured_size() {
             total_concurrency: 4,
         },
     );
-    let texts: Vec<String> = (0..10).map(|i| format!("trecho {i}")).collect();
+    let texts: Vec<String> = (0..10).map(|i| format!("passage {i}")).collect();
 
     let vectors = queue
         .embed(OrgId::generate(), texts.clone())
@@ -138,12 +142,12 @@ async fn batch_never_exceeds_configured_size() {
     assert_eq!(vectors.len(), 10);
     assert!(
         embedder.largest_batch() <= 4,
-        "lote de {} trechos",
+        "batch of {} passages",
         embedder.largest_batch()
     );
     assert!(
         embedder.processed_batches() >= 3,
-        "10 trechos em lotes de 4 pedem ao menos 3 lotes"
+        "10 passages in batches of 4 ask for at least 3 batches"
     );
 }
 
@@ -155,7 +159,7 @@ async fn empty_input_returns_empty_without_calling_embedder() {
     let vectors = queue
         .embed(OrgId::generate(), Vec::new())
         .await
-        .expect("vazio");
+        .expect("empty");
 
     assert!(vectors.is_empty());
     assert_eq!(embedder.processed_batches(), 0);
@@ -172,7 +176,7 @@ impl Embedder for FailingEmbedder {
     }
 
     fn embed_batch<'a>(&'a self, _texts: &'a [String]) -> BatchFuture<'a> {
-        Box::pin(async { Err(RagError::Inference("falha simulada".to_owned())) })
+        Box::pin(async { Err(RagError::Inference("simulated failure".to_owned())) })
     }
 }
 
@@ -181,28 +185,29 @@ async fn model_failure_reaches_caller() {
     let embedder: Arc<dyn Embedder> = Arc::new(FailingEmbedder {
         model_identity: FakeEmbedder::new().identity().clone(),
     });
-    let queue = EmbeddingQueue::start(embedder, QueueConfig::default(), None).expect("fila sobe");
+    let queue =
+        EmbeddingQueue::start(embedder, QueueConfig::default(), None).expect("queue starts");
 
     let error = queue
         .embed(OrgId::generate(), vec!["a".to_owned(), "b".to_owned()])
         .await
-        .expect_err("a falha precisa aparecer");
+        .expect_err("the failure must show up");
 
-    assert_eq!(error, RagError::Inference("falha simulada".to_owned()));
+    assert_eq!(error, RagError::Inference("simulated failure".to_owned()));
 }
 
 #[tokio::test]
 async fn metrics_count_chunks_batches_and_errors() {
     let registration = Registry::new();
-    let metrics = poph_rag::RagMetrics::register(&registration).expect("registra");
+    let metrics = poph_rag::RagMetrics::register(&registration).expect("register");
     let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
-    let queue =
-        EmbeddingQueue::start(embedder, QueueConfig::default(), Some(metrics)).expect("fila sobe");
+    let queue = EmbeddingQueue::start(embedder, QueueConfig::default(), Some(metrics))
+        .expect("queue starts");
 
     queue
         .embed(
             OrgId::generate(),
-            vec!["um".to_owned(), "dois".to_owned(), "três".to_owned()],
+            vec!["one".to_owned(), "two".to_owned(), "three".to_owned()],
         )
         .await
         .expect("embedding");

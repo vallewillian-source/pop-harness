@@ -23,7 +23,7 @@ fn serve() -> i32 {
         let line = match line {
             Ok(line) => line,
             Err(error) => {
-                eprintln!("eco: erro ao ler a entrada: {error}");
+                eprintln!("eco: error reading the input: {error}");
                 return 1;
             }
         };
@@ -33,7 +33,7 @@ fn serve() -> i32 {
         let message: HostMessage = match serde_json::from_str(&line) {
             Ok(message) => message,
             Err(error) => {
-                eprintln!("eco: linha fora do protocolo ignorada: {error}");
+                eprintln!("eco: line outside the protocol ignored: {error}");
                 continue;
             }
         };
@@ -43,7 +43,7 @@ fn serve() -> i32 {
                     respond(&PluginMessage::Error {
                         code: "protocolo_incompativel".to_owned(),
                         message: format!(
-                            "o eco fala a versão {PROTOCOL_VERSION} e o host falou {}",
+                            "the echo speaks version {PROTOCOL_VERSION} and the host spoke {}",
                             handshake.protocol
                         ),
                         transient: false,
@@ -63,8 +63,8 @@ fn serve() -> i32 {
                         id,
                         ok: false,
                         error: Some(poph_types::CommandError {
-                            code: "sem_handshake".to_owned(),
-                            message: "recebi comando antes do handshake".to_owned(),
+                            code: "missing_handshake".to_owned(),
+                            message: "received a command before the handshake".to_owned(),
                             transient: false,
                         }),
                     });
@@ -78,13 +78,13 @@ fn serve() -> i32 {
                     }
                     OutboundCommand::File(file) => {
                         eprintln!(
-                            "eco: arquivo confirmado ({} bytes): {}",
+                            "eco: file confirmed ({} bytes): {}",
                             file.size_bytes, file.name
                         );
                     }
                     OutboundCommand::Presence(presence) => {
                         if presence.state == Presence::Typing {
-                            eprintln!("eco: digitando para {}", presence.peer);
+                            eprintln!("eco: typing to {}", presence.peer);
                         }
                     }
                 }
@@ -101,7 +101,7 @@ fn serve() -> i32 {
                 respond(&PluginMessage::Health {
                     id,
                     health: Health::ok(format!(
-                        "eco {} — {} mensagem(ns) tratada(s)",
+                        "eco {} — {} message(s) handled",
                         env!("CARGO_PKG_VERSION"),
                         echo.messages
                     )),
@@ -143,7 +143,7 @@ fn now_ms() -> i64 {
 
 fn manifest() -> Manifest {
     Manifest {
-        name: "Eco (exemplo)".to_owned(),
+        name: "Echo (example)".to_owned(),
         kind: "eco".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         protocol: PROTOCOL_VERSION,
@@ -161,13 +161,13 @@ fn manifest() -> Manifest {
                     "type": "string",
                     "enum": ["inverter"],
                     "default": "inverter",
-                    "description": "O eco só tem o modo que inverte o texto."
+                    "description": "The echo only has the mode that inverts the text."
                 },
                 "remetente": {
                     "type": "string",
                     "minLength": 1,
-                    "title": "Nome do remetente",
-                    "description": "Nome que o eco assina nas respostas (obrigatório: é o que o operador vê no canal)."
+                    "title": "Sender name",
+                    "description": "Name the echo signs the replies with (required: it is what the operator sees on the channel)."
                 }
             },
             "required": ["remetente"]
@@ -177,8 +177,8 @@ fn manifest() -> Manifest {
             "properties": {
                 "token": {
                     "type": "string",
-                    "title": "Token do canal",
-                    "description": "Credencial que o eco receberia do canal no handshake."
+                    "title": "Channel token",
+                    "description": "Credential the echo would receive from the channel in the handshake."
                 }
             },
             "required": ["token"]

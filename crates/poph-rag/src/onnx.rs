@@ -71,7 +71,7 @@ impl OrtEmbedder {
     ) -> Result<Self, RagError> {
         if config.threads == 0 {
             return Err(RagError::Configuration(
-                "o número de threads do modelo deve ser maior que zero".to_owned(),
+                "the model thread count must be greater than zero".to_owned(),
             ));
         }
         let model_sha = installation::verify_file(&config.directory, MODEL_FILE, MODEL_SHA256)?;
@@ -99,7 +99,7 @@ impl OrtEmbedder {
     pub async fn warm_up(&self) -> Result<ModelLoad, RagError> {
         self.get_session().await?;
         self.last_load()
-            .ok_or_else(|| RagError::Loading("carga não registrada".to_owned()))
+            .ok_or_else(|| RagError::Loading("load not recorded".to_owned()))
     }
 
     pub fn last_load(&self) -> Option<ModelLoad> {
@@ -123,7 +123,7 @@ impl OrtEmbedder {
             tokio::task::spawn_blocking(move || open_session(&modelo, &tokenizer, threads))
                 .await
                 .map_err(|failure| {
-                    RagError::Loading(format!("tarefa de carga interrompida: {failure}"))
+                    RagError::Loading(format!("load task interrupted: {failure}"))
                 })??;
         let load = ModelLoad {
             seconds: start.elapsed().as_secs_f64(),
@@ -133,7 +133,7 @@ impl OrtEmbedder {
         tracing::info!(
             seconds = load.seconds,
             model_memory_mb = load.delta_rss_bytes().unwrap_or(0) / 1_048_576,
-            "modelo de embedding carregado"
+            "embedding model loaded"
         );
         if let Some(rag_metrics) = &self.rag_metrics {
             rag_metrics.record_load(&load);
@@ -162,7 +162,7 @@ impl Embedder for OrtEmbedder {
             let texts = texts.to_vec();
             tokio::task::spawn_blocking(move || session.infer(&texts))
                 .await
-                .map_err(|failure| RagError::Inference(format!("tarefa interrompida: {failure}")))?
+                .map_err(|failure| RagError::Inference(format!("task interrupted: {failure}")))?
         })
     }
 }
@@ -173,7 +173,7 @@ fn process_environment() -> Result<&'static Environment, RagError> {
     ENVIRONMENT
         .get_or_init(|| ort::init().build().map_err(|failure| failure.to_string()))
         .as_ref()
-        .map_err(|failure| RagError::Loading(format!("ambiente do ONNX Runtime: {failure}")))
+        .map_err(|failure| RagError::Loading(format!("ONNX Runtime environment: {failure}")))
 }
 
 fn open_session(
@@ -194,18 +194,18 @@ fn open_session(
 }
 
 fn session_error<R>(failure: ort::Error<R>) -> RagError {
-    RagError::Loading(format!("sessão do modelo: {failure}"))
+    RagError::Loading(format!("model session: {failure}"))
 }
 
 fn load_tokenizer(path: &Path) -> Result<Tokenizer, RagError> {
     let mut tokenizer = Tokenizer::from_file(path)
-        .map_err(|failure| RagError::Loading(format!("tokenizador: {failure}")))?;
+        .map_err(|failure| RagError::Loading(format!("tokenizer: {failure}")))?;
     tokenizer
         .with_truncation(Some(TruncationParams {
             max_length: TOKEN_WINDOW,
             ..Default::default()
         }))
-        .map_err(|failure| RagError::Loading(format!("truncamento: {failure}")))?;
+        .map_err(|failure| RagError::Loading(format!("truncation: {failure}")))?;
     tokenizer.with_padding(Some(PaddingParams {
         strategy: PaddingStrategy::BatchLongest,
         ..Default::default()
@@ -223,7 +223,7 @@ struct Encoded {
 fn encode(tokenizer: &Tokenizer, texts: &[&str]) -> Result<Encoded, RagError> {
     let encoded = tokenizer
         .encode_batch(texts.to_vec(), true)
-        .map_err(|failure| RagError::Inference(format!("tokenização: {failure}")))?;
+        .map_err(|failure| RagError::Inference(format!("tokenization: {failure}")))?;
     let rows = encoded.len();
     let tokens = encoded.iter().map(|e| e.get_ids().len()).max().unwrap_or(0);
     let mut ids = vec![0i64; rows * tokens];
@@ -253,11 +253,11 @@ impl LoadedSession {
         let input = encode(&self.tokenizer, &[texto])?;
         let (rows, tokens) = (input.rows, input.tokens);
         let ids = Tensor::from_array(([rows, tokens], input.ids))
-            .map_err(|failure| RagError::Inference(format!("tensor de ids: {failure}")))?;
+            .map_err(|failure| RagError::Inference(format!("ids tensor: {failure}")))?;
         let mask = Tensor::from_array(([rows, tokens], input.mask.clone()))
-            .map_err(|failure| RagError::Inference(format!("tensor de máscara: {failure}")))?;
+            .map_err(|failure| RagError::Inference(format!("mask tensor: {failure}")))?;
         let type_ids = Tensor::from_array(([rows, tokens], vec![0i64; rows * tokens]))
-            .map_err(|failure| RagError::Inference(format!("tensor de tipos: {failure}")))?;
+            .map_err(|failure| RagError::Inference(format!("type tensor: {failure}")))?;
 
         let mut session = match self.session.lock() {
             Ok(guard) => guard,
@@ -269,18 +269,18 @@ impl LoadedSession {
                 "attention_mask" => mask,
                 "token_type_ids" => type_ids,
             ])
-            .map_err(|failure| RagError::Inference(format!("execução do modelo: {failure}")))?;
+            .map_err(|failure| RagError::Inference(format!("model execution: {failure}")))?;
 
         let nome = ["sentence_embedding", "last_hidden_state"]
             .into_iter()
             .find(|n| outputs.contains_key(*n))
-            .ok_or_else(|| RagError::Inference("saída do modelo não reconhecida".to_owned()))?;
+            .ok_or_else(|| RagError::Inference("unrecognized model output".to_owned()))?;
         let output_value = outputs
             .get(nome)
-            .ok_or_else(|| RagError::Inference("saída do modelo ausente".to_owned()))?;
+            .ok_or_else(|| RagError::Inference("missing model output".to_owned()))?;
         let (shape, dados) = output_value
             .try_extract_tensor::<f32>()
-            .map_err(|failure| RagError::Inference(format!("leitura da saída: {failure}")))?;
+            .map_err(|failure| RagError::Inference(format!("output reading: {failure}")))?;
         let dimensions: Vec<usize> = shape.iter().map(|d| *d as usize).collect();
 
         let vector = match dimensions.as_slice() {
@@ -289,11 +289,11 @@ impl LoadedSession {
                 masked_mean(dados, (rows, tokens, *dim), &input.mask)
                     .into_iter()
                     .next()
-                    .ok_or_else(|| RagError::Inference("média sem vetor".to_owned()))?
+                    .ok_or_else(|| RagError::Inference("mean without vector".to_owned()))?
             }
             other => {
                 return Err(RagError::Inference(format!(
-                    "dimensão de saída inesperada: {other:?}"
+                    "unexpected output dimension: {other:?}"
                 )));
             }
         };

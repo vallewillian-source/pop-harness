@@ -95,7 +95,7 @@ mod tests {
 
     fn write_blob(folder: &Path, nome: &str, modified_ms: i64) -> PathBuf {
         let path = folder.join(nome);
-        fs::write(&path, b"conteudo").unwrap();
+        fs::write(&path, b"content").unwrap();
         let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_modified(system_time_of(modified_ms)).unwrap();
         path
@@ -121,10 +121,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         write_blob(folder.path(), SHA_A, RECENT);
         let orphans = find_orphans(folder.path(), &HashSet::new(), NOW - 3_600_000).unwrap();
-        assert!(
-            orphans.is_empty(),
-            "blob recente não pode sair: {orphans:?}"
-        );
+        assert!(orphans.is_empty(), "a recent blob cannot go: {orphans:?}");
     }
 
     #[test]
@@ -139,8 +136,8 @@ mod tests {
     #[test]
     fn non_blob_name_never_enters() {
         let folder = tempfile::tempdir().unwrap();
-        write_blob(folder.path(), "anotacoes.txt", OLD);
-        write_blob(folder.path(), "SHA_MAIUSCULO_NAO_E_BLOB", OLD);
+        write_blob(folder.path(), "notes.txt", OLD);
+        write_blob(folder.path(), "UPPERCASE_SHA_NOT_A_BLOB", OLD);
         fs::create_dir(folder.path().join(SHA_A)).unwrap();
         let orphans = find_orphans(folder.path(), &HashSet::new(), NOW).unwrap();
         assert!(orphans.is_empty(), "{orphans:?}");
@@ -150,18 +147,18 @@ mod tests {
     #[test]
     fn symlink_is_never_deleted() {
         let outside = tempfile::tempdir().unwrap();
-        let target = write_blob(outside.path(), "alvo.bin", OLD);
+        let target = write_blob(outside.path(), "target.bin", OLD);
         let folder = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(&target, folder.path().join(SHA_A)).unwrap();
         let orphans = find_orphans(folder.path(), &HashSet::new(), NOW).unwrap();
-        assert!(orphans.is_empty(), "link não é blob: {orphans:?}");
+        assert!(orphans.is_empty(), "a link is not a blob: {orphans:?}");
         assert!(target.exists());
     }
 
     #[test]
     fn missing_folder_has_no_orphans() {
         let folder = tempfile::tempdir().unwrap();
-        let absent = folder.path().join("nao-existe");
+        let absent = folder.path().join("does-not-exist");
         assert!(
             find_orphans(&absent, &HashSet::new(), NOW)
                 .unwrap()

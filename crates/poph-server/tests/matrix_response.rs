@@ -1028,7 +1028,9 @@ async fn file_synapse_no_longer_delivers_becomes_notice_not_sent_to_customer() {
     assert_eq!(writes.len(), 1);
     assert_eq!(
         writes[0].body.get("body").and_then(Value::as_str),
-        Some("Não consegui enviar o arquivo ao cliente: não consegui baixar o arquivo da sala")
+        Some(
+            "I could not send the file to the customer: I could not download the file from the room"
+        )
     );
     assert_eq!(
         writes[0].body.get("msgtype").and_then(Value::as_str),

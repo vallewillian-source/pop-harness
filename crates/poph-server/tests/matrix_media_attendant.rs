@@ -994,7 +994,7 @@ async fn file_over_limit_becomes_room_notice_not_sent() {
     .await;
     assert_eq!(
         single_notice(&scenario),
-        "Não consegui enviar o arquivo ao cliente: o arquivo passa de 16 MB"
+        "I could not send the file to the customer: the file exceeds 16 MB"
     );
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(
@@ -1029,7 +1029,7 @@ async fn refused_type_becomes_room_notice_not_sent() {
     .await;
     assert_eq!(
         single_notice(&scenario),
-        "Não consegui enviar o arquivo ao cliente: o tipo deste arquivo não é aceito (o cliente recebe imagem, PDF, Office, áudio e vídeo)"
+        "I could not send the file to the customer: this file type is not accepted (the customer receives image, PDF, Office, audio and video)"
     );
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(
@@ -1061,7 +1061,7 @@ async fn file_without_url_becomes_room_notice() {
     .await;
     assert_eq!(
         single_notice(&scenario),
-        "Não consegui enviar o arquivo ao cliente: o evento não trouxe o arquivo"
+        "I could not send the file to the customer: the event did not bring the file"
     );
     assert!(scenario.sends().is_empty());
 }

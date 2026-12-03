@@ -44,8 +44,8 @@ impl AssetKind {
 
     pub fn code(self) -> &'static str {
         match self {
-            AssetKind::Image => "imagem",
-            AssetKind::File => "arquivo",
+            AssetKind::Image => "image",
+            AssetKind::File => "file",
             AssetKind::Audio => "audio",
             AssetKind::Video => "video",
         }
@@ -72,19 +72,19 @@ pub enum IgnoreReason {
 impl IgnoreReason {
     pub fn code(self) -> &'static str {
         match self {
-            IgnoreReason::GhostSender => "remetente_fantasma",
-            IgnoreReason::BotSender => "remetente_bot",
-            IgnoreReason::WithoutSender => "sem_remetente",
-            IgnoreReason::StateEvent => "evento_de_estado",
-            IgnoreReason::Edit => "edicao",
-            IgnoreReason::Reacao => "reacao",
-            IgnoreReason::Remocao => "remocao",
-            IgnoreReason::NotMessageKind => "tipo_nao_mensagem",
-            IgnoreReason::Notice => "aviso",
-            IgnoreReason::UnsupportedMsgtype => "msgtype_nao_suportado",
-            IgnoreReason::NonTextContent => "conteudo_nao_texto",
-            IgnoreReason::TextEmpty => "texto_vazio",
-            IgnoreReason::IncompleteEvent => "evento_incompleto",
+            IgnoreReason::GhostSender => "ghost_sender",
+            IgnoreReason::BotSender => "bot_sender",
+            IgnoreReason::WithoutSender => "without_sender",
+            IgnoreReason::StateEvent => "state_event",
+            IgnoreReason::Edit => "edit",
+            IgnoreReason::Reacao => "reaction",
+            IgnoreReason::Remocao => "removal",
+            IgnoreReason::NotMessageKind => "not_message_kind",
+            IgnoreReason::Notice => "notice",
+            IgnoreReason::UnsupportedMsgtype => "unsupported_msgtype",
+            IgnoreReason::NonTextContent => "non_text_content",
+            IgnoreReason::TextEmpty => "empty_text",
+            IgnoreReason::IncompleteEvent => "incomplete_event",
         }
     }
 }
@@ -256,7 +256,7 @@ mod tests {
     const SERVER: &str = "matrix-dev.local";
 
     fn ids() -> GhostIds {
-        GhostIds::new("ph", SERVER).expect("prefixo e servidor válidos")
+        GhostIds::new("ph", SERVER).expect("valid prefix and server")
     }
 
     const ATTENDANT: &str = "@willian:matrix-dev.local";
@@ -278,14 +278,14 @@ mod tests {
     fn reason(action: Action) -> IgnoreReason {
         match action {
             Action::Ignore { reason } => reason,
-            other_one => panic!("esperava ignorar, veio {other_one:?}"),
+            other_one => panic!("expected to ignore, got {other_one:?}"),
         }
     }
 
     fn text(action: Action) -> String {
         match action {
             Action::HumanResponse { text, .. } => text,
-            other_one => panic!("esperava resposta humana, veio {other_one:?}"),
+            other_one => panic!("expected a human response, got {other_one:?}"),
         }
     }
 
@@ -293,7 +293,7 @@ mod tests {
     fn attendant_text_becomes_response_with_room_event_and_sender() {
         let action = classify(
             &ids(),
-            &with_msgtype(ATTENDANT, "m.text", "Já estou verificando seu pedido."),
+            &with_msgtype(ATTENDANT, "m.text", "I am already checking your order."),
         );
         assert_eq!(
             action,
@@ -301,7 +301,7 @@ mod tests {
                 room: "!abc:matrix-dev.local".to_owned(),
                 event_id: "$ev1:matrix-dev.local".to_owned(),
                 sender: ATTENDANT.to_owned(),
-                text: "Já estou verificando seu pedido.".to_owned(),
+                text: "I am already checking your order.".to_owned(),
             }
         );
     }
@@ -311,15 +311,15 @@ mod tests {
         assert_eq!(
             text(classify(
                 &ids(),
-                &with_msgtype(ATTENDANT, "m.emote", "confere o pedido")
+                &with_msgtype(ATTENDANT, "m.emote", "check the order")
             )),
-            "confere o pedido"
+            "check the order"
         );
     }
 
     #[test]
     fn body_goes_out_as_attendant_wrote() {
-        let original = "  Olá!\n\nSeu pedido saiu 🚚  ";
+        let original = "  Hello!\n\nYour order has shipped 🚚  ";
         assert_eq!(
             text(classify(
                 &ids(),
@@ -332,7 +332,10 @@ mod tests {
     #[test]
     fn each_attachment_kind_becomes_attendant_attachment() {
         for kind in AssetKind::ALL {
-            let action = classify(&ids(), &with_msgtype(ATTENDANT, kind.msgtype(), "foto.jpg"));
+            let action = classify(
+                &ids(),
+                &with_msgtype(ATTENDANT, kind.msgtype(), "photo.jpg"),
+            );
             assert_eq!(
                 action,
                 Action::AttendantAsset {
@@ -341,9 +344,9 @@ mod tests {
                     sender: ATTENDANT.to_owned(),
                     kind,
                     url: None,
-                    name: "foto.jpg".to_owned(),
+                    name: "photo.jpg".to_owned(),
                 },
-                "msgtype {} deveria ser mídia {:?}",
+                "msgtype {} should be media {:?}",
                 kind.msgtype(),
                 kind
             );
@@ -356,8 +359,8 @@ mod tests {
             ATTENDANT,
             json!({
                 "msgtype": "m.image",
-                "body": "foto.jpg",
-                "filename": "foto.jpg",
+                "body": "photo.jpg",
+                "filename": "photo.jpg",
                 "url": "mxc://matrix-dev.local/abc123",
                 "info": { "mimetype": "image/jpeg", "size": 2_048 },
             }),
@@ -368,9 +371,9 @@ mod tests {
             } => {
                 assert_eq!(kind, AssetKind::Image);
                 assert_eq!(url.as_deref(), Some("mxc://matrix-dev.local/abc123"));
-                assert_eq!(name, "foto.jpg");
+                assert_eq!(name, "photo.jpg");
             }
-            other_one => panic!("esperava mídia do atendente, veio {other_one:?}"),
+            other_one => panic!("expected attendant media, got {other_one:?}"),
         }
     }
 
@@ -380,32 +383,35 @@ mod tests {
             ATTENDANT,
             json!({
                 "msgtype": "m.file",
-                "body": "clique para baixar",
-                "filename": "laudo.pdf",
+                "body": "click to download",
+                "filename": "report.pdf",
                 "url": "mxc://matrix-dev.local/abc123",
             }),
         );
         assert!(matches!(
             classify(&ids(), &with_filename),
-            Action::AttendantAsset { name, .. } if name == "laudo.pdf"
+            Action::AttendantAsset { name, .. } if name == "report.pdf"
         ));
 
         let so_body = message(
             ATTENDANT,
-            json!({ "msgtype": "m.file", "body": "  laudo.pdf  ", "url": "mxc://s/id" }),
+            json!({ "msgtype": "m.file", "body": "  report.pdf  ", "url": "mxc://s/id" }),
         );
         assert!(matches!(
             classify(&ids(), &so_body),
-            Action::AttendantAsset { name, .. } if name == "laudo.pdf"
+            Action::AttendantAsset { name, .. } if name == "report.pdf"
         ));
 
         let without_name = message(ATTENDANT, json!({ "msgtype": "m.image", "body": "   " }));
         match classify(&ids(), &without_name) {
             Action::AttendantAsset { name, url, .. } => {
                 assert_eq!(name, "");
-                assert_eq!(url, None, "sem url, o arquivo não tem de onde ser baixado");
+                assert_eq!(
+                    url, None,
+                    "without a url, the file has nowhere to be downloaded from"
+                );
             }
-            other_one => panic!("esperava mídia do atendente, veio {other_one:?}"),
+            other_one => panic!("expected attendant media, got {other_one:?}"),
         }
     }
 
@@ -414,7 +420,7 @@ mod tests {
         assert_eq!(
             reason(classify(
                 &ids(),
-                &with_msgtype(ATTENDANT, "m.notice", "conectado")
+                &with_msgtype(ATTENDANT, "m.notice", "connected")
             )),
             IgnoreReason::Notice
         );
@@ -448,7 +454,7 @@ mod tests {
             ATTENDANT,
             json!({
                 "msgtype": "m.text",
-                "body": "* pedido enviado",
+                "body": "* order sent",
                 "m.relates_to": { "rel_type": "m.replace", "event_id": "$ev1" },
             }),
         );
@@ -458,8 +464,8 @@ mod tests {
             ATTENDANT,
             json!({
                 "msgtype": "m.text",
-                "body": "* pedido enviado",
-                "m.new_content": { "msgtype": "m.text", "body": "pedido enviado" },
+                "body": "* order sent",
+                "m.new_content": { "msgtype": "m.text", "body": "order sent" },
             }),
         );
         assert_eq!(reason(classify(&ids(), &by_new_text)), IgnoreReason::Edit);
@@ -496,7 +502,7 @@ mod tests {
             "event_id": "$ev5:matrix-dev.local",
             "sender": ATTENDANT,
             "state_key": "",
-            "content": { "msgtype": "m.text", "body": "oi" },
+            "content": { "msgtype": "m.text", "body": "hi" },
         });
         assert_eq!(reason(classify(&ids(), &empty)), IgnoreReason::StateEvent);
     }
@@ -508,7 +514,7 @@ mod tests {
         assert_eq!(
             reason(classify(
                 &ids(),
-                &with_msgtype(bot.user_id(), "m.text", "oi")
+                &with_msgtype(bot.user_id(), "m.text", "hi")
             )),
             IgnoreReason::BotSender
         );
@@ -518,17 +524,17 @@ mod tests {
     fn echo_of_instance_ghosts_is_ignored() {
         let ids = ids();
         for ghost in [
-            ids.client("+55 21 99999-0001").expect("cliente"),
-            ids.agent("agente-1").expect("agente"),
-            ids.device("inst-1").expect("aparelho"),
+            ids.client("+55 21 99999-0001").expect("client"),
+            ids.agent("agente-1").expect("agent"),
+            ids.device("inst-1").expect("device"),
         ] {
             assert_eq!(
                 reason(classify(
                     &ids,
-                    &with_msgtype(ghost.user_id(), "m.text", "mensagem do próprio módulo")
+                    &with_msgtype(ghost.user_id(), "m.text", "message from the module itself")
                 )),
                 IgnoreReason::GhostSender,
-                "fantasma {} deveria ser reconhecido como eco",
+                "ghost {} should be recognized as an echo",
                 ghost
             );
         }
@@ -542,17 +548,17 @@ mod tests {
             "@ph_wa:matrix-dev.local",
             "@ph_wa_:matrix-dev.local",
             "@ph_wax_1:matrix-dev.local",
-            "@ph_agente:matrix-dev.local",
+            "@ph_agent:matrix-dev.local",
             "@ph_as_bot_extra:matrix-dev.local",
             "@phx_wa_1:matrix-dev.local",
             "@wa_5511999999999:matrix-dev.local",
-            "@ph_wa_5511999999999:outro.servidor",
+            "@ph_wa_5511999999999:other.server",
             "willian",
         ] {
-            let action = classify(&ids(), &with_msgtype(human, "m.text", "oi"));
+            let action = classify(&ids(), &with_msgtype(human, "m.text", "hi"));
             assert!(
                 matches!(action, Action::HumanResponse { .. }),
-                "{human} deveria ser tratado como humano, veio {action:?}"
+                "{human} should be treated as human, got {action:?}"
             );
         }
 
@@ -566,13 +572,13 @@ mod tests {
             ATTENDANT,
             json!({
                 "msgtype": "m.text",
-                "body": "> pergunta do cliente\n\nSim, temos.",
+                "body": "> customer question\n\nYes, we do.",
                 "m.relates_to": { "rel_type": "m.in_reply_to", "event_id": "$ev1" },
             }),
         );
         assert_eq!(
             text(classify(&ids(), &citacao)),
-            "> pergunta do cliente\n\nSim, temos."
+            "> customer question\n\nYes, we do."
         );
     }
 
@@ -581,7 +587,7 @@ mod tests {
         for msgtype in [
             "m.location",
             "m.key.verification.request",
-            "com.exemplo.tipo",
+            "com.example.kind",
         ] {
             assert_eq!(
                 reason(classify(&ids(), &with_msgtype(ATTENDANT, msgtype, "x"))),
@@ -595,16 +601,16 @@ mod tests {
     fn content_without_msgtype_or_text_is_ignored() {
         for content in [
             json!({}),
-            json!({ "body": "sem msgtype" }),
+            json!({ "body": "without msgtype" }),
             json!({ "msgtype": "m.text" }),
             json!({ "msgtype": "m.text", "body": 42 }),
             json!({ "msgtype": 7, "body": "x" }),
-            json!("não é objeto"),
+            json!("not an object"),
         ] {
             assert_eq!(
                 reason(classify(&ids(), &message(ATTENDANT, content.clone()))),
                 IgnoreReason::NonTextContent,
-                "conteúdo {content}"
+                "content {content}"
             );
         }
 
@@ -626,7 +632,7 @@ mod tests {
             assert_eq!(
                 reason(classify(&ids(), &with_msgtype(ATTENDANT, "m.text", body))),
                 IgnoreReason::TextEmpty,
-                "corpo {body:?}"
+                "body {body:?}"
             );
         }
     }
@@ -637,7 +643,7 @@ mod tests {
             "type": "m.room.message",
             "event_id": "$ev7:matrix-dev.local",
             "sender": ATTENDANT,
-            "content": { "msgtype": "m.text", "body": "oi" },
+            "content": { "msgtype": "m.text", "body": "hi" },
         });
         assert_eq!(
             reason(classify(&ids(), &without_room)),
@@ -648,7 +654,7 @@ mod tests {
             "type": "m.room.message",
             "room_id": "!abc:matrix-dev.local",
             "sender": ATTENDANT,
-            "content": { "msgtype": "m.text", "body": "oi" },
+            "content": { "msgtype": "m.text", "body": "hi" },
         });
         assert_eq!(
             reason(classify(&ids(), &without_id)),
@@ -672,7 +678,7 @@ mod tests {
         for kind in [
             "m.typing",
             "m.receipt",
-            "com.exemplo.evento",
+            "com.example.event",
             "m.call.invite",
         ] {
             let event = json!({
@@ -680,12 +686,12 @@ mod tests {
                 "room_id": "!abc:matrix-dev.local",
                 "event_id": "$ev9:matrix-dev.local",
                 "sender": ATTENDANT,
-                "content": { "msgtype": "m.text", "body": "oi" },
+                "content": { "msgtype": "m.text", "body": "hi" },
             });
             assert_eq!(
                 reason(classify(&ids(), &event)),
                 IgnoreReason::NotMessageKind,
-                "tipo {kind}"
+                "kind {kind}"
             );
         }
     }
@@ -696,7 +702,7 @@ mod tests {
             "type": "m.room.message",
             "room_id": "!abc:matrix-dev.local",
             "event_id": "$ev10:matrix-dev.local",
-            "content": { "msgtype": "m.text", "body": "oi" },
+            "content": { "msgtype": "m.text", "body": "hi" },
         });
         assert_eq!(
             reason(classify(&ids(), &without_sender)),
@@ -732,13 +738,13 @@ mod tests {
             let code = reason.code();
             assert!(
                 (3..=32).contains(&code.len()),
-                "código {code:?} fora do tamanho aceitável"
+                "code {code:?} outside the acceptable size"
             );
             assert!(
                 code.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
-                "código {code:?} deveria ser só a-z e _"
+                "code {code:?} should be only a-z and _"
             );
-            assert!(!seen.contains(&code), "código repetido: {code}");
+            assert!(!seen.contains(&code), "repeated code: {code}");
             seen.push(code);
             assert_eq!(reason.to_string(), code);
         }

@@ -72,16 +72,15 @@ pub fn install(directory: &Path) -> Result<InstallReport, RagError> {
 }
 
 pub fn install_files(directory: &Path, files: &[ModelFile]) -> Result<InstallReport, RagError> {
-    fs::create_dir_all(directory).map_err(|error| {
-        RagError::File(format!("não consegui criar a pasta de modelos: {error}"))
-    })?;
+    fs::create_dir_all(directory)
+        .map_err(|error| RagError::File(format!("could not create the models folder: {error}")))?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(1800))
         .user_agent("poph-model-install")
         .build()
         .map_err(|error| RagError::Download {
-            file: "cliente HTTP".to_owned(),
+            file: "HTTP client".to_owned(),
             reason: error.to_string(),
         })?;
     let mut entries = Vec::with_capacity(files.len());
@@ -102,7 +101,7 @@ fn ensure_file(
     let destination = directory.join(&file.name);
     if destination.is_file() {
         let actual = file_sha256(&destination)
-            .map_err(|error| RagError::File(format!("não consegui ler {}: {error}", file.name)))?;
+            .map_err(|error| RagError::File(format!("could not read {}: {error}", file.name)))?;
         if actual == file.sha256 {
             let bytes = fs::metadata(&destination).map(|m| m.len()).unwrap_or(0);
             return Ok(InstalledFile {
@@ -114,7 +113,7 @@ fn ensure_file(
         }
     }
 
-    let partial = directory.join(format!(".{}.parcial", file.name));
+    let partial = directory.join(format!(".{}.partial", file.name));
     let (actual, bytes) = match download(client, &file.url, &partial, &file.name) {
         Ok(result) => result,
         Err(error) => {
@@ -132,7 +131,7 @@ fn ensure_file(
     }
     fs::rename(&partial, &destination).map_err(|error| {
         let _ = fs::remove_file(&partial);
-        RagError::File(format!("não consegui publicar {}: {error}", file.name))
+        RagError::File(format!("could not publish {}: {error}", file.name))
     })?;
     Ok(InstalledFile {
         name: file.name.clone(),
@@ -158,12 +157,12 @@ fn download(
         .map_err(|error| failure(error.to_string()))?;
     if !response.status().is_success() {
         return Err(failure(format!(
-            "resposta HTTP {}",
+            "HTTP response {}",
             response.status().as_u16()
         )));
     }
     let mut file = File::create(destination)
-        .map_err(|error| RagError::File(format!("não consegui gravar {name}: {error}")))?;
+        .map_err(|error| RagError::File(format!("could not write {name}: {error}")))?;
     let mut hash = Sha256::new();
     let mut bytes = 0u64;
     let mut block = vec![0u8; 64 * 1024];
@@ -176,11 +175,11 @@ fn download(
         }
         hash.update(&block[..bytes_read]);
         file.write_all(&block[..bytes_read])
-            .map_err(|error| RagError::File(format!("não consegui gravar {name}: {error}")))?;
+            .map_err(|error| RagError::File(format!("could not write {name}: {error}")))?;
         bytes += bytes_read as u64;
     }
     file.sync_all()
-        .map_err(|error| RagError::File(format!("não consegui gravar {name}: {error}")))?;
+        .map_err(|error| RagError::File(format!("could not write {name}: {error}")))?;
     Ok((hex(&hash.finalize()), bytes))
 }
 
@@ -192,7 +191,7 @@ pub fn verify_file(directory: &Path, name: &str, expected: &str) -> Result<Strin
         });
     }
     let actual = file_sha256(&path)
-        .map_err(|error| RagError::File(format!("não consegui ler {name}: {error}")))?;
+        .map_err(|error| RagError::File(format!("could not read {name}: {error}")))?;
     if actual != expected {
         return Err(RagError::ChecksumMismatch {
             file: name.to_owned(),

@@ -4,41 +4,38 @@ use regex::Regex;
 
 pub const TEXT_LIMIT: usize = 4000;
 
-static TABLE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^(?:\|[^\n]*\|[ \t]*(?:\n|$)){2,}").expect("regex de tabela")
-});
+static TABLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(?:\|[^\n]*\|[ \t]*(?:\n|$)){2,}").expect("table regex"));
 
-static FENCE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)```(?:[A-Za-z0-9_+-]+)?\n?(.*?)```").expect("regex de cerca")
-});
+static FENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)```(?:[A-Za-z0-9_+-]+)?\n?(.*?)```").expect("fence regex"));
 
 static INLINE_CODE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"`([^`]+?)`").expect("regex de código em linha"));
+    LazyLock::new(|| Regex::new(r"`([^`]+?)`").expect("inline code regex"));
 
-static BOLD_ITALIC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\*\*\*(.+?)\*\*\*|___(.+?)___").expect("regex de negrito e itálico")
-});
+static BOLD_ITALIC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\*\*\*(.+?)\*\*\*|___(.+?)___").expect("bold and italic regex"));
 
 static BOLD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\*\*(.+?)\*\*|__(.+?)__").expect("regex de negrito"));
+    LazyLock::new(|| Regex::new(r"\*\*(.+?)\*\*|__(.+?)__").expect("bold regex"));
 
 static ITALIC: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\*([^*\s](?:[^*]*[^*\s])?)\*").expect("regex de itálico"));
+    LazyLock::new(|| Regex::new(r"\*([^*\s](?:[^*]*[^*\s])?)\*").expect("italic regex"));
 
 static STRIKE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"~~(.+?)~~").expect("regex de riscado"));
+    LazyLock::new(|| Regex::new(r"~~(.+?)~~").expect("strikethrough regex"));
 
 static HEADING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^(?:#+)[ \t]+(.+)$").expect("regex de título"));
+    LazyLock::new(|| Regex::new(r"(?m)^(?:#+)[ \t]+(.+)$").expect("heading regex"));
 
 static LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").expect("regex de link"));
+    LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").expect("link regex"));
 
 static ITEM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^([ \t]*)[-*][ \t]+").expect("regex de item"));
+    LazyLock::new(|| Regex::new(r"(?m)^([ \t]*)[-*][ \t]+").expect("item regex"));
 
 static NUMBERED_ITEM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^([ \t]*)(\d+)[.)][ \t]+").expect("regex de item numerado"));
+    LazyLock::new(|| Regex::new(r"(?m)^([ \t]*)(\d+)[.)][ \t]+").expect("numbered item regex"));
 
 pub fn to_whatsapp(text: &str) -> String {
     if text.trim().is_empty() {
@@ -97,7 +94,7 @@ pub fn to_whatsapp(text: &str) -> String {
 }
 
 fn stash(stashed: &mut Vec<(String, String)>, value: String) -> String {
-    let key = format!("WAGUARDADO{}WAFIM", stashed.len());
+    let key = format!("WASTASHED{}WAEND", stashed.len());
     stashed.push((key.clone(), value));
     key
 }
@@ -167,38 +164,38 @@ mod tests {
 
     #[test]
     fn bold_and_italic_become_the_channel_format() {
-        assert_eq!(to_whatsapp("**oi** e _tchau_"), "*oi* e _tchau_");
-        assert_eq!(to_whatsapp("***forte***"), "*_forte_*");
-        assert_eq!(to_whatsapp("~~riscado~~"), "~riscado~");
+        assert_eq!(to_whatsapp("**hi** and _bye_"), "*hi* and _bye_");
+        assert_eq!(to_whatsapp("***strong***"), "*_strong_*");
+        assert_eq!(to_whatsapp("~~struck~~"), "~struck~");
     }
 
     #[test]
     fn heading_link_and_list() {
         assert_eq!(
-            to_whatsapp("## Resumo\n- um\n- dois"),
-            "*Resumo*\n• um\n• dois"
+            to_whatsapp("## Summary\n- one\n- two"),
+            "*Summary*\n• one\n• two"
         );
         assert_eq!(
-            to_whatsapp("veja [aqui](https://exemplo.test/x)"),
-            "veja aqui (https://exemplo.test/x)"
+            to_whatsapp("see [here](https://example.test/x)"),
+            "see here (https://example.test/x)"
         );
-        assert_eq!(to_whatsapp("1. passo"), "1) passo");
+        assert_eq!(to_whatsapp("1. step"), "1) step");
     }
 
     #[test]
     fn code_is_not_reformatted() {
         assert_eq!(
-            to_whatsapp("use `**nao** vira negrito`"),
-            "use `**nao** vira negrito`"
+            to_whatsapp("use `**not** becomes bold`"),
+            "use `**not** becomes bold`"
         );
     }
 
     #[test]
     fn table_becomes_key_value_lines() {
-        let table = "| Plano | Preco |\n|---|---|\n| Basico | 100 |\n| Pro | 200 |";
+        let table = "| Plan | Price |\n|---|---|\n| Basic | 100 |\n| Pro | 200 |";
         assert_eq!(
             to_whatsapp(table),
-            "Plano: Basico · Preco: 100\nPlano: Pro · Preco: 200"
+            "Plan: Basic · Price: 100\nPlan: Pro · Price: 200"
         );
     }
 
