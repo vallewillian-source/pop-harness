@@ -60,7 +60,7 @@ impl InternalTool for CloseService {
         "atendimento_encerrar"
     }
     fn descricao(&self) -> &'static str {
-        "Encerra o atendimento quando concluído. Escreva a despedida na resposta; esta ferramenta não envia mensagem."
+        "Closes the service when it is complete. Write the farewell in your reply; this tool does not send a message."
     }
     fn parameters(&self) -> Value {
         serde_json::json!({"type":"object", "properties":{"motivo":{"type":"string"}},
@@ -76,11 +76,9 @@ impl InternalTool for CloseService {
                 context.agente,
                 motivo,
             ) {
-                Ok(true) => {
-                    Ok("Atendimento encerrado. Responda ao cliente com a despedida.".to_owned())
-                }
-                Ok(false) => Ok("Atendimento já encerrado; nada mudou.".to_owned()),
-                Err(_) => Err("Não foi possível encerrar o atendimento.".to_owned()),
+                Ok(true) => Ok("Service closed. Answer the customer with the farewell.".to_owned()),
+                Ok(false) => Ok("Service already closed; nothing changed.".to_owned()),
+                Err(_) => Err("Could not close the service.".to_owned()),
             }
         })
     }
@@ -94,10 +92,10 @@ impl InternalTool for RunAction {
     }
 
     fn descricao(&self) -> &'static str {
-        "Executa uma ação da etapa atual do fluxo de atendimento em andamento (a lista de ações \
-         válidas está no bloco <fluxo_em_andamento> do prompt). Use com os campos que a etapa \
-         coleta quando o cliente já os informou. Se a ação não existir na etapa, a resposta traz as \
-         válidas e nada muda."
+        "Runs an action of the current step of the service flow in progress (the list of valid \
+         actions is in the <fluxo_em_andamento> block of the prompt). Use it with the fields the step \
+         collects when the customer has already given them. If the action does not exist in the step, \
+         the answer brings the valid ones and nothing changes."
     }
 
     fn parameters(&self) -> serde_json::Value {
@@ -106,15 +104,15 @@ impl InternalTool for RunAction {
             "properties": {
                 "acao": {
                     "type": "string",
-                    "description": "Id da ação, exatamente como aparece em `Ações válidas` no bloco do fluxo."
+                    "description": "Action id, exactly as it appears in `Actions in this step` in the flow block."
                 },
                 "campos": {
                     "type": "object",
-                    "description": "Campos da etapa que o cliente informou nesta mensagem, no formato {\"campo\": \"valor\"}."
+                    "description": "Fields of the step that the customer gave in this message, in the format {\"campo\": \"value\"}."
                 },
                 "chave_idempotencia": {
                     "type": "string",
-                    "description": "Opcional. Repetir a mesma chave devolve o mesmo desfecho, sem gravar de novo. Sem ela, a chave é derivada da própria ação."
+                    "description": "Optional. Repeating the same key returns the same outcome without storing it again. Without it, the key is derived from the action itself."
                 }
             },
             "required": ["acao"],
@@ -144,7 +142,7 @@ impl FlowTurn {
         });
         if let Some(estado) = self.repetition_already_applied(&context, &execution, &chave)? {
             return Ok(format!(
-                "Esta ação já tinha sido registrada; nada mudou.\n{}",
+                "This action was already recorded; nothing changed.\n{}",
                 estado
             ));
         }
@@ -169,7 +167,7 @@ impl FlowTurn {
             Some(&chave),
             &engine_context,
         )
-        .map_err(|error| format!("erro: {error}\n{}", describe(&load.ir, &load.estado)))?;
+        .map_err(|error| format!("error: {error}\n{}", describe(&load.ir, &load.estado)))?;
         let stored = self
             .store
             .executions()
@@ -204,7 +202,7 @@ impl FlowTurn {
             .store
             .executions()
             .transition_already_applied(context.org, execution.id, chave)
-            .map_err(|error| failure_of_read(error, "a chave da ação"))?;
+            .map_err(|error| failure_of_read(error, "the action key"))?;
         if !applied {
             return Ok(None);
         }
@@ -220,13 +218,14 @@ impl FlowTurn {
             .store
             .cases()
             .by_conversation(context.org, context.conversa)
-            .map_err(|error| failure_of_read(error, "a Ficha do atendimento"))?
+            .map_err(|error| failure_of_read(error, "the service Case"))?
             .ok_or_else(|| {
-                "erro: este atendimento ainda não tem Ficha; não há fluxo para agir".to_owned()
+                "error: this service does not have a Case yet; there is no flow to act on"
+                    .to_owned()
             })?;
         if ficha.status == RecordStatus::Closed {
             return Err(
-                "erro: o atendimento já foi encerrado; a próxima mensagem do cliente abre outro"
+                "error: the service is already closed; the customer's next message opens another one"
                     .to_owned(),
             );
         }
@@ -234,9 +233,9 @@ impl FlowTurn {
             .store
             .executions()
             .active_of_case(context.org, ficha.id)
-            .map_err(|error| failure_of_read(error, "a execução do fluxo"))?
+            .map_err(|error| failure_of_read(error, "the flow execution"))?
             .ok_or_else(|| {
-                "erro: não há fluxo em andamento neste atendimento; siga a conversa normalmente"
+                "error: there is no flow in progress in this service; follow the conversation normally"
                     .to_owned()
             })?;
         Ok((ficha, execution))
@@ -251,9 +250,9 @@ impl InternalTool for Abandon {
     }
 
     fn descricao(&self) -> &'static str {
-        "Abandona o fluxo de atendimento em andamento, com um motivo curto que fica no histórico. \
-         Use quando o cliente desistir ou mudar de assunto e o roteiro não servir mais. Não envia \
-         nada ao cliente: a despedida é o texto da sua resposta."
+        "Abandons the service flow in progress, with a short reason that stays in the history. \
+         Use it when the customer gives up or changes the subject and the script no longer fits. It \
+         sends nothing to the customer: the farewell is the text of your reply."
     }
 
     fn parameters(&self) -> serde_json::Value {
@@ -262,11 +261,11 @@ impl InternalTool for Abandon {
             "properties": {
                 "motivo": {
                     "type": "string",
-                    "description": "Por que o fluxo está sendo abandonado, em poucas palavras."
+                    "description": "Why the flow is being abandoned, in a few words."
                 },
                 "chave_idempotencia": {
                     "type": "string",
-                    "description": "Opcional. Repetir a mesma chave não repete o evento de abandono."
+                    "description": "Optional. Repeating the same key does not repeat the abandonment event."
                 }
             },
             "required": ["motivo"],
@@ -292,9 +291,9 @@ impl FlowTurn {
             .store
             .executions()
             .transition_already_applied(context.org, execution.id, &chave)
-            .map_err(|error| failure_of_read(error, "a chave do abandono"))?
+            .map_err(|error| failure_of_read(error, "the abandonment key"))?
         {
-            return Ok("Este fluxo já tinha sido abandonado; nada mudou.".to_owned());
+            return Ok("This flow was already abandoned; nothing changed.".to_owned());
         }
         let load = match flow::load_for_act(&self.adjustments, &self.store, context.org, &execution)
         {
@@ -302,7 +301,7 @@ impl FlowTurn {
             None => return Err(could_not_read_the_flow()),
         };
         let resultado = engine::abandon(&load.estado, &motivo, ActionActor::Agent, Some(&chave))
-            .map_err(|error| format!("erro: {error}"))?;
+            .map_err(|error| format!("error: {error}"))?;
         self.store
             .executions()
             .apply_transition(
@@ -319,7 +318,7 @@ impl FlowTurn {
             )
             .map_err(|error| error_of_transition(error, "abandonar"))?;
         Ok(format!(
-            "Fluxo \"{}\" abandonado. A Ficha continua aberta; siga a conversa sem o roteiro.",
+            "Flow \"{}\" abandoned. The Case stays open; follow the conversation without the script.",
             load.ir.flow.name
         ))
     }
@@ -333,9 +332,9 @@ impl InternalTool for Start {
     }
 
     fn descricao(&self) -> &'static str {
-        "Inicia um fluxo de atendimento liberado para você, pelo id que aparece na lista \
-         <fluxos_de_atendimento>. Use só quando a mensagem do cliente pedir claramente um dos \
-         fluxos; depois de iniciar, siga a etapa que a resposta indicar."
+        "Starts a service flow released to you, by the id that appears in the \
+         <fluxos_de_atendimento> list. Use it only when the customer message clearly asks for one of \
+         the flows; after starting it, follow the step that the answer indicates."
     }
 
     fn parameters(&self) -> serde_json::Value {
@@ -344,7 +343,7 @@ impl InternalTool for Start {
             "properties": {
                 "fluxo_id": {
                     "type": "string",
-                    "description": "Id do fluxo, exatamente como aparece em <fluxos_de_atendimento>."
+                    "description": "Flow id, exactly as it appears in <fluxos_de_atendimento>."
                 }
             },
             "required": ["fluxo_id"],
@@ -365,13 +364,13 @@ impl FlowTurn {
             .store
             .cases()
             .by_conversation(context.org, context.conversa)
-            .map_err(|error| failure_of_read(error, "a Ficha do atendimento"))?
+            .map_err(|error| failure_of_read(error, "the service Case"))?
             .ok_or_else(|| {
-                "erro: este atendimento ainda não tem Ficha; não há fluxo para iniciar".to_owned()
+                "error: this service does not have a Case yet; there is no flow to start".to_owned()
             })?;
         if ficha.status == RecordStatus::Closed {
             return Err(
-                "erro: o atendimento já foi encerrado; a próxima mensagem do cliente abre outro"
+                "error: the service is already closed; the customer's next message opens another one"
                     .to_owned(),
             );
         }
@@ -385,18 +384,18 @@ impl FlowTurn {
             Initiator::Agente,
             None,
         )
-        .map_err(|error| failure_of_read(error, "a abertura do fluxo"))?
+        .map_err(|error| failure_of_read(error, "the flow opening"))?
         {
             flow::Beginning::Open { execution, effects } => {
                 let Some(load) =
                     flow::load_for_act(&self.adjustments, &self.store, context.org, &execution)
                 else {
                     return Ok(format!(
-                        "Fluxo `{slug}` iniciado. O bloco da etapa entra no próximo turno."
+                        "Flow `{slug}` started. The step block enters on the next turn."
                     ));
                 };
                 let mut response = format!(
-                    "Fluxo \"{}\" iniciado.\n{}",
+                    "Flow \"{}\" started.\n{}",
                     load.ir.flow.name,
                     describe(&load.ir, &load.estado)
                 );
@@ -406,9 +405,10 @@ impl FlowTurn {
                 Ok(response)
             }
             flow::Beginning::AlreadyActive => Err(
-                "erro: já existe um fluxo em andamento neste atendimento; continue nele".to_owned(),
+                "error: there is already a flow in progress in this service; continue in it"
+                    .to_owned(),
             ),
-            flow::Beginning::Rejected(motivo) => Err(format!("erro: {motivo}")),
+            flow::Beginning::Rejected(motivo) => Err(format!("error: {motivo}")),
         }
     }
 
@@ -423,7 +423,7 @@ impl FlowTurn {
             .store
             .flows()
             .list_from_agent(org, agente)
-            .map_err(|error| failure_of_read(error, "os fluxos liberados"))?;
+            .map_err(|error| failure_of_read(error, "the released flows"))?;
         if let Some(fluxo) = released.iter().find(|fluxo| fluxo.slug == request) {
             return Ok(fluxo.slug.clone());
         }
@@ -434,8 +434,8 @@ impl FlowTurn {
         match finding {
             Some(fluxo) => Ok(fluxo.slug.clone()),
             None => Err(format!(
-                "erro: o fluxo `{request}` não está entre os liberados para este atendimento; \
-                 use um id de <fluxos_de_atendimento>"
+                "error: the flow `{request}` is not among the ones released for this service; \
+                 use an id from <fluxos_de_atendimento>"
             )),
         }
     }
@@ -453,26 +453,26 @@ fn response_of_action(
 ) -> String {
     let mut saida = String::new();
     if repeated {
-        saida.push_str("Esta ação já tinha sido registrada; nada mudou.\n");
+        saida.push_str("This action was already recorded; nothing changed.\n");
     }
     let new = &resultado.new_state;
     let advanced = new.no_atual.id() != previous.no_atual.id();
     match &new.no_atual {
         Destination::Step { .. } if advanced => {
             saida.push_str(&format!(
-                "Ação registrada: o fluxo \"{}\" avançou.\n",
+                "Action recorded: the flow \"{}\" moved forward.\n",
                 ir.flow.name
             ));
         }
         Destination::Step { .. } => {
             saida.push_str(&format!(
-                "Ação registrada: o fluxo \"{}\" continua na mesma etapa.\n",
+                "Action recorded: the flow \"{}\" stays in the same step.\n",
                 ir.flow.name
             ));
         }
         Destination::End { .. } | Destination::Decision { .. } => {
             saida.push_str(&format!(
-                "Ação registrada: o fluxo \"{}\" chegou ao desfecho.\n",
+                "Action recorded: the flow \"{}\" reached the outcome.\n",
                 ir.flow.name
             ));
         }
@@ -490,7 +490,7 @@ fn describe(ir: &Ir, estado: &StateEngine) -> String {
         Destination::Step { id } => {
             let Some(etapa) = ir.steps.iter().find(|etapa| &etapa.id == id) else {
                 return format!(
-                    "Fluxo \"{}\": a etapa atual não existe na revisão publicada.",
+                    "Flow \"{}\": the current step does not exist in the published revision.",
                     ir.flow.name
                 );
             };
@@ -509,7 +509,7 @@ fn describe(ir: &Ir, estado: &StateEngine) -> String {
             waiting.retain(|actor| !estado.actors_who_acted.contains(actor));
             if !waiting.is_empty() {
                 saida.push_str(&format!(
-                    "\nQuem ainda precisa agir nesta etapa: {}.",
+                    "\nStill to act in this step: {}.",
                     list_of_actors(&waiting)
                 ));
             }
@@ -517,17 +517,17 @@ fn describe(ir: &Ir, estado: &StateEngine) -> String {
         }
         Destination::Decision { .. } => {
             saida.push_str(
-                "A execução está numa decisão do fluxo: o sistema resolve antes de qualquer ação.",
+                "The execution is at a flow decision: the system resolves it before any action.",
             );
         }
         Destination::End { result, .. } => {
             let desfecho = match result {
-                Some(texto) => format!(" com o resultado \"{texto}\""),
+                Some(texto) => format!(" with the result \"{texto}\""),
                 None => String::new(),
             };
-            saida.push_str(&format!("A execução chegou ao fim{desfecho}."));
+            saida.push_str(&format!("The execution reached the end{desfecho}."));
             if estado.status != poph_types::ExecutionStatus::Active {
-                saida.push_str(" Não há mais ação a executar neste fluxo.");
+                saida.push_str(" There is no more action to execute in this flow.");
             }
         }
     }
@@ -536,7 +536,7 @@ fn describe(ir: &Ir, estado: &StateEngine) -> String {
 
 fn list(items: &[String]) -> String {
     if items.is_empty() {
-        return "nenhum".to_owned();
+        return "none".to_owned();
     }
     items
         .iter()
@@ -555,7 +555,7 @@ fn list_of_actors(actors: &[ActionActor]) -> String {
 
 fn list_of_actions(etapa: &poph_flows::ir::Step) -> String {
     if etapa.actions.is_empty() {
-        return "nenhuma (a etapa não tem saída)".to_owned();
+        return "none (the step has no exit)".to_owned();
     }
     etapa
         .actions
@@ -572,7 +572,7 @@ fn text_required(arguments: &Value, campo: &str) -> Result<String, String> {
         .map(str::trim)
         .filter(|texto| !texto.is_empty())
         .map(str::to_owned)
-        .ok_or_else(|| format!("erro: o argumento `{campo}` é obrigatório e não pode ser vazio"))
+        .ok_or_else(|| format!("error: the `{campo}` argument is required and cannot be empty"))
 }
 
 fn fields_argument(arguments: &Value) -> Result<Map<String, Value>, String> {
@@ -580,7 +580,7 @@ fn fields_argument(arguments: &Value) -> Result<Map<String, Value>, String> {
         None | Some(Value::Null) => Ok(Map::new()),
         Some(Value::Object(map)) => Ok(map.clone()),
         Some(_) => {
-            Err("erro: o argumento `campos` tem de ser um objeto {\"campo\": \"valor\"}".to_owned())
+            Err("error: the `campos` argument must be an object {\"campo\": \"value\"}".to_owned())
         }
     }
 }
@@ -590,7 +590,7 @@ fn key_optional(arguments: &Value) -> Result<Option<String>, String> {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(texto)) if texto.trim().is_empty() => Ok(None),
         Some(Value::String(texto)) => Ok(Some(texto.trim().to_owned())),
-        Some(_) => Err("erro: o argumento `chave_idempotencia` tem de ser texto".to_owned()),
+        Some(_) => Err("error: the `chave_idempotencia` argument must be text".to_owned()),
     }
 }
 
@@ -605,23 +605,26 @@ fn key_derived(execution: &Execution, no_atual: &str, acao: &str, campos: &Value
 }
 
 fn failure_of_read(error: StoreError, what: &str) -> String {
-    tracing::error!(error = %error, what, "ferramenta do fluxo falhou no armazenamento");
-    format!("erro: não consegui ler {what} agora; siga a conversa sem o fluxo nesta mensagem")
+    tracing::error!(error = %error, what, "flow tool failed in storage");
+    format!(
+        "error: could not read {what} now; follow the conversation without the flow in this message"
+    )
 }
 
 fn error_of_transition(error: StoreError, acao: &str) -> String {
     match error {
         StoreError::Domain(poph_types::DomainError::VersionConflict { .. }) => format!(
-            "erro: outra pessoa agiu neste fluxo ao mesmo tempo e a etapa mudou; a ação `{acao}` \
-             não foi gravada"
+            "error: someone else acted on this flow at the same time and the step changed; the \
+             action `{acao}` was not recorded"
         ),
-        StoreError::Domain(domain) => format!("erro: {domain}"),
-        other => failure_of_read(other, "a gravação do fluxo"),
+        StoreError::Domain(domain) => format!("error: {domain}"),
+        other => failure_of_read(other, "the flow write"),
     }
 }
 
 fn could_not_read_the_flow() -> String {
-    "erro: não consegui ler a etapa atual deste fluxo; siga a conversa sem ele nesta mensagem"
+    "error: could not read the current step of this flow; follow the conversation without it in \
+     this message"
         .to_owned()
 }
 
@@ -659,7 +662,7 @@ mod tests {
         assert_eq!(
             first,
             key_derived(&execution, "coleta", "seguir", &campos),
-            "a mesma chamada tem a mesma chave"
+            "the same call has the same key"
         );
         assert_ne!(
             first,
@@ -669,12 +672,12 @@ mod tests {
                 "seguir",
                 &serde_json::json!({"nome": "Bia"})
             ),
-            "outro valor de campo é outra chamada"
+            "another field value is another call"
         );
         assert_ne!(
             first,
             key_derived(&execution, "confirmacao", "seguir", &campos),
-            "a mesma ação noutra etapa é outra chamada"
+            "the same action in another step is another call"
         );
         assert!(first.starts_with("agente:"), "{first}");
     }
@@ -682,13 +685,13 @@ mod tests {
     #[test]
     fn conflict_of_version_becomes_notice_of_corrida() {
         let error = StoreError::Domain(DomainError::VersionConflict {
-            entity: "execução de fluxo",
-            id: "execucao-ficticia".to_owned(),
+            entity: "flow execution",
+            id: "fake-execution".to_owned(),
             expected: 1,
             current: 2,
         });
         let texto = error_of_transition(error, "seguir");
-        assert!(texto.contains("outra pessoa agiu"), "{texto}");
+        assert!(texto.contains("someone else acted"), "{texto}");
         assert!(texto.contains("`seguir`"), "{texto}");
     }
 }

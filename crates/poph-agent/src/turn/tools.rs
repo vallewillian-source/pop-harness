@@ -75,7 +75,7 @@ impl UseTools {
 
 pub const CAP_SUMMARY_TOOL: usize = 1024;
 
-pub const MARK_OF_CUTOFF: &str = "…[cortado]";
+pub const MARK_OF_CUTOFF: &str = "…[truncated]";
 
 pub const REASON_NOT_ENABLED: &str = "nao_habilitada";
 pub const REASON_UNKNOWN: &str = "desconhecida";
@@ -348,7 +348,7 @@ mod tests {
             Desfecho::Executed,
             Duration::from_millis(7),
             &serde_json::json!({"consulta": "prazo"}),
-            "Prazo de 5 dias úteis.",
+            "Deadline of 5 business days.",
         );
         let calls = registration.calls();
         assert_eq!(calls.len(), 1);
@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(calls[0].motivo, None);
         assert_eq!(calls[0].duration_ms, 7);
         assert!(calls[0].arguments.contains("prazo"));
-        assert_eq!(calls[0].resultado, "Prazo de 5 dias úteis.");
+        assert_eq!(calls[0].resultado, "Deadline of 5 business days.");
     }
 
     #[test]
@@ -371,7 +371,7 @@ mod tests {
             Desfecho::Refused(REASON_NOT_ENABLED),
             Duration::ZERO,
             &serde_json::Value::Null,
-            "erro: a ferramenta `cart_add_item` não está habilitada para este agente",
+            "error: the `cart_add_item` tool is not enabled for this agent",
         );
         let calls = registration.calls();
         assert_eq!(calls[0].estado, "recusada");
@@ -394,7 +394,7 @@ mod tests {
         for forbidden in ["segredo-abc", "chave-xyz", "senha-123", "outro-segredo"] {
             assert!(
                 !summary.contains(forbidden),
-                "vazou `{forbidden}`: {summary}"
+                "leaked `{forbidden}`: {summary}"
             );
         }
     }

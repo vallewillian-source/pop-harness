@@ -67,11 +67,11 @@ fn peer_of_conversation(
         .conversations()
         .get(item.org_id, item.conversation_id)
         .map_err(|error| {
-            SendFailure::definitive(format!("não consegui ler a conversa: {error}"))
+            SendFailure::definitive(format!("could not read the conversation: {error}"))
         })?;
     conversa.peer_externo.clone().ok_or_else(|| {
         SendFailure::definitive(format!(
-            "a conversa `{}` não tem identificador do cliente no canal (peer)",
+            "the conversation `{}` has no customer identifier in the channel (peer)",
             item.conversation_id
         ))
     })
@@ -83,14 +83,14 @@ pub fn command_item(
     idempotency: &str,
 ) -> std::result::Result<OutboundCommand, SendFailure> {
     let value: Value = serde_json::from_str(&item.content_json).map_err(|error| {
-        SendFailure::definitive(format!("payload do item de saída inválido: {error}"))
+        SendFailure::definitive(format!("invalid output item payload: {error}"))
     })?;
     match item.tipo.as_str() {
         "text" => {
             let texto = value
                 .get("texto")
                 .and_then(Value::as_str)
-                .ok_or_else(|| SendFailure::definitive("item de saída `text` sem `texto`"))?;
+                .ok_or_else(|| SendFailure::definitive("output item `text` without `texto`"))?;
             Ok(OutboundCommand::Text(SendText {
                 idempotency: idempotency.to_owned(),
                 peer: peer.to_owned(),
@@ -104,14 +104,14 @@ pub fn command_item(
                     .and_then(Value::as_str)
                     .map(str::to_owned)
                     .ok_or_else(|| {
-                        SendFailure::definitive(format!("item de saída `file` sem `{nome}`"))
+                        SendFailure::definitive(format!("output item `file` without `{nome}`"))
                     })
             };
             let size_bytes = value
                 .get("tamanho_bytes")
                 .and_then(Value::as_u64)
                 .ok_or_else(|| {
-                    SendFailure::definitive("item de saída `file` sem `tamanho_bytes`")
+                    SendFailure::definitive("output item `file` without `tamanho_bytes`")
                 })?;
             Ok(OutboundCommand::File(SendFile {
                 idempotency: idempotency.to_owned(),
@@ -133,7 +133,7 @@ pub fn command_item(
                 Some("digitando") => Presence::Typing,
                 other => {
                     return Err(SendFailure::definitive(format!(
-                        "item de saída `presence` com estado desconhecido: {other:?}"
+                        "output item `presence` with unknown state: {other:?}"
                     )));
                 }
             };
@@ -143,7 +143,7 @@ pub fn command_item(
             }))
         }
         other => Err(SendFailure::definitive(format!(
-            "item de saída com tipo desconhecido: `{other}`"
+            "output item with unknown type: `{other}`"
         ))),
     }
 }
@@ -364,7 +364,7 @@ impl InboxChannel {
                     integration = %evento.integration,
                     external_id = %evento.id_externo,
                     %error,
-                    "não consegui resolver a conversa do evento de entrada"
+                    "could not resolve the conversation of the input event"
                 );
                 return None;
             }
@@ -399,7 +399,7 @@ impl InboxChannel {
                     integration = %evento.integration,
                     external_id = %evento.id_externo,
                     %error,
-                    "não consegui gravar o evento de entrada na inbox"
+                    "could not store the input event in the inbox"
                 );
                 None
             }
@@ -416,7 +416,7 @@ impl EventSink for InboxChannel {
                 }
                 Err(error) => {
                     self.counters.refused.fetch_add(1, Ordering::Relaxed);
-                    tracing::warn!(%error, "fila de entrada cheia: evento do canal recusado");
+                    tracing::warn!(%error, "input queue full: channel event refused");
                 }
             },
             IntegrationEvent::Estado(estado) => {
@@ -465,7 +465,7 @@ mod tests {
         let item = item("text", serde_json::json!({"texto": "olá"}));
         let command = command_item(&item, "5511", &chave_idempotencia(&item)).unwrap();
         let OutboundCommand::Text(texto) = command else {
-            panic!("esperava enviar_texto");
+            panic!("expected send_text");
         };
         assert_eq!(texto.peer, "5511");
         assert_eq!(texto.text, "olá");
@@ -488,7 +488,7 @@ mod tests {
         );
         let command = command_item(&item, "5511", "t:1").unwrap();
         let OutboundCommand::File(file) = command else {
-            panic!("esperava enviar_arquivo");
+            panic!("expected send_file");
         };
         assert_eq!(file.name, "manual.pdf");
         assert_eq!(file.blob_ref, "org/sha");
@@ -507,7 +507,7 @@ mod tests {
         assert!(matches!(command, OutboundCommand::Presence(_)));
 
         let error = command_item(&item("texto", serde_json::json!({})), "5511", "t:2").unwrap_err();
-        assert!(!error.transient, "tipo desconhecido não deve ser retentado");
+        assert!(!error.transient, "an unknown type must not be retried");
     }
 
     #[test]

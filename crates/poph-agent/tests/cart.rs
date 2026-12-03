@@ -397,8 +397,8 @@ async fn tool_refusal_price_not_records_nothing() {
             .invoke(conversa, NAME_ADD, arguments)
             .await
             .expect_err("preço não pode entrar");
-        assert!(error.contains("não é aceito"), "{error}");
-        assert!(error.contains("catálogo"), "{error}");
+        assert!(error.contains("is not accepted"), "{error}");
+        assert!(error.contains("catalog"), "{error}");
     }
     assert_eq!(scenario.total(conversa), (0, 0), "nada foi gravado");
 }
@@ -464,7 +464,7 @@ async fn llm_sends_price_turn_total_continues_catalog() {
             _ => None,
         })
         .expect("resultado da primeira chamada");
-    assert!(resultado.contains("não é aceito"), "{resultado}");
+    assert!(resultado.contains("is not accepted"), "{resultado}");
 
     assert_eq!(scenario.total(scenario.conversa), (32_000, 1));
 }
@@ -536,7 +536,7 @@ async fn cart_by_conversation_conversation_new_starts_empty() {
         .invoke(new, NAME_SUMMARY, json!({}))
         .await
         .expect("resumo");
-    assert!(texto.contains("vazio"), "{texto}");
+    assert!(texto.contains("empty"), "{texto}");
     assert_eq!(
         scenario.total(first),
         (18_000, 1),
@@ -614,7 +614,7 @@ async fn product_out_categories_agent_not_enters() {
         )
         .await
         .expect_err("produto de Jardim não é visível");
-    assert!(error.contains("não está disponível"), "{error}");
+    assert!(error.contains("not available"), "{error}");
     assert_eq!(scenario.total(scenario.conversa), (0, 0));
 
     scenario
@@ -647,7 +647,7 @@ async fn remove_not_this_cart_failure_without_change_nothing() {
         )
         .await
         .expect_err("não estava no carrinho");
-    assert!(error.contains("não está no carrinho"), "{error}");
+    assert!(error.contains("not in the cart"), "{error}");
     assert_eq!(scenario.total(scenario.conversa), (64_000, 1));
 }
 
@@ -703,7 +703,7 @@ async fn clean_empties_counts_lines() {
         .invoke(scenario.conversa, NAME_CLEAN, json!({}))
         .await
         .expect("limpa");
-    assert!(texto.contains("3 item(ns) removido(s)"), "{texto}");
+    assert!(texto.contains("3 item(s) removed"), "{texto}");
     assert_eq!(scenario.total(scenario.conversa), (0, 0));
     scenario
         .store

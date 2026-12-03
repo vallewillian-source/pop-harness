@@ -39,7 +39,7 @@ fn texto(i: usize) -> String {
 }
 
 fn is_summary_request(request: &Request) -> bool {
-    matches!(request.messages.first(), Some(Message::System(texto)) if texto.starts_with("Você mantém o resumo"))
+    matches!(request.messages.first(), Some(Message::System(texto)) if texto.starts_with("You keep the summary"))
 }
 
 fn history(request: &Request) -> Vec<String> {

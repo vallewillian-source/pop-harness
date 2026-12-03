@@ -645,7 +645,7 @@ async fn failure_repeated_goes_for_failed_with_reason_counter() {
     );
     assert_eq!(
         stored.ultimo_erro.as_deref(),
-        Some("tentativas de envio esgotadas"),
+        Some("send attempts exhausted"),
         "o motivo fica legível no banco"
     );
     assert_eq!(transport.sends(), 3, "não tentou depois de esgotar");

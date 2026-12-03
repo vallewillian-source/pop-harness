@@ -73,12 +73,13 @@ impl Providers {
         }
         let declared = self.names();
         let list = if declared.is_empty() {
-            "nenhum provedor nomeado configurado".to_owned()
+            "no named provider configured".to_owned()
         } else {
             declared.join(", ")
         };
         Err(LlmError::Configuracao(format!(
-            "provedor `{choice}` não existe nesta instância; use vazio (o padrão do [llm]) ou um de [providers]: {list}"
+            "provider `{choice}` does not exist in this instance; use an empty value (the [llm] \
+default) or one of [providers]: {list}"
         )))
     }
 }
@@ -110,7 +111,7 @@ mod tests {
     fn empty_name_of_protocolo_caem_default() {
         let provider = registration();
         for choice in ["", "  ", "antigravity2api", "openai_compativel"] {
-            let resolvido = provider.resolver(choice).expect("resolve no padrão");
+            let resolvido = provider.resolver(choice).expect("resolves to the default");
             assert_eq!(resolvido.nome(), "antigravity2api");
             assert_eq!(resolvido.modelo(), "modelo-padrao");
         }

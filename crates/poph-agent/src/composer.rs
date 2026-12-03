@@ -13,7 +13,7 @@ pub fn compose_instructions(dados: &StructuredInstructions) -> String {
             parts.push_str(&dados.identity.role);
         }
         if !dados.identity.company.is_empty() {
-            parts.push_str(" da ");
+            parts.push_str(" at ");
             parts.push_str(&dados.identity.company);
         }
         sections.push(format!("# {parts}\n"));
@@ -23,7 +23,7 @@ pub fn compose_instructions(dados: &StructuredInstructions) -> String {
     }
 
     if !dados.principles.is_empty() {
-        sections.push("\n## Principios inegociaveis\n".to_owned());
+        sections.push("\n## Non-negotiable principles\n".to_owned());
         for (index, principle) in dados.principles.iter().enumerate() {
             let numero = index + 1;
             let rule = &principle.rule;
@@ -36,33 +36,36 @@ pub fn compose_instructions(dados: &StructuredInstructions) -> String {
     }
 
     if !dados.scope.does.is_empty() || !dados.scope.does_not.is_empty() {
-        sections.push("\n## Escopo\n".to_owned());
+        sections.push("\n## Scope\n".to_owned());
         if !dados.scope.does.is_empty() {
-            sections.push(format!("**O que voce faz:** {}\n", dados.scope.does));
+            sections.push(format!("**What you do:** {}\n", dados.scope.does));
         }
         if !dados.scope.does_not.is_empty() {
             sections.push(format!(
-                "**O que voce NAO faz:** {}\n",
+                "**What you do NOT do:** {}\n",
                 dados.scope.does_not
             ));
         }
     }
 
-    sections.push("\n## Tom e Comunicacao\n".to_owned());
-    sections.push(format!("- Idioma: {}", format_idioma(&dados.tone.language)));
-    sections.push(format!("- Tom: {}", format_estilo(&dados.tone.style)));
+    sections.push("\n## Tone and Communication\n".to_owned());
+    sections.push(format!(
+        "- Language: {}",
+        format_idioma(&dados.tone.language)
+    ));
+    sections.push(format!("- Tone: {}", format_estilo(&dados.tone.style)));
     sections.push(format!(
         "- Emojis: {}",
         format_emojis(&dados.tone.emoji_policy)
     ));
-    sections.push(format!("- Formato: {}", format_format(&dados.tone.format)));
+    sections.push(format!("- Format: {}", format_format(&dados.tone.format)));
     if !dados.tone.extra_restrictions.is_empty() {
         sections.push(format!("- {}", dados.tone.extra_restrictions));
     }
 
     let enabled: Vec<_> = dados.tools.iter().filter(|tool| tool.enabled).collect();
     if !enabled.is_empty() {
-        sections.push("\n## Ferramentas Disponiveis\n".to_owned());
+        sections.push("\n## Available Tools\n".to_owned());
         for tool in enabled {
             let descricao = if tool.when_to_use.is_empty() {
                 String::new()
@@ -75,7 +78,7 @@ pub fn compose_instructions(dados: &StructuredInstructions) -> String {
     }
 
     if !dados.extra_instructions.is_empty() {
-        sections.push("\n## Instrucoes Adicionais\n".to_owned());
+        sections.push("\n## Additional Instructions\n".to_owned());
         sections.push(dados.extra_instructions.clone());
     }
 
@@ -84,46 +87,46 @@ pub fn compose_instructions(dados: &StructuredInstructions) -> String {
 
 fn format_contingencia(acao: &str) -> &str {
     match acao {
-        "say_dont_know" => "Se não souber, diga que não sabe e registre a dúvida.",
-        "transfer" => "Deixe que o sistema decida o encaminhamento; você apenas acolha o cliente.",
-        "escalate" => "Registre a necessidade de supervisão em comentário interno.",
+        "say_dont_know" => "If you do not know, say that you do not know and record the question.",
+        "transfer" => "Let the system decide the routing; you only welcome the customer.",
+        "escalate" => "Record the need for supervision in an internal comment.",
         _ => "",
     }
 }
 
 fn format_idioma(idioma: &str) -> &str {
     match idioma {
-        "pt-BR" => "Portugues Brasileiro",
-        "en" => "Ingles",
-        "es" => "Espanhol",
+        "pt-BR" => "Brazilian Portuguese",
+        "en" => "English",
+        "es" => "Spanish",
         other => other,
     }
 }
 
 fn format_estilo(estilo: &str) -> &str {
     match estilo {
-        "professional" => "Profissional",
+        "professional" => "Professional",
         "casual" => "Casual",
-        "technical" => "Tecnico",
-        "friendly" => "Amigavel",
+        "technical" => "Technical",
+        "friendly" => "Friendly",
         other => other,
     }
 }
 
 fn format_emojis(policy: &str) -> &str {
     match policy {
-        "moderate" => "Com moderacao",
-        "none" => "Sem emojis",
-        "free" => "Livre",
+        "moderate" => "Moderate",
+        "none" => "No emojis",
+        "free" => "Free",
         other => other,
     }
 }
 
 fn format_format(formato: &str) -> &str {
     match formato {
-        "simple_lists" => "Listas simples (melhor para WhatsApp)",
-        "free_text" => "Texto livre",
-        "tables" => "Tabelas",
+        "simple_lists" => "Simple lists (best for WhatsApp)",
+        "free_text" => "Free text",
+        "tables" => "Tables",
         other => other,
     }
 }

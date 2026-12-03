@@ -377,7 +377,7 @@ async fn transfers_with_guidance_not_calls_model() {
     assert_eq!(summary.texto, expected);
     assert_eq!(
         summary.motivo_fim.as_deref(),
-        Some("transferida para humano")
+        Some("transferred to a human")
     );
 
     assert_eq!(scenario.replies_agent(conversa), vec![expected.clone()]);

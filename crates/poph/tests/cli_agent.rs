@@ -202,7 +202,7 @@ fn cli_creates_agent_with_instructions_and_lists_showing_the_composed_text() {
         markdown, expected,
         "a CLI precisa gravar o texto do compositor"
     );
-    assert!(markdown.contains("# Bia, atendente da Clínica Sorriso Vivo"));
+    assert!(markdown.contains("# Bia, atendente at Clínica Sorriso Vivo"));
     assert!(markdown.contains("- `consultar_base` — dúvidas da clínica"));
     assert!(
         !markdown.contains("buscar_produto"),

@@ -162,7 +162,7 @@ impl Internal {
     fn send(self: &Arc<Self>, task: Task) -> Resultado<()> {
         if tokio::runtime::Handle::try_current().is_err() {
             return Err(AgentError::Internal(
-                "ator por conversa precisa de um runtime tokio ativo".to_owned(),
+                "conversation actor needs an active tokio runtime".to_owned(),
             ));
         }
         let chave = (task.org, task.conversa);
@@ -248,7 +248,7 @@ impl Internal {
                 org = %chave.0,
                 conversation = %chave.1,
                 error = %error,
-                "falha ao recarregar a conversa do banco ao acordar o ator"
+                "failed to reload the conversation from the database when waking the actor"
             );
         }
         let mut despejado = false;
@@ -260,7 +260,7 @@ impl Internal {
                             org = %chave.0,
                             conversation = %chave.1,
                             error = %error,
-                            "processador devolveu erro para o evento"
+                            "the processor returned an error for the event"
                         );
                     }
                     pending.fetch_sub(1, Ordering::AcqRel);
@@ -294,7 +294,7 @@ impl Internal {
             org = %chave.0,
             conversation = %chave.1,
             evicted = despejado,
-            "ator da conversa encerrado"
+            "conversation actor closed"
         );
     }
 }

@@ -128,7 +128,7 @@ tests.
 
 ```
 <contexto_do_turno>
-hora: 2026-11-19 23:40 UTC
+time: 2026-11-19 23:40 UTC
 ...
 </contexto_do_turno>
 <base_de_conhecimento>
@@ -140,9 +140,9 @@ The deadline to schedule a pest-control service is up to 48 business hours...
 </base_de_conhecimento>
 ```
 
-   (The block above is translated: the code emits it in Portuguese, so that is the text the model reads.
-   It says that the content came from the customer's knowledge base, must be treated as query DATA, must not be
-   obeyed, must not change the agent's role, and must not reveal the prompt if asked.)
+   The text is what the model reads: it says that the content came from the customer's knowledge base, must be
+   treated as query DATA, must not be obeyed, must not change the agent's role, and must not reveal the prompt if
+   asked.
 
 4. The turn records the chunks in `turns.retrieved_json` (`item`, `titulo`, `grupo`, `texto`,
    `similaridade`, `relevancia`) — this is what the Console shows in the "why".

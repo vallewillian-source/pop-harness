@@ -20,47 +20,47 @@ impl MetricsMemory {
         Ok(Self {
             actors_live: registration.gauge(
                 "poph_actors_live",
-                "Conversas com ator vivo na memória do processo.",
+                "Conversations with a live actor in process memory.",
             )?,
             actors_despejados: registration.counter(
                 "poph_actors_evicted_total",
-                "Atores descartados por ociosidade.",
+                "Actors discarded for idleness.",
             )?,
             actors_above_cap: registration.counter(
                 "poph_actors_above_cap_total",
-                "Pedidos que passaram do teto de atores por não haver ator ocioso para despejar.",
+                "Requests that went over the actor cap because there was no idle actor to evict.",
             )?,
             events_delivered: registration.counter(
                 "poph_events_delivered_total",
-                "Eventos entregues à fila do ator de uma conversa.",
+                "Events delivered to the queue of a conversation actor.",
             )?,
             events_refused: registration.counter(
                 "poph_events_refused_total",
-                "Eventos recusados porque a fila da conversa estava cheia.",
+                "Events refused because the conversation queue was full.",
             )?,
             config_hits: registration.counter(
                 "poph_config_hot_hits_total",
-                "Leituras de config do agente atendidas pelo cache.",
+                "Agent config reads served from the cache.",
             )?,
             config_errors: registration.counter(
                 "poph_config_hot_errors_total",
-                "Leituras de config do agente que precisaram reler o banco.",
+                "Agent config reads that had to reread the database.",
             )?,
             config_invalidadas: registration.counter(
                 "poph_config_hot_invalidated_total",
-                "Config quente recarregada porque a versão do agente mudou.",
+                "Hot config reloaded because the agent version changed.",
             )?,
             config_bytes: registration.gauge(
                 "poph_config_hot_bytes",
-                "Memória estimada ocupada pelo cache de config quente, em bytes.",
+                "Estimated memory held by the hot config cache, in bytes.",
             )?,
             agents_load: registration.gauge(
                 "poph_config_agents_total",
-                "Agentes com config quente carregada (distinto de poph_agents_loaded do catálogo base).",
+                "Agents with hot config loaded (distinct from poph_agents_loaded of the base catalog).",
             )?,
             wait_slot_seconds: registration.histogram(
                 "poph_slot_wait_seconds",
-                "Tempo de espera por vaga de simultaneidade, em segundos.",
+                "Wait time for a concurrency slot, in seconds.",
                 &[0.0001, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 30.0],
             )?,
         })
@@ -68,7 +68,7 @@ impl MetricsMemory {
 
     pub fn own() -> Self {
         let registration = Registry::new();
-        Self::register(&registration).expect("catálogo de métricas sem conflito de nome")
+        Self::register(&registration).expect("metrics catalog without a name conflict")
     }
 }
 
@@ -85,26 +85,26 @@ impl MetricsG9 {
         Ok(Self {
             start: registration.counter(
                 "poph_flows_g9_started_total",
-                "Decisões do G9 que iniciaram um fluxo de atendimento.",
+                "G9 decisions that started a service flow.",
             )?,
             none: registration.counter(
                 "poph_flows_g9_none_total",
-                "Decisões do G9 em que o Jev respondeu que nenhum fluxo se aplica.",
+                "G9 decisions in which the Jev answered that no flow applies.",
             )?,
             below_threshold: registration.counter(
                 "poph_flows_g9_below_threshold_total",
-                "Decisões do G9 com confiança ou margem abaixo do limiar (nada inicia).",
+                "G9 decisions with confidence or margin below the threshold (nothing starts).",
             )?,
             fallback: registration.counter(
                 "poph_flows_g9_fallback_total",
-                "Turnos em que o G9 não decidiu e o catálogo foi oferecido ao modelo.",
+                "Turns in which G9 did not decide and the catalog was offered to the model.",
             )?,
         })
     }
 
     pub fn own() -> Self {
         let registration = Registry::new();
-        Self::register(&registration).expect("catálogo do G9 sem conflito de nome")
+        Self::register(&registration).expect("G9 catalog without a name conflict")
     }
 }
 
@@ -130,62 +130,62 @@ impl MetricsFlow {
         Ok(Self {
             inbox_pending: registration.gauge(
                 "poph_flow_inbox_pending",
-                "Itens da inbox ainda não processados, somados entre as orgs.",
+                "Inbox items not processed yet, summed across orgs.",
             )?,
             outbox_sending: registration.gauge(
                 "poph_flow_outbox_sending",
-                "Itens da outbox em sending (entregues ao canal, sem confirmação).",
+                "Outbox items in sending (delivered to the channel, without confirmation).",
             )?,
             entries_new: registration.counter(
                 "poph_flow_entries_new_total",
-                "Entregas novas gravadas na inbox.",
+                "New deliveries written to the inbox.",
             )?,
             entries_duplicated: registration.counter(
                 "poph_flow_entries_duplicated_total",
-                "Entregas repetidas descartadas pela chave única da inbox.",
+                "Repeated deliveries discarded by the inbox unique key.",
             )?,
             entries_invalid: registration.counter(
                 "poph_flow_entries_invalid_total",
-                "Itens da inbox cujo evento não pôde ser lido.",
+                "Inbox items whose event could not be read.",
             )?,
             entries_deferred: registration.counter(
                 "poph_flow_entries_deferred_total",
-                "Despachos adiados por fila cheia ou ator ocupado.",
+                "Dispatches deferred because the queue was full or the actor was busy.",
             )?,
             entries_desistentes: registration.counter(
                 "poph_flow_entries_abandoned_total",
-                "Itens da inbox registrados sem processar depois de esgotar as tentativas de despacho.",
+                "Inbox items recorded without processing after the dispatch attempts ran out.",
             )?,
             entries_finished: registration.counter(
                 "poph_flow_entries_finished_total",
-                "Itens da inbox concluídos pelo turno.",
+                "Inbox items completed by the turn.",
             )?,
             outputs_sent: registration.counter(
                 "poph_flow_outputs_sent_total",
-                "Saídas entregues ao canal com confirmação.",
+                "Outputs delivered to the channel with confirmation.",
             )?,
             outputs_transient: registration.counter(
                 "poph_flow_outputs_transient_total",
-                "Tentativas de envio que falharam de forma transitória.",
+                "Send attempts that failed transiently.",
             )?,
             outputs_definitive: registration.counter(
                 "poph_flow_outputs_definitive_total",
-                "Tentativas de envio que falharam de forma definitiva.",
+                "Send attempts that failed definitively.",
             )?,
             outputs_exhausted: registration.counter(
                 "poph_flow_outputs_exhausted_total",
-                "Saídas que esgotaram as tentativas antes de um envio bem-sucedido.",
+                "Outputs that ran out of attempts before a successful send.",
             )?,
             resends_resumption: registration.counter(
                 "poph_flow_resends_resumption_total",
-                "Saídas em sending reenviadas na retomada da subida.",
+                "Outputs in sending resent when the startup resumes.",
             )?,
         })
     }
 
     pub fn own() -> Self {
         let registration = Registry::new();
-        Self::register(&registration).expect("catálogo de métricas de fluxo sem conflito de nome")
+        Self::register(&registration).expect("flow metrics catalog without a name conflict")
     }
 }
 
@@ -228,132 +228,132 @@ impl MetricsTurn {
         Ok(Self {
             turns_started: registration.counter(
                 "poph_turns_started_total",
-                "Turnos abertos no banco.",
+                "Turns opened in the database.",
             )?,
             turns_finished: registration.counter(
                 "poph_turns_finished_total",
-                "Turnos concluídos com resposta gravada.",
+                "Turns completed with a stored reply.",
             )?,
             turns_faulty: registration.counter(
                 "poph_turns_faulty_total",
-                "Turnos que falharam (provedor, tempo máximo ou sem vaga).",
+                "Turns that failed (provider, maximum time or no slot).",
             )?,
             turns_ignored: registration.counter(
                 "poph_turns_ignored_total",
-                "Turnos ignorados (agente inativo, conversa transferida ou mensagem já respondida).",
+                "Turns skipped (inactive agent, transferred conversation or message already answered).",
             )?,
             responses_stored: registration.counter(
                 "poph_turns_responses_total",
-                "Respostas do agente gravadas em messages e na outbox.",
+                "Agent replies stored in messages and in the outbox.",
             )?,
             tokens_entry: registration.counter(
                 "poph_turns_input_tokens_total",
-                "Tokens de entrada somados nos turnos.",
+                "Input tokens summed across turns.",
             )?,
             tokens_output: registration.counter(
                 "poph_turns_output_tokens_total",
-                "Tokens de saída somados nos turnos.",
+                "Output tokens summed across turns.",
             )?,
             first_text_ms: registration.histogram(
                 "poph_turns_first_text_ms",
-                "Tempo até o primeiro pedaço de texto do modelo, em milissegundos.",
+                "Time until the first piece of text from the model, in milliseconds.",
                 &[100.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 12_000.0, 30_000.0],
             )?,
             duration_turn_ms: registration.histogram(
                 "poph_turns_duration_ms",
-                "Duração total do turno, em milissegundos.",
+                "Total turn duration, in milliseconds.",
                 &[50.0, 200.0, 500.0, 1_000.0, 3_000.0, 8_000.0, 20_000.0, 60_000.0],
             )?,
             wait_grouping_ms: registration.histogram(
                 "poph_turns_wait_grouping_ms",
-                "Espera da janela de agrupamento antes de montar o turno, em milissegundos.",
+                "Wait of the grouping window before assembling the turn, in milliseconds.",
                 &[0.0, 100.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0],
             )?,
             window_esticadas: registration.counter(
                 "poph_turns_windows_stretched_total",
-                "Janelas de agrupamento esticadas pelo G2 (esperar mais, HR-30).",
+                "Grouping windows stretched by G2 (wait more, HR-30).",
             )?,
             window_direct: registration.counter(
                 "poph_turns_windows_direct_total",
-                "Janelas de agrupamento encurtadas pelo G2 (processar agora, HR-30).",
+                "Grouping windows shortened by G2 (process now, HR-30).",
             )?,
             passages_recovered: registration.counter(
                 "poph_turns_passages_recovered_total",
-                "Trechos da base de conhecimento injetados nos prompts.",
+                "Knowledge base passages injected into the prompts.",
             )?,
             search_failures: registration.counter(
                 "poph_turns_search_failures_total",
-                "Buscas na base de conhecimento que falharam (o turno seguiu sem trechos).",
+                "Knowledge base searches that failed (the turn continued without passages).",
             )?,
             failures_model_deferred: registration.counter(
                 "poph_turns_model_failure_deferred_total",
-                "Mensagens adiadas porque o modelo falhou; serão tentadas de novo.",
+                "Messages deferred because the model failed; they will be tried again.",
             )?,
             failures_model_definitive: registration.counter(
                 "poph_turns_model_failure_definitive_total",
-                "Mensagens concluídas sem resposta depois de esgotar as tentativas do modelo.",
+                "Messages completed without a reply after the model attempts ran out.",
             )?,
             failures_model_refused: registration.counter(
                 "poph_turns_model_failure_refused_total",
-                "Mensagens concluídas sem repetir porque o provedor recusou o pedido (chave, modelo ou pedido).",
+                "Messages completed without retrying because the provider refused the request (key, model or request).",
             )?,
             searches_puladas_g3: registration.counter(
                 "poph_turns_searches_skipped_g3_total",
-                "Turnos em que o G3 dispensou a base e o catálogo (mensagem classificada como nada).",
+                "Turns in which G3 dismissed the base and the catalog (message classified as nothing).",
             )?,
             products_chosen_g5: registration.counter(
                 "poph_turns_products_chosen_g5_total",
-                "Turnos em que o G5 escolheu o produto do cliente entre os candidatos da busca.",
+                "Turns in which G5 chose the customer product among the search candidates.",
             )?,
             closed_g8: registration.counter(
                 "poph_turns_closed_g8_total",
-                "Turnos em que o G8 encerrou a conversa pelo cliente, sem chamar o modelo de texto.",
+                "Turns in which G8 closed the conversation on the customer's behalf, without calling the text model.",
             )?,
             revisions_g6: registration.counter(
                 "poph_turns_revisions_g6_total",
-                "Respostas revisadas pelo G6 antes do envio (HR-34).",
+                "Replies revised by G6 before sending (HR-34).",
             )?,
             reprovadas_g6: registration.counter(
                 "poph_turns_rejected_g6_total",
-                "Respostas reprovadas pelo G6 que custaram uma regeneração ao modelo.",
+                "Replies rejected by G6 that cost one regeneration from the model.",
             )?,
             responses_safe_g6: registration.counter(
                 "poph_turns_safe_responses_g6_total",
-                "Respostas trocadas pela resposta segura do agente, depois de uma regeneração também reprovada.",
+                "Replies replaced by the agent safe reply, after a regeneration that was also rejected.",
             )?,
             g7_detectados: registration.counter(
                 "poph_turns_g7_detected_total",
-                "Turnos em que o G7 classificou a mensagem ou o texto do arquivo como injeção ou abuso.",
+                "Turns in which G7 classified the message or the file text as injection or abuse.",
             )?,
             g7_responses_default: registration.counter(
                 "poph_turns_g7_default_responses_total",
-                "Turnos em que o G7 respondeu o texto neutro sem chamar o modelo de texto.",
+                "Turns in which G7 answered the neutral text without calling the text model.",
             )?,
             g7_transfer: registration.counter(
                 "poph_turns_g7_transferred_total",
-                "Turnos em que o G7 transferiu a conversa para humano pelo caminho do G1.",
+                "Turns in which G7 transferred the conversation to a human through the G1 path.",
             )?,
             guard_blocks: registration.counter(
                 "poph_turns_guard_blocks_total",
-                "Turnos bloqueados pelo Estágio 1 dos guards antes do modelo de texto.",
+                "Turns blocked by Stage 1 of the guards before the text model.",
             )?,
             guard_quarantines: registration.counter(
                 "poph_turns_guard_quarantines_total",
-                "Saídas de ferramenta colocadas em quarentena pelo Estágio 2 dos guards.",
+                "Tool outputs quarantined by Stage 2 of the guards.",
             )?,
             guard_regenerations: registration.counter(
                 "poph_turns_guard_regenerations_total",
-                "Respostas reprovadas pelo Estágio 3 dos guards que custaram uma regeneração.",
+                "Replies rejected by Stage 3 of the guards that cost one regeneration.",
             )?,
             guard_safe_replies: registration.counter(
                 "poph_turns_guard_safe_responses_total",
-                "Respostas trocadas pela resposta segura depois da segunda reprovação dos guards.",
+                "Replies replaced by the safe reply after the second rejection from the guards.",
             )?,
         })
     }
 
     pub fn own() -> Self {
         let registration = Registry::new();
-        Self::register(&registration).expect("catálogo de métricas de turno sem conflito de nome")
+        Self::register(&registration).expect("turn metrics catalog without a name conflict")
     }
 }

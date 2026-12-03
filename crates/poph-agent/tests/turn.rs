@@ -359,7 +359,7 @@ async fn five_messages_record_stream_messages_turn() {
             assert!(times.get(chave).is_some(), "falta `{chave}`: {times}");
         }
         assert_eq!(times["modelo"], "gemini-3.8-flash-tiered");
-        assert_eq!(times["motivo_fim"], "concluido");
+        assert_eq!(times["motivo_fim"], "completed");
     }
 
     let saida = scenario
@@ -411,7 +411,7 @@ async fn prefix_identical_three_turns() {
         poph_core::llm::Message::System(texto) => texto.clone(),
         other => panic!("a segunda mensagem devia ser o bloco volátil: {other:?}"),
     };
-    assert!(volatile(&requests[0]).contains("hora:"));
+    assert!(volatile(&requests[0]).contains("time:"));
     assert_ne!(volatile(&requests[0]), volatile(&requests[1]));
 }
 
@@ -683,9 +683,13 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
             _ => None,
         })
         .collect();
-    assert!(results[0].contains("não está habilitada"), "{:?}", results);
+    assert!(results[0].contains("is not enabled"), "{:?}", results);
 
-    assert!(results[1].contains("limite de 1 chamadas"), "{:?}", results);
+    assert!(
+        results[1].contains("limit of 1 tool calls"),
+        "{:?}",
+        results
+    );
 
     assert!(requests[1].tools.is_empty());
 }
@@ -888,7 +892,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
             .error
             .as_deref()
             .unwrap_or_default()
-            .contains("sem vaga"),
+            .contains("no slot"),
         "{:?}",
         turns[0].error
     );
@@ -1006,7 +1010,7 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
             .ultimo_erro
             .as_deref()
             .unwrap_or_default()
-            .contains("sem vaga"),
+            .contains("no slot"),
         "{:?}",
         finished.ultimo_erro
     );
@@ -1564,7 +1568,7 @@ async fn time_maximum_turn_counts_as_failure_model_enters_ladder() {
             .error
             .as_deref()
             .unwrap_or_default()
-            .contains("tempo máximo"),
+            .contains("maximum time"),
         "{:?}",
         turno.error
     );

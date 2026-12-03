@@ -24,9 +24,7 @@ pub struct InputEvent {
 impl InputEvent {
     pub fn for_json(self) -> Resultado<String> {
         serde_json::to_string(&self).map_err(|error| {
-            AgentError::Internal(format!(
-                "não consegui serializar o evento de entrada: {error}"
-            ))
+            AgentError::Internal(format!("could not serialize the input event: {error}"))
         })
     }
 
@@ -391,7 +389,7 @@ impl Fluxo {
                     let mark = self.internal.store.inbox().mark_processed(
                         org,
                         id,
-                        Some(&format!("evento de entrada inválido: {error}")),
+                        Some(&format!("invalid input event: {error}")),
                     );
                     self.internal.schedule_entry().remove(&id);
                     self.internal.release_entry(id);
@@ -532,12 +530,10 @@ impl Fluxo {
             return Ok(SendOutcome::Deferred);
         }
         if item.attempts >= self.internal.options.max_attempts {
-            self.internal.store.outbox().fail_send(
-                org,
-                id,
-                "tentativas de envio esgotadas",
-                true,
-            )?;
+            self.internal
+                .store
+                .outbox()
+                .fail_send(org, id, "send attempts exhausted", true)?;
             self.internal.schedule_output().remove(&id);
             self.internal.metrics.outputs_exhausted.increment(1);
             return Ok(SendOutcome::Exhausted);
@@ -550,7 +546,7 @@ impl Fluxo {
                     org = %org,
                     output = %id,
                     error = %error,
-                    "item de saída não pôde entrar em sending; fica para o próximo ciclo"
+                    "output item could not enter sending; it stays for the next cycle"
                 );
                 return Ok(SendOutcome::Deferred);
             }
@@ -652,7 +648,7 @@ impl Fluxo {
         tokio::spawn(async move {
             while !signal.load(Ordering::Relaxed) {
                 if let Err(error) = fluxo.cycle(transport.as_ref()).await {
-                    tracing::warn!(error = %error, "ciclo de entrada e saída falhou; segue no próximo");
+                    tracing::warn!(error = %error, "input and output cycle failed; it continues on the next one");
                 }
                 tokio::time::sleep(interval).await;
             }

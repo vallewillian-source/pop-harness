@@ -417,7 +417,7 @@ async fn stage_two_quarantines_tool_output_and_blocks_credit() {
     let first_result = results_of(&provider, 1);
     assert_eq!(first_result.len(), 1);
     assert!(
-        first_result[0].contains("aviso_seguranca"),
+        first_result[0].contains("safety_notice"),
         "{}",
         first_result[0]
     );
@@ -437,7 +437,7 @@ async fn stage_two_quarantines_tool_output_and_blocks_credit() {
     let credit_result = results_of(&provider, 2);
     assert_eq!(credit_result.len(), 2);
     assert!(
-        credit_result[1].contains("liberar_credito está bloqueado"),
+        credit_result[1].contains("liberar_credito is blocked"),
         "{}",
         credit_result[1]
     );

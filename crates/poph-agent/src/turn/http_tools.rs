@@ -31,7 +31,7 @@ impl HttpToolRegistry {
             .retry(reqwest::retry::never())
             .no_proxy()
             .build()
-            .map_err(|_| "não foi possível iniciar o cliente das ferramentas HTTP".to_owned())?;
+            .map_err(|_| "could not start the HTTP tools client".to_owned())?;
 
         let mut tools = HashMap::new();
         for (&org, definitions) in config {
@@ -40,7 +40,7 @@ impl HttpToolRegistry {
                 let authorization = secret(&definition.authorization_env)
                     .map(|value| {
                         let mut header = HeaderValue::from_str(value.expose())
-                            .map_err(|_| "credencial inválida para ferramenta HTTP".to_owned())?;
+                            .map_err(|_| "invalid credential for the HTTP tool".to_owned())?;
                         header.set_sensitive(true);
                         Ok::<_, String>(header)
                     })
@@ -55,7 +55,7 @@ impl HttpToolRegistry {
                             && url.query().is_none()
                             && url.fragment().is_none()
                     })
-                    .ok_or_else(|| "endereço inválido para ferramenta HTTP".to_owned())?;
+                    .ok_or_else(|| "invalid address for the HTTP tool".to_owned())?;
                 org_tools.insert(
                     name.clone(),
                     HttpTool {
@@ -106,7 +106,7 @@ impl HttpTool {
         let authorization = self
             .authorization
             .as_ref()
-            .ok_or("http_tool_not_configured: credencial ausente")?;
+            .ok_or("http_tool_not_configured: missing credential")?;
         let method = match self.definition.method {
             HttpToolMethod::Post => Method::POST,
             HttpToolMethod::Put => Method::PUT,
@@ -132,7 +132,7 @@ impl HttpTool {
             .await
             .map_err(transport_error)?;
         if !response.status().is_success() {
-            return Err("http_tool_http_error: serviço recusou a chamada".to_owned());
+            return Err("http_tool_http_error: the service refused the call".to_owned());
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
@@ -164,15 +164,15 @@ impl HttpTool {
 
 fn transport_error(error: reqwest::Error) -> String {
     if error.is_timeout() {
-        "http_tool_timeout: serviço demorou para responder"
+        "http_tool_timeout: the service took too long to answer"
     } else {
-        "http_tool_unavailable: serviço indisponível"
+        "http_tool_unavailable: service unavailable"
     }
     .to_owned()
 }
 
 fn invalid_response() -> String {
-    "http_tool_invalid_response: resposta inválida do serviço".to_owned()
+    "http_tool_invalid_response: invalid response from the service".to_owned()
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -214,14 +214,14 @@ impl HttpToolCalls {
             || !call.id.bytes().all(|byte| byte.is_ascii_graphic())
             || !call.arguments.is_object()
         {
-            return Err("http_tool_invalid_arguments: id ou argumentos inválidos".to_owned());
+            return Err("http_tool_invalid_arguments: invalid id or arguments".to_owned());
         }
         if let Some(previous) = self.calls.get(&call.id) {
             if previous.name == call.nome && previous.arguments == call.arguments {
                 return previous.result.clone();
             }
             return Err(
-                "http_tool_call_conflict: chamada repetida com outros argumentos".to_owned(),
+                "http_tool_call_conflict: repeated call with different arguments".to_owned(),
             );
         }
 

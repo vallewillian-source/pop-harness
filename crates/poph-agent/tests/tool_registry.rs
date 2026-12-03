@@ -340,10 +340,7 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
             _ => None,
         })
         .expect("o resultado da chamada vai para o modelo");
-    assert!(
-        error.contains("não está habilitada"),
-        "erro ao modelo: {error}"
-    );
+    assert!(error.contains("is not enabled"), "erro ao modelo: {error}");
 }
 
 #[tokio::test]

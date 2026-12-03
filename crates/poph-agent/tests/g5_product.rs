@@ -724,7 +724,7 @@ async fn g5_tool_invented_model_not_executed() {
     assert_eq!(requests.len(), 2);
     let resultado = text_prompt(&requests[1]);
     assert!(
-        resultado.contains("já foi consultado"),
+        resultado.contains("already been queried"),
         "o modelo recebe o erro explicando que o catálogo já foi consultado: {resultado}"
     );
 }

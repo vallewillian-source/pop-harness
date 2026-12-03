@@ -64,15 +64,15 @@ fn byte_for_byte_parity_with_pop_atende() {
 }
 
 #[test]
-fn example_document_parity_has_658_characters_677_bytes() {
+fn example_document_parity_has_663_characters_679_bytes() {
     let (_name, entry, expected) = FIXTURAS
         .iter()
         .find(|(nome, _, _)| *nome == "exemplo_bia")
         .expect("fixtura exemplo_bia");
     let texto = compose_instructions(&StructuredInstructions::from_tolerant_json(entry).unwrap());
     assert_eq!(texto, *expected);
-    assert_eq!(texto.chars().count(), 658, "contagem de caracteres do §9.3");
-    assert_eq!(texto.len(), 677, "contagem de bytes UTF-8 do §9.3");
+    assert_eq!(texto.chars().count(), 663, "character count of §9.3");
+    assert_eq!(texto.len(), 679, "UTF-8 byte count of §9.3");
     assert!(
         !texto.ends_with('\n'),
         "o texto do compositor não termina em \\n"
@@ -100,7 +100,10 @@ fn case_edge_identity_without_name_nor_company_not_emits_header() {
     )
     .unwrap();
     let texto = compose_instructions(&dados);
-    assert!(texto.starts_with("\n## Tom e Comunicacao\n"), "{texto}");
+    assert!(
+        texto.starts_with("\n## Tone and Communication\n"),
+        "{texto}"
+    );
     assert!(!texto.contains("perdida"));
     assert!(
         !texto.starts_with("# "),
@@ -114,7 +117,7 @@ fn case_edge_company_without_name_has_two_spaces_header() {
         StructuredInstructions::from_tolerant_json(r#"{"identity":{"company":"FixProLar"}}"#)
             .unwrap();
     let texto = compose_instructions(&dados);
-    assert!(texto.starts_with("#  da FixProLar\n"), "{texto}");
+    assert!(texto.starts_with("#  at FixProLar\n"), "{texto}");
 }
 
 #[test]
@@ -124,7 +127,7 @@ fn case_edge_tool_disabled_not_enters_markdown() {
     )
     .unwrap();
     let texto = compose_instructions(&dados);
-    assert!(!texto.contains("Ferramentas Disponiveis"));
+    assert!(!texto.contains("Available Tools"));
     assert!(!texto.contains("enviar_arquivo"));
 }
 

@@ -90,13 +90,13 @@ mod tests {
         };
         let message_effect =
             effect_of_transition(&produced(poph_flows::ir::Effect::MessageToCustomer {
-                text: "Já vou verificar.".to_owned(),
+                text: "I will check.".to_owned(),
             }));
         assert_eq!(message_effect.tipo, "mensagem_ao_cliente");
         assert_eq!(message_effect.key, "etapa:coleta/0");
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&message_effect.payload_json).expect("JSON"),
-            serde_json::json!({ "texto": "Já vou verificar." })
+            serde_json::json!({ "texto": "I will check." })
         );
 
         let notification =
