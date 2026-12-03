@@ -134,9 +134,9 @@ async function captureScreens(targetDir) {
     await page.waitForSelector(".poph-orgs__telemetry", { state: "visible" });
     await page.waitForSelector("button[aria-label=\"Atualizar\"]:not([aria-busy=\"true\"])", { state: "visible" });
     await waitScreenReady(page, ".poph-orgs__table");
-    await page.screenshot({ path: path.join(targetDir, "02-orgs-lista.png"), animations: "disabled" });
-    fs.writeFileSync(path.join(targetDir, "02-orgs-lista.html"), await page.content());
-    console.log("✓ Capturada tela 2: Orgs - lista (02-orgs-lista.png)");
+    await page.screenshot({ path: path.join(targetDir, "02-orgs-list.png"), animations: "disabled" });
+    fs.writeFileSync(path.join(targetDir, "02-orgs-list.html"), await page.content());
+    console.log("✓ Capturada tela 2: Orgs - lista (02-orgs-list.png)");
 
     const token = await page.evaluate(() => {
         const item = sessionStorage.getItem("poph-console.sessao");
@@ -157,9 +157,9 @@ async function captureScreens(targetDir) {
     await page.waitForSelector(".poph-inspector", { state: "visible" });
     await page.waitForSelector(".poph-inspector h2:has-text(\"Acme Demonstração\")", { state: "visible" });
     await waitScreenReady(page, ".poph-inspector__section");
-    await page.screenshot({ path: path.join(targetDir, "03-orgs-inspetor.png"), animations: "disabled" });
-    fs.writeFileSync(path.join(targetDir, "03-orgs-inspetor.html"), await page.content());
-    console.log("✓ Capturada tela 3: Orgs - inspetor (03-orgs-inspetor.png)");
+    await page.screenshot({ path: path.join(targetDir, "03-orgs-inspector.png"), animations: "disabled" });
+    fs.writeFileSync(path.join(targetDir, "03-orgs-inspector.html"), await page.content());
+    console.log("✓ Capturada tela 3: Orgs - inspetor (03-orgs-inspector.png)");
 
     await page.goto(`${BASE_URL}/orgs/${ids.orgId}/agents/${ids.agentId}/instructions`);
     await page.waitForSelector(".poph-rail__agent:has-text(\"Agente: Bia Atendente\")", { state: "visible" });
@@ -168,9 +168,9 @@ async function captureScreens(targetDir) {
     await page.waitForSelector(".poph-agent__identity", { state: "visible" });
     await page.waitForSelector("textarea", { state: "visible" });
     await waitScreenReady(page, ".poph-instructions, .poph-agent__identity");
-    await page.screenshot({ path: path.join(targetDir, "04-agente-instrucoes.png"), animations: "disabled" });
-    fs.writeFileSync(path.join(targetDir, "04-agente-instrucoes.html"), await page.content());
-    console.log("✓ Capturada tela 4: Agente - Instruções (04-agente-instrucoes.png)");
+    await page.screenshot({ path: path.join(targetDir, "04-agent-instructions.png"), animations: "disabled" });
+    fs.writeFileSync(path.join(targetDir, "04-agent-instructions.html"), await page.content());
+    console.log("✓ Capturada tela 4: Agente - Instruções (04-agent-instructions.png)");
 
     await page.goto(`${BASE_URL}/orgs/${ids.orgId}/agents/${ids.agentId}/knowledge-base`);
     await page.waitForSelector(".poph-rail__agent:has-text(\"Agente: Bia Atendente\")", { state: "visible" });
@@ -180,9 +180,9 @@ async function captureScreens(targetDir) {
     await page.waitForSelector("h2.poph-section__title:has-text(\"Índice de busca do agente\")", { state: "visible" });
     await page.waitForSelector(".poph-knowledge__groups", { state: "visible" });
     await waitScreenReady(page, ".poph-knowledge__groups");
-    await page.screenshot({ path: path.join(targetDir, "05-agente-base-conhecimento.png"), animations: "disabled" });
-    fs.writeFileSync(path.join(targetDir, "05-agente-base-conhecimento.html"), await page.content());
-    console.log("✓ Capturada tela 5: Agente - Base de conhecimento (05-agente-base-conhecimento.png)");
+    await page.screenshot({ path: path.join(targetDir, "05-agent-knowledge-base.png"), animations: "disabled" });
+    fs.writeFileSync(path.join(targetDir, "05-agent-knowledge-base.html"), await page.content());
+    console.log("✓ Capturada tela 5: Agente - Base de conhecimento (05-agent-knowledge-base.png)");
 
     await page.goto(`${BASE_URL}/orgs/${ids.orgId}/agents/${ids.agentId}/test-chat`);
     await page.waitForSelector(".poph-rail__agent:has-text(\"Agente: Bia Atendente\")", { state: "visible" });
@@ -194,18 +194,18 @@ async function captureScreens(targetDir) {
     await page.waitForSelector(".poph-chat-test__bubble", { state: "visible" });
     await page.waitForSelector("textarea#chat-teste-texto", { state: "visible" });
     await waitScreenReady(page, ".poph-chat-test__bubble");
-    await page.screenshot({ path: path.join(targetDir, "06-chat-teste.png"), animations: "disabled" });
-    fs.writeFileSync(path.join(targetDir, "06-chat-teste.html"), await page.content());
-    console.log("✓ Capturada tela 6: Chat de teste (06-chat-teste.png)");
+    await page.screenshot({ path: path.join(targetDir, "06-chat-test.png"), animations: "disabled" });
+    fs.writeFileSync(path.join(targetDir, "06-chat-test.html"), await page.content());
+    console.log("✓ Capturada tela 6: Chat de teste (06-chat-test.png)");
 
     await page.goto(`${BASE_URL}/orgs/${ids.orgId}/operacao`);
     await page.waitForSelector(".poph-operation", { state: "visible" });
     await page.waitForSelector("h1:has-text(\"Saúde da instância\")", { state: "visible" });
     await page.waitForSelector(".poph-operation__update", { state: "visible" });
     await waitScreenReady(page, ".poph-operation");
-    await page.screenshot({ path: path.join(targetDir, "07-operacao.png"), animations: "disabled" });
-    fs.writeFileSync(path.join(targetDir, "07-operacao.html"), await page.content());
-    console.log("✓ Capturada tela 7: Operação (07-operacao.png)");
+    await page.screenshot({ path: path.join(targetDir, "07-operation.png"), animations: "disabled" });
+    fs.writeFileSync(path.join(targetDir, "07-operation.html"), await page.content());
+    console.log("✓ Capturada tela 7: Operação (07-operation.png)");
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${BASE_URL}/orgs/${ids.orgId}/agents/${ids.agentId}/instructions`);
@@ -215,9 +215,9 @@ async function captureScreens(targetDir) {
     await page.waitForSelector(".poph-agent__identity", { state: "visible" });
     await page.waitForSelector("textarea", { state: "visible" });
     await waitScreenReady(page, ".poph-agent__identity");
-    await page.screenshot({ path: path.join(targetDir, "08-agente-instrucoes-1280.png"), animations: "disabled" });
-    fs.writeFileSync(path.join(targetDir, "08-agente-instrucoes-1280.html"), await page.content());
-    console.log("✓ Capturada tela 8: Agente - Instruções 1280px (08-agente-instrucoes-1280.png)");
+    await page.screenshot({ path: path.join(targetDir, "08-agent-instructions-1280.png"), animations: "disabled" });
+    fs.writeFileSync(path.join(targetDir, "08-agent-instructions-1280.html"), await page.content());
+    console.log("✓ Capturada tela 8: Agente - Instruções 1280px (08-agent-instructions-1280.png)");
 
     await browser.close();
 }

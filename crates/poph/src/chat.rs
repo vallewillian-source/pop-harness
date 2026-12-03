@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Args;
-use poph_agent::turno::{TransportConsole, TurnEvent, TurnInput, TurnObserver};
+use poph_agent::turn::{TransportConsole, TurnEvent, TurnInput, TurnObserver};
 use poph_core::llm::Cancellation;
 use poph_store::{Conversa, Direction, NewConversation, NewMessage, Role, Store};
 use poph_types::{AgentId, BaseMetrics, ConversationId, OrgId, Registry};
@@ -73,9 +73,9 @@ fn run_chat(
     let chave = config::llm_key(environment, &key_name).ok_or_else(|| {
         format!("defina {key_name} no ambiente desta sessão para conversar com o modelo")
     })?;
-    let registro = Registry::new();
+    let registration = Registry::new();
     let base_metrics =
-        BaseMetrics::register(&registro).map_err(|error| format!("métricas base: {error}"))?;
+        BaseMetrics::register(&registration).map_err(|error| format!("métricas base: {error}"))?;
     let assembly = assembly::assemble(
         &configuracao,
         Arc::clone(&store),

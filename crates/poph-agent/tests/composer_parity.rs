@@ -1,51 +1,51 @@
-use poph_agent::compositor::compose_instructions;
+use poph_agent::composer::compose_instructions;
 use poph_types::StructuredInstructions;
 
 const FIXTURAS: &[(&str, &str, &str)] = &[
     (
         "exemplo_bia",
-        include_str!("fixtures/compositor/exemplo_bia.json"),
-        include_str!("fixtures/compositor/exemplo_bia.esperado.txt"),
+        include_str!("fixtures/composer/example_bia.json"),
+        include_str!("fixtures/composer/example_bia.expected.txt"),
     ),
     (
         "vazio",
-        include_str!("fixtures/compositor/vazio.json"),
-        include_str!("fixtures/compositor/vazio.esperado.txt"),
+        include_str!("fixtures/composer/empty.json"),
+        include_str!("fixtures/composer/empty.expected.txt"),
     ),
     (
         "so_empresa",
-        include_str!("fixtures/compositor/so_empresa.json"),
-        include_str!("fixtures/compositor/so_empresa.esperado.txt"),
+        include_str!("fixtures/composer/so_company.json"),
+        include_str!("fixtures/composer/so_company.expected.txt"),
     ),
     (
         "so_papel",
-        include_str!("fixtures/compositor/so_papel.json"),
-        include_str!("fixtures/compositor/so_papel.esperado.txt"),
+        include_str!("fixtures/composer/so_role.json"),
+        include_str!("fixtures/composer/so_role.expected.txt"),
     ),
     (
         "principios",
-        include_str!("fixtures/compositor/principios.json"),
-        include_str!("fixtures/compositor/principios.esperado.txt"),
+        include_str!("fixtures/composer/principles.json"),
+        include_str!("fixtures/composer/principles.expected.txt"),
     ),
     (
         "tom_estranho",
-        include_str!("fixtures/compositor/tom_estranho.json"),
-        include_str!("fixtures/compositor/tom_estranho.esperado.txt"),
+        include_str!("fixtures/composer/tone_unusual.json"),
+        include_str!("fixtures/composer/tone_unusual.expected.txt"),
     ),
     (
         "ferramentas",
-        include_str!("fixtures/compositor/ferramentas.json"),
-        include_str!("fixtures/compositor/ferramentas.esperado.txt"),
+        include_str!("fixtures/composer/tools.json"),
+        include_str!("fixtures/composer/tools.expected.txt"),
     ),
     (
         "escopo",
-        include_str!("fixtures/compositor/escopo.json"),
-        include_str!("fixtures/compositor/escopo.esperado.txt"),
+        include_str!("fixtures/composer/scope.json"),
+        include_str!("fixtures/composer/scope.expected.txt"),
     ),
     (
         "identidade_sem_descricao",
-        include_str!("fixtures/compositor/identidade_sem_descricao.json"),
-        include_str!("fixtures/compositor/identidade_sem_descricao.esperado.txt"),
+        include_str!("fixtures/composer/identity_without_description.json"),
+        include_str!("fixtures/composer/identity_without_description.expected.txt"),
     ),
 ];
 
@@ -164,7 +164,7 @@ fn names_old_tool_are_refused_write() {
     )
     .unwrap();
     let error = dados
-        .validar()
+        .validate()
         .expect_err("nome fora da V1 deve ser recusado");
     let mensagem = error.to_string();
     assert!(mensagem.contains("search_knowledge_base"), "{mensagem}");
@@ -186,7 +186,7 @@ fn tools_v1_are_accepted() {
         ]}"#,
     )
     .unwrap();
-    dados.validar().expect("toda ferramenta da V1 é aceita");
+    dados.validate().expect("toda ferramenta da V1 é aceita");
     assert_eq!(dados.enabled_tools().len(), 8);
 }
 

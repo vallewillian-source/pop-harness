@@ -8,12 +8,12 @@ use poph_agent::base_knowledge::{
     KnowledgeSearcher, QueryKnowledge, RecoveredPassage, SearchFuture, SearchParameters,
 };
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{
     FoundProduct, FutureProducts, ProductParameters, ProductSearcher, SearchProduct,
 };
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
@@ -255,10 +255,10 @@ impl Scenario {
         )
         .with_pause(Arc::new(NoWait))
         .with_search(Arc::clone(&self.lookup));
-        let registro =
-            QueryKnowledge::registro(Arc::clone(engine.hot_config()), Arc::clone(&self.lookup))
-                .com(SearchProduct::new(Arc::clone(engine.hot_config()), catalog));
-        engine = engine.with_tools(Arc::new(registro));
+        let registration =
+            QueryKnowledge::registration(Arc::clone(engine.hot_config()), Arc::clone(&self.lookup))
+                .with(SearchProduct::new(Arc::clone(engine.hot_config()), catalog));
+        engine = engine.with_tools(Arc::new(registration));
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);
         }
@@ -397,7 +397,7 @@ async fn g8_ends_without_call_model_records_farewell_default() {
     let scenario = Scenario::new("padrao");
     scenario.reply_agent("Mais alguma dúvida?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("isto não deve sair")],
         Some(engine_judge(Arc::clone(&jev), so_g8())),
     );
@@ -408,7 +408,7 @@ async fn g8_ends_without_call_model_records_farewell_default() {
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, G8_DEFAULT_FAREWELL);
     assert_eq!(
-        provedor.received().len(),
+        provider.received().len(),
         0,
         "o modelo de texto não é chamado"
     );
@@ -439,7 +439,7 @@ async fn g8_uses_farewell_configured_agent() {
     );
     scenario.reply_agent("Mais alguma dúvida?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("não sai")],
         Some(engine_judge(jev, so_g8())),
     );
@@ -448,7 +448,7 @@ async fn g8_uses_farewell_configured_agent() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.texto, "Valeu, até a próxima!");
-    assert_eq!(provedor.received().len(), 0);
+    assert_eq!(provider.received().len(), 0);
     assert_eq!(
         scenario.outputs().last().map(String::as_str),
         Some("Valeu, até a próxima!")
@@ -460,7 +460,7 @@ async fn g8_farewell_empty_ends_without_send_message() {
     let scenario = Scenario::with_delay("silencio", Duration::ZERO, r#"{"despedida": ""}"#);
     scenario.reply_agent("Mais alguma dúvida?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("não sai")],
         Some(engine_judge(jev, so_g8())),
     );
@@ -470,7 +470,7 @@ async fn g8_farewell_empty_ends_without_send_message() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert!(summary.texto.is_empty());
-    assert_eq!(provedor.received().len(), 0);
+    assert_eq!(provider.received().len(), 0);
     assert_eq!(
         scenario.outputs(),
         vec!["Mais alguma dúvida?"],
@@ -488,21 +488,21 @@ async fn g8_message_next_reopens_conversation_return_model() {
         (ENDS, &[("g8_encerrada", "encerrada", 1.0)]),
         (RETURNED, &[("g8_encerrada", "continua", 0.95)]),
     ]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Claro! Qual o tamanho do imóvel?")],
         Some(engine_judge(jev, so_g8())),
     );
 
     let first = scenario.say(ENDS);
     scenario.turno(&engine, first).await;
-    assert_eq!(provedor.received().len(), 0);
+    assert_eq!(provider.received().len(), 0);
 
     let second = scenario.say(RETURNED);
     let summary = scenario.turno(&engine, second).await;
 
     assert_eq!(summary.texto, "Claro! Qual o tamanho do imóvel?");
     assert_eq!(
-        provedor.received().len(),
+        provider.received().len(),
         1,
         "a mensagem seguinte entra no turno normal"
     );
@@ -521,7 +521,7 @@ async fn g8_farewell_empty_not_swallows_message_next() {
         (ENDS, &[("g8_encerrada", "encerrada", 1.0)]),
         (RETURNED, &[("g8_encerrada", "continua", 0.95)]),
     ]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Claro, em que posso ajudar?")],
         Some(engine_judge(jev, so_g8())),
     );
@@ -532,7 +532,7 @@ async fn g8_farewell_empty_not_swallows_message_next() {
     let summary = scenario.turno(&engine, second).await;
 
     assert_eq!(summary.texto, "Claro, em que posso ajudar?");
-    assert_eq!(provedor.received().len(), 1);
+    assert_eq!(provider.received().len(), 1);
     assert_eq!(
         scenario.outputs().last().map(String::as_str),
         Some("Claro, em que posso ajudar?")
@@ -544,7 +544,7 @@ async fn g8_thanks_with_doubt_not_closes() {
     let scenario = Scenario::new("duvida");
     scenario.reply_agent("O serviço tem garantia de 6 meses.");
     let jev = judge_by_text(&[(DUVIDA, &[("g8_encerrada", "continua", 0.95)])]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Se a praga voltar, a garantia cobre a visita.")],
         Some(engine_judge(jev, so_g8())),
     );
@@ -556,7 +556,7 @@ async fn g8_thanks_with_doubt_not_closes() {
         summary.texto,
         "Se a praga voltar, a garantia cobre a visita."
     );
-    assert_eq!(provedor.received().len(), 1, "a dúvida segue ao modelo");
+    assert_eq!(provider.received().len(), 1, "a dúvida segue ao modelo");
     assert_eq!(scenario.metrics.closed_g8.value(), 0);
 }
 
@@ -566,7 +566,7 @@ async fn g8_messages_grouped_not_close() {
     scenario.reply_agent("Mais alguma dúvida?");
     let duvida = "e a garantia, vale por quanto tempo?";
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("A garantia vale por 6 meses.")],
         Some(engine_judge(jev, so_g8())),
     );
@@ -579,7 +579,7 @@ async fn g8_messages_grouped_not_close() {
         summary.texto, "A garantia vale por 6 meses.",
         "a dúvida é respondida"
     );
-    assert_eq!(provedor.received().len(), 1);
+    assert_eq!(provider.received().len(), 1);
     assert_eq!(scenario.metrics.closed_g8.value(), 0);
 }
 
@@ -587,7 +587,7 @@ async fn g8_messages_grouped_not_close() {
 async fn g8_first_message_not_question_nor_closes() {
     let scenario = Scenario::new("primeira");
     let jev = judge_by_text(&[("obrigado", &[("g8_encerrada", "encerrada", 1.0)])]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("De nada! Como posso ajudar?")],
         Some(engine_judge(Arc::clone(&jev), so_g8())),
     );
@@ -601,7 +601,7 @@ async fn g8_first_message_not_question_nor_closes() {
         "sem fala anterior do agente, o G8 nem é perguntado"
     );
     assert_eq!(summary.texto, "De nada! Como posso ajudar?");
-    assert_eq!(provedor.received().len(), 1);
+    assert_eq!(provider.received().len(), 1);
     assert_eq!(scenario.metrics.closed_g8.value(), 0);
 }
 
@@ -610,7 +610,7 @@ async fn g8_disabled_not_question_nor_closes() {
     let scenario = Scenario::new("desligado");
     scenario.reply_agent("Mais alguma dúvida?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Até mais, qualquer coisa estou aqui.")],
         Some(engine_judge(Arc::clone(&jev), JevGates::default())),
     );
@@ -621,7 +621,7 @@ async fn g8_disabled_not_question_nor_closes() {
     assert_eq!(jev.calls(), 0, "com o G8 desligado nenhuma pergunta");
     assert_eq!(summary.texto, "Até mais, qualquer coisa estou aqui.");
     assert_eq!(
-        provedor.received().len(),
+        provider.received().len(),
         1,
         "comportamento de antes da HR-36"
     );
@@ -647,7 +647,7 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
     for (label, jev) in cases {
         let scenario = Scenario::new(&format!("falha-{}", label.replace(' ', "-")));
         scenario.reply_agent("Mais alguma dúvida?");
-        let (engine, provedor) = scenario.engine(
+        let (engine, provider) = scenario.engine(
             vec![script_text("Certo, qualquer coisa estou aqui.")],
             Some(engine_judge(jev, so_g8())),
         );
@@ -659,7 +659,7 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
             summary.texto, "Certo, qualquer coisa estou aqui.",
             "{label}"
         );
-        assert_eq!(provedor.received().len(), 1, "{label}: o modelo responde");
+        assert_eq!(provider.received().len(), 1, "{label}: o modelo responde");
         assert_eq!(scenario.metrics.closed_g8.value(), 0, "{label}: não fecha");
         assert_eq!(
             scenario.outputs().last().map(String::as_str),
@@ -686,7 +686,7 @@ async fn g8_with_transfer_g1_transfer_wins() {
         g8: true,
         ..JevGates::default()
     };
-    let (engine, provedor) =
+    let (engine, provider) =
         scenario.engine(vec![script_text("não sai")], Some(engine_judge(jev, gates)));
 
     let gatilho = scenario.say(texto);
@@ -698,7 +698,7 @@ async fn g8_with_transfer_g1_transfer_wins() {
         ConversationStatus::Transferred,
         "o G1 transfere"
     );
-    assert_eq!(provedor.received().len(), 0);
+    assert_eq!(provider.received().len(), 0);
     assert_eq!(
         scenario.metrics.closed_g8.value(),
         0,
@@ -711,7 +711,7 @@ async fn g8_closing_not_wait_search_progress() {
     let scenario = Scenario::with_delay("abandona", Duration::from_millis(300), "");
     scenario.reply_agent("Mais alguma dúvida?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("não sai")],
         Some(engine_judge(jev, so_g8())),
     );
@@ -722,7 +722,7 @@ async fn g8_closing_not_wait_search_progress() {
     let levou = beginning.elapsed();
 
     assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(provedor.received().len(), 0);
+    assert_eq!(provider.received().len(), 0);
     assert!(
         levou < Duration::from_millis(250),
         "encerrando, o turno não pode esperar a busca de 300 ms: levou {levou:?}"
@@ -739,7 +739,7 @@ async fn default_installation_enables_g8_without_configure_agent() {
     ]);
     let gates_default = poph_types::JevConfig::default().gates;
     assert!(gates_default.g8, "o padrão de instalação liga o G8");
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Claro! Qual o tamanho do imóvel?")],
         Some(engine_judge(jev, gates_default)),
     );
@@ -749,7 +749,7 @@ async fn default_installation_enables_g8_without_configure_agent() {
 
     assert_eq!(closed.texto, G8_DEFAULT_FAREWELL);
     assert_eq!(
-        provedor.received().len(),
+        provider.received().len(),
         0,
         "sem configuração no agente, o encerramento não chama o modelo de texto"
     );
@@ -760,7 +760,7 @@ async fn default_installation_enables_g8_without_configure_agent() {
 
     assert_eq!(summary.texto, "Claro! Qual o tamanho do imóvel?");
     assert_eq!(
-        provedor.received().len(),
+        provider.received().len(),
         1,
         "a mensagem seguinte reabre e volta ao modelo"
     );
@@ -772,7 +772,7 @@ async fn agent_disables_g8_return_behaviour_today() {
     scenario.reply_agent("Mais alguma dúvida?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let gates_default = poph_types::JevConfig::default().gates;
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Até mais, qualquer coisa estou aqui.")],
         Some(engine_judge(jev, gates_default)),
     );
@@ -782,7 +782,7 @@ async fn agent_disables_g8_return_behaviour_today() {
 
     assert_eq!(summary.texto, "Até mais, qualquer coisa estou aqui.");
     assert_eq!(
-        provedor.received().len(),
+        provider.received().len(),
         1,
         "o modelo responde, como antes"
     );
@@ -833,13 +833,13 @@ async fn measurement_closure() {
             scenario.reply_agent("Mais alguma dúvida sobre a dedetização?");
             let jev = judge_by_text(&[(*texto, &[("g8_encerrada", "encerrada", 1.0)])]);
             let gates = if linked { so_g8() } else { JevGates::default() };
-            let (engine, provedor) = scenario.engine(
+            let (engine, provider) = scenario.engine(
                 vec![script_text("Certo, qualquer coisa estou aqui.")],
                 Some(engine_judge(jev, gates)),
             );
             let gatilho = scenario.say(texto);
             scenario.turno(&engine, gatilho).await;
-            for request in provedor.received() {
+            for request in provider.received() {
                 calls += 1;
                 characters += characters_request(&request);
             }

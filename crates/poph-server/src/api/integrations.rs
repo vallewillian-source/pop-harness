@@ -35,7 +35,7 @@ pub struct ItemPath {
 }
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Dados {
+pub struct Data {
     kind: Option<String>,
     config_json: Option<Value>,
     secrets: Option<BTreeMap<String, String>>,
@@ -318,12 +318,12 @@ pub async fn show(
     )))
 }
 
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Dados,responses((status=201,description="Integração criada",body=Value)))]
+#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Integração criada",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de integração inválido"))?;
@@ -380,13 +380,13 @@ pub async fn create(
     ))
 }
 
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Dados,responses((status=200,description="Integração alterada",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Integração alterada",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<ItemPath>,
     h: HeaderMap,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     let id = parse_path_id::<IntegrationId>(&c.integration_id)?;

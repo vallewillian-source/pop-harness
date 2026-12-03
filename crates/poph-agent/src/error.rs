@@ -23,8 +23,8 @@ pub enum AgentError {
     #[error("sem vaga de {scope} em {wait_ms} ms: a instância está ocupada")]
     WithoutSlot { scope: String, wait_ms: u64 },
 
-    #[error("sem vaga de chamada ao provedor `{provedor}` em {wait_ms} ms")]
-    WithoutSlotProvider { provedor: String, wait_ms: u64 },
+    #[error("sem vaga de chamada ao provedor `{provider}` em {wait_ms} ms")]
+    WithoutSlotProvider { provider: String, wait_ms: u64 },
 
     #[error("cota de {limit} mensagens por minuto da org esgotada: tente em {wait_ms} ms")]
     CotaExhausted { limit: u32, wait_ms: u64 },

@@ -9,9 +9,9 @@ use axum::http::HeaderMap;
 use axum::{Json, Router, routing::post};
 use futures::StreamExt;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{HttpToolRegistry, TurnEngine, TurnOptions};
+use poph_agent::turn::{HttpToolRegistry, TurnEngine, TurnOptions};
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmError, LlmEvent, LlmLimiter, LlmProvider, Message,
     OpenAiCompatibleClient, OpenAiCompatibleConfig, Part, Request, Script, ToolCall,
@@ -884,7 +884,7 @@ async fn measure(provider: Arc<dyn LlmProvider>, label: &str, samples: usize) {
             agent.version,
             poph_store::AgentChange {
                 modelo: Some(label.to_owned()),
-                max_tokens_saida: Some(64),
+                max_output_tokens: Some(64),
                 ..Default::default()
             },
         )
@@ -959,11 +959,11 @@ async fn measure_site_real_model() {
             chave: Secret::new(std::env::var("PA82B_MODEL_KEY").expect("PA82B_MODEL_KEY")),
             modelo: model.clone(),
             timeout: Duration::from_secs(40),
-            retentativas: 0,
+            retries: 0,
             base_wait: Duration::from_secs(1),
-            temperatura: 0.0,
-            max_tokens_saida: 64,
-            recusa_turno_modelo: false,
+            temperature: 0.0,
+            max_output_tokens: 64,
+            model_turn_refusal: false,
         },
         LlmLimiter::new(1, 1).expect("limits"),
         BaseMetrics::register(&Registry::new()).expect("metrics"),
@@ -1048,7 +1048,7 @@ response_fields = {{ status = "/lead/status" }}
         account.org, url
     ))
     .expect("TOML");
-    config.validar().expect("configured tool and site policy");
+    config.validate().expect("configured tool and site policy");
     fixture.config.site_chat = config.site_chat;
     fixture.config.http_tools = config.http_tools;
     let definition = fixture
@@ -1064,7 +1064,7 @@ response_fields = {{ status = "/lead/status" }}
         tools: vec![ToolConfig::new("register_lead")],
         ..Default::default()
     };
-    instructions.validar().expect("closed list");
+    instructions.validate().expect("closed list");
     fixture
         .store
         .instructions()

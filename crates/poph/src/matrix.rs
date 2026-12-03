@@ -229,7 +229,7 @@ fn read_environment(
 
     let mut effective = section.clone();
     effective.enabled = true;
-    effective.validar().map_err(|error| error.to_string())?;
+    effective.validate().map_err(|error| error.to_string())?;
     let secrets = MatrixSecrets::of(|name| environment.get(name).cloned())
         .map_err(|error| error.to_string())?;
     Ok((effective, secrets))

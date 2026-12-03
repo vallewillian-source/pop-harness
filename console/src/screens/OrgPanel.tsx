@@ -361,7 +361,7 @@ export function OrgPanel() {
                         {t("orgs.deleteOrgConsequence")}
                     </p>
                 }
-                onConfirm={(forcar) => deleteOrg(org.id, forcar)}
+                onConfirm={(force) => deleteOrg(org.id, force)}
                 onDelete={() => navigate("/orgs")}
             />
         </>

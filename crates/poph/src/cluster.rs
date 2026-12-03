@@ -85,7 +85,7 @@ fn show(path: &Path, secret: Option<&Secret>, args: ShowCluster) -> ExitCode {
 fn check(path: &Path, secret: Option<&Secret>, args: CheckCluster) -> ExitCode {
     match load_live(path, secret) {
         Ok(live) => {
-            let remoto = if args.remote {
+            let remote = if args.remote {
                 match query_remote(&live) {
                     Ok(diagnostics) => diagnostics,
                     Err(reason) => {
@@ -96,7 +96,7 @@ fn check(path: &Path, secret: Option<&Secret>, args: CheckCluster) -> ExitCode {
             } else {
                 Vec::new()
             };
-            let remote_problems = collect_remote_problems(&remoto);
+            let remote_problems = collect_remote_problems(&remote);
             if args.json {
                 println!(
                     "{}",
@@ -104,7 +104,7 @@ fn check(path: &Path, secret: Option<&Secret>, args: CheckCluster) -> ExitCode {
                         path,
                         Some(&live),
                         &[],
-                        args.remote.then_some(remoto.as_slice()),
+                        args.remote.then_some(remote.as_slice()),
                     )
                 );
             } else if live.declares_cluster() {
@@ -120,7 +120,7 @@ fn check(path: &Path, secret: Option<&Secret>, args: CheckCluster) -> ExitCode {
                     }
                 );
                 if args.remote {
-                    print!("{}", remote_text(&live, &remoto));
+                    print!("{}", remote_text(&live, &remote));
                 }
             } else {
                 println!(
@@ -249,9 +249,9 @@ fn check_json(
     path: &Path,
     live: Option<&LiveCluster>,
     problems: &[String],
-    remoto: Option<&[poph_server::cluster::RemoteDiagnostic]>,
+    remote: Option<&[poph_server::cluster::RemoteDiagnostic]>,
 ) -> String {
-    let remote_problems = remoto.map(collect_remote_problems).unwrap_or_default();
+    let remote_problems = remote.map(collect_remote_problems).unwrap_or_default();
     let (ok, fingerprint, instances, orgs) = match live {
         Some(current) if problems.is_empty() => (
             remote_problems.is_empty(),
@@ -271,7 +271,7 @@ fn check_json(
         "orgs_no_mapa": orgs,
         "problemas": problems,
         "problemas_remotos": remote_problems,
-        "remoto": remoto,
+        "remoto": remote,
     });
     serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string())
 }

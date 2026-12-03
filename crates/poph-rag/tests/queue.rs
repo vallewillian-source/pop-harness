@@ -193,8 +193,8 @@ async fn model_failure_reaches_caller() {
 
 #[tokio::test]
 async fn metrics_count_chunks_batches_and_errors() {
-    let registro = Registry::new();
-    let metrics = poph_rag::RagMetrics::register(&registro).expect("registra");
+    let registration = Registry::new();
+    let metrics = poph_rag::RagMetrics::register(&registration).expect("registra");
     let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
     let queue =
         EmbeddingQueue::start(embedder, QueueConfig::default(), Some(metrics)).expect("fila sobe");
@@ -207,7 +207,7 @@ async fn metrics_count_chunks_batches_and_errors() {
         .await
         .expect("embedding");
 
-    let texto = registro.render();
+    let texto = registration.render();
     assert!(
         texto.contains("poph_embedding_trechos_total 3\n"),
         "{texto}"

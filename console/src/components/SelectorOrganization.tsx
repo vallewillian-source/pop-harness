@@ -103,7 +103,7 @@ export function SelectorOrganization({
     const campo = useRef<HTMLInputElement>(null);
     const [isOpen, setOpen] = useState(false);
     const [term, setTerm] = useState("");
-    const [ativo, setActive] = useState(0);
+    const [active, setActive] = useState(0);
     const [position, setPosition] = useState<Position>({ top: 0, left: 0, width: 240, maxHeight: 400 });
 
     const bloqueado = scope === "org";
@@ -124,7 +124,7 @@ export function SelectorOrganization({
     for (const org of termClean === "" ? orgs : filterOrgs(orgs, term)) {
         items.push({ chave: org.id, org });
     }
-    const indexActive = items.length === 0 ? -1 : Math.min(ativo, items.length - 1);
+    const indexActive = items.length === 0 ? -1 : Math.min(active, items.length - 1);
 
     const idList = `${idBase}-lista`;
     const idOption = (positionList: number) => `${idBase}-opcao-${positionList}`;

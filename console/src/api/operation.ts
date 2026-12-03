@@ -115,22 +115,22 @@ export async function listPlugins(org: string): Promise<PluginItem[]> {
     const items: PluginItem[] = [];
     for (const raw of rawItems) {
         if (!raw || typeof raw !== "object") continue;
-        const registro = raw as Record<string, unknown>;
-        if (typeof registro.kind !== "string" || !registro.kind) continue;
-        if (registro.situacao === "ok") {
+        const registration = raw as Record<string, unknown>;
+        if (typeof registration.kind !== "string" || !registration.kind) continue;
+        if (registration.situacao === "ok") {
             items.push({
-                kind: registro.kind,
+                kind: registration.kind,
                 situacao: "ok",
-                nome: typeof registro.nome === "string" ? registro.nome : undefined,
-                versao: typeof registro.versao === "string" ? registro.versao : undefined,
+                nome: typeof registration.nome === "string" ? registration.nome : undefined,
+                versao: typeof registration.versao === "string" ? registration.versao : undefined,
             });
         } else {
             items.push({
-                kind: registro.kind,
+                kind: registration.kind,
                 situacao: "indisponivel",
                 mensagem:
-                    typeof registro.mensagem === "string" && registro.mensagem
-                        ? registro.mensagem
+                    typeof registration.mensagem === "string" && registration.mensagem
+                        ? registration.mensagem
                         : defaultUnavailableMessage(),
             });
         }
@@ -194,14 +194,14 @@ function textList(value: unknown): string[] {
 }
 
 function readSummary(raw: unknown): ClusterMapSummary {
-    const registro = asObject(raw) ?? {};
-    const instances = Array.isArray(registro["instancias"]) ? registro["instancias"] : [];
-    const orgs = asObject(registro.orgs);
+    const registration = asObject(raw) ?? {};
+    const instances = Array.isArray(registration["instancias"]) ? registration["instancias"] : [];
+    const orgs = asObject(registration.orgs);
     return {
-        "mode": registro["modo"] === "cluster" ? "cluster" : "instancia_unica",
-        "localInstance": typeof registro.instance_id === "string" ? registro.instance_id : "",
-        "instanceDefault": textOrNull(registro.default_instance),
-        "secretConfigured": registro["segredo_configurado"] === true,
+        "mode": registration["modo"] === "cluster" ? "cluster" : "instancia_unica",
+        "localInstance": typeof registration.instance_id === "string" ? registration.instance_id : "",
+        "instanceDefault": textOrNull(registration.default_instance),
+        "secretConfigured": registration["segredo_configurado"] === true,
         "instances": instances
             .map((item) => asObject(item))
             .filter((item): item is Record<string, unknown> => item !== null)
@@ -214,17 +214,17 @@ function readSummary(raw: unknown): ClusterMapSummary {
 }
 
 export function parseReport(body: unknown): ReloadReport {
-    const registro = asObject(body);
-    if (!registro || typeof registro["mudou"] !== "boolean" || !asObject(registro["antes"]) || !asObject(registro["depois"])) {
+    const registration = asObject(body);
+    if (!registration || typeof registration["mudou"] !== "boolean" || !asObject(registration["antes"]) || !asObject(registration["depois"])) {
         throw new ApiError(200, "formato", translate("operation.apiClusterWithoutSummary"));
     }
-    const trocas = Array.isArray(registro["orgs_que_trocaram"]) ? registro["orgs_que_trocaram"] : [];
+    const trocas = Array.isArray(registration["orgs_que_trocaram"]) ? registration["orgs_que_trocaram"] : [];
     return {
-        "changed": registro["mudou"],
-        "printBefore": typeof registro["fingerprint_antes"] === "string" ? registro["fingerprint_antes"] : "",
-        "printAfter": typeof registro["fingerprint_depois"] === "string" ? registro["fingerprint_depois"] : "",
-        "before": readSummary(registro["antes"]),
-        "after": readSummary(registro["depois"]),
+        "changed": registration["mudou"],
+        "printBefore": typeof registration["fingerprint_antes"] === "string" ? registration["fingerprint_antes"] : "",
+        "printAfter": typeof registration["fingerprint_depois"] === "string" ? registration["fingerprint_depois"] : "",
+        "before": readSummary(registration["antes"]),
+        "after": readSummary(registration["depois"]),
         "orgsChanged": trocas
             .map((item) => asObject(item))
             .filter((item): item is Record<string, unknown> => item !== null)
@@ -233,8 +233,8 @@ export function parseReport(body: unknown): ReloadReport {
                 de: textOrNull(item.de),
                 para: textOrNull(item.para),
             })),
-        "instancesAdded": textList(registro["instancias_adicionadas"]),
-        "instancesRemoved": textList(registro["instancias_removidas"]),
+        "instancesAdded": textList(registration["instancias_adicionadas"]),
+        "instancesRemoved": textList(registration["instancias_removidas"]),
     };
 }
 

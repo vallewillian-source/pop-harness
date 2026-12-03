@@ -118,13 +118,13 @@ reads the scan of `scripts/strip-comments.py`:
 ```bash
 bash scripts/check-comments.sh                              # whole repository against the pending list
 bash scripts/check-comments.sh crates/poph-jev              # one module: prints nothing when it is clean
-bash scripts/check-comments.sh --atualizar-pendentes        # regenerate scripts/pendentes-comentario.txt
+bash scripts/check-comments.sh --atualizar-pendentes        # regenerate scripts/pending-comment.txt
 ```
 
 The `--atualizar-pendentes` runs belong to the commit that closes a wave of cleaned modules, not to a
 module pull request: an author leaves both pending lists alone.
 
-`scripts/pendentes-comentario.txt` is the whitelist of modules not cleaned yet: one line per file, with the module
+`scripts/pending-comment.txt` is the whitelist of modules not cleaned yet: one line per file, with the module
 and the number of comments. It is generated, never edited by hand, and it shrinks to nothing as the modules are
 cleaned. The gate fails in four cases: a comment outside the allowlist in a file that is not listed, a listed file
 that no longer has comments, a count that no longer matches the tree, and a malformed list. It also fails when an
@@ -141,7 +141,7 @@ fails when one of them is left in an identifier:
 ```bash
 bash scripts/check-names.sh                              # whole repository against the pending list
 bash scripts/check-names.sh crates/poph-jev              # one module: prints nothing when it is clean
-bash scripts/check-names.sh --atualizar-pendentes        # regenerate scripts/pendentes-nomes.txt
+bash scripts/check-names.sh --atualizar-pendentes        # regenerate scripts/pending-names.txt
 bash scripts/check-names.sh --atualizar-allowlist        # regenerate scripts/allow-names.txt
 bash scripts/check-names.sh --measure                    # most frequent Portuguese identifiers
 ```
@@ -151,7 +151,7 @@ published name (table, column, index, trigger, route, `operationId`, JSON field,
 flag, environment variable, metric, plugin protocol term, backup key), the words spelled the same in both languages
 and the example flow scripts, which are frozen byte by byte. The file is written by `--atualizar-allowlist` from the
 published inventory, so a hand edit fails the gate; a whole file is excepted with the `path` kind, never a
-directory. `scripts/pendentes-nomes.txt` is the same ceiling per file as the comment list: an extra identifier in a
+directory. `scripts/pending-names.txt` is the same ceiling per file as the comment list: an extra identifier in a
 listed file fails, a listed file that became clean fails, and only the commit that closes a wave regenerates the
 list. Identifier extraction and term splitting come from `scripts/glossary-terms.py`, which already skips string
 and comment by the syntax of `scripts/strip-comments.py`, so product text never trips the gate. Only files the

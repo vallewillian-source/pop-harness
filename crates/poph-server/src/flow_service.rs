@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use poph_flows::{
     Compiled, Departamento, Ir, Limites, RevisionKey, compile, diff, format_with,
-    resolve_departments, stage_block, validar,
+    resolve_departments, stage_block, validate,
 };
 
 pub use poph_flows::{Change, Diagnostic, Resolution, RevisionCache};
@@ -284,7 +284,7 @@ impl<'a> FlowOperations<'a> {
             return Err(FlowError::Internal);
         };
         let ir_errors: Vec<Diagnostic> =
-            validar(&ir).into_iter().filter(|d| d.is_error()).collect();
+            validate(&ir).into_iter().filter(|d| d.is_error()).collect();
         if !ir_errors.is_empty() {
             return Err(FlowError::InvalidScript(ir_errors));
         }

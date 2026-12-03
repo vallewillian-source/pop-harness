@@ -6,14 +6,14 @@ use poph_flows::{Code, Ir, Limites, Severity, compile};
 use poph_types::ActionActor;
 
 const EXAMPLES: [&str; 3] = [
-    "agendar_visita.star",
-    "triagem_suporte.star",
-    "confirmar_entrega.star",
+    "schedule_visit.star",
+    "triage_support.star",
+    "confirm_delivery.star",
 ];
 
 fn example(nome: &str) -> String {
     let path = format!(
-        "{}/../../tests/fluxos/exemplos/{nome}",
+        "{}/../../tests/flows/examples/{nome}",
         env!("CARGO_MANIFEST_DIR")
     );
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
@@ -84,7 +84,7 @@ fn format_preserves_the_ir_of_the_three_examples() {
 
 #[test]
 fn examples_without_misplaced_def_are_already_canonical() {
-    for nome in ["agendar_visita.star", "confirmar_entrega.star"] {
+    for nome in ["schedule_visit.star", "confirm_delivery.star"] {
         let fonte = example(nome);
         assert_eq!(
             format(&fonte).expect("o exemplo compila"),
@@ -96,7 +96,7 @@ fn examples_without_misplaced_def_are_already_canonical() {
 
 #[test]
 fn def_goes_before_its_users() {
-    let fonte = example("triagem_suporte.star");
+    let fonte = example("triage_support.star");
     let canonical = format(&fonte).expect("o exemplo compila");
     let def_position = canonical
         .find("def problema_grave")

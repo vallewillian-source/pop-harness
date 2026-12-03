@@ -250,8 +250,8 @@ fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
     checks
 }
 
-fn data_folder(diretorio: &Path) -> Check {
-    let path = std::path::absolute(diretorio).unwrap_or_else(|_| diretorio.to_path_buf());
+fn data_folder(directory: &Path) -> Check {
+    let path = std::path::absolute(directory).unwrap_or_else(|_| directory.to_path_buf());
     let (nivel, detail) = if path.is_dir() {
         if gravavel(&path) {
             (
@@ -528,9 +528,9 @@ mod tests {
             environment: None,
             agents_by_provider: None,
         });
-        let ativo = achar(&report, "fluxos.ativo");
-        assert_eq!(ativo.nivel, Nivel::Ok);
-        assert!(ativo.detail.starts_with("sim"), "{}", ativo.detail);
+        let active = achar(&report, "fluxos.ativo");
+        assert_eq!(active.nivel, Nivel::Ok);
+        assert!(active.detail.starts_with("sim"), "{}", active.detail);
         let caps = achar(&report, "fluxos.tetos");
         assert!(
             caps.detail.contains("cache de revisões 16 MB"),
@@ -559,9 +559,9 @@ mod tests {
             environment: None,
             agents_by_provider: None,
         });
-        let ativo = achar(&report, "fluxos.ativo");
-        assert_eq!(ativo.nivel, Nivel::Warning);
-        assert!(ativo.detail.starts_with("não"), "{}", ativo.detail);
+        let active = achar(&report, "fluxos.ativo");
+        assert_eq!(active.nivel, Nivel::Warning);
+        assert!(active.detail.starts_with("não"), "{}", active.detail);
         assert!(!report.has_error(), "{}", report.texto());
     }
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::metrics::MetricsMemory;
 use poph_agent::products::{NAME_TOOL, ProductParameters};
-use poph_agent::turno::{ToolContext, ToolRegistry, UseTools, offered};
+use poph_agent::turn::{ToolContext, ToolRegistry, UseTools, offered};
 use poph_agent::{ProductCatalog, ProductSearcher, SearchProduct};
 use poph_rag::{Embedder, FakeEmbedder, Index, IndexConfig};
 use poph_store::{
@@ -182,18 +182,18 @@ async fn tool_respects_d04_returns_price_record() {
     ));
     let catalog: Arc<dyn ProductSearcher> =
         Arc::clone(&scenario.catalog) as Arc<dyn ProductSearcher>;
-    let registro = SearchProduct::registro(Arc::clone(&config), catalog);
-    assert_eq!(registro.names(), vec![NAME_TOOL.to_owned()]);
+    let registration = SearchProduct::registration(Arc::clone(&config), catalog);
+    assert_eq!(registration.names(), vec![NAME_TOOL.to_owned()]);
 
     assert!(
-        offered(&registro, &[]).is_empty(),
+        offered(&registration, &[]).is_empty(),
         "D-04: sem habilitação, a ferramenta não é oferecida"
     );
-    let enabled = offered(&registro, &[NAME_TOOL.to_owned()]);
+    let enabled = offered(&registration, &[NAME_TOOL.to_owned()]);
     assert_eq!(enabled.len(), 1);
     assert_eq!(enabled[0].nome, NAME_TOOL);
 
-    let tool = registro.tool(NAME_TOOL).expect("existe");
+    let tool = registration.tool(NAME_TOOL).expect("existe");
     let usage = UseTools::new();
     let response = tool
         .run(

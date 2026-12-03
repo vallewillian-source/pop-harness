@@ -390,7 +390,7 @@ decisao(
 )
 ```
 
-The three complete examples, validated on every round, are in [`tests/fluxos/exemplos`](tests/fluxos/exemplos).
+The three complete examples, validated on every round, are in [`tests/flows/exemplos`](tests/flows/exemplos).
 
 What this gives you in practice:
 

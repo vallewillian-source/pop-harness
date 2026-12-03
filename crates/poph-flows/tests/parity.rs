@@ -4,7 +4,7 @@ use poph_flows::engine::{Campos, Context, entry_effects, execute_action, require
 use poph_flows::ir::{
     Acao, Campo, Decisao, Destination, Effect, Etapa, Fim, Fluxo, Gatilho, Ir, Rule,
 };
-use poph_flows::rules::{Dados, RuleEvaluator};
+use poph_flows::rules::{Data, RuleEvaluator};
 use poph_types::{ActionActor, ExecutionStatus, FieldKind, RecordEventKind};
 use serde_json::{Value as Json, json};
 
@@ -161,7 +161,7 @@ fn without_fields() -> Campos {
     Campos::new()
 }
 
-fn dados(value: Json) -> Dados {
+fn dados(value: Json) -> Data {
     value
         .as_object()
         .expect("o caso informa um objeto de dados")

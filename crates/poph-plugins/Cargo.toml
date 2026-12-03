@@ -21,7 +21,7 @@ tracing-subscriber.workspace = true
 
 [[bin]]
 name = "plugin-fixtura"
-path = "tests/fixtures/plugin_fixtura.rs"
+path = "tests/fixtures/plugin_fixture.rs"
 
 [lints]
 workspace = true

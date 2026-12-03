@@ -116,11 +116,11 @@ async fn start_fake_evolution(
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta efêmera da Evolution falsa");
-    let endereco = listener.local_addr().expect("endereço da Evolution falsa");
+    let address = listener.local_addr().expect("endereço da Evolution falsa");
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    (format!("http://{endereco}"), evo, task)
+    (format!("http://{address}"), evo, task)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -160,7 +160,7 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7481;
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
         let blobs = config.blobs();
 
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
@@ -242,7 +242,7 @@ impl Scenario {
             .id;
 
         let (url, evo, evo_task) = start_fake_evolution(script).await;
-        let endereco = match mode {
+        let address = match mode {
             Instancia::ClosedPort => "http://127.0.0.1:1".to_owned(),
             _ => url,
         };
@@ -253,7 +253,7 @@ impl Scenario {
         };
         let client = chave.map(|chave| {
             EvolutionClient::new(
-                ConfigEvolution::new(endereco, "loja", chave).expect("config da Evolution falsa"),
+                ConfigEvolution::new(address, "loja", chave).expect("config da Evolution falsa"),
             )
             .expect("cliente da Evolution falsa")
         });
@@ -654,8 +654,8 @@ async fn key_and_phone_do_not_appear_in_log() {
     assert!(!logs.contains("s.whatsapp"), "o JID não aparece em log");
 }
 
-fn line_with(registro: &str, phrase: &str, chunk: &str) -> String {
-    registro
+fn line_with(registration: &str, phrase: &str, chunk: &str) -> String {
+    registration
         .lines()
         .find(|line| line.contains(phrase) && line.contains(chunk))
         .unwrap_or_default()
@@ -682,9 +682,9 @@ async fn sent_and_deferred_send_leave_one_line_each_without_sensitive_data() {
     deferred.saida.cycle().await.expect("ciclo");
     assert_eq!(deferred.estado(&deferred_item).state, OutboxState::Sending);
 
-    let registro = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
     let ok_line = line_with(
-        &registro,
+        &registration,
         "item de saída do WhatsApp enviado",
         &sent.wa_conversation.to_string(),
     );
@@ -695,7 +695,7 @@ async fn sent_and_deferred_send_leave_one_line_each_without_sensitive_data() {
     assert!(ok_line.contains("texto"), "tipo ausente: {ok_line}");
 
     let deferred_line = line_with(
-        &registro,
+        &registration,
         "envio do WhatsApp adiado",
         &deferred.wa_conversation.to_string(),
     );
@@ -714,7 +714,7 @@ async fn sent_and_deferred_send_leave_one_line_each_without_sensitive_data() {
 
     for forbidden in [CHAVE, PHONE, "s.whatsapp", TEXT_SENT, TEXT_DEFERRED] {
         assert!(
-            !registro.contains(forbidden),
+            !registration.contains(forbidden),
             "o log de saída vazou `{forbidden}`"
         );
     }

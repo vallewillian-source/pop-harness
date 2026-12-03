@@ -34,12 +34,12 @@ export const REFRESH_INTERVAL_MS = 15_000;
 
 export function formatUptime(seconds: number): string {
     const total = Math.max(0, Math.floor(seconds));
-    const dias = Math.floor(total / 86_400);
+    const days = Math.floor(total / 86_400);
     const hours = Math.floor((total % 86_400) / 3_600);
     const minutes = Math.floor((total % 3_600) / 60);
-    if (dias > 0) {
-        return translate(dias === 1 ? "operation.uptimeDaysOne" : "operation.uptimeDaysMany", {
-            days: dias,
+    if (days > 0) {
+        return translate(days === 1 ? "operation.uptimeDaysOne" : "operation.uptimeDaysMany", {
+            days: days,
             hours,
         });
     }
@@ -52,11 +52,11 @@ export function formatMemory(bytes: number): string {
     const kb = 1024;
     const mb = kb * 1024;
     const gb = mb * 1024;
-    const formatar = (value: number, unit: string) =>
+    const format = (value: number, unit: string) =>
         `${formatNumber(value, { maximumFractionDigits: 1 })} ${unit}`;
-    if (bytes >= gb) return formatar(bytes / gb, "GB");
-    if (bytes >= mb) return formatar(bytes / mb, "MB");
-    return formatar(bytes / kb, "KB");
+    if (bytes >= gb) return format(bytes / gb, "GB");
+    if (bytes >= mb) return format(bytes / mb, "MB");
+    return format(bytes / kb, "KB");
 }
 
 export function formatDatabaseVersion(versao: number): string {

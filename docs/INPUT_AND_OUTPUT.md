@@ -232,7 +232,7 @@ Three details matter for anyone changing this:
   the queue for minutes. Unknown room and closed conversation are `200` (for the closed one, with a notice in the room
   for the attendant).
 
-Proof: `crates/poph-server/tests/matrix_resposta.rs` — 9 end-to-end tests with a fake Synapse and a fake Evolution
+Proof: `crates/poph-server/tests/matrix_response.rs` — 9 end-to-end tests with a fake Synapse and a fake Evolution
 (prefix and single send, `transferred`, resend without a second send, isolation between orgs, closed conversation,
 unknown room, database failure with resend, media, name cache).
 
@@ -272,7 +272,7 @@ bot to the service room, the normal case today is sending through the agent's gh
 `txnId` is (conversation, instant of the change, situation): repeating the pass after a failure does not duplicate the
 notice, and a second transfer of the same conversation has its own notice.
 
-Proofs: `crates/poph-server/tests/matrix_estado.rs` — 23 tests with a real database and a fake Synapse (transitions,
+Proofs: `crates/poph-server/tests/matrix_state.rs` — 23 tests with a real database and a fake Synapse (transitions,
 repetition without writing, situation race, space change, transient failure without advancing the cursor, two
 conversations in the same millisecond, room being created, organization turned off, and the customer's name arriving
 after the room).
@@ -306,7 +306,7 @@ and the Application Service receiver with delivery of the attendant's reply (MX-
   `ConversationToRoom.client_name`, so the room and the ghost are created with the name WhatsApp sent; without a name,
   they fall back to the identifier.
 
-Proofs: `crates/poph-server/tests/matrix_inicio.rs` — 8 tests with a real database and a fake Synapse (off, with no
+Proofs: `crates/poph-server/tests/matrix_beginning.rs` — 8 tests with a real database and a fake Synapse (off, with no
 task and `404`; Synapse down at startup without stopping `serve`; probe marking connected and going back to degraded;
 room created with the customer's name and a mirrored message; turning an org off and on without restarting; orderly
 shutdown without losing a pending message; and the attendant's message, delivered through the Application Service
@@ -341,4 +341,4 @@ What changes in practice:
 Limit: the notice goes out on behalf of the agent's ghost. If that ghost is no longer in the room, Synapse refuses the
 notice for good, the failure stays as `recusado`, and there is no new attempt.
 
-Proofs: `crates/poph-server/tests/matrix_falhas_aviso.rs` (11 tests, including the background loop).
+Proofs: `crates/poph-server/tests/matrix_failure_notice.rs` (11 tests, including the background loop).

@@ -119,18 +119,18 @@ fn transfer_changes_situation_and_audits() {
         .audit()
         .list(scenario.org, Page::with_limit(10))
         .expect("lê a auditoria");
-    let registro = audit
+    let registration = audit
         .iter()
-        .find(|registro| registro.acao == "transfer")
+        .find(|registration| registration.acao == "transfer")
         .expect("a transferência é auditada");
-    assert_eq!(registro.ator_tipo, "system");
-    assert_eq!(registro.actor_id.as_deref(), Some("turno"));
-    assert_eq!(registro.entity, "conversation");
+    assert_eq!(registration.ator_tipo, "system");
+    assert_eq!(registration.actor_id.as_deref(), Some("turno"));
+    assert_eq!(registration.entity, "conversation");
     assert_eq!(
-        registro.entity_id.as_deref(),
+        registration.entity_id.as_deref(),
         Some(conversation.to_string().as_str())
     );
-    assert_eq!(registro.detail_json, r#"{"gate":"g1"}"#);
+    assert_eq!(registration.detail_json, r#"{"gate":"g1"}"#);
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn administrative_transfer_refuses_closed_conversation() {
             .list(scenario.org, Page::with_limit(10))
             .expect("lê a auditoria")
             .iter()
-            .any(|registro| registro.acao == "transfer"),
+            .any(|registration| registration.acao == "transfer"),
         "a recusa não escreve auditoria de transferência"
     );
 }
@@ -314,10 +314,10 @@ fn administrative_transfer_marks_transferred_and_audits_reason() {
         .audit()
         .list(scenario.org, Page::with_limit(10))
         .expect("lê a auditoria");
-    let registro = audit
+    let registration = audit
         .iter()
-        .find(|registro| registro.acao == "transfer")
+        .find(|registration| registration.acao == "transfer")
         .expect("a transferência é auditada");
-    assert_eq!(registro.actor_id.as_deref(), Some("admin"));
-    assert_eq!(registro.detail_json, r#"{"motivo":"rotina"}"#);
+    assert_eq!(registration.actor_id.as_deref(), Some("admin"));
+    assert_eq!(registration.detail_json, r#"{"motivo":"rotina"}"#);
 }

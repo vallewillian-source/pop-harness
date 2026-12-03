@@ -8,7 +8,7 @@ import { waitForModalFocus } from "../testing/modal";
 import { FakeServer, apiError } from "../testing/server";
 import { setLocale } from "../i18n";
 
-function build(onConfirm: (forcar: boolean) => Promise<void>, onDelete = vi.fn(), onClose = vi.fn()) {
+function build(onConfirm: (force: boolean) => Promise<void>, onDelete = vi.fn(), onClose = vi.fn()) {
     return render(
         <DialogExclusion
             opened
@@ -75,7 +75,7 @@ describe("DialogoExclusao", () => {
             )
             .install();
 
-        build((forcar) => deleteOrg("org_1", forcar), onDelete, onClose);
+        build((force) => deleteOrg("org_1", force), onDelete, onClose);
         await waitForModalFocus();
         await user.type(screen.getByLabelText(/Digite/i), "loja-antiga");
         await user.click(screen.getByRole("button", { name: "Excluir organização" }));

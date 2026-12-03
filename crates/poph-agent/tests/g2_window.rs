@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     CONFIRMATION_WINDOW, FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions,
     TurnSummary, window_with_g2,
 };
@@ -219,7 +219,7 @@ impl Scenario {
         &self,
         jev: Option<Arc<JevEngine>>,
         pause: Arc<PauseVirtual>,
-        provedor: Arc<FakeProvider>,
+        provider: Arc<FakeProvider>,
     ) -> TurnEngine {
         let config = ConfigHot::new(
             Arc::clone(&self.store),
@@ -231,7 +231,7 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
@@ -264,7 +264,7 @@ impl Drop for Scenario {
     }
 }
 
-fn provedor() -> Arc<FakeProvider> {
+fn provider() -> Arc<FakeProvider> {
     Arc::new(FakeProvider::with_scripts(vec![Script::Events(vec![
         LlmEvent::Texto("Claro, como posso ajudar?".to_owned()),
         LlmEvent::Usage(Usage {
@@ -313,11 +313,11 @@ async fn wait_more_stretches_window_groups_message_next() {
     pause.schedule(3000, "Rua das Flores, 120 — apto 3");
 
     let jev = Arc::new(FakeJev::with_choices(choice("g2_esperar", G2_WAIT)));
-    let provedor = provedor();
+    let provider = provider();
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
         Arc::clone(&pause),
-        Arc::clone(&provedor),
+        Arc::clone(&provider),
     );
 
     let gatilho = scenario.say(conversa, "vou te passar meu endereço");
@@ -334,8 +334,8 @@ async fn wait_more_stretches_window_groups_message_next() {
         2,
         "a mensagem seguinte entra na mesma janela"
     );
-    assert_eq!(provedor.received().len(), 1, "uma chamada ao modelo");
-    let request = &provedor.received()[0];
+    assert_eq!(provider.received().len(), 1, "uma chamada ao modelo");
+    let request = &provider.received()[0];
     let client = request
         .messages
         .iter()
@@ -366,7 +366,7 @@ async fn message_new_during_wait_redoes_batch() {
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
         Arc::clone(&pause),
-        provedor(),
+        provider(),
     );
 
     let gatilho = scenario.say(conversa, "queria saber do");
@@ -399,7 +399,7 @@ async fn process_now_shortens_wait() {
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
         Arc::clone(&pause),
-        provedor(),
+        provider(),
     );
 
     let gatilho = scenario.say(conversa, "vocês atendem no domingo?");
@@ -438,7 +438,7 @@ async fn gate_disabled_keeps_window_fixed() {
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), gates)),
         Arc::clone(&pause),
-        provedor(),
+        provider(),
     );
 
     let gatilho = scenario.say(conversa, "bom dia");
@@ -464,7 +464,7 @@ async fn without_judge_window_today() {
         scenario.org,
         conversa,
     ));
-    let engine = scenario.engine(None, Arc::clone(&pause), provedor());
+    let engine = scenario.engine(None, Arc::clone(&pause), provider());
 
     let gatilho = scenario.say(conversa, "bom dia");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
@@ -494,7 +494,7 @@ async fn failure_judge_keeps_window_fixed() {
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
         Arc::clone(&pause),
-        provedor(),
+        provider(),
     );
 
     let gatilho = scenario.say(conversa, "me deixa ver aqui");
@@ -506,10 +506,10 @@ async fn failure_judge_keeps_window_fixed() {
         "{:?}",
         pause.wait_total()
     );
-    let registro = summary.jev.expect("o turno registra a tentativa");
-    assert!(registro.failed());
+    let registration = summary.jev.expect("o turno registra a tentativa");
+    assert!(registration.failed());
     assert_eq!(
-        registro.choice(IdGate::G2),
+        registration.choice(IdGate::G2),
         Some(G2_PROCESS),
         "fallback do G2"
     );
@@ -528,7 +528,7 @@ async fn choice_out_options_keeps_window_fixed() {
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
         Arc::clone(&pause),
-        provedor(),
+        provider(),
     );
 
     let gatilho = scenario.say(conversa, "oi");
@@ -570,7 +570,7 @@ async fn confidence_low_keeps_window_fixed() {
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
         Arc::clone(&pause),
-        provedor(),
+        provider(),
     );
 
     let gatilho = scenario.say(conversa, "me deixa ver");
@@ -603,7 +603,7 @@ async fn deadline_judge_keeps_window_fixed() {
     let engine = scenario.engine(
         Some(engine_judge_with(Arc::clone(&jev), so_g2(), options)),
         Arc::clone(&pause),
-        provedor(),
+        provider(),
     );
 
     let gatilho = scenario.say(conversa, "peraí");
@@ -615,8 +615,8 @@ async fn deadline_judge_keeps_window_fixed() {
         "{:?}",
         pause.wait_total()
     );
-    let registro = summary.jev.expect("registra a tentativa");
-    assert!(registro.failed());
+    let registration = summary.jev.expect("registra a tentativa");
+    assert!(registration.failed());
 }
 
 #[tokio::test]
@@ -641,11 +641,11 @@ async fn conversation_transferred_not_answers_nor_query_judge() {
         conversa,
     ));
     let jev = Arc::new(FakeJev::with_choices(choice("g2_esperar", G2_WAIT)));
-    let provedor = provedor();
+    let provider = provider();
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
         Arc::clone(&pause),
-        Arc::clone(&provedor),
+        Arc::clone(&provider),
     );
 
     let gatilho = scenario.say(conversa, "oi, ainda estou aqui");
@@ -654,7 +654,7 @@ async fn conversation_transferred_not_answers_nor_query_judge() {
     assert_eq!(summary.estado, TurnState::Skipped);
     assert!(summary.texto.is_empty());
     assert_eq!(jev.calls(), 0, "nem consulta o Jev");
-    assert!(provedor.received().is_empty(), "nem chama o modelo");
+    assert!(provider.received().is_empty(), "nem chama o modelo");
     assert!(pause.waits().is_empty(), "nem espera a janela");
     let messages = scenario
         .store
@@ -750,7 +750,7 @@ async fn run_case(
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
         Arc::clone(&pause),
-        provedor(),
+        provider(),
     );
     let gatilho = scenario.say(conversa, &text_case(case));
     let summary = scenario.turno(&engine, conversa, gatilho).await;

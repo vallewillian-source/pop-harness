@@ -99,7 +99,7 @@ impl Drop for Scenario {
 }
 
 struct ProcessorTest {
-    registro: Arc<Registro>,
+    registration: Arc<Registro>,
     fluxo: Arc<OnceLock<Fluxo>>,
 }
 
@@ -117,13 +117,13 @@ impl Registro {
 
 impl Processor for ProcessorTest {
     fn process(&self, task: Task) -> BoxFuture {
-        let registro = Arc::clone(&self.registro);
+        let registration = Arc::clone(&self.registration);
         let fluxo = Arc::clone(&self.fluxo);
         Box::pin(async move {
-            if !registro.wait.is_zero() {
-                tokio::time::sleep(registro.wait).await;
+            if !registration.wait.is_zero() {
+                tokio::time::sleep(registration.wait).await;
             }
-            registro.arrived.lock().expect("sem veneno").push(task);
+            registration.arrived.lock().expect("sem veneno").push(task);
             if let (Some(entry), Some(fluxo)) = (task.entry, fluxo.get()) {
                 fluxo.concluir_entry(task.org, entry, None)?;
             }
@@ -146,14 +146,14 @@ fn build_flow(
     options_actors: ActorOptions,
     wait: Duration,
 ) -> (Fluxo, Actors, Arc<Registro>) {
-    let registro = Arc::new(Registro {
+    let registration = Arc::new(Registro {
         arrived: Mutex::new(Vec::new()),
         wait,
     });
     let flow_stored: Arc<OnceLock<Fluxo>> = Arc::new(OnceLock::new());
     let actors = Actors::new(
         Arc::new(ProcessorTest {
-            registro: Arc::clone(&registro),
+            registration: Arc::clone(&registration),
             fluxo: Arc::clone(&flow_stored),
         }),
         options_actors,
@@ -161,7 +161,7 @@ fn build_flow(
     );
     let fluxo = Fluxo::new(Arc::clone(&scenario.store), actors.clone(), options);
     let _ = flow_stored.set(fluxo.clone());
-    (fluxo, actors, registro)
+    (fluxo, actors, registration)
 }
 
 fn options_fast() -> FlowOptions {
@@ -276,7 +276,7 @@ fn write_message(scenario: &Scenario, turno: Option<TurnId>) -> MessageId {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn same_message_delivered_two_times_processed_once() {
     let scenario = Scenario::new("duplicada");
-    let (fluxo, actors, registro) =
+    let (fluxo, actors, registration) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
     let mensagem = write_message(&scenario, None);
 
@@ -342,7 +342,7 @@ async fn same_message_delivered_two_times_processed_once() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    assert_eq!(registro.quantity(), 1, "um único processamento");
+    assert_eq!(registration.quantity(), 1, "um único processamento");
     assert_eq!(
         fluxo
             .statistics(scenario.org)
@@ -449,7 +449,7 @@ fn sigkill_between_write_process_not_loses_message() {
         .enable_all()
         .build()
         .expect("runtime");
-    let (fluxo, actors, registro) =
+    let (fluxo, actors, registration) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
     let transport = TransportTest::new();
     let resumed = runtime
@@ -464,7 +464,7 @@ fn sigkill_between_write_process_not_loses_message() {
         resumed.entry.dispatch, 1,
         "a retomada despachou o item pendente"
     );
-    assert_eq!(registro.quantity(), 1, "processado uma vez na retomada");
+    assert_eq!(registration.quantity(), 1, "processado uma vez na retomada");
     assert_eq!(
         scenario.store.inbox().count_pending(org).expect("conta"),
         0,
@@ -872,7 +872,7 @@ async fn boxes_not_cross_org() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn queue_full_postpones_not_loses_event() {
     let scenario = Scenario::new("fila-cheia");
-    let (fluxo, actors, registro) = build_flow(
+    let (fluxo, actors, registration) = build_flow(
         &scenario,
         options_fast(),
         options_actors(1),
@@ -916,7 +916,7 @@ async fn queue_full_postpones_not_loses_event() {
     for _ in 0..60 {
         tokio::time::sleep(Duration::from_millis(60)).await;
         fluxo.dispatch(scenario.org).expect("despacha");
-        if registro.quantity() == 3 {
+        if registration.quantity() == 3 {
             break;
         }
     }
@@ -924,7 +924,7 @@ async fn queue_full_postpones_not_loses_event() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     assert_eq!(
-        registro.quantity(),
+        registration.quantity(),
         3,
         "as três mensagens foram processadas"
     );
@@ -948,7 +948,7 @@ async fn queue_full_postpones_not_loses_event() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn list_read_before_completion_not_repeats_item_processed() {
     let scenario = Scenario::new("lista-antiga");
-    let (fluxo, actors, registro) =
+    let (fluxo, actors, registration) =
         build_flow(&scenario, options_fast(), options_actors(4), Duration::ZERO);
     fluxo
         .receive_message(
@@ -974,7 +974,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
     assert_eq!(first.dispatch, 1);
     assert!(actors.wait_queues_empty(Duration::from_secs(10)).await);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(registro.quantity(), 1, "o turno rodou uma vez");
+    assert_eq!(registration.quantity(), 1, "o turno rodou uma vez");
     assert_eq!(
         scenario
             .store
@@ -995,7 +995,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
     assert!(actors.wait_queues_empty(Duration::from_secs(10)).await);
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(
-        registro.quantity(),
+        registration.quantity(),
         1,
         "o turno não pode rodar duas vezes para o mesmo item"
     );
@@ -1004,7 +1004,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_dispatches_concurrent_not_duplicate_event() {
     let scenario = Scenario::new("concorrencia-entrada");
-    let (fluxo, actors, registro) = build_flow(
+    let (fluxo, actors, registration) = build_flow(
         &scenario,
         options_fast(),
         options_actors(64),
@@ -1047,7 +1047,11 @@ async fn two_dispatches_concurrent_not_duplicate_event() {
     assert_eq!(dispatch, 6, "cada item foi reservado uma única vez");
     assert!(actors.wait_queues_empty(Duration::from_secs(10)).await);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(registro.quantity(), 6, "seis processamentos, nem um a mais");
+    assert_eq!(
+        registration.quantity(),
+        6,
+        "seis processamentos, nem um a mais"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -17,7 +17,7 @@ pub struct JevClientConfig {
     pub url_base: String,
     pub modelo: String,
     pub timeout: Duration,
-    pub retentativas: u32,
+    pub retries: u32,
     chave: Secret,
 }
 
@@ -41,7 +41,7 @@ impl JevClientConfig {
             url_base,
             modelo: jev.model.clone(),
             timeout: Duration::from_secs(u64::from(jev.timeout_seconds.max(1))),
-            retentativas: jev.retries,
+            retries: jev.retries,
             chave,
         })
     }
@@ -140,7 +140,7 @@ impl JevTransport for JevClient {
                 JevError::InvalidResponse(format!("não consegui montar o corpo: {error}"))
             })?;
             let mut last: Option<JevError> = None;
-            for attempt in 0..=inner.config.retentativas {
+            for attempt in 0..=inner.config.retries {
                 if attempt > 0 {
                     tokio::time::sleep(RETRY_WAIT).await;
                 }
@@ -149,7 +149,7 @@ impl JevTransport for JevClient {
                     Ok(batch) => return Ok(batch),
                     Err(error) => {
                         inner.metrics.jev_errors.increment(1);
-                        if !error.is_transient() || attempt == inner.config.retentativas {
+                        if !error.is_transient() || attempt == inner.config.retries {
                             return Err(error);
                         }
                         tracing::debug!("erro" = %error, "Jev falhou; tentando de novo");

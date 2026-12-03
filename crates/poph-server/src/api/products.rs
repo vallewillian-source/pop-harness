@@ -246,7 +246,7 @@ async fn synchronise_catalog(e: &ServerState, org: OrgId) -> Option<&'static str
     static SINCRONIZACAO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = SINCRONIZACAO.lock().await;
     let config = ModelConfig {
-        diretorio: e.config.models(),
+        directory: e.config.models(),
         ..ModelConfig::default()
     };
     let model =

@@ -23,11 +23,11 @@ async fn real_call_with_stream_and_tool() {
         chave: Secret::new(chave),
         modelo: modelo.clone(),
         timeout: Duration::from_secs(120),
-        retentativas: 0,
+        retries: 0,
         base_wait: Duration::from_secs(1),
-        temperatura: 0.0,
-        max_tokens_saida: 512,
-        recusa_turno_modelo: true,
+        temperature: 0.0,
+        max_output_tokens: 512,
+        model_turn_refusal: true,
     };
     let metrics = BaseMetrics::register(&Registry::new()).expect("catálogo");
     let client = OpenAiCompatibleClient::new(

@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{NoopObserver, TurnEngine, TurnInput, TurnOptions};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions};
 use poph_core::llm::{FakeProvider, LlmProvider};
 use poph_store::{ConversationStatus, NewAgent, NewConversation, NewOrg, Page, Store};
 use poph_types::{AgentId, ConversationId, OrgId};
@@ -67,7 +67,7 @@ async fn turn_ignored_records_audit_with_actor_system() {
         .change_status(org, conversa, versao, ConversationStatus::Closed, None)
         .expect("fecha a conversa");
 
-    let provedor: Arc<dyn LlmProvider> = Arc::new(FakeProvider::with_scripts(Vec::new()));
+    let provider: Arc<dyn LlmProvider> = Arc::new(FakeProvider::with_scripts(Vec::new()));
     let config = ConfigHot::new(
         Arc::clone(&store),
         HotConfigOptions::default(),
@@ -78,7 +78,7 @@ async fn turn_ignored_records_audit_with_actor_system() {
         Arc::clone(&store),
         config,
         limiter,
-        provedor,
+        provider,
         TurnOptions::default(),
         MetricsTurn::own(),
     );
@@ -113,7 +113,7 @@ async fn turn_ignored_records_audit_with_actor_system() {
         .expect("lê a auditoria");
     let turn_ignored = records
         .iter()
-        .find(|registro| registro.acao == "skip")
+        .find(|registration| registration.acao == "skip")
         .expect("a linha de turno ignorado foi gravada");
     assert_eq!(turn_ignored.ator_tipo, "system");
     assert_eq!(turn_ignored.entity, "turn");

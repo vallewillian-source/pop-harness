@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::summary::SummaryOptions;
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, InternalTool, NoopObserver, Pause, ToolContext, ToolFuture, ToolRegistry,
     TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
@@ -177,7 +177,7 @@ impl Scenario {
         )
         .with_pause(Arc::new(NoWait))
         .with_summary(SummaryOptions {
-            ativo: false,
+            active: false,
             ..SummaryOptions::default()
         })
         .with_jev(jev);

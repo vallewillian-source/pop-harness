@@ -501,7 +501,7 @@ async fn reindex(e: &ServerState, org: OrgId) -> (Value, Option<String>) {
         })
     };
     let config = ModelConfig {
-        diretorio: e.config.models(),
+        directory: e.config.models(),
         ..ModelConfig::default()
     };
     let model = match tokio::task::spawn_blocking(move || OrtEmbedder::open_model(&config, None))

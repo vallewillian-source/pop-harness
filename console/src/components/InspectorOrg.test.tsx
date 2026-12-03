@@ -331,9 +331,9 @@ describe("InspetorOrg · comando de teste", () => {
     it("usa o slug do primeiro agente ativo e copia para o clipboard", async () => {
         servidor();
         const user = userEvent.setup();
-        const escrever = vi.fn().mockResolvedValue(undefined);
+        const write = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, "clipboard", {
-            value: { writeText: escrever },
+            value: { writeText: write },
             configurable: true,
         });
         const { drawer } = build();
@@ -343,7 +343,7 @@ describe("InspetorOrg · comando de teste", () => {
         );
         await user.click(within(drawer).getByRole("button", { name: "Copiar comando" }));
 
-        expect(escrever).toHaveBeenCalledWith(command.textContent);
+        expect(write).toHaveBeenCalledWith(command.textContent);
         expect(await within(drawer).findByRole("status")).toHaveTextContent("Copiado");
     });
 

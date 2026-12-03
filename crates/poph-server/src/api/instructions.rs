@@ -22,7 +22,7 @@ pub struct PathParams {
 }
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Dados {
+pub struct Data {
     structured: Option<Value>,
     markdown: Option<String>,
 }
@@ -77,7 +77,7 @@ fn prepare(
     e: &ServerState,
     org: OrgId,
     id: AgentId,
-    d: Dados,
+    d: Data,
 ) -> Result<(String, String, bool), ApiError> {
     match (d.structured, d.markdown) {
         (Some(value), None) => {
@@ -106,7 +106,7 @@ async fn write(
     e: ServerState,
     ident: Identity,
     c: PathParams,
-    d: Dados,
+    d: Data,
     version: u64,
     acao: &str,
 ) -> Result<Json<Value>, ApiError> {
@@ -127,12 +127,12 @@ async fn write(
     )?;
     Ok(Json(instructions_json(&i)))
 }
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Dados,responses((status=201,description="Criadas",body=Value)))]
+#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Criadas",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de instruções inválido"))?;
     Ok((
@@ -140,13 +140,13 @@ pub async fn create(
         write(e, ident, c, d, 0, "create").await?,
     ))
 }
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Dados,responses((status=200,description="Alteradas",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Alteradas",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
     h: HeaderMap,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let version = if_match_version(&h, "instruções")?;
     if version == 0 {

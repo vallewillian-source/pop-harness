@@ -101,9 +101,9 @@ export async function updateProduct(
 export async function deleteProduct(
     org: string,
     id: string,
-    forcar = false,
+    force = false,
 ): Promise<ProductDeleteResult> {
-    const suffix = forcar ? "?force=true" : "";
+    const suffix = force ? "?force=true" : "";
     return request<ProductDeleteResult>(`${base(org)}/${encodeURIComponent(id)}${suffix}`, {
         method: "DELETE",
     });

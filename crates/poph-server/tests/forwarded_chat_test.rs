@@ -10,9 +10,9 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{FakeProvider, LlmError, LlmEvent, LlmProvider, Script};
 use poph_server::ServerState;
 use poph_server::cluster::LiveCluster;
@@ -56,13 +56,13 @@ struct Instancia {
     base: String,
     #[allow(dead_code)]
     store: Arc<Store>,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 impl Drop for Instancia {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
     }
 }
@@ -74,7 +74,7 @@ fn configuracao(folder: &std::path::Path) -> HarnessConfig {
         label: "teste".to_owned(),
         hash: hash_argon2(TOKEN_GLOBAL),
     }];
-    config.validar().expect("configuração válida");
+    config.validate().expect("configuração válida");
     config
 }
 
@@ -118,7 +118,7 @@ async fn start_instance(
             after: Duration::from_secs(30),
             error: LlmError::TimedOut { seconds: 30 },
         }]));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let engine = Arc::new(TurnEngine::new(
             Arc::clone(&store),
             ConfigHot::new(
@@ -127,7 +127,7 @@ async fn start_instance(
                 MetricsMemory::own(),
             ),
             Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own())),
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         ));
@@ -144,8 +144,8 @@ async fn start_instance(
             .with_turn(fluxo, Duration::from_millis(20));
     }
 
-    let endereco = listener.local_addr().expect("endereço local");
-    let (desligar, signal) = oneshot::channel();
+    let address = listener.local_addr().expect("endereço local");
+    let (disable, signal) = oneshot::channel();
     tokio::spawn(async move {
         let _ = poph_server::serve_at(listener, estado, async {
             let _ = signal.await;
@@ -153,9 +153,9 @@ async fn start_instance(
         .await;
     });
     let instancia = Instancia {
-        base: format!("http://{endereco}"),
+        base: format!("http://{address}"),
         store: Arc::clone(&store),
-        desligar: Some(desligar),
+        disable: Some(disable),
     };
     let client = Client::builder()
         .timeout(Duration::from_secs(20))

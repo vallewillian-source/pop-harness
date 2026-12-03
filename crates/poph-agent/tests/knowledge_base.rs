@@ -4,7 +4,7 @@ use std::sync::Arc;
 use poph_agent::base_knowledge::{NAME_TOOL, SearchParameters};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::metrics::MetricsMemory;
-use poph_agent::turno::{ToolContext, ToolRegistry, UseTools, offered};
+use poph_agent::turn::{ToolContext, ToolRegistry, UseTools, offered};
 use poph_agent::{KnowledgeBase, KnowledgeSearcher, QueryKnowledge};
 use poph_rag::{Embedder, FakeEmbedder, Index, IndexConfig};
 use poph_store::{
@@ -202,15 +202,15 @@ async fn query_base_respects_list_enabled_returns_source() {
     ));
     let lookup: Arc<dyn KnowledgeSearcher> =
         Arc::clone(&scenario.base) as Arc<dyn KnowledgeSearcher>;
-    let registro = QueryKnowledge::registro(Arc::clone(&config), lookup);
-    assert_eq!(registro.names(), vec![NAME_TOOL.to_owned()]);
+    let registration = QueryKnowledge::registration(Arc::clone(&config), lookup);
+    assert_eq!(registration.names(), vec![NAME_TOOL.to_owned()]);
 
-    let disabled = offered(&registro, &[]);
+    let disabled = offered(&registration, &[]);
     assert!(disabled.is_empty(), "sem habilitação, não é oferecida");
-    let enabled = offered(&registro, &[NAME_TOOL.to_owned()]);
+    let enabled = offered(&registration, &[NAME_TOOL.to_owned()]);
     assert_eq!(enabled.len(), 1);
 
-    let tool = registro.tool(NAME_TOOL).expect("existe");
+    let tool = registration.tool(NAME_TOOL).expect("existe");
     let context = ToolContext {
         org: scenario.org,
         conversa: ConversationId::generate(),

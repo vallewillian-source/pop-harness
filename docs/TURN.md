@@ -517,5 +517,5 @@ and delivered after the text of the turn is final; the model's answer has no int
 A database or read error inside this step never breaks the turn: the turn continues without a flow, and the reason
 goes to the log.
 
-Tests: `poph-agent/tests/flow_turn.rs`, `poph-agent/tests/flow_tools.rs`, `poph-jev/tests/g9_fluxo.rs`; end to
-end in `poph-server/tests/fluxos_e2e.rs`. Details in [`FLUXOS.md`](FLOWS.md) §3.
+Tests: `poph-agent/tests/flow_turn.rs`, `poph-agent/tests/flow_tools.rs`, `poph-jev/tests/g9_flow.rs`; end to
+end in `poph-server/tests/flows_e2e.rs`. Details in [`FLUXOS.md`](FLOWS.md) §3.

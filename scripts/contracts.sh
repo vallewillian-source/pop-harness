@@ -71,7 +71,7 @@ capture() {
 
     echo "contracts: scripts de exemplo dos fluxos" >&2
     mkdir -p "$target/flows" || return 1
-    cp tests/fluxos/exemplos/*.star "$target/flows/" || return 1
+    cp tests/flows/examples/*.star "$target/flows/" || return 1
     return 0
 }
 

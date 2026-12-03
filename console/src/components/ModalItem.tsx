@@ -92,7 +92,7 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
 
     const characters = content.trim().length;
 
-    function validar(): Errors {
+    function validate(): Errors {
         const freshItems: Errors = {};
         if (!title.trim()) {
             freshItems.title = t("knowledge.itemTitleRequired");
@@ -131,7 +131,7 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
 
     async function save(evento?: FormEvent) {
         evento?.preventDefault();
-        const freshItems = validar();
+        const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);

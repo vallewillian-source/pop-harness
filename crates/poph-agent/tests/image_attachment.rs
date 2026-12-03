@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, MAX_IMAGES_PER_TURN, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions,
     TurnSummary,
 };
@@ -207,7 +207,7 @@ impl Scenario {
         )
         .with_pause(Arc::new(NoWait))
         .with_summary(poph_agent::summary::SummaryOptions {
-            ativo: false,
+            active: false,
             ..poph_agent::summary::SummaryOptions::default()
         });
         if with_files {
@@ -385,7 +385,7 @@ async fn image_above_cap_omitted_turn_follows() {
         ));
     }
     let mut large = Attachment::image("foto-grande.png", b"x");
-    large.size_declared = Some(poph_agent::turno::MAX_BYTES_PER_IMAGE + 1);
+    large.size_declared = Some(poph_agent::turn::MAX_BYTES_PER_IMAGE + 1);
     anexos.push(large);
     let gatilho = scenario.speak_with_files("varias fotos", anexos);
     let (engine, fake) = scenario.engine(true);

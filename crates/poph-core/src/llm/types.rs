@@ -48,7 +48,7 @@ pub struct Request {
     pub messages: Vec<Message>,
     pub tools: Vec<Tool>,
     pub modelo: Option<String>,
-    pub temperatura: Option<f32>,
+    pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
     pub cancellation: Cancellation,
 }
@@ -60,7 +60,7 @@ impl Request {
             messages,
             tools: Vec::new(),
             modelo: None,
-            temperatura: None,
+            temperature: None,
             max_tokens: None,
             cancellation: Cancellation::new(),
         }

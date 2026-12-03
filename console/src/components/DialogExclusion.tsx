@@ -30,7 +30,7 @@ export type DialogExclusionProps = {
     forceOnlyAfterRefusal?: boolean;
     labelForce?: string;
     descriptionForce?: string;
-    onConfirm: (forcar: boolean) => Promise<void>;
+    onConfirm: (force: boolean) => Promise<void>;
     onDelete?: () => void;
 };
 
@@ -62,7 +62,7 @@ export function DialogExclusion({
 }: DialogExclusionProps) {
     const { translate: t } = useI18n();
     const [typed, setTyped] = useState("");
-    const [forcar, setForce] = useState(false);
+    const [force, setForce] = useState(false);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<{ texto: string; code?: string } | null>(null);
     const [refusedByLink, setRefusedByLink] = useState(false);
@@ -84,7 +84,7 @@ export function DialogExclusion({
         setSending(true);
         setError(null);
         try {
-            await onConfirm(forcar);
+            await onConfirm(force);
             onDelete?.();
             onClose();
         } catch (failure) {
@@ -146,7 +146,7 @@ export function DialogExclusion({
                     <SofaCheckbox
                         label={labelForce ?? t("orgs.deleteForceLabel")}
                         description={descriptionForce ?? t("orgs.deleteForceDescription")}
-                        checked={forcar}
+                        checked={force}
                         error={refusedByLink}
                         onChange={(evento) => setForce(evento.target.checked)}
                     />

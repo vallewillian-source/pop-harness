@@ -113,13 +113,13 @@ pub struct FlowOptions {
     pub max_attempts: u32,
     pub backoff: Backoff,
     pub interval_cycle: Duration,
-    pub tentativas_falha_modelo: u32,
+    pub model_failure_attempts: u32,
     pub delay_failure_model: Backoff,
 }
 
 impl FlowOptions {
     pub fn with_failure_model(mut self, tentativas: u32, delay_base: Duration) -> Self {
-        self.tentativas_falha_modelo = tentativas;
+        self.model_failure_attempts = tentativas;
         self.delay_failure_model = Backoff {
             base: delay_base,
             factor: 4,
@@ -137,7 +137,7 @@ impl Default for FlowOptions {
             max_attempts: 8,
             backoff: Backoff::default(),
             interval_cycle: Duration::from_millis(250),
-            tentativas_falha_modelo: 3,
+            model_failure_attempts: 3,
             delay_failure_model: Backoff {
                 base: Duration::from_secs(30),
                 factor: 4,

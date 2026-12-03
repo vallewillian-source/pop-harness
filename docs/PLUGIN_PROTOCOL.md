@@ -5,8 +5,8 @@
 > are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
 
 > Contract: PRD §8.3. Code: `crates/poph-types/src/integration.rs` (types) and
-> `crates/poph-plugins/` (supervisor). Fixture plugin: `crates/poph-plugins/tests/fixtures/plugin_fixtura.rs`.
-> Tests: `crates/poph-plugins/tests/protocolo.rs`.
+> `crates/poph-plugins/` (supervisor). Fixture plugin: `crates/poph-plugins/tests/fixtures/plugin_fixture.rs`.
+> Tests: `crates/poph-plugins/tests/protocol.rs`.
 
 This is the contract that a POP Harness channel implements. It applies to the two formats in V1:
 
@@ -217,7 +217,7 @@ fn main() {
 }
 ```
 
-The real plugin used to test the contract is `tests/fixtures/plugin_fixtura.rs` (modes `normal`,
+The real plugin used to test the contract is `tests/fixtures/plugin_fixture.rs` (modes `normal`,
 `trava_no_handshake` (hangs at handshake), `trava_no_comando` (hangs on command), `trava_no_primeiro_comando` (hangs on
 first command), `cai_depois_do_handshake` (crashes after handshake), `cai_no_primeiro_comando` (crashes on first
 command), `cai_em_todo_comando` (crashes on every command), `lixo` (garbage), `protocolo_errado` (wrong protocol),

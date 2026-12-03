@@ -125,10 +125,10 @@ function label(instancia: ListInstance | null | undefined): string {
 
 function formatUptime(seconds: number): string {
     const total = Math.max(0, Math.floor(seconds));
-    const dias = Math.floor(total / 86_400);
+    const days = Math.floor(total / 86_400);
     const hours = Math.floor((total % 86_400) / 3_600);
     const minutes = Math.floor((total % 3_600) / 60);
-    if (dias > 0) return `${dias}d ${hours}h`;
+    if (days > 0) return `${days}d ${hours}h`;
     if (hours > 0) return `${hours}h ${minutes}m`;
     return `${minutes}m`;
 }
@@ -867,7 +867,7 @@ export function Orgs() {
                                 {t("orgs.deleteOrgConsequence")}
                             </p>
                         }
-                        onConfirm={(forcar) => deleteOrg(toDelete.id, forcar)}
+                        onConfirm={(force) => deleteOrg(toDelete.id, force)}
                         onDelete={() => {
                             setToDelete(null);
                             void load();

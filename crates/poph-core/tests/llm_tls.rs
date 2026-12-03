@@ -1,4 +1,4 @@
-#[path = "apoio/mod.rs"]
+#[path = "support/mod.rs"]
 mod support;
 
 use std::time::Duration;
@@ -12,8 +12,8 @@ use support::{
 const HELLO_CHUNK: &str = r#"{"choices":[{"index":0,"delta":{"role":"assistant","content":"Olá"},"finish_reason":null}]}"#;
 const FIM: &str = r#"{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}"#;
 
-fn setup_trusting_certificate(url_base: &str, retentativas: u32) -> support::Assembly {
-    let mut setup = assemble(url_base, retentativas, Duration::from_secs(5));
+fn setup_trusting_certificate(url_base: &str, retries: u32) -> support::Assembly {
+    let mut setup = assemble(url_base, retries, Duration::from_secs(5));
     setup.client = setup
         .client
         .clone()

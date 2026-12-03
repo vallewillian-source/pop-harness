@@ -6,9 +6,9 @@ use std::time::Duration;
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     DefaultRegistry, HttpToolRegistry, InternalTool, ToolContext, ToolFuture, TurnEngine,
     TurnOptions,
 };
@@ -164,7 +164,7 @@ impl Fixture {
             TurnOptions::default(),
             MetricsTurn::own(),
         );
-        let registry = DefaultRegistry::new().com(Arc::clone(&self.tool) as Arc<dyn InternalTool>);
+        let registry = DefaultRegistry::new().with(Arc::clone(&self.tool) as Arc<dyn InternalTool>);
         let engine = engine.with_tools(Arc::new(registry));
         let engine = if self.config.http_tools.is_empty() {
             engine

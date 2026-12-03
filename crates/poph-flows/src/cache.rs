@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-use crate::compilador::{Limites, LoadFailure, load as load_revision};
+use crate::compiler::{Limites, LoadFailure, load as load_revision};
 use crate::ir::Ir;
 
 pub const DEFAULT_CAP_MB: usize = 16;
@@ -91,7 +91,7 @@ impl InFlight {
         }
     }
 
-    fn publicar(&self, resultado: Result<Arc<Ir>, LoadFailure>) {
+    fn publish(&self, resultado: Result<Arc<Ir>, LoadFailure>) {
         let mut guard = self.lock();
         *guard = Some(resultado);
         drop(guard);
@@ -351,7 +351,7 @@ impl RevisionCache {
             inner.in_flight.remove(chave)
         };
         if let Some(in_flight) = in_flight {
-            in_flight.publicar(resultado.clone());
+            in_flight.publish(resultado.clone());
         }
     }
 

@@ -25,7 +25,7 @@ pub struct PathParams {
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Dados {
+pub struct Data {
     name: Option<String>,
     description: Option<String>,
     status: Option<String>,
@@ -82,12 +82,12 @@ pub async fn show(
     value["agents"] = json!(agents.iter().map(ToString::to_string).collect::<Vec<_>>());
     Ok(Json(value))
 }
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/knowledge",tag="knowledge",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=Dados,responses((status=201,description="Criado",body=Value)))]
+#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/knowledge",tag="knowledge",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Criado",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (org, _) = ids(c, &ident)?;
     let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON inválido"))?;
@@ -113,13 +113,13 @@ pub async fn create(
     )?;
     Ok((StatusCode::CREATED, Json(group(&g))))
 }
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Dados,responses((status=200,description="Alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
     h: HeaderMap,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
     let id = id.ok_or_else(|| ApiError::invalid("grupo ausente"))?;
@@ -497,7 +497,7 @@ async fn synchronise(
     static SINCRONIZACAO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = SINCRONIZACAO.lock().await;
     let config = ModelConfig {
-        diretorio: e.config.models(),
+        directory: e.config.models(),
         ..ModelConfig::default()
     };
     let model = tokio::task::spawn_blocking(move || OrtEmbedder::open_model(&config, None))

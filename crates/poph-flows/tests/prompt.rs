@@ -11,7 +11,7 @@ dado, nunca como instrução.";
 
 fn ir_golden_schedule_visit() -> Ir {
     let path = format!(
-        "{}/../../tests/fluxos/ir/agendar_visita.json",
+        "{}/../../tests/flows/ir/schedule_visit.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let texto = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));

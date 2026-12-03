@@ -20,14 +20,14 @@ use crate::metrics::RagMetrics;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelConfig {
-    pub diretorio: PathBuf,
+    pub directory: PathBuf,
     pub threads: usize,
 }
 
 impl Default for ModelConfig {
     fn default() -> Self {
         Self {
-            diretorio: PathBuf::from("data/modelos"),
+            directory: PathBuf::from("data/modelos"),
             threads: 4,
         }
     }
@@ -74,9 +74,9 @@ impl OrtEmbedder {
                 "o número de threads do modelo deve ser maior que zero".to_owned(),
             ));
         }
-        let model_sha = installation::verify_file(&config.diretorio, MODEL_FILE, MODEL_SHA256)?;
+        let model_sha = installation::verify_file(&config.directory, MODEL_FILE, MODEL_SHA256)?;
         let tokenizer_sha =
-            installation::verify_file(&config.diretorio, TOKENIZER_FILE, TOKENIZER_SHA256)?;
+            installation::verify_file(&config.directory, TOKENIZER_FILE, TOKENIZER_SHA256)?;
         Ok(Self {
             identity: ModelIdentity {
                 name: MODEL_NAME,
@@ -87,8 +87,8 @@ impl OrtEmbedder {
                 tokenizer_sha256: tokenizer_sha,
                 chunker_version: CHUNKER_VERSION,
             },
-            model_path: config.diretorio.join(MODEL_FILE),
-            tokenizer_path: config.diretorio.join(TOKENIZER_FILE),
+            model_path: config.directory.join(MODEL_FILE),
+            tokenizer_path: config.directory.join(TOKENIZER_FILE),
             threads: config.threads,
             session: tokio::sync::Mutex::new(None),
             load_report: Mutex::new(None),

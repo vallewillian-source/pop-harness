@@ -187,7 +187,7 @@ export function ModalProduct({
         return calculado;
     }
 
-    function validar(): { errors: Errors; cents: number } {
+    function validate(): { errors: Errors; cents: number } {
         const freshItems: Errors = {};
         if (!category) {
             freshItems.category = translate("products.validationCategoryRequired");
@@ -219,7 +219,7 @@ export function ModalProduct({
 
     async function save(evento?: FormEvent) {
         evento?.preventDefault();
-        const { errors: freshItems, cents } = validar();
+        const { errors: freshItems, cents } = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);

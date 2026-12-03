@@ -5,9 +5,9 @@ use std::time::Duration;
 use poph_agent::cart::format_brl;
 use poph_agent::cart::{self, NAME_ADD, NAME_CLEAN, NAME_REMOVE, NAME_SUMMARY};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     DefaultRegistry, FuturePause, NoopObserver, Pause, ToolContext, ToolRegistry, TurnEngine,
     TurnOptions, UseTools,
 };
@@ -197,8 +197,8 @@ impl Scenario {
         nome: &str,
         arguments: Value,
     ) -> Result<String, String> {
-        let registro = cart::register(DefaultRegistry::new(), Arc::clone(&self.store));
-        let tool = registro.tool(nome).expect("ferramenta registrada");
+        let registration = cart::register(DefaultRegistry::new(), Arc::clone(&self.store));
+        let tool = registration.tool(nome).expect("ferramenta registrada");
         tool.run(self.context(conversa), arguments).await
     }
 
@@ -213,7 +213,7 @@ impl Scenario {
 
     fn engine(&self, scripts: Vec<Script>) -> (TurnEngine, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -224,13 +224,13 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(FakePause));
-        let registro = cart::register(DefaultRegistry::new(), Arc::clone(&self.store));
-        let engine = engine.with_tools(Arc::new(registro) as Arc<dyn ToolRegistry>);
+        let registration = cart::register(DefaultRegistry::new(), Arc::clone(&self.store));
+        let engine = engine.with_tools(Arc::new(registration) as Arc<dyn ToolRegistry>);
         (engine, fake)
     }
 
@@ -405,8 +405,8 @@ async fn tool_refusal_price_not_records_nothing() {
 
 #[test]
 fn schema_tool_has_id_quantity() {
-    let registro = cart::register(DefaultRegistry::new(), Arc::new(store_empty()));
-    let tool = registro.tool(NAME_ADD).expect("registrada");
+    let registration = cart::register(DefaultRegistry::new(), Arc::new(store_empty()));
+    let tool = registration.tool(NAME_ADD).expect("registrada");
     let properties: Vec<String> = tool.parameters()["properties"]
         .as_object()
         .expect("objeto")
@@ -446,7 +446,7 @@ async fn llm_sends_price_turn_total_continues_catalog() {
     let mensagem = scenario.say(scenario.conversa, "quero a dedetização");
     let summary = engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
             &mut NoopObserver,
         )
         .await
@@ -476,7 +476,7 @@ async fn agent_without_tool_not_receives() {
     let mensagem = scenario.say(scenario.conversa, "quanto deu até agora?");
     engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
             &mut NoopObserver,
         )
         .await
@@ -496,7 +496,7 @@ async fn agent_with_four_receives_four() {
     let mensagem = scenario.say(scenario.conversa, "oi");
     engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
             &mut NoopObserver,
         )
         .await

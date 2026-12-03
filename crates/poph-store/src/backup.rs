@@ -307,12 +307,12 @@ impl Store {
         &self,
         snapshot: OrgSnapshot,
         target: ImportTarget,
-        sobrescrever: bool,
+        overwrite: bool,
     ) -> Resultado<std::result::Result<ImportReport, ImportUpdates>> {
         self.write(move |conn| {
             let (org, created) = import_destination(conn, &snapshot, target)?;
             check_natural_keys(conn, &snapshot, org, created)?;
-            if !sobrescrever {
+            if !overwrite {
                 let updates = import_updates(conn, &snapshot, target)?;
                 if !updates.empty() {
                     return Ok(Err(updates));

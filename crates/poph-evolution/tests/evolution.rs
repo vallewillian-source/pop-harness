@@ -64,22 +64,22 @@ impl ReceivedRequest {
 
 fn server(steps: Vec<Script>) -> (String, Arc<Mutex<Vec<ReceivedRequest>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    let porta = listener.local_addr().expect("endereço local").port();
+    let port = listener.local_addr().expect("endereço local").port();
     let received = Arc::new(Mutex::new(Vec::new()));
-    let registro = Arc::clone(&received);
+    let registration = Arc::clone(&received);
     std::thread::spawn(move || {
         for step in steps {
             let Ok((fluxo, _)) = listener.accept() else {
                 return;
             };
             let captured = read_request(&fluxo);
-            if let Ok(mut guard) = registro.lock() {
+            if let Ok(mut guard) = registration.lock() {
                 guard.push(captured);
             }
             let _ = write_response(&fluxo, step.code, &step.body);
         }
     });
-    (format!("http://127.0.0.1:{porta}"), received)
+    (format!("http://127.0.0.1:{port}"), received)
 }
 
 fn read_request(fluxo: &TcpStream) -> ReceivedRequest {
@@ -258,8 +258,8 @@ async fn read_is_retried_once_on_500() {
 
 #[tokio::test]
 async fn counters_count_calls_and_failures() {
-    let registro = poph_types::Registry::new();
-    let metrics = poph_types::BaseMetrics::register(&registro).expect("catálogo");
+    let registration = poph_types::Registry::new();
+    let metrics = poph_types::BaseMetrics::register(&registration).expect("catálogo");
     let (url, _) = server(vec![
         ok(json!({"key": {"id": "ID-5"}})),
         error(400, "número inválido"),
@@ -322,13 +322,13 @@ async fn provider_message_is_cut() {
 
 #[tokio::test]
 async fn network_error_does_not_show_the_address() {
-    let porta = {
+    let port = {
         let listener = TcpListener::bind("127.0.0.1:0").expect("porta livre");
         listener.local_addr().expect("endereço").port()
     };
     let client = EvolutionClient::new(
         ConfigEvolution::new(
-            format!("http://127.0.0.1:{porta}"),
+            format!("http://127.0.0.1:{port}"),
             "pop-atende",
             Secret::new(CHAVE.to_owned()),
         )
@@ -348,7 +348,7 @@ async fn network_error_does_not_show_the_address() {
 #[tokio::test]
 async fn success_response_above_the_cap_stops_reading() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    let porta = listener.local_addr().expect("endereço").port();
+    let port = listener.local_addr().expect("endereço").port();
     let escritos = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let written = Arc::clone(&escritos);
     std::thread::spawn(move || {
@@ -374,7 +374,7 @@ async fn success_response_above_the_cap_stops_reading() {
     });
     let client = EvolutionClient::new(
         ConfigEvolution::new(
-            format!("http://127.0.0.1:{porta}"),
+            format!("http://127.0.0.1:{port}"),
             "pop-atende",
             Secret::new(CHAVE.to_owned()),
         )
@@ -404,14 +404,17 @@ async fn connect_carries_the_number_and_returns_qr_and_code() {
         })),
         ok(json!({"code": "2@outro", "pairingCode": null, "qrcode": {"count": "8"}})),
     ]);
-    let com = client(&url)
+    let with = client(&url)
         .connect(Some("+55 (11) 99999-8888"))
         .await
         .expect("pareamento");
-    assert_eq!(com.qr_base64.as_deref(), Some("data:image/png;base64,AAAA"));
-    assert_eq!(com.qr_text.as_deref(), Some("2@texto-do-qr"));
-    assert_eq!(com.pairing_code.as_deref(), Some("ABCD-1234"));
-    assert_eq!(com.counter, Some(7));
+    assert_eq!(
+        with.qr_base64.as_deref(),
+        Some("data:image/png;base64,AAAA")
+    );
+    assert_eq!(with.qr_text.as_deref(), Some("2@texto-do-qr"));
+    assert_eq!(with.pairing_code.as_deref(), Some("ABCD-1234"));
+    assert_eq!(with.counter, Some(7));
     let without_number = client(&url).connect(None).await.expect("sem número");
     assert_eq!(without_number.pairing_code, None);
     assert_eq!(
@@ -467,13 +470,13 @@ async fn error_400_is_not_retried_and_does_not_leak_the_key() {
 
 #[tokio::test]
 async fn network_drop_does_not_hang_and_is_transient() {
-    let porta = {
+    let port = {
         let listener = TcpListener::bind("127.0.0.1:0").expect("porta livre");
         listener.local_addr().expect("endereço").port()
     };
     let client = EvolutionClient::new(
         ConfigEvolution::new(
-            format!("http://127.0.0.1:{porta}"),
+            format!("http://127.0.0.1:{port}"),
             "pop-atende",
             Secret::new(CHAVE.to_owned()),
         )
@@ -900,7 +903,7 @@ async fn message_with_image_is_delivered_with_the_downloaded_attachment() {
     };
     assert_eq!(evento.text, "olha o produto");
     assert_eq!(evento.attachments.len(), 1);
-    assert_eq!(evento.validar(), Ok(()));
+    assert_eq!(evento.validate(), Ok(()));
 }
 
 #[tokio::test]

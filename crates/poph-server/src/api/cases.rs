@@ -12,7 +12,7 @@ use poph_flows::engine::{
     start,
 };
 use poph_flows::ir::Destination;
-use poph_flows::{Dados, Ir, Limites, RuleEvaluator, RuleLimits};
+use poph_flows::{Data, Ir, Limites, RuleEvaluator, RuleLimits};
 use poph_store::{
     Execution, ExecutionStart, ExecutionStep, FlowRevision, RecordEvent, RecordFilter, StoreError,
     TransitionExtras,
@@ -766,7 +766,7 @@ fn action_state(
         .find(|etapa| etapa.no_id == execution.no_atual)
         .map(|etapa| etapa.acting_actors.clone())
         .unwrap_or_default();
-    let data = serde_json::from_str::<Dados>(&execution.dados_json).map_err(|error| {
+    let data = serde_json::from_str::<Data>(&execution.dados_json).map_err(|error| {
         tracing::error!(error = ?error, "dados de execução de fluxo não leem");
         ApiError::internal()
     })?;

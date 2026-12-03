@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 const GLOBAL_TOKEN: &str = "pophg_contracts-baseline";
 const FIXED_NOW_MS: i64 = 1_700_000_000_000;
-const FLOW_SCRIPT: &str = include_str!("../../../tests/fluxos/exemplos/agendar_visita.star");
+const FLOW_SCRIPT: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
 
 fn hash_argon2(value: &str) -> String {
     let salt = SaltString::generate(&mut OsRng);
@@ -199,7 +199,7 @@ impl Scenario {
             label: "contracts".to_owned(),
             hash: hash_argon2(GLOBAL_TOKEN),
         }];
-        config.validar().expect("valid config");
+        config.validate().expect("valid config");
         let data_dir = config.data.directory.clone();
         let blobs = config.blobs();
 
@@ -844,9 +844,9 @@ async fn capture_contracts() {
     names.dedup();
     write_text(&output.join("metrics/types.txt"), &names.join("\n"));
 
-    for example in ["agendar_visita", "confirmar_entrega", "triagem_suporte"] {
+    for example in ["schedule_visit", "confirm_delivery", "triage_support"] {
         let text = fs::read_to_string(format!(
-            "{}/../../tests/fluxos/exemplos/{example}.star",
+            "{}/../../tests/flows/examples/{example}.star",
             env!("CARGO_MANIFEST_DIR")
         ))
         .expect("flow example");

@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 
 use poph_agent::base_knowledge::{KnowledgeSearcher, SearchFuture, SearchParameters};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, Script};
@@ -179,7 +179,7 @@ impl Scenario {
             MetricsMemory::own(),
         );
         let limiter = Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own()));
-        let provedor = Arc::new(FakeProvider::with_scripts(vec![script(
+        let provider = Arc::new(FakeProvider::with_scripts(vec![script(
             "Olá! Como posso ajudar?",
         )]));
         let _ = globals;
@@ -187,7 +187,7 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )

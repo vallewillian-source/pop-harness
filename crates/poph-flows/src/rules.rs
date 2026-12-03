@@ -11,13 +11,13 @@ use starlark::values::list::AllocList;
 use poph_types::DomainError;
 use poph_types::config::FlowsConfig;
 
-use crate::compilador::Limites;
+use crate::compiler::Limites;
 use crate::ir::Rule;
 use crate::language::{StarlarkLimits, load_module};
 
 pub type RuleError = DomainError;
 
-pub type Dados = Map<String, Json>;
+pub type Data = Map<String, Json>;
 
 pub const MAX_TICKS_REGRA: u64 = 10_000;
 pub const MAX_HEAP_BYTES: usize = 1024 * 1024;
@@ -100,11 +100,11 @@ impl RuleEvaluator {
         &self.limites
     }
 
-    pub fn evaluate(&self, rule: &Rule, dados: &Dados) -> Result<bool, RuleError> {
+    pub fn evaluate(&self, rule: &Rule, dados: &Data) -> Result<bool, RuleError> {
         self.evaluate_node(rule, dados, 0)
     }
 
-    fn evaluate_node(&self, rule: &Rule, dados: &Dados, depth: usize) -> Result<bool, RuleError> {
+    fn evaluate_node(&self, rule: &Rule, dados: &Data, depth: usize) -> Result<bool, RuleError> {
         if depth > MAX_NESTING {
             return Err(invalid(format!(
                 "a regra tem mais de {MAX_NESTING} níveis de aninhamento"
@@ -154,7 +154,7 @@ impl RuleEvaluator {
         }
     }
 
-    fn evaluate_function(&self, nome: &str, dados: &Dados) -> Result<bool, RuleError> {
+    fn evaluate_function(&self, nome: &str, dados: &Data) -> Result<bool, RuleError> {
         let module = self.module.clone().ok_or_else(|| {
             invalid(format!(
                 "a regra chama `funcao(\"{nome}\")`, mas este avaliador não carregou o script: \
@@ -255,11 +255,11 @@ fn is_limit(texto: &str) -> bool {
         || texto.contains("Starlark call stack")
 }
 
-pub fn evaluate(rule: &Rule, dados: &Dados) -> Result<bool, RuleError> {
+pub fn evaluate(rule: &Rule, dados: &Data) -> Result<bool, RuleError> {
     RuleEvaluator::without_functions().evaluate(rule, dados)
 }
 
-pub fn snapshot_from_json(texto: &str) -> Result<Dados, RuleError> {
+pub fn snapshot_from_json(texto: &str) -> Result<Data, RuleError> {
     let raw: Json = serde_json::from_str(texto)
         .map_err(|error| invalid(format!("os dados da execução não são JSON: {error}")))?;
     match raw {
@@ -400,7 +400,7 @@ fn dobra(texto: &str) -> String {
         .collect()
 }
 
-fn field_value<'a>(dados: &'a Dados, campo: &str) -> Result<Option<&'a Json>, RuleError> {
+fn field_value<'a>(dados: &'a Data, campo: &str) -> Result<Option<&'a Json>, RuleError> {
     let (etapa, nome) = campo.split_once('.').ok_or_else(|| {
         invalid(format!(
             "a regra cita `{campo}`; o campo precisa ser escrito como `etapa.campo`"
@@ -427,7 +427,7 @@ enum FunctionOutput {
 fn run_function(
     module: &FrozenModule,
     nome: &str,
-    dados: &Dados,
+    dados: &Data,
     limites: &RuleLimits,
     cancelled: Arc<AtomicBool>,
     deadline: Duration,
@@ -554,7 +554,7 @@ fn first_line(texto: &str) -> String {
 mod tests {
     use super::*;
 
-    fn dados(json: &str) -> Dados {
+    fn dados(json: &str) -> Data {
         snapshot_from_json(json).expect("dados de teste válidos")
     }
 

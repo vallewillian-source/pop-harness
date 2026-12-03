@@ -416,9 +416,9 @@ keeps receiving `412`. The `transfer` audit records the token as the actor and t
 
 Whoever moves the Matrix room is the state loop: in the next cycle, the conversation that changed department
 receives a notice and an `m.space.child` in the space of the new department (the same path as the agent that
-transfers inside the turn — proofs in `crates/poph-server/tests/matrix_estado.rs`).
+transfers inside the turn — proofs in `crates/poph-server/tests/matrix_state.rs`).
 
-Proofs: `conversas_transferencia.rs` (`transfer_marks_conversation_and_audits_reason`,
+Proofs: `conversations_transfer.rs` (`transfer_marks_conversation_and_audits_reason`,
 `transfer_refuses_closed_conversation_from_other_org_and_invalid_body`) and, in the repository,
 `transferencia_administrativa_*` in `crates/poph-store/tests/transfer.rs`.
 
@@ -470,7 +470,7 @@ Rules of `matrix_room_id`:
 
 Reading: the list fetches the agent names and the rooms of the whole page in single queries, and not one per
 conversation. A page of 2 conversations and one of 30 spend the same number of database reads (measured: 5 in both
-cases, in `crates/poph-server/tests/conversas_element.rs`). `limit` and `cursor` stay as before.
+cases, in `crates/poph-server/tests/conversations_element.rs`). `limit` and `cursor` stay as before.
 
 ## Conversation listing: filters and order by activity (RP-02)
 
@@ -510,8 +510,8 @@ GET …/conversations?status=open&sort=recent&limit=100&last_activity_before=176
 to find a live stalled conversation and close it (the cut itself belongs to `pop-api`, which decides how long
 inactivity is).
 
-Tests: `crates/poph-server/tests/conversas_filtros.rs` (filters, order, `limit`, refused cursor and invalid
-values), `crates/poph-server/tests/conversas_transferencia.rs` (cut by last activity) and
+Tests: `crates/poph-server/tests/conversations_filters.rs` (filters, order, `limit`, refused cursor and invalid
+values), `crates/poph-server/tests/conversations_transfer.rs` (cut by last activity) and
 `crates/poph-store/tests/conversation_filters.rs` (query plan and identifier). The index that sustains the filter by
 customer is in `docs/DATA.md`, section 4 (migration `0015`).
 
@@ -1256,7 +1256,7 @@ Rules:
 - Audit: `flow_create`, `flow_update` and `flow_delete` on each write; the publication writes `flow_publish` in the
   same transaction as the revision.
 
-Proofs: `crates/poph-server/tests/fluxos_api.rs` (validate, format, create, isolation, publish with the refusals,
+Proofs: `crates/poph-server/tests/flows_api.rs` (validate, format, create, isolation, publish with the refusals,
 revision 2 with 1 identical, diff with the count of active services, deletion with `force`, cap).
 
 ## Cases: reading and human actions (FX-29 and FX-30)
@@ -1316,8 +1316,8 @@ execution, event or new effect, and returns what the first call did (with `repet
   as the closing through the conversation.
 - The repeated key is checked before the version: resending an action that already passed does not become `412`.
 
-Proofs: `crates/poph-server/tests/fichas_leitura.rs` (filters, cursor, Case of another org, events, answered fields
-inside the Case, closed Case readable) and `crates/poph-server/tests/fichas_acoes.rs` (Case closed, flow not released,
+Proofs: `crates/poph-server/tests/cases_read.rs` (filters, cursor, Case of another org, events, answered fields
+inside the Case, closed Case readable) and `crates/poph-server/tests/cases_actions.rs` (Case closed, flow not released,
 attendant × agent race, restricted action, key repetition, `close` with and without a conversation, isolation).
 ## Operational summary of the service desk
 

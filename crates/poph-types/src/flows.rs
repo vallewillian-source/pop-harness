@@ -204,7 +204,7 @@ impl FlowTrigger {
         self
     }
 
-    pub fn validar(&self) -> DomainResult<()> {
+    pub fn validate(&self) -> DomainResult<()> {
         if self.slug.trim().is_empty() {
             return Err(DomainError::Validation {
                 field: "gatilho.slug",
@@ -420,7 +420,7 @@ mod tests {
         )
         .with_not_when("cliente já tem visita marcada")
         .with_examples(["queria marcar uma visita", "tem horário amanhã?"]);
-        gatilho.validar().expect("gatilho bem formado");
+        gatilho.validate().expect("gatilho bem formado");
 
         let json = serde_json::to_value(&gatilho).expect("serializa");
         assert_eq!(json["slug"], serde_json::json!("agendar_visita"));
@@ -447,7 +447,7 @@ mod tests {
 
         let without_slug = FlowTrigger::new(id, "  ", "cliente quer marcar visita");
         assert!(matches!(
-            without_slug.validar(),
+            without_slug.validate(),
             Err(DomainError::Validation {
                 field: "gatilho.slug",
                 ..
@@ -456,7 +456,7 @@ mod tests {
 
         let without_criterion = FlowTrigger::new(id, "agendar_visita", "\t");
         assert!(matches!(
-            without_criterion.validar(),
+            without_criterion.validate(),
             Err(DomainError::Validation {
                 field: "gatilho.quando",
                 ..
@@ -467,7 +467,7 @@ mod tests {
             FlowTrigger::new(id, "agendar_visita", "cliente quer marcar visita")
                 .with_examples(["queria marcar uma visita", " "]);
         assert!(matches!(
-            with_empty_example.validar(),
+            with_empty_example.validate(),
             Err(DomainError::Validation {
                 field: "gatilho.exemplos",
                 ..

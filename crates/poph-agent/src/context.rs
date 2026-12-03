@@ -77,13 +77,13 @@ pub fn database(
     conversa: ConversationId,
     agente: AgentId,
 ) -> Resultado<Window> {
-    let registro = store.agents().get_for_turn(org, agente)?;
-    let limit = registro.max_context_messages.clamp(1, CAP_OF_READ);
+    let registration = store.agents().get_for_turn(org, agente)?;
+    let limit = registration.max_context_messages.clamp(1, CAP_OF_READ);
     let messages = store.messages().last_set(org, conversa, limit)?;
     Ok(build(
         messages,
-        u64::from(registro.max_context_tokens),
-        registro.max_context_messages,
+        u64::from(registration.max_context_tokens),
+        registration.max_context_messages,
     ))
 }
 

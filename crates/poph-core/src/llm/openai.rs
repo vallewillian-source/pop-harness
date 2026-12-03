@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use super::base64;
 use super::error::LlmError;
-use super::limites::{LlmLimiter, LlmPermit};
-use super::provedor::{LlmProvider, LlmStream, validate_request};
+use super::limits::{LlmLimiter, LlmPermit};
+use super::provider::{LlmProvider, LlmStream, validate_request};
 use super::sse::SseReader;
 use super::tls;
 use super::types::{
@@ -29,11 +29,11 @@ pub struct OpenAiCompatibleConfig {
     pub chave: Secret,
     pub modelo: String,
     pub timeout: Duration,
-    pub retentativas: u32,
+    pub retries: u32,
     pub base_wait: Duration,
-    pub temperatura: f32,
-    pub max_tokens_saida: u32,
-    pub recusa_turno_modelo: bool,
+    pub temperature: f32,
+    pub max_output_tokens: u32,
+    pub model_turn_refusal: bool,
 }
 
 impl OpenAiCompatibleConfig {
@@ -60,11 +60,11 @@ impl OpenAiCompatibleConfig {
             chave,
             modelo: llm.model.clone(),
             timeout: Duration::from_secs(u64::from(llm.timeout_seconds)),
-            retentativas: llm.retries,
+            retries: llm.retries,
             base_wait: Duration::from_secs(1),
-            temperatura: llm.temperature,
-            max_tokens_saida: llm.max_output_tokens,
-            recusa_turno_modelo: llm.refuse_model_turn,
+            temperature: llm.temperature,
+            max_output_tokens: llm.max_output_tokens,
+            model_turn_refusal: llm.refuse_model_turn,
         })
     }
 }
@@ -133,7 +133,7 @@ impl LlmProvider for OpenAiCompatibleClient {
 }
 
 async fn open_stream(inner: Arc<Inner>, request: Request) -> Result<LlmStream, LlmError> {
-    validate_request(&request, inner.config.recusa_turno_modelo)
+    validate_request(&request, inner.config.model_turn_refusal)
         .map_err(|error| inner.record_failure(error))?;
     inner.metrics.llm_calls.increment(1);
 
@@ -190,7 +190,7 @@ async fn send(
     body: &Value,
     cancellation: &Cancellation,
 ) -> Result<reqwest::Response, LlmError> {
-    let total = inner.config.retentativas + 1;
+    let total = inner.config.retries + 1;
     let body_text = body.to_string();
     let mut last_error = String::from("sem resposta");
 
@@ -283,12 +283,12 @@ fn summarize_error(texto: &str, chave: &str) -> String {
 pub fn build_body(request: &Request, config: &OpenAiCompatibleConfig) -> Value {
     let modelo = request.modelo.as_deref().unwrap_or(&config.modelo);
     let messages: Vec<Value> = request.messages.iter().map(message_json).collect();
-    let temperatura = request.temperatura.unwrap_or(config.temperatura);
-    let max_tokens = request.max_tokens.unwrap_or(config.max_tokens_saida);
+    let temperature = request.temperature.unwrap_or(config.temperature);
+    let max_tokens = request.max_tokens.unwrap_or(config.max_output_tokens);
     let mut body = json!({
         "model": modelo,
         "stream": true,
-        "temperature": temperatura,
+        "temperature": temperature,
         "max_tokens": max_tokens,
         "messages": messages,
     });

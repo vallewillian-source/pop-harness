@@ -1001,7 +1001,7 @@ fn turn_keeps_why_and_audit_keeps_who() {
     assert_eq!(closed.state, poph_store::TurnState::Completed);
     assert!(closed.finished_at.is_some());
 
-    let registro = store
+    let registration = store
         .audit()
         .register(
             Some(org.id),
@@ -1015,7 +1015,7 @@ fn turn_keeps_why_and_audit_keeps_who() {
             },
         )
         .expect("auditoria");
-    assert_eq!(registro.acao, "update");
+    assert_eq!(registration.acao, "update");
     assert_eq!(
         store
             .audit()

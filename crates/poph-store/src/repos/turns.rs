@@ -187,7 +187,7 @@ impl Audit<'_> {
     }
 
     pub fn register(&self, org: Option<OrgId>, new: NewAuditEntry) -> Resultado<AuditEntry> {
-        let registro = AuditEntry {
+        let registration = AuditEntry {
             id: AuditId::generate(),
             org_id: org,
             ator_tipo: new.ator_tipo,
@@ -198,7 +198,7 @@ impl Audit<'_> {
             detail_json: new.detail_json,
             created_at: self.0.now(),
         };
-        let for_write = registro.clone();
+        let for_write = registration.clone();
         self.0.write(move |conn| {
             conn.execute(
                 "INSERT INTO audit_log
@@ -220,7 +220,7 @@ impl Audit<'_> {
             .map_err(StoreError::from)?;
             Ok(())
         })?;
-        Ok(registro)
+        Ok(registration)
     }
 
     pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<AuditEntry>> {

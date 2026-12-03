@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsG9, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
@@ -125,7 +125,7 @@ impl Scenario {
                 },
             )
             .expect("cria o fluxo");
-        self.publicar(fluxo.id);
+        self.publish(fluxo.id);
         self.store
             .flows()
             .release(self.org, agente, fluxo.id)
@@ -136,7 +136,7 @@ impl Scenario {
         }
     }
 
-    fn publicar(&self, fluxo: poph_types::FlowId) {
+    fn publish(&self, fluxo: poph_types::FlowId) {
         let compiled = compile(SCRIPT, &Limites::default());
         let ir = compiled.ir().expect("o script do teste compila");
         let current = self.store.flows().get(self.org, fluxo).expect("lê o fluxo");
@@ -230,7 +230,7 @@ impl Scenario {
             MetricsMemory::own(),
         );
         let limiter = Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own()));
-        let provedor = Arc::new(FakeProvider::with_scripts(vec![
+        let provider = Arc::new(FakeProvider::with_scripts(vec![
             script("Certo! Vou anotar."),
             script("Certo! Vou anotar."),
             script("Certo! Vou anotar."),
@@ -239,13 +239,13 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor.clone(),
+            provider.clone(),
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(NoWait))
         .with_summary(poph_agent::summary::SummaryOptions {
-            ativo: false,
+            active: false,
             ..poph_agent::summary::SummaryOptions::default()
         })
         .with_g9_metrics(g9);
@@ -255,7 +255,7 @@ impl Scenario {
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);
         }
-        (engine, provedor)
+        (engine, provider)
     }
 
     async fn turno(
@@ -361,7 +361,7 @@ async fn beginning_happens_before_call_model() {
         "g9_iniciar_fluxo",
         &fluxo.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
@@ -376,7 +376,7 @@ async fn beginning_happens_before_call_model() {
     assert_eq!(active.fluxo_id, fluxo.id);
     assert_eq!(active.no_atual, "coleta");
 
-    let requests = provedor.received();
+    let requests = provider.received();
     assert_eq!(requests.len(), 1, "uma chamada ao modelo");
     assert!(
         request(&requests[0], "Fluxo em andamento: Agendar visita."),
@@ -457,7 +457,7 @@ async fn none_threshold_low_not_start_not_offer_catalog() {
         G9_NONE,
     )])));
     let g9 = MetricsG9::own();
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
@@ -470,7 +470,7 @@ async fn none_threshold_low_not_start_not_offer_catalog() {
         "nada inicia com `nenhum`"
     );
     assert!(
-        !request(&provedor.received()[0], "<fluxos_de_atendimento>"),
+        !request(&provider.received()[0], "<fluxos_de_atendimento>"),
         "o catálogo não vai ao prompt com `nenhum`"
     );
     assert_eq!(g9.none.value(), 1);
@@ -496,7 +496,7 @@ async fn none_threshold_low_not_start_not_offer_catalog() {
         })
     }));
     let g9 = MetricsG9::own();
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&low))),
         Some(FlowsConfig::default()),
@@ -508,7 +508,7 @@ async fn none_threshold_low_not_start_not_offer_catalog() {
         scenario.active(conversa).is_none(),
         "confiança baixa não inicia nada, mesmo escolhendo o fluxo certo"
     );
-    assert!(!request(&provedor.received()[0], "<fluxos_de_atendimento>"));
+    assert!(!request(&provider.received()[0], "<fluxos_de_atendimento>"));
     assert_eq!(g9.below_threshold.value(), 1);
     let _ = fluxo;
 }
@@ -522,7 +522,7 @@ async fn judge_out_delivers_reservation() {
         "sem rede no teste".to_owned(),
     )));
     let g9 = MetricsG9::own();
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
@@ -536,7 +536,7 @@ async fn judge_out_delivers_reservation() {
         scenario.active(conversa).is_none(),
         "Jev fora do ar não inicia nada: quem inicia é o código"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(
         request(&requests[0], "<fluxos_de_atendimento>"),
         "a reserva põe o catálogo no prompt"
@@ -585,7 +585,7 @@ async fn flow_inactive_not_enters_options_nor_starts() {
         "g9_iniciar_fluxo",
         &fluxo.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
@@ -597,7 +597,7 @@ async fn flow_inactive_not_enters_options_nor_starts() {
         scenario.active(conversa).is_none(),
         "fluxo inativo não inicia execução nova (PRD §6.2)"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(!request(&requests[0], "agendar_visita"));
     assert!(!request(&requests[0], "<fluxos_de_atendimento>"));
 }
@@ -625,7 +625,7 @@ async fn flow_not_released_not_enters_options_nor_starts() {
         "g9_iniciar_fluxo",
         &fluxo.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
@@ -637,7 +637,7 @@ async fn flow_not_released_not_enters_options_nor_starts() {
         scenario.active(conversa).is_none(),
         "sem a permissão, o fluxo não é oferecido nem iniciado"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(!request(&requests[0], "agendar_visita"));
 }
 
@@ -715,7 +715,7 @@ async fn flow_other_org_never_starts() {
         "g9_iniciar_fluxo",
         "agendar_visita",
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
@@ -727,7 +727,7 @@ async fn flow_other_org_never_starts() {
         scenario.active(conversa).is_none(),
         "fluxo de outra org não existe para esta organização"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(!request(&requests[0], "agendar_visita"));
     assert!(
         scenario
@@ -783,7 +783,7 @@ async fn execution_active_not_question_judge() {
         .expect("o atendente abre a execução");
 
     let jev = Arc::new(FakeJev::with_choices(std::collections::BTreeMap::new()));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
@@ -793,7 +793,7 @@ async fn execution_active_not_question_judge() {
     scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(jev.calls(), 0, "com execução ativa não há pergunta ao Jev");
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(request(&requests[0], "Fluxo em andamento: Agendar visita."));
     let turno = scenario.last_turn(conversa);
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
@@ -809,7 +809,7 @@ async fn flows_disabled_ignore_all_case_follows() {
         "g9_iniciar_fluxo",
         &fluxo.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig {
@@ -826,7 +826,7 @@ async fn flows_disabled_ignore_all_case_follows() {
         "motor desligado não inicia"
     );
     assert_eq!(jev.calls(), 0, "motor desligado não pergunta ao Jev");
-    assert!(!request(&provedor.received()[0], "<fluxos_de_atendimento>"));
+    assert!(!request(&provider.received()[0], "<fluxos_de_atendimento>"));
     assert!(
         scenario
             .store
@@ -880,7 +880,7 @@ async fn gate_disabled_agent_delivers_reservation_without_ask() {
         "g9_iniciar_fluxo",
         &fluxo.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scenario.agente,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
@@ -891,7 +891,7 @@ async fn gate_disabled_agent_delivers_reservation_without_ask() {
 
     assert_eq!(jev.calls(), 0, "gate desligado não é perguntado");
     assert!(scenario.active(conversa).is_none(), "e nada inicia sozinho");
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(
         request(&requests[0], "<fluxos_de_atendimento>"),
         "a reserva entrega o catálogo ao modelo"

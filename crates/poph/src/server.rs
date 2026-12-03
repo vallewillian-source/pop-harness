@@ -145,26 +145,26 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
                 return ExitCode::from(1);
             }
         };
-        let endereco =
+        let address =
             std::net::SocketAddr::new(configuracao.server.address, configuracao.server.port);
-        let listener = match tokio::net::TcpListener::bind(endereco).await {
+        let listener = match tokio::net::TcpListener::bind(address).await {
             Ok(listener) => listener,
             Err(error) => {
-                eprintln!("não consegui abrir {endereco}: {error}");
+                eprintln!("não consegui abrir {address}: {error}");
                 return ExitCode::from(1);
             }
         };
 
         if args.address_only {
-            println!("{endereco}");
+            println!("{address}");
         } else {
-            println!("POP Harness: servidor em http://{endereco}");
+            println!("POP Harness: servidor em http://{address}");
             println!("  API:      /admin/v1  (Bearer; OpenAPI em /admin/v1/openapi.json)");
             println!("  Saúde:    /healthz");
             println!("  Métricas: /metrics");
             println!("\nCtrl-C encerra.");
         }
-        tracing::info!(target: "poph::servidor", %endereco, "servidor no ar");
+        tracing::info!(target: "poph::servidor", %address, "servidor no ar");
 
         let desligamento = async {
             let _ = tokio::signal::ctrl_c().await;

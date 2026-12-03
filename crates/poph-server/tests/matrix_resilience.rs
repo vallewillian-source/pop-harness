@@ -16,9 +16,9 @@ use axum::routing::post;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, Usage};
 use poph_evolution::webhook::SECRET_HEADER;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
@@ -60,14 +60,14 @@ fn free_port() -> SocketAddr {
     listener.local_addr().expect("endereço")
 }
 
-fn bind_port(endereco: SocketAddr) -> StdListener {
+fn bind_port(address: SocketAddr) -> StdListener {
     for _ in 0..80 {
-        if let Ok(listener) = StdListener::bind(endereco) {
+        if let Ok(listener) = StdListener::bind(address) {
             return listener;
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    panic!("não consegui religar a porta {endereco}");
+    panic!("não consegui religar a porta {address}");
 }
 
 async fn wait_until(label: &str, mut condition: impl FnMut() -> bool) {
@@ -325,7 +325,7 @@ fn execute(
     };
 
     let reply = match (method.as_str(), parts.as_slice()) {
-        ("POST", [registro]) if registro == "register" => {
+        ("POST", [registration]) if registration == "register" => {
             let localpart = body["username"].as_str().unwrap_or_default();
             let id = format!("@{localpart}:{SERVIDOR}");
             if g.users.contains_key(&id) {
@@ -392,7 +392,7 @@ fn execute(
             }
             respond(200, json!({ "room_id": room }))
         }
-        ("GET", [diretorio, room, alias]) if diretorio == "directory" && room == "room" => {
+        ("GET", [directory, room, alias]) if directory == "directory" && room == "room" => {
             match g.aliases.get(alias) {
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => missing(),
@@ -500,7 +500,7 @@ fn execute(
             }
             match g.rooms.get_mut(room) {
                 Some(target) => {
-                    if !target.messages.iter().any(|(ja, _, _)| ja == txn) {
+                    if !target.messages.iter().any(|(already, _, _)| already == txn) {
                         target
                             .messages
                             .push((txn.clone(), tipo.clone(), body.clone()));
@@ -573,16 +573,16 @@ async fn principal_synapse(
 }
 
 struct Synapse {
-    endereco: String,
+    address: String,
     addr: SocketAddr,
     state: Arc<Mutex<FakeState>>,
     process: Option<Hospedeiro>,
 }
 
 impl Synapse {
-    fn em(addr: SocketAddr) -> Self {
+    fn r#in(addr: SocketAddr) -> Self {
         Self {
-            endereco: format!("http://{addr}"),
+            address: format!("http://{addr}"),
             addr,
             state: Arc::new(Mutex::new(FakeState::default())),
             process: None,
@@ -590,7 +590,7 @@ impl Synapse {
     }
 
     fn no_ar() -> Self {
-        let mut synapse = Self::em(free_port());
+        let mut synapse = Self::r#in(free_port());
         synapse.boot();
         synapse
     }
@@ -739,7 +739,7 @@ impl Base {
         self.dir.join("rag.db")
     }
 
-    fn ligar(&self) {
+    fn enable(&self) {
         self.store.matrix().enable(self.org).expect("liga o módulo");
     }
 
@@ -881,11 +881,11 @@ async fn boot_evolution(evo: FakeEvolution) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta da Evolution falsa");
-    let endereco = listener.local_addr().expect("endereço");
+    let address = listener.local_addr().expect("endereço");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    format!("http://{endereco}")
+    format!("http://{address}")
 }
 
 fn agent_reply(i: usize) -> Script {
@@ -905,7 +905,7 @@ struct Servidor {
     http: reqwest::Client,
     org: OrgId,
     evo: FakeEvolution,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     module: Option<RunningMatrix>,
 }
@@ -948,8 +948,8 @@ impl Servidor {
     }
 
     async fn shutdown(mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         for task in self.tasks.drain(..) {
             task.abort();
@@ -1015,8 +1015,8 @@ async fn boot_server(
 
     let scripts: Vec<Script> = (0..replies).map(agent_reply).collect();
     let fake = Arc::new(FakeProvider::with_scripts(scripts));
-    let provedor: Arc<dyn LlmProvider> = fake.clone();
-    let registro = &state.registry;
+    let provider: Arc<dyn LlmProvider> = fake.clone();
+    let registration = &state.registry;
     let hot_config = ConfigHot::new(
         Arc::clone(&store),
         HotConfigOptions::default(),
@@ -1027,12 +1027,12 @@ async fn boot_server(
         Arc::clone(&store),
         hot_config,
         limiter,
-        provedor,
+        provider,
         TurnOptions {
             default_window: Duration::from_millis(1),
             ..TurnOptions::default()
         },
-        MetricsTurn::register(registro).expect("métricas do turno"),
+        MetricsTurn::register(registration).expect("métricas do turno"),
     );
     let processor = Arc::new(TurnProcessor::new(Arc::new(engine)));
     let actors = Actors::new(
@@ -1044,7 +1044,7 @@ async fn boot_server(
         Arc::clone(&store),
         actors,
         FlowOptions::default(),
-        MetricsFlow::register(registro).expect("métricas da fila"),
+        MetricsFlow::register(registration).expect("métricas da fila"),
     );
     processor.attach_io(fluxo.clone());
     let mut state = state.with_turn(fluxo, Duration::from_millis(20));
@@ -1066,8 +1066,8 @@ async fn boot_server(
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta do servidor");
-    let endereco = listener.local_addr().expect("endereço");
-    let (desligar, signal) = oneshot::channel::<()>();
+    let address = listener.local_addr().expect("endereço");
+    let (disable, signal) = oneshot::channel::<()>();
     let app = poph_server::router(state);
     tasks.push(tokio::spawn(async move {
         let _ = axum::serve(listener, app)
@@ -1079,14 +1079,14 @@ async fn boot_server(
 
     Servidor {
         llm: fake,
-        base_url: format!("http://{endereco}"),
+        base_url: format!("http://{address}"),
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .build()
             .expect("cliente HTTP"),
         org: base.org,
         evo,
-        desligar: Some(desligar),
+        disable: Some(disable),
         tasks,
         module,
     }
@@ -1108,7 +1108,7 @@ async fn wait_send(servidor: &Servidor, i: usize) -> Instant {
 #[tokio::test]
 async fn customer_gets_reply_with_synapse_down_and_module_on() {
     let base = Base::new("fora");
-    base.ligar();
+    base.enable();
     let closed_url = format!("http://{}", free_port());
     let config = config_matrix(&closed_url, 50);
     let servidor = boot_server(&base, Some(config), test_settings(), 8).await;
@@ -1133,8 +1133,8 @@ async fn reply_leaves_before_slow_synapse_answers() {
     let synapse = Synapse::no_ar();
     synapse.configure(|g| g.delay = Duration::from_secs(5));
     let base = Base::new("lento");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     let servidor = boot_server(&base, Some(config), test_settings(), 2).await;
 
     assert_eq!(
@@ -1162,10 +1162,10 @@ async fn reply_leaves_before_slow_synapse_answers() {
 
 #[tokio::test]
 async fn synapse_return_drains_queue_in_order_without_duplicates() {
-    let mut synapse = Synapse::em(free_port());
+    let mut synapse = Synapse::r#in(free_port());
     let base = Base::new("volta");
-    base.ligar();
-    let process = module_process(&base, config_matrix(&synapse.endereco, 50));
+    base.enable();
+    let process = module_process(&base, config_matrix(&synapse.address, 50));
 
     let mut expected = Vec::new();
     for i in 0..5 {
@@ -1210,7 +1210,7 @@ async fn poison_message_is_isolated_and_queue_continues() {
     let synapse = Synapse::no_ar();
     synapse.configure(|g| g.reject_text = Some("VENENO".to_owned()));
     let base = Base::new("veneno");
-    base.ligar();
+    base.enable();
 
     let mut expected = Vec::new();
     base.client(&format!("primeira {}", marker(0)));
@@ -1221,7 +1221,7 @@ async fn poison_message_is_isolated_and_queue_continues() {
     base.agent_speaks(&format!("resposta {}", marker(3)));
     expected.push(marker(3));
 
-    let process = module_process(&base, config_matrix(&synapse.endereco, 50));
+    let process = module_process(&base, config_matrix(&synapse.address, 50));
     wait_until(
         "as mensagens boas chegarem e a venenosa for isolada",
         || {
@@ -1262,8 +1262,8 @@ async fn poison_message_is_isolated_and_queue_continues() {
 async fn crash_during_room_creation_does_not_duplicate_room() {
     let synapse = Synapse::no_ar();
     let base = Base::new("c1");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     let expected: Vec<String> = (0..3).map(marker).collect();
     base.client(&format!("primeira {}", marker(0)));
     base.agent_speaks(&format!("resposta {}", marker(1)));
@@ -1327,8 +1327,8 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
 async fn crash_during_mirror_send_does_not_duplicate() {
     let synapse = Synapse::no_ar();
     let base = Base::new("c3");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     base.client(&format!("inicial {}", marker(0)));
     base.agent_speaks(&format!("resposta {}", marker(1)));
 
@@ -1384,9 +1384,9 @@ async fn crash_during_mirror_send_does_not_duplicate() {
 #[tokio::test]
 async fn crash_mid_invite_batch_finishes_without_loss() {
     let synapse = Synapse::no_ar();
-    let config = config_matrix(&synapse.endereco, 50);
+    let config = config_matrix(&synapse.address, 50);
     let base = Base::new("c2");
-    base.ligar();
+    base.enable();
     let dados = build_space(&base, &synapse, &config);
 
     synapse.configure(|g| g.hold = Some(Hold::new(Target::Invite, 3, None)));
@@ -1433,16 +1433,16 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
 async fn crash_before_reply_record_writes_once() {
     let synapse = Synapse::no_ar();
     let base = Base::new("c4a");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     let (_conversation, room) = room_ready_for_reply(&base);
-    let porta = free_port();
-    let listener = bind_port(porta);
+    let port = free_port();
+    let listener = bind_port(port);
     let body = reply_transaction(&room, "$evento-c4a", "olá, o pedido saiu hoje");
 
     synapse.configure(|g| g.hold = Some(Hold::new(Target::Profile, 1, None)));
     let first = receiver_process(&base, config.clone(), listener);
-    let send = tokio::spawn(send_transaction(porta, "TXN-C4A".to_owned(), body.clone()));
+    let send = tokio::spawn(send_transaction(port, "TXN-C4A".to_owned(), body.clone()));
     wait_until("o módulo ler o perfil do atendente", || {
         synapse.look(|g| g.chegou)
     })
@@ -1457,8 +1457,8 @@ async fn crash_before_reply_record_writes_once() {
     );
 
     synapse.configure(|g| g.hold = None);
-    let second = receiver_process(&base, config, bind_port(porta));
-    let (status, _) = send_transaction(porta, "TXN-C4A".to_owned(), body).await;
+    let second = receiver_process(&base, config, bind_port(port));
+    let (status, _) = send_transaction(port, "TXN-C4A".to_owned(), body).await;
     assert_eq!(status, StatusCode::OK, "a retransmissão é aceita");
     second.crash();
 
@@ -1471,19 +1471,19 @@ async fn crash_before_reply_record_writes_once() {
 async fn retransmission_after_crash_does_not_make_second_reply() {
     let synapse = Synapse::no_ar();
     let base = Base::new("c4b");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     let (_conversation, room) = room_ready_for_reply(&base);
-    let porta = free_port();
+    let port = free_port();
     let body = reply_transaction(&room, "$evento-c4b", "pedido enviado");
 
-    let first = receiver_process(&base, config.clone(), bind_port(porta));
-    let (status, _) = send_transaction(porta, "TXN-C4B".to_owned(), body.clone()).await;
+    let first = receiver_process(&base, config.clone(), bind_port(port));
+    let (status, _) = send_transaction(port, "TXN-C4B".to_owned(), body.clone()).await;
     assert_eq!(status, StatusCode::OK);
     first.crash();
 
-    let second = receiver_process(&base, config, bind_port(porta));
-    let (status, _) = send_transaction(porta, "TXN-C4B".to_owned(), body).await;
+    let second = receiver_process(&base, config, bind_port(port));
+    let (status, _) = send_transaction(port, "TXN-C4B".to_owned(), body).await;
     assert_eq!(
         status,
         StatusCode::OK,
@@ -1503,9 +1503,9 @@ async fn retransmission_after_crash_does_not_make_second_reply() {
 #[tokio::test]
 async fn failed_invite_in_batch_is_redone_next_pass() {
     let synapse = Synapse::no_ar();
-    let config = config_matrix(&synapse.endereco, 50);
+    let config = config_matrix(&synapse.address, 50);
     let base = Base::new("convite-falho");
-    base.ligar();
+    base.enable();
     let dados = build_space(&base, &synapse, &config);
     synapse.configure(|g| g.fail_invite = Some(2));
 
@@ -1594,8 +1594,8 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
     let config = match mode {
         Mode::NoModule => None,
         _ => {
-            base.ligar();
-            let mut sinapse = Synapse::em(free_port());
+            base.enable();
+            let mut sinapse = Synapse::r#in(free_port());
             match mode {
                 Mode::SynapseDown => {}
                 Mode::SynapseLento => {
@@ -1604,7 +1604,7 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
                 }
                 _ => sinapse.boot(),
             }
-            let config = config_matrix(&sinapse.endereco, 500);
+            let config = config_matrix(&sinapse.address, 500);
             synapse = Some(sinapse);
             Some(config)
         }
@@ -1764,7 +1764,7 @@ fn build_space(base: &Base, synapse: &Synapse, config: &MatrixConfig) -> SpaceDa
         department,
         department_name: "Vendas".to_owned(),
         humans,
-        url: synapse.endereco.clone(),
+        url: synapse.address.clone(),
         config: config.clone(),
     }
 }
@@ -1828,8 +1828,8 @@ fn reply_transaction(room: &str, event: &str, text: &str) -> Value {
     })
 }
 
-async fn send_transaction(endereco: SocketAddr, txn: String, body: Value) -> (StatusCode, Value) {
-    let url = format!("http://{endereco}/_matrix/app/v1/transactions/{txn}");
+async fn send_transaction(address: SocketAddr, txn: String, body: Value) -> (StatusCode, Value) {
+    let url = format!("http://{address}/_matrix/app/v1/transactions/{txn}");
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()

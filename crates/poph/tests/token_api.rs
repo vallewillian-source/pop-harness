@@ -74,14 +74,14 @@ impl Scenario {
     async fn start_server(&self) -> (String, oneshot::Sender<()>) {
         let mut config = HarnessConfig::default();
         config.data.directory = self.dados.clone();
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
         let estado = ServerState::new(store, config).expect("estado do servidor");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, shutdown) = oneshot::channel();
+        let address = listener.local_addr().expect("endereço local");
+        let (disable, shutdown) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
                 let _ = shutdown.await;
@@ -89,7 +89,7 @@ impl Scenario {
             .await;
         });
         let client = reqwest::Client::new();
-        let base = format!("http://{endereco}");
+        let base = format!("http://{address}");
         let started = std::time::Instant::now();
         loop {
             match client.get(format!("{base}/healthz")).send().await {
@@ -100,7 +100,7 @@ impl Scenario {
                 other => panic!("servidor não subiu: {other:?}"),
             }
         }
-        (base, desligar)
+        (base, disable)
     }
 }
 
@@ -147,7 +147,7 @@ async fn token_created_by_cli_authenticates_against_api() {
     assert!(id.len() == 36 && secret.len() >= 20, "valor: {token}");
     assert!(!other_org.is_empty() && !org_id.is_empty());
 
-    let (base, desligar) = scenario.start_server().await;
+    let (base, disable) = scenario.start_server().await;
     let client = reqwest::Client::new();
 
     let (status, body) = request(&client, &format!("{base}/admin/v1/orgs"), &token).await;
@@ -199,5 +199,5 @@ async fn token_created_by_cli_authenticates_against_api() {
     assert_eq!(exit_code(&mostrar), 0, "{}", texto(&mostrar.stderr));
     assert!(!texto(&mostrar.stdout).contains(secret));
 
-    let _ = desligar.send(());
+    let _ = disable.send(());
 }

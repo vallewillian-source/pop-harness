@@ -14,10 +14,10 @@ use poph_agent::base_knowledge::{
 };
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{ProductCatalog, ProductParameters, ProductSearcher, SearchProduct};
-use poph_agent::turno::{TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, LlmStream, Message, Request,
     Script, ToolCall,
@@ -96,7 +96,7 @@ impl TestServer {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
 
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
         let server_state = server_state(&store, &config, &directory);
@@ -1792,8 +1792,9 @@ async fn start_with_turn(
         let base = KnowledgeBase::new(Arc::clone(store), Arc::clone(&index));
         let catalog = ProductCatalog::new(Arc::clone(store), index);
         let search: Arc<dyn KnowledgeSearcher> = Arc::clone(&base) as Arc<dyn KnowledgeSearcher>;
-        let record = QueryKnowledge::registro(Arc::clone(engine.hot_config()), Arc::clone(&search));
-        let record = record.com(SearchProduct::new(
+        let record =
+            QueryKnowledge::registration(Arc::clone(engine.hot_config()), Arc::clone(&search));
+        let record = record.with(SearchProduct::new(
             Arc::clone(engine.hot_config()),
             Arc::clone(&catalog) as Arc<dyn ProductSearcher>,
         ));

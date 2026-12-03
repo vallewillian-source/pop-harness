@@ -8,7 +8,7 @@ use poph_types::{
 };
 
 use crate::ir::{Campo, Decisao, Destination, Effect, Etapa, Ir};
-use crate::rules::{Dados, RuleEvaluator, canonical_text, preenchido};
+use crate::rules::{Data, RuleEvaluator, canonical_text, preenchido};
 
 pub type Campos = Map<String, Json>;
 
@@ -19,7 +19,7 @@ pub struct Context<'a> {
     pub ficha_id: &'a str,
     pub client_peer: &'a str,
     pub evaluator: &'a RuleEvaluator,
-    pub max_saltos_decisao: usize,
+    pub max_decision_jumps: usize,
 }
 
 impl<'a> Context<'a> {
@@ -28,7 +28,7 @@ impl<'a> Context<'a> {
             ficha_id: "",
             client_peer: "",
             evaluator,
-            max_saltos_decisao: MAX_SALTOS_DECISAO,
+            max_decision_jumps: MAX_SALTOS_DECISAO,
         }
     }
 
@@ -43,7 +43,7 @@ impl<'a> Context<'a> {
     }
 
     pub fn with_jump_limit(mut self, limit: usize) -> Self {
-        self.max_saltos_decisao = limit;
+        self.max_decision_jumps = limit;
         self
     }
 }
@@ -53,7 +53,7 @@ pub struct Estado {
     pub fluxo_id: String,
     pub status: ExecutionStatus,
     pub no_atual: Destination,
-    pub dados: Dados,
+    pub dados: Data,
     #[serde(rename = "atores_que_agiram")]
     pub actors_who_acted: Vec<ActionActor>,
     pub resultado: Option<String>,
@@ -111,7 +111,7 @@ pub fn start(ir: &Ir) -> DomainResult<Estado> {
         no_atual: Destination::Etapa {
             id: etapa.id.clone(),
         },
-        dados: Dados::new(),
+        dados: Data::new(),
         actors_who_acted: Vec::new(),
         resultado: None,
         motivo: None,
@@ -411,7 +411,7 @@ pub fn abandon(
 pub fn entry_effects(
     ir: &Ir,
     step_id: &str,
-    dados: &Dados,
+    dados: &Data,
     context: &Context<'_>,
 ) -> DomainResult<Vec<ProducedEffect>> {
     let etapa = step_by_id(ir, step_id)?;
@@ -471,11 +471,11 @@ fn follow(
                 }
                 visited.push(id.clone());
                 jumps += 1;
-                if jumps > context.max_saltos_decisao {
+                if jumps > context.max_decision_jumps {
                     let motivo = format!(
                         "a execução passou de {} decisões encadeadas (fluxos.max_saltos_decisao); \
                          a estrutura do fluxo entrou em laço",
-                        context.max_saltos_decisao
+                        context.max_decision_jumps
                     );
                     return Ok(stop_with_failure(
                         estado,
@@ -578,7 +578,7 @@ fn halted_result(
     }
 }
 
-fn step_effects(etapa: &Etapa, dados: &Dados, context: &Context<'_>) -> Vec<ProducedEffect> {
+fn step_effects(etapa: &Etapa, dados: &Data, context: &Context<'_>) -> Vec<ProducedEffect> {
     declared_effects(
         &etapa.on_enter,
         format!("etapa:{}", etapa.id),
@@ -590,7 +590,7 @@ fn step_effects(etapa: &Etapa, dados: &Dados, context: &Context<'_>) -> Vec<Prod
 fn declared_effects(
     declarations: &[Effect],
     no: String,
-    dados: &Dados,
+    dados: &Data,
     context: &Context<'_>,
 ) -> Vec<ProducedEffect> {
     declarations
@@ -652,7 +652,7 @@ fn effect_event(effect: &ProducedEffect) -> Evento {
     }
 }
 
-fn interpolate(texto: &str, dados: &Dados, context: &Context<'_>) -> String {
+fn interpolate(texto: &str, dados: &Data, context: &Context<'_>) -> String {
     let mut saida = String::with_capacity(texto.len());
     let mut rest = texto;
     while let Some(opening) = rest.find('{') {
@@ -673,7 +673,7 @@ fn interpolate(texto: &str, dados: &Dados, context: &Context<'_>) -> String {
     saida
 }
 
-fn variable_value(nome: &str, dados: &Dados, context: &Context<'_>) -> String {
+fn variable_value(nome: &str, dados: &Data, context: &Context<'_>) -> String {
     match nome.trim() {
         "ficha.id" => context.ficha_id.to_owned(),
         "cliente.peer" => context.client_peer.to_owned(),
@@ -715,7 +715,7 @@ pub fn required_actors(etapa: &Etapa) -> Vec<ActionActor> {
     required
 }
 
-pub fn missing_fields(etapa: &Etapa, dados: &Dados) -> Vec<String> {
+pub fn missing_fields(etapa: &Etapa, dados: &Data) -> Vec<String> {
     let recorded = step_data(dados, &etapa.id);
     etapa
         .campos
@@ -725,7 +725,7 @@ pub fn missing_fields(etapa: &Etapa, dados: &Dados) -> Vec<String> {
         .collect()
 }
 
-pub fn step_data(dados: &Dados, etapa: &str) -> Campos {
+pub fn step_data(dados: &Data, etapa: &str) -> Campos {
     match dados.get(etapa) {
         Some(Json::Object(map)) => map.clone(),
         _ => Campos::new(),
@@ -1247,7 +1247,7 @@ mod tests {
 
     #[test]
     fn step_data_ignores_non_objects() {
-        let mut dados = Dados::new();
+        let mut dados = Data::new();
         dados.insert("coleta".to_owned(), json!({ "cep": "20000-000" }));
         dados.insert("quebrada".to_owned(), json!("não é mapa"));
         assert_eq!(

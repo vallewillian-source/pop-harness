@@ -59,7 +59,7 @@ impl Scenario {
             .id
     }
 
-    fn swap_provider(&self, org: OrgId, id: poph_types::AgentId, provedor: &str) {
+    fn swap_provider(&self, org: OrgId, id: poph_types::AgentId, provider: &str) {
         let agent = self.store().agents().get(org, id).expect("lê o agente");
         self.store()
             .agents()
@@ -68,7 +68,7 @@ impl Scenario {
                 id,
                 agent.version,
                 AgentChange {
-                    provedor: Some(provedor.to_owned()),
+                    provider: Some(provider.to_owned()),
                     ..AgentChange::default()
                 },
             )
@@ -108,7 +108,7 @@ fn counts_agents_by_provider_without_creating_anything() {
             .agents()
             .get(org, first_value)
             .expect("o agente continua lá")
-            .provedor,
+            .provider,
         "antigravity2api"
     );
 }

@@ -77,7 +77,7 @@ pub fn receive(
     nome: &str,
     bytes: &[u8],
 ) -> Result<ReceivedFile, FileError> {
-    config.validar()?;
+    config.validate()?;
 
     if bytes.is_empty() {
         return Err(FileError::Vazio);

@@ -9,9 +9,9 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{DefaultRegistry, ToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{DefaultRegistry, ToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Request, Script};
 use poph_files::FileConfig;
 use poph_server::ServerState;
@@ -126,13 +126,13 @@ struct Scenario {
     llm: Arc<FakeProvider>,
     file: Option<FileId>,
     _folder: PathBuf,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 impl Drop for Scenario {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         let _ = fs::remove_dir_all(&self._folder);
     }
@@ -178,7 +178,7 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
 
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
         let org = store
@@ -251,7 +251,7 @@ impl Scenario {
         estado = estado.with_files(files);
 
         if enable_turn {
-            let provedor: Arc<dyn LlmProvider> = fake.clone();
+            let provider: Arc<dyn LlmProvider> = fake.clone();
             let mut engine = TurnEngine::new(
                 Arc::clone(&store),
                 ConfigHot::new(
@@ -260,14 +260,14 @@ impl Scenario {
                     MetricsMemory::own(),
                 ),
                 Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own())),
-                provedor,
+                provider,
                 TurnOptions::default(),
                 MetricsTurn::own(),
             );
             if file.is_some() {
-                let registro =
+                let registration =
                     poph_agent::library::register(DefaultRegistry::new(), Arc::clone(&store));
-                engine = engine.with_tools(Arc::new(registro) as Arc<dyn ToolRegistry>);
+                engine = engine.with_tools(Arc::new(registration) as Arc<dyn ToolRegistry>);
             }
             let engine = Arc::new(engine);
             let processor = Arc::new(TurnProcessor::new(Arc::clone(&engine)));
@@ -286,8 +286,8 @@ impl Scenario {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel::<()>();
+        let address = listener.local_addr().expect("endereço local");
+        let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
                 let _ = signal.await;
@@ -295,7 +295,7 @@ impl Scenario {
             .await;
         });
         let scenario = Self {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
@@ -306,7 +306,7 @@ impl Scenario {
             llm: fake,
             file,
             _folder: folder,
-            desligar: Some(desligar),
+            disable: Some(disable),
         };
         scenario.wait_boot().await;
         scenario

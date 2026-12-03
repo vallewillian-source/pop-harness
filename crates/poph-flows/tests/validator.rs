@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
 use poph_flows::{
-    Code, Departamento, Diagnostic, Ir, Limites, compile, resolve_departments, validar,
+    Code, Departamento, Diagnostic, Ir, Limites, compile, resolve_departments, validate,
 };
 use serde_json::{Value, json};
 
 fn golden(nome: &str) -> Value {
     let path = format!(
-        "{}/../../tests/fluxos/ir/{nome}.json",
+        "{}/../../tests/flows/ir/{nome}.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let texto = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -24,8 +24,8 @@ fn codes(diagnostics: &[Diagnostic]) -> BTreeSet<Code> {
 
 #[test]
 fn three_golden_irs_have_no_diagnostic() {
-    for nome in ["agendar_visita", "triagem_suporte", "confirmar_entrega"] {
-        let diagnostic = validar(&ir(&golden(nome)));
+    for nome in ["schedule_visit", "triage_support", "confirm_delivery"] {
+        let diagnostic = validate(&ir(&golden(nome)));
         assert!(
             diagnostic.is_empty(),
             "{nome} tem diagnóstico: {diagnostic:?}"
@@ -49,21 +49,21 @@ fn cases() -> Vec<Case> {
     vec![
         Case {
             nome: "duas etapas com o mesmo id",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::DuplicateId,
             mutation: |v| v["etapas"][1]["id"] = json!("identificacao"),
             passage: "etapas[1]",
         },
         Case {
             nome: "dois campos com o mesmo id na etapa",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::DuplicateId,
             mutation: |v| v["etapas"][2]["campos"] = json!([campo("extra"), campo("extra")]),
             passage: "campos[1]",
         },
         Case {
             nome: "dois fins com o mesmo id",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::DuplicateId,
             mutation: |v| {
                 let first_result = v["fins"][0].clone();
@@ -73,21 +73,21 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "ação que vai para etapa inexistente",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::UnknownDestination,
             mutation: |v| v["etapas"][0]["acoes"][0]["vai_para"]["id"] = json!("nao_existe"),
             passage: "> vai_para",
         },
         Case {
             nome: "início que não é etapa",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::UnknownDestination,
             mutation: |v| v["inicio"] = json!("nao_existe"),
             passage: "inicio",
         },
         Case {
             nome: "decisão que vai para decisão inexistente",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::UnknownDestination,
             mutation: |v| {
                 v["decisoes"][0]["entao"] = json!({"tipo": "decisao", "id": "nao_existe"})
@@ -96,56 +96,56 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "destino para fim que não está declarado em fins",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::UnknownDestination,
             mutation: |v| v["etapas"][1]["acoes"][0]["vai_para"]["id"] = json!("outro_fim"),
             passage: "> vai_para",
         },
         Case {
             nome: "mesmo fim com resultado diferente do declarado",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::DivergentEnd,
             mutation: |v| v["fins"][0]["resultado"] = json!("Outra coisa"),
             passage: "> vai_para",
         },
         Case {
             nome: "exige campo que a etapa não tem",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::UnknownRequirement,
             mutation: |v| v["etapas"][0]["acoes"][0]["exige"] = json!(["cep"]),
             passage: "> exige",
         },
         Case {
             nome: "campo opcao com uma opção só",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::InvalidOptions,
             mutation: |v| v["etapas"][1]["campos"][0]["opcoes"] = json!(["sim"]),
             passage: "campos[0]",
         },
         Case {
             nome: "campo de texto com opções",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::InvalidOptions,
             mutation: |v| v["etapas"][0]["campos"][0]["opcoes"] = json!(["sim", "nao"]),
             passage: "campos[0]",
         },
         Case {
             nome: "ação de ator que a etapa não permite",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::InvalidRuleOrActor,
             mutation: |v| v["etapas"][0]["acoes"][0]["ator"] = json!("atendente"),
             passage: "> ator",
         },
         Case {
             nome: "decisão que chama def inexistente",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::InvalidRuleOrActor,
             mutation: |v| v["decisoes"][0]["se"]["args"][1]["nome"] = json!("nao_existe"),
             passage: "decisoes[0] (id \"classificar\") > se",
         },
         Case {
             nome: "regra que compara campo sem etapa",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::MalformedCombinator,
             mutation: |v| {
                 v["decisoes"][0]["se"] =
@@ -155,7 +155,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "regra que compara campo inexistente",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::UnknownField,
             mutation: |v| {
                 v["decisoes"][0]["se"] =
@@ -165,7 +165,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "decisão que aponta para si mesma",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::DecisionCycle,
             mutation: |v| {
                 v["decisoes"][0]["senao"] = json!({"tipo": "decisao", "id": "classificar"})
@@ -174,7 +174,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "fluxo acima do teto de nós",
-            base: "agendar_visita",
+            base: "schedule_visit",
             code: Code::NodeLimit,
             mutation: |v| {
                 let modelo = v["etapas"][0].clone();
@@ -189,14 +189,14 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "etapa sem ação",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::StageWithoutAction,
             mutation: |v| v["etapas"][2]["acoes"] = json!([]),
             passage: "etapas[2]",
         },
         Case {
             nome: "etapa inalcançável",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::Unreachable,
             mutation: |v| {
                 let mut new_stage = v["etapas"][0].clone();
@@ -210,14 +210,14 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "campo que ninguém usa",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::UnusedField,
             mutation: |v| v["etapas"][2]["campos"] = json!([campo("extra")]),
             passage: "campos[0]",
         },
         Case {
             nome: "comparação com valor fora das opções",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::OutsideOptions,
             mutation: |v| {
                 v["decisoes"][0]["se"] =
@@ -227,7 +227,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "condição que sempre dá o mesmo resultado",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::ContradictoryCondition,
             mutation: |v| {
                 v["decisoes"][0]["se"] = json!({
@@ -242,7 +242,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "maior em campo que não é número",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::TextComparison,
             mutation: |v| {
                 v["decisoes"][0]["se"] =
@@ -252,7 +252,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "def que nenhuma decisão usa",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::UnusedDef,
             mutation: |v| {
                 v["decisoes"][0]["se"] =
@@ -262,14 +262,14 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "mensagem com variável de formato inválido",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::InvalidVariable,
             mutation: |v| v["etapas"][1]["ao_entrar"][0]["texto"] = json!("Olá {cliente.nome}"),
             passage: "etapas[1] (id \"confirmacao\") > ao_entrar[0] > texto",
         },
         Case {
             nome: "mensagem com variável de campo inexistente",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::VariableWithoutField,
             mutation: |v| {
                 v["etapas"][1]["ao_entrar"][0]["texto"] =
@@ -279,7 +279,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "ao_entrar com variável do próprio passo",
-            base: "confirmar_entrega",
+            base: "confirm_delivery",
             code: Code::VariableFromOwnStep,
             mutation: |v| {
                 v["etapas"][1]["ao_entrar"][0]["texto"] =
@@ -289,7 +289,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             nome: "combinador `nao` com duas condições",
-            base: "triagem_suporte",
+            base: "triage_support",
             code: Code::MalformedCombinator,
             mutation: |v| {
                 v["decisoes"][0]["se"] = json!({
@@ -312,7 +312,7 @@ fn each_code_semantic_catches_ir_outside() {
     for case in cases() {
         let mut value = golden(case.base);
         (case.mutation)(&mut value);
-        let diagnostic = validar(&ir(&value));
+        let diagnostic = validate(&ir(&value));
         let Some(finding) = diagnostic.iter().find(|d| d.code == case.code) else {
             failures.push(format!(
                 "{}: {} não apareceu (tem {:?})",
@@ -372,13 +372,13 @@ fn each_code_semantic_catches_ir_outside() {
 
 #[test]
 fn diagnostics_and_nodes_order_does_not_change_between_calls() {
-    let mut value = golden("confirmar_entrega");
+    let mut value = golden("confirm_delivery");
     value["etapas"][0]["acoes"][0]["exige"] = json!(["pedido", "cep"]);
     value["etapas"][1]["campos"][0]["opcoes"] = json!(["sim"]);
     value["etapas"][2]["acoes"] = json!([]);
 
-    let first_pass = validar(&ir(&value));
-    let second_pass = validar(&ir(&value));
+    let first_pass = validate(&ir(&value));
+    let second_pass = validate(&ir(&value));
     assert_eq!(first_pass, second_pass, "mesma IR tem de dar a mesma lista");
 
     let codes: Vec<Code> = first_pass.iter().map(|d| d.code).collect();
@@ -509,7 +509,7 @@ fn validator_agrees_with_compiler_notices() {
             "{code}: o compilador não emitiu (tem {:?})",
             codes(&compiled.diagnostics)
         );
-        let of_ir = validar(compiled.ir.as_ref().expect("IR"));
+        let of_ir = validate(compiled.ir.as_ref().expect("IR"));
         assert!(
             codes(&of_ir).contains(&code),
             "{code}: o validador não emitiu sobre a IR (tem {:?})",
@@ -547,14 +547,14 @@ fn decisao(rule: &str) -> String {
 }
 
 fn forwards_for_department(nome: &str) -> Ir {
-    let mut value = golden("confirmar_entrega");
+    let mut value = golden("confirm_delivery");
     value["etapas"][2]["acoes"][0]["efeitos"][0]["departamento"] = json!(nome);
     ir(&value)
 }
 
 #[test]
 fn maps_mentioned_department_to_org_id() {
-    let fluxo = ir(&golden("confirmar_entrega"));
+    let fluxo = ir(&golden("confirm_delivery"));
     let departments = vec![Departamento {
         id: "dep_logistica".to_owned(),
         nome: "Logística".to_owned(),
@@ -572,7 +572,7 @@ fn maps_mentioned_department_to_org_id() {
 
 #[test]
 fn department_org_lacks_becomes_flx65_notice_without_id() {
-    let fluxo = ir(&golden("confirmar_entrega"));
+    let fluxo = ir(&golden("confirm_delivery"));
     let (resolutions, diagnostics) = resolve_departments(
         &fluxo,
         &[Departamento {
@@ -598,7 +598,7 @@ fn department_org_lacks_becomes_flx65_notice_without_id() {
 
 #[test]
 fn repeated_name_in_org_becomes_notice_and_does_not_resolve() {
-    let fluxo = ir(&golden("confirmar_entrega"));
+    let fluxo = ir(&golden("confirm_delivery"));
     let departments = vec![
         Departamento {
             id: "dep_1".to_owned(),
@@ -645,25 +645,25 @@ fn matching_ignores_case_and_spaces_but_not_accent() {
 
 #[test]
 fn flow_without_forwarding_has_no_effect_and_does_not_warn() {
-    let (resolutions, diagnostics) = resolve_departments(&ir(&golden("agendar_visita")), &[]);
+    let (resolutions, diagnostics) = resolve_departments(&ir(&golden("schedule_visit")), &[]);
     assert!(resolutions.is_empty());
     assert!(diagnostics.is_empty());
 }
 
 #[test]
 fn valid_variable_does_not_become_notice() {
-    let mut value = golden("confirmar_entrega");
+    let mut value = golden("confirm_delivery");
     value["etapas"][1]["ao_entrar"][0]["texto"] =
         json!("Pedido {identificacao.pedido} do cliente {cliente.peer} (ficha {ficha.id}).");
     value["etapas"][1]["acoes"][0]["efeitos"][0]["mensagem"] =
         json!("Pedido {identificacao.pedido} entregue para {cliente.peer}.");
-    let diagnostic = validar(&ir(&value));
+    let diagnostic = validate(&ir(&value));
     assert!(diagnostic.is_empty(), "{diagnostic:?}");
 }
 
 #[test]
 fn name_mentioned_twice_appears_once() {
-    let mut value = golden("confirmar_entrega");
+    let mut value = golden("confirm_delivery");
     value["etapas"][0]["ao_entrar"] = json!([{"tipo": "encaminhar", "departamento": "Logística"}]);
     let fluxo = ir(&value);
     let (resolutions, diagnostics) = resolve_departments(
@@ -750,7 +750,7 @@ fn schedule_value() -> Value {
 
 #[test]
 fn calendar_effect_valid_ir_has_no_diagnostic() {
-    let diagnostic = validar(&ir(&schedule_value()));
+    let diagnostic = validate(&ir(&schedule_value()));
     assert!(diagnostic.is_empty(), "{diagnostic:?}");
 }
 
@@ -810,7 +810,7 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
     for (nome, mutation, code) in mutations {
         let mut value = schedule_value();
         mutation(&mut value);
-        let diagnostic = validar(&ir(&value));
+        let diagnostic = validate(&ir(&value));
         assert!(
             diagnostic.iter().any(|d| d.code == code),
             "{nome}: esperava {code}, veio {diagnostic:?}"

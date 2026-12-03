@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions};
+use poph_agent::turn::{FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
 use poph_jev::{
     BatchResponse, FakeJev, G1_TRANSFER, HandoffGuidance, IdGate, JevEngine, JevRequest,
@@ -33,7 +33,7 @@ struct Scenario {
     store: Arc<Store>,
     org: OrgId,
     agente: AgentId,
-    provedor: Arc<FakeProvider>,
+    provider: Arc<FakeProvider>,
 }
 
 impl Scenario {
@@ -94,7 +94,7 @@ impl Scenario {
                 },
             )
             .expect("liga o handoff");
-        let provedor = Arc::new(FakeProvider::with_scripts(
+        let provider = Arc::new(FakeProvider::with_scripts(
             (0..8).map(|_| script(REPLY_MODEL)).collect(),
         ));
         Self {
@@ -102,7 +102,7 @@ impl Scenario {
             store,
             org,
             agente,
-            provedor,
+            provider,
         }
     }
 
@@ -242,7 +242,7 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            Arc::clone(&self.provedor) as Arc<dyn poph_core::llm::LlmProvider>,
+            Arc::clone(&self.provider) as Arc<dyn poph_core::llm::LlmProvider>,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
@@ -259,7 +259,7 @@ impl Scenario {
         engine: &TurnEngine,
         conversa: ConversationId,
         gatilho: MessageId,
-    ) -> poph_agent::turno::TurnSummary {
+    ) -> poph_agent::turn::TurnSummary {
         engine
             .run(
                 TurnInput::new(self.org, conversa, gatilho),
@@ -287,15 +287,15 @@ impl Scenario {
     }
 
     fn audit_transfer(&self) -> serde_json::Value {
-        let registro = self
+        let registration = self
             .store
             .audit()
             .list(self.org, Page::with_limit(50))
             .expect("lê a auditoria")
             .into_iter()
-            .find(|registro| registro.acao == "transfer")
+            .find(|registration| registration.acao == "transfer")
             .expect("a transferência é auditada");
-        serde_json::from_str(&registro.detail_json).expect("detalhe é JSON")
+        serde_json::from_str(&registration.detail_json).expect("detalhe é JSON")
     }
 }
 
@@ -376,7 +376,7 @@ async fn g4_sends_conversation_for_department_chosen() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert!(
-        scenario.provedor.received().is_empty(),
+        scenario.provider.received().is_empty(),
         "transferida não chama o modelo"
     );
     let stored = scenario.conversation_recorded(conversa);
@@ -679,8 +679,5 @@ async fn choice_department_not_changes_text_client() {
     )));
     let gatilho = scenario.say(conversa, "quero falar com um atendente sobre a cobrança");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
-    assert_eq!(
-        summary.texto,
-        HandoffGuidance::default().mensagem_automatica
-    );
+    assert_eq!(summary.texto, HandoffGuidance::default().automatic_message);
 }

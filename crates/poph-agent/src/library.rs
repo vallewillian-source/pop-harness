@@ -5,7 +5,7 @@ use poph_store::{LibraryFile, NewOutboxItem, Page, Store};
 use poph_types::{AgentId, FileId, OrgId};
 use serde_json::{Value, json};
 
-use crate::turno::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
+use crate::turn::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
 
 pub const NAME_TOOL: &str = "enviar_arquivo";
 
@@ -25,7 +25,7 @@ impl SendFile {
 }
 
 pub fn register(base: DefaultRegistry, store: Arc<Store>) -> DefaultRegistry {
-    base.com(SendFile::create(store))
+    base.with(SendFile::create(store))
 }
 
 pub fn attach_library(offered: &mut [Tool], store: &Store, org: OrgId, agente: AgentId) {

@@ -2,7 +2,7 @@ use poph_flows::engine::{Campos, Context, abandon, entry_effects, execute_action
 use poph_flows::ir::{
     Acao, Campo, Decisao, Destination, Effect, Etapa, Fim, Fluxo, Gatilho, Ir, Rule,
 };
-use poph_flows::rules::{Dados, RuleEvaluator};
+use poph_flows::rules::{Data, RuleEvaluator};
 use poph_types::{ActionActor, DomainError, ExecutionStatus, FieldKind, RecordEventKind};
 use serde_json::{Value as Json, json};
 
@@ -902,7 +902,7 @@ fn entry_effects_of_first_step_come_from_public_function() {
     let estado = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator).with_case("ficha-9");
-    let dados: Dados = estado.dados.clone();
+    let dados: Data = estado.dados.clone();
 
     let effects = entry_effects(&ir, "abertura", &dados, &context).expect("etapa existe");
     assert_eq!(effects.len(), 1);

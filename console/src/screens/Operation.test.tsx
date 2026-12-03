@@ -632,9 +632,9 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
         const fetchFake = fetch as unknown as Mock;
         const original = fetchFake.getMockImplementation();
         if (!original) throw new Error("fetch falso sem implementação");
-        let liberar: () => void = () => undefined;
+        let release: () => void = () => undefined;
         const hold = new Promise<void>((resolver) => {
-            liberar = resolver;
+            release = resolver;
         });
         fetchFake.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
             if ((init?.method ?? "GET").toUpperCase() === "POST") await hold;
@@ -654,7 +654,7 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
         expect(within(section("Cluster")).getByText("Recarregando o mapa…")).toBeInTheDocument();
         expect(servidor.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
 
-        liberar();
+        release();
 
         await waitFor(() => expect(within(section("Cluster")).getByText("Mapa recarregado: nada mudou")).toBeInTheDocument());
         expect(servidor.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(1);

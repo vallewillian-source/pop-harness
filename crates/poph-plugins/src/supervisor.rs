@@ -715,7 +715,7 @@ impl Actor {
                 self.failures = 0;
                 let _ = reply.send(Ok(health));
             }
-            PluginMessage::Evento { evento: event } => match event.validar() {
+            PluginMessage::Evento { evento: event } => match event.validate() {
                 Ok(()) => {
                     self.shared.counters.increment(&self.shared.counters.events);
                     self.sink.receive(IntegrationEvent::Inbound(event));
@@ -889,7 +889,7 @@ impl Actor {
                                 received: protocol,
                             });
                         }
-                        manifest.validar()?;
+                        manifest.validate()?;
                         self.shared.set_manifest(manifest);
                         self.shared
                             .counters

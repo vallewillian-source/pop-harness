@@ -110,5 +110,5 @@ Item `kind = 'file'` with `payload_json`:
   forged org in the context), non-existent id with a readable error and the turn carrying on, `SendFile` in the `outbox`
   with `blob_ref` and no duplicate on repetition, an agent without the tool does not receive it, an agent with it sees
   the file descriptions, empty library.
-- `crates/poph/tests/cli_arquivo.rs` — end-to-end CLI: upload/list/show/delete, blob dedupe by hash, file above 16 MB
+- `crates/poph/tests/cli_file.rs` — end-to-end CLI: upload/list/show/delete, blob dedupe by hash, file above 16 MB
   refused, misleading extension refused, errors with exit code 1, `--offline` required, library per agent.

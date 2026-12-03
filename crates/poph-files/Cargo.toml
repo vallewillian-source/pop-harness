@@ -9,7 +9,7 @@ publish.workspace = true
 
 [[bin]]
 name = "poph-extrator"
-path = "src/bin/poph-extrator.rs"
+path = "src/bin/poph-extractor.rs"
 
 [dependencies]
 poph-types = { path = "../poph-types" }

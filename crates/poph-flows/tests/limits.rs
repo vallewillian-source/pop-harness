@@ -1,7 +1,7 @@
 use poph_flows::{Code, Limites, RuleLimits, Severity, compile, format_with};
 use poph_types::config::FlowsConfig;
 
-const EXAMPLE: &str = include_str!("../../../tests/fluxos/exemplos/agendar_visita.star");
+const EXAMPLE: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
 
 fn script_size(size: usize) -> String {
     let base = format!("{EXAMPLE}\n# ");
@@ -28,11 +28,11 @@ fn compiler_defaults_follow_default_configuration() {
     let default = FlowsConfig::default();
     let limites = Limites::default();
     assert_eq!(
-        limites.max_fonte_bytes as u64, default.max_source_bytes,
+        limites.max_source_bytes as u64, default.max_source_bytes,
         "tamanho do script: padrão do compilador e da configuração"
     );
     assert_eq!(
-        limites.max_nos as u32, default.max_nodes,
+        limites.max_nodes as u32, default.max_nodes,
         "nós por fluxo: padrão do compilador e da configuração"
     );
     let rule = RuleLimits::default();
@@ -48,8 +48,8 @@ fn from_config_maps_each_compiler_field() {
         ..FlowsConfig::default()
     };
     let limites = Limites::from_config(&cfg);
-    assert_eq!(limites.max_fonte_bytes, 40_960);
-    assert_eq!(limites.max_nos, 17);
+    assert_eq!(limites.max_source_bytes, 40_960);
+    assert_eq!(limites.max_nodes, 17);
     let default = Limites::default();
     assert_eq!(limites.max_ticks, default.max_ticks);
     assert_eq!(limites.max_heap_bytes, default.max_heap_bytes);

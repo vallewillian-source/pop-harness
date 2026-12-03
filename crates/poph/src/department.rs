@@ -15,19 +15,19 @@ use crate::support::{
 #[derive(Debug, Subcommand)]
 pub enum DepartmentAction {
     #[command(about = "Cria um departamento na org")]
-    Create(CriarDepartamento),
+    Create(CreateDepartment),
     #[command(about = "Lista os departamentos da org (primeira página, por id)")]
     List(ListDepartments),
     #[command(about = "Mostra um departamento")]
     Show(DepartmentReference),
     #[command(about = "Altera um departamento com `--if-match`")]
-    Update(AtualizarDepartamento),
+    Update(UpdateDepartment),
     #[command(about = "Exclui o departamento (agentes e conversas que o usavam ficam sem ele)")]
     Delete(DepartmentReference),
 }
 
 #[derive(Debug, Args)]
-pub struct CriarDepartamento {
+pub struct CreateDepartment {
     #[arg(
         long,
         help = "Nome (até 120 caracteres; não pode repetir na org, sem diferenciar maiúsculas)"
@@ -64,7 +64,7 @@ pub struct DepartmentReference {
 }
 
 #[derive(Debug, Args)]
-pub struct AtualizarDepartamento {
+pub struct UpdateDepartment {
     #[arg(help = "Id (UUID v7) do departamento")]
     pub departamento: String,
 
@@ -104,7 +104,7 @@ pub fn run(
     }
 }
 
-fn criar(store: &Store, org: OrgId, args: CriarDepartamento) -> ExitCode {
+fn criar(store: &Store, org: OrgId, args: CreateDepartment) -> ExitCode {
     let nome = match validate_text("nome", &args.name, 120) {
         Ok(nome) => nome,
         Err(error) => return failure(error),
@@ -166,7 +166,7 @@ fn mostrar(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
     saida(&departamento, args.json, "")
 }
 
-fn atualizar(store: &Store, org: OrgId, args: AtualizarDepartamento) -> ExitCode {
+fn atualizar(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
     let id: DepartmentId = match parse_id(&args.departamento) {
         Ok(id) => id,
         Err(error) => return failure(error),

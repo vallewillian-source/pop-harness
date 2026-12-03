@@ -35,7 +35,7 @@ pub struct TokenJson {
 }
 
 impl TokenJson {
-    fn de(token: &TokenAdmin) -> Self {
+    fn of(token: &TokenAdmin) -> Self {
         Self {
             id: token.id.to_string(),
             org_id: token.org_id.map(|org| org.to_string()),
@@ -102,7 +102,7 @@ pub async fn list(
     identity.require_org(org)?;
     let page = query.page()?;
     let tokens = state.store.tokens().list(org, page)?;
-    let items: Vec<TokenJson> = tokens.iter().map(TokenJson::de).collect();
+    let items: Vec<TokenJson> = tokens.iter().map(TokenJson::of).collect();
     let next_cursor = next_cursor(&items, page.limit, |item| item.id.clone());
     Ok(Json(ListJson { items, next_cursor }))
 }
@@ -153,7 +153,7 @@ pub async fn create(
     Ok((
         StatusCode::CREATED,
         Json(TokenCreatedJson {
-            token: TokenJson::de(&token),
+            token: TokenJson::of(&token),
             value,
         }),
     ))
@@ -184,7 +184,7 @@ pub async fn show(
     let token = parse_path_id::<AdminTokenId>(&path.token_id)?;
     identity.require_org(org)?;
     let record = state.store.tokens().get(org, token)?;
-    Ok(Json(TokenJson::de(&record)))
+    Ok(Json(TokenJson::of(&record)))
 }
 
 #[doc = " `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revoga (só token global)."]

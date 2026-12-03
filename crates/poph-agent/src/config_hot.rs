@@ -220,7 +220,7 @@ fn estimate_bytes(
     bytes += agente.name.len() as u64
         + agente.slug.len() as u64
         + agente.description.len() as u64
-        + agente.provedor.len() as u64
+        + agente.provider.len() as u64
         + agente.modelo.len() as u64
         + agente.jev_json.len() as u64;
     bytes += markdown.len() as u64;

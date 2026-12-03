@@ -77,7 +77,7 @@ struct Instancia {
 struct FakeEvolution(Arc<Mutex<Instancia>>);
 
 impl FakeEvolution {
-    fn com<T>(&self, f: impl FnOnce(&mut Instancia) -> T) -> T {
+    fn with<T>(&self, f: impl FnOnce(&mut Instancia) -> T) -> T {
         f(&mut self.0.lock().expect("estado da Evolution falsa"))
     }
     fn read<T>(&self, f: impl FnOnce(&Instancia) -> T) -> T {
@@ -96,7 +96,7 @@ async fn criar(State(evo): State<FakeEvolution>, headers: HeaderMap) -> (StatusC
             Json(json!({"message": "Unauthorized"})),
         );
     }
-    evo.com(|instancia| {
+    evo.with(|instancia| {
         instancia.created += 1;
         if instancia.fail_on_create {
             return (
@@ -131,7 +131,7 @@ async fn conectar(
             Json(json!({"message": "Unauthorized"})),
         );
     }
-    evo.com(|estado| {
+    evo.with(|estado| {
         estado.pairings += 1;
         if !estado.exists {
             return (
@@ -163,7 +163,7 @@ async fn connection_state(
             Json(json!({"message": "Unauthorized"})),
         );
     }
-    evo.com(|estado| {
+    evo.with(|estado| {
         estado.states += 1;
         if !estado.exists {
             return (
@@ -195,7 +195,7 @@ async fn desconectar(
             Json(json!({"message": "Unauthorized"})),
         );
     }
-    evo.com(|estado| {
+    evo.with(|estado| {
         estado.deslogadas += 1;
         estado.open_conversation = false;
     });
@@ -216,11 +216,11 @@ async fn start_fake_evolution() -> (String, FakeEvolution) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta efêmera da Evolution falsa");
-    let endereco = listener.local_addr().expect("endereço da Evolution falsa");
+    let address = listener.local_addr().expect("endereço da Evolution falsa");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    (format!("http://{endereco}"), evo)
+    (format!("http://{address}"), evo)
 }
 
 struct Scenario {
@@ -235,7 +235,7 @@ struct Scenario {
     sms_integration: IntegrationId,
     evo: FakeEvolution,
     logs: Arc<Mutex<Vec<u8>>>,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 struct Response {
@@ -273,7 +273,7 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
 
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
         let org = store
@@ -326,7 +326,9 @@ impl Scenario {
                 secret_env: SECRET_VAR.to_owned(),
             }],
         });
-        config.validar().expect("configuração com Evolution válida");
+        config
+            .validate()
+            .expect("configuração com Evolution válida");
 
         let channels: Vec<EvolutionChannel> = channels_from_config(
             &config,
@@ -347,8 +349,8 @@ impl Scenario {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel();
+        let address = listener.local_addr().expect("endereço local");
+        let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
                 let _ = signal.await;
@@ -357,7 +359,7 @@ impl Scenario {
         });
 
         let scenario = Self {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
@@ -371,7 +373,7 @@ impl Scenario {
             sms_integration,
             evo,
             logs,
-            desligar: Some(desligar),
+            disable: Some(disable),
         };
         scenario.wait_for_start().await;
         scenario
@@ -474,8 +476,8 @@ impl Scenario {
 
 impl Drop for Scenario {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         let _ = fs::remove_dir_all(&self.folder);
     }
@@ -533,7 +535,7 @@ async fn pairing_returns_qr_and_stores_state() {
         .expect("auditoria da org");
     let line = records
         .iter()
-        .find(|registro| registro.acao == "whatsapp_qrcode")
+        .find(|registration| registration.acao == "whatsapp_qrcode")
         .expect("registro de auditoria do pareamento");
     assert_eq!(line.entity, "integration");
     assert_eq!(
@@ -554,7 +556,7 @@ async fn pairing_returns_qr_and_stores_state() {
     assert_eq!(c.evo.read(|e| e.created), 2, "tentou criar de novo");
     assert_eq!(c.evo.read(|e| e.pairings), 2);
 
-    c.evo.com(|e| e.open_conversation = true);
+    c.evo.with(|e| e.open_conversation = true);
     let connected = c
         .ask(Method::POST, &route, TOKEN_GLOBAL, None, Some(1))
         .await;
@@ -569,7 +571,7 @@ async fn pairing_returns_qr_and_stores_state() {
 async fn live_state_reflects_in_integration() {
     let c = Scenario::new("estado").await;
     let route = c.route(c.integracao, "state");
-    c.evo.com(|e| {
+    c.evo.with(|e| {
         e.exists = true;
         e.open_conversation = false;
     });
@@ -580,7 +582,7 @@ async fn live_state_reflects_in_integration() {
     assert_eq!(closed.body["connection_state"], "disconnected");
     assert_eq!(c.stored_state(c.integracao), "disconnected");
 
-    c.evo.com(|e| e.open_conversation = true);
+    c.evo.with(|e| e.open_conversation = true);
     let open_flag = c.ask(Method::GET, &route, TOKEN_GLOBAL, None, None).await;
     assert_eq!(open_flag.status, StatusCode::OK, "{}", open_flag.raw);
     assert_eq!(open_flag.body["state"], "open");
@@ -589,7 +591,7 @@ async fn live_state_reflects_in_integration() {
     assert_eq!(c.stored_state(c.integracao), "connected");
     assert_eq!(c.versao(c.integracao), 1, "ler estado não muda a versão");
 
-    c.evo.com(|e| e.exists = false);
+    c.evo.with(|e| e.exists = false);
     let without_instance = c.ask(Method::GET, &route, TOKEN_GLOBAL, None, None).await;
     assert_eq!(without_instance.status, StatusCode::BAD_GATEWAY);
     assert_eq!(code(&without_instance.body), "evolution_recusou");
@@ -605,7 +607,7 @@ async fn live_state_reflects_in_integration() {
 async fn disconnect_requires_if_match_and_calls_logout() {
     let c = Scenario::new("desconectar").await;
     let route = c.route(c.integracao, "disconnect");
-    c.evo.com(|e| {
+    c.evo.with(|e| {
         e.exists = true;
         e.open_conversation = true;
     });
@@ -658,8 +660,8 @@ async fn disconnect_requires_if_match_and_calls_logout() {
     assert!(
         records
             .iter()
-            .any(|registro| registro.acao == "whatsapp_disconnect"
-                && registro.entity == "integration"),
+            .any(|registration| registration.acao == "whatsapp_disconnect"
+                && registration.entity == "integration"),
         "a desconexão precisa ficar na auditoria"
     );
 }
@@ -735,7 +737,7 @@ async fn non_whatsapp_integration_gives_409() {
 #[tokio::test]
 async fn secret_and_number_do_not_leak_in_response_or_log() {
     let c = Scenario::new("segredo").await;
-    c.evo.com(|e| e.fail_on_create = true);
+    c.evo.with(|e| e.fail_on_create = true);
     let response = c
         .ask(
             Method::POST,
@@ -853,7 +855,7 @@ async fn evolution_failure_does_not_store_a_half_written_integration() {
         .list_integrations(c.org, c.agente, Page::default())
         .expect("integrações da org")
         .len();
-    c.evo.com(|e| e.fail_on_create = true);
+    c.evo.with(|e| e.fail_on_create = true);
 
     let response = c
         .ask(

@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use futures::stream;
 
 use super::error::LlmError;
-use super::provedor::{LlmProvider, LlmStream, validate_request};
+use super::provider::{LlmProvider, LlmStream, validate_request};
 use super::types::{LlmEvent, Request};
 
 #[derive(Debug, Clone)]

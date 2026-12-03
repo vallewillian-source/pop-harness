@@ -6,9 +6,9 @@ use std::time::Duration;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo, OutputTransport, ReceivedMessage, SendFuture};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, ToolRegistry, TurnEngine, TurnEvent, TurnInput, TurnObserver,
     TurnOptions, TurnProcessor,
 };
@@ -222,7 +222,7 @@ impl Scenario {
         options: TurnOptions,
     ) -> (TurnEngine, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -233,7 +233,7 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             options,
             MetricsTurn::own(),
         )
@@ -461,7 +461,7 @@ async fn window_grouping_joins_two_separates_after_cap() {
     let scenario = Scenario::new("janela");
     let second_one: Arc<Mutex<Option<String>>> = Arc::default();
     let second_text = "queria um orçamento";
-    let escrever = {
+    let write = {
         let second_one = Arc::clone(&second_one);
         let scenario_folder = scenario.folder.clone();
         let store = Arc::clone(&scenario.store);
@@ -492,7 +492,7 @@ async fn window_grouping_joins_two_separates_after_cap() {
             }
         }
     };
-    let pause = Arc::new(FakePause::with_action(escrever));
+    let pause = Arc::new(FakePause::with_action(write));
     let (engine, fake) = scenario.engine(
         vec![response("juntas"), response("sozinha")],
         Arc::clone(&pause),
@@ -546,7 +546,7 @@ struct ToolTest {
     nome: &'static str,
 }
 
-impl poph_agent::turno::InternalTool for ToolTest {
+impl poph_agent::turn::InternalTool for ToolTest {
     fn nome(&self) -> &'static str {
         self.nome
     }
@@ -561,9 +561,9 @@ impl poph_agent::turno::InternalTool for ToolTest {
 
     fn run(
         &self,
-        _context: poph_agent::turno::ToolContext,
+        _context: poph_agent::turn::ToolContext,
         _arguments: serde_json::Value,
-    ) -> poph_agent::turno::ToolFuture {
+    ) -> poph_agent::turn::ToolFuture {
         Box::pin(async { Ok("resultado da ferramenta".to_owned()) })
     }
 }
@@ -571,7 +571,7 @@ impl poph_agent::turno::InternalTool for ToolTest {
 struct TwoRecords;
 
 impl ToolRegistry for TwoRecords {
-    fn tool(&self, nome: &str) -> Option<Arc<dyn poph_agent::turno::InternalTool>> {
+    fn tool(&self, nome: &str) -> Option<Arc<dyn poph_agent::turn::InternalTool>> {
         match nome {
             "consultar_base" => Some(Arc::new(ToolTest {
                 nome: "consultar_base",
@@ -830,7 +830,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
     let (engine, fake) =
         scenario.engine(vec![response("não deveria ser chamada")], scenario.pause());
     let _ = &engine;
-    let provedor: Arc<dyn LlmProvider> = fake.clone();
+    let provider: Arc<dyn LlmProvider> = fake.clone();
     let limiter = Arc::new(Limiter::new(
         LimitOptions {
             turns_global: 1,
@@ -838,7 +838,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
             turns_by_agent: 0,
             calls_by_provider: 8,
             cap_by_provider: Default::default(),
-            taxa_por_org_por_minuto: 0,
+            rate_per_org_per_minute: 0,
         },
         MetricsMemory::own(),
     ));
@@ -855,7 +855,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
         Arc::clone(&scenario.store),
         config,
         Arc::clone(&limiter),
-        provedor,
+        provider,
         TurnOptions {
             slot_wait: Duration::from_millis(20),
             ..TurnOptions::default()
@@ -912,7 +912,7 @@ fn limiter_slot() -> Arc<Limiter> {
             turns_by_agent: 0,
             calls_by_provider: 1,
             cap_by_provider: Default::default(),
-            taxa_por_org_por_minuto: 0,
+            rate_per_org_per_minute: 0,
         },
         MetricsMemory::own(),
     ))
@@ -924,7 +924,7 @@ fn engine_with_limiter(
     limiter: Arc<Limiter>,
 ) -> (TurnEngine, Arc<FakeProvider>) {
     let fake = Arc::new(FakeProvider::with_scripts(scripts));
-    let provedor: Arc<dyn LlmProvider> = fake.clone();
+    let provider: Arc<dyn LlmProvider> = fake.clone();
     let config = ConfigHot::new(
         Arc::clone(&scenario.store),
         HotConfigOptions::default(),
@@ -934,7 +934,7 @@ fn engine_with_limiter(
         Arc::clone(&scenario.store),
         config,
         limiter,
-        provedor,
+        provider,
         TurnOptions {
             slot_wait: Duration::from_millis(20),
             ..TurnOptions::default()

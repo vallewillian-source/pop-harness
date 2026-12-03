@@ -348,9 +348,9 @@ describe("módulo nesta organização", () => {
     });
 
     it("botão fica travado enquanto a gravação não volta", async () => {
-        let liberar: () => void = () => {};
+        let release: () => void = () => {};
         const pending = new Promise<void>((resolver) => {
-            liberar = resolver;
+            release = resolver;
         });
         vi.stubGlobal(
             "fetch",
@@ -376,7 +376,7 @@ describe("módulo nesta organização", () => {
 
         expect(await screen.findByRole("button", { name: "Ligar módulo Matrix" })).toBeDisabled();
         await act(async () => {
-            liberar();
+            release();
         });
         expect(await screen.findByRole("button", { name: "Desligar módulo" })).toBeInTheDocument();
     });

@@ -699,7 +699,7 @@ impl Context {
         }
     }
 
-    fn vincular(&self, args: LinkArgs, ligar: bool) -> ExitCode {
+    fn vincular(&self, args: LinkArgs, enable: bool) -> ExitCode {
         let group: KnowledgeGroupId = match parse_id(&args.group) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -708,7 +708,7 @@ impl Context {
             Ok(agente) => agente,
             Err(error) => return failure(error),
         };
-        let resultado = if ligar {
+        let resultado = if enable {
             self.store
                 .knowledge()
                 .link_agent(self.org, agente, group)
@@ -724,16 +724,16 @@ impl Context {
                         "versao_relatorio": 1,
                         "agent": agente.to_string(),
                         "group": group.to_string(),
-                        "linked": ligar,
+                        "linked": enable,
                         "changed": changed,
                         "index": notice,
                     }));
                 } else {
                     println!(
                         "{}: grupo {} {} agente {}",
-                        if ligar { "vínculo" } else { "desvínculo" },
+                        if enable { "vínculo" } else { "desvínculo" },
                         group,
-                        if ligar { "ligado ao" } else { "desligado do" },
+                        if enable { "ligado ao" } else { "desligado do" },
                         agente
                     );
                     if let Some(notice) = notice {

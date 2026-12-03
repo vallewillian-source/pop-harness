@@ -6,14 +6,14 @@ use poph_types::{ActionActor, FieldKind};
 
 fn base() -> Ir {
     let path = format!(
-        "{}/../../tests/fluxos/ir/agendar_visita.json",
+        "{}/../../tests/flows/ir/schedule_visit.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let texto = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
     Ir::from_json(&texto).expect("a IR dourada é JSON válido")
 }
 
-fn com(ir: &Ir, modify: impl FnOnce(&mut Ir)) -> Ir {
+fn with(ir: &Ir, modify: impl FnOnce(&mut Ir)) -> Ir {
     let mut copy = ir.clone();
     modify(&mut copy);
     copy
@@ -170,7 +170,7 @@ fn json_round_trip_produces_no_change() {
 #[test]
 fn same_input_always_same_list_in_same_order() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta").nome = "Colher dados".to_owned();
         in_action(ir, "coleta", "confirmar").goes_to =
             end("concluida", Some("Visita agendada"), false);
@@ -193,7 +193,7 @@ fn same_input_always_same_list_in_same_order() {
 #[test]
 fn item_order_in_script_produces_no_change() {
     let a = base();
-    let b = com(&a, |ir| ir.stages.reverse());
+    let b = with(&a, |ir| ir.stages.reverse());
     assert!(diff(&a, &b).is_empty());
 }
 
@@ -218,7 +218,7 @@ fn codes_kind_and_impact_match_with_json_api() {
 #[test]
 fn new_step_without_arrival_does_not_change_conversation() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.stages
             .push(etapa("revisao", "Revisar dados", None, Vec::new()));
     });
@@ -237,7 +237,7 @@ fn new_step_without_arrival_does_not_change_conversation() {
 #[test]
 fn new_step_receiving_arrival_changes_route() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.stages
             .push(etapa("revisao", "Revisar dados", None, Vec::new()));
         in_action(ir, "coleta", "confirmar").goes_to = step("revisao");
@@ -255,7 +255,7 @@ fn new_step_receiving_arrival_changes_route() {
 #[test]
 fn removed_step_that_was_reached_changes_route() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.stages.retain(|etapa| etapa.id != "confirmacao");
         in_action(ir, "coleta", "confirmar").goes_to =
             end("concluida", Some("Visita agendada"), false);
@@ -273,7 +273,7 @@ fn removed_step_that_was_reached_changes_route() {
 
 #[test]
 fn removed_step_without_arrival_does_not_change_conversation() {
-    let a = com(&base(), |ir| {
+    let a = with(&base(), |ir| {
         ir.stages.push(etapa("sobra", "Sobra", None, Vec::new()));
     });
     let b = base();
@@ -291,7 +291,7 @@ fn removed_step_without_arrival_does_not_change_conversation() {
 #[test]
 fn instruction_changed_applies_only_to_new_conversations() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta").instruction = Some("Pergunte só o endereço.".to_owned());
     });
     let list = diff(&a, &b);
@@ -308,7 +308,7 @@ fn instruction_changed_applies_only_to_new_conversations() {
 #[test]
 fn actors_step_changed_changes_route() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta").action_actors = vec![ActionActor::Agent, ActionActor::Attendant];
     });
     let list = diff(&a, &b);
@@ -323,7 +323,7 @@ fn actors_step_changed_changes_route() {
 #[test]
 fn renaming_step_and_field_does_not_change_conversation() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta").nome = "Colher dados".to_owned();
         in_step(ir, "coleta").campos[0].label = "Endereço".to_owned();
     });
@@ -355,7 +355,7 @@ fn renaming_step_and_field_does_not_change_conversation() {
 #[test]
 fn field_new_asks_given_new() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta")
             .campos
             .push(campo("cep", "CEP", FieldKind::Text, false, &[]));
@@ -374,7 +374,7 @@ fn field_new_asks_given_new() {
 #[test]
 fn removed_field_no_longer_requested_in_new_conversations() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta")
             .campos
             .retain(|campo| campo.id != "periodo");
@@ -393,7 +393,7 @@ fn removed_field_no_longer_requested_in_new_conversations() {
 
 #[test]
 fn field_becoming_required_asks_new_value() {
-    let a = com(&base(), |ir| {
+    let a = with(&base(), |ir| {
         in_step(ir, "coleta").campos[0].required = false;
     });
     let b = base();
@@ -411,7 +411,7 @@ fn field_becoming_required_asks_new_value() {
 #[test]
 fn field_no_longer_required_applies_to_new_conversations() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta").campos[0].required = false;
     });
     let list = diff(&a, &b);
@@ -427,7 +427,7 @@ fn field_no_longer_required_applies_to_new_conversations() {
 #[test]
 fn field_with_other_kind_asks_given_new_way() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta").campos[1].tipo = FieldKind::Text;
     });
     let list = diff(&a, &b);
@@ -443,7 +443,7 @@ fn field_with_other_kind_asks_given_new_way() {
 #[test]
 fn option_field_with_other_options_asks_new_value() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta").campos[1]
             .options
             .push("noite".to_owned());
@@ -461,7 +461,7 @@ fn option_field_with_other_options_asks_new_value() {
 #[test]
 fn action_new_changes_route() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta").actions.push(acao(
             "remarcar",
             "Cliente quer remarcar",
@@ -483,7 +483,7 @@ fn action_new_changes_route() {
 
 #[test]
 fn action_removed_changes_route() {
-    let a = com(&base(), |ir| {
+    let a = with(&base(), |ir| {
         in_step(ir, "coleta").actions.push(acao(
             "remarcar",
             "Cliente quer remarcar",
@@ -507,7 +507,7 @@ fn action_removed_changes_route() {
 #[test]
 fn target_action_changed_changes_route() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_action(ir, "coleta", "confirmar").goes_to =
             end("concluida", Some("Visita agendada"), false);
     });
@@ -525,7 +525,7 @@ fn target_action_changed_changes_route() {
 #[test]
 fn action_that_passes_require_field_asks_given() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "coleta")
             .campos
             .push(campo("cep", "CEP", FieldKind::Text, false, &[]));
@@ -551,7 +551,7 @@ fn action_that_passes_require_field_asks_given() {
 #[test]
 fn action_that_leaves_require_field_applies_for_services_new() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_action(ir, "coleta", "confirmar")
             .requires
             .retain(|campo| campo != "endereco");
@@ -569,7 +569,7 @@ fn action_that_leaves_require_field_applies_for_services_new() {
 #[test]
 fn actor_action_changed_changes_route() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_action(ir, "coleta", "confirmar").actor = Some(ActionActor::Attendant);
     });
     let list = diff(&a, &b);
@@ -584,7 +584,7 @@ fn actor_action_changed_changes_route() {
 #[test]
 fn rule_decision_changed_changes_route() {
     let with_decision = |se: Rule| {
-        com(&base(), |ir| {
+        with(&base(), |ir| {
             ir.decisions.push(decisao(
                 "classificar",
                 se,
@@ -612,7 +612,7 @@ fn rule_decision_changed_changes_route() {
 #[test]
 fn branch_decision_that_changes_target_changes_route() {
     let with_decision = |r#else: Destination| {
-        com(&base(), |ir| {
+        with(&base(), |ir| {
             ir.decisions.push(decisao(
                 "classificar",
                 igual("coleta.periodo", "manhã"),
@@ -637,7 +637,7 @@ fn branch_decision_that_changes_target_changes_route() {
 #[test]
 fn branch_true_decision_that_changes_target_changes_route() {
     let with_decision = |then: Destination| {
-        com(&base(), |ir| {
+        with(&base(), |ir| {
             ir.decisions.push(decisao(
                 "classificar",
                 igual("coleta.periodo", "manhã"),
@@ -662,7 +662,7 @@ fn branch_true_decision_that_changes_target_changes_route() {
 #[test]
 fn new_decision_without_arrival_does_not_change_conversation() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.decisions.push(decisao(
             "classificar",
             igual("coleta.periodo", "manhã"),
@@ -684,7 +684,7 @@ fn new_decision_without_arrival_does_not_change_conversation() {
 #[test]
 fn new_decision_receiving_arrival_changes_route() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.decisions.push(decisao(
             "classificar",
             igual("coleta.periodo", "manhã"),
@@ -707,7 +707,7 @@ fn new_decision_receiving_arrival_changes_route() {
 
 #[test]
 fn removed_decision_without_arrival_does_not_change_conversation() {
-    let a = com(&base(), |ir| {
+    let a = with(&base(), |ir| {
         ir.decisions.push(decisao(
             "classificar",
             igual("coleta.periodo", "manhã"),
@@ -729,7 +729,7 @@ fn removed_decision_without_arrival_does_not_change_conversation() {
 #[test]
 fn new_end_without_arrival_does_not_change_conversation() {
     let a = base();
-    let b = com(&a, |ir| ir.ends.push(fim("nova_saida", None, false)));
+    let b = with(&a, |ir| ir.ends.push(fim("nova_saida", None, false)));
     let list = diff(&a, &b);
     let new_item = single(&list, ChangeType::NewEnd);
     assert_eq!(new_item.impact, Impact::None);
@@ -743,7 +743,7 @@ fn new_end_without_arrival_does_not_change_conversation() {
 
 #[test]
 fn removed_end_without_arrival_does_not_change_conversation() {
-    let a = com(&base(), |ir| ir.ends.push(fim("extra", None, false)));
+    let a = with(&base(), |ir| ir.ends.push(fim("extra", None, false)));
     let b = base();
     let list = diff(&a, &b);
     let removed_item = single(&list, ChangeType::RemovedEnd);
@@ -757,7 +757,7 @@ fn removed_end_without_arrival_does_not_change_conversation() {
 #[test]
 fn end_that_starts_closing_service_changes_route() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.ends
             .iter_mut()
             .find(|fim| fim.id == "desistencia")
@@ -778,7 +778,7 @@ fn end_that_starts_closing_service_changes_route() {
 #[test]
 fn summary_end_changed_does_not_change_conversation() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.ends
             .iter_mut()
             .find(|fim| fim.id == "concluida")
@@ -797,7 +797,7 @@ fn summary_end_changed_does_not_change_conversation() {
 #[test]
 fn special_rule_used_by_decision_changes_route_when_text_changes() {
     let with_def = |fonte: &str| {
-        com(&base(), |ir| {
+        with(&base(), |ir| {
             ir.decisions.push(decisao(
                 "classificar",
                 Rule::Funcao {
@@ -828,7 +828,7 @@ fn special_rule_used_by_decision_changes_route_when_text_changes() {
 #[test]
 fn new_special_rule_unused_does_not_change_conversation() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.defs.push(Def {
             nome: "sem_uso".to_owned(),
             fonte: "def sem_uso(dados):\n    return True\n".to_owned(),
@@ -847,7 +847,7 @@ fn new_special_rule_unused_does_not_change_conversation() {
 #[test]
 fn new_effect_in_action_fires_effect() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_action(ir, "coleta", "confirmar")
             .effects
             .push(Effect::MessageToCustomer {
@@ -866,7 +866,7 @@ fn new_effect_in_action_fires_effect() {
 
 #[test]
 fn effect_removed_from_action_fires_effect() {
-    let a = com(&base(), |ir| {
+    let a = with(&base(), |ir| {
         in_action(ir, "coleta", "confirmar")
             .effects
             .push(Effect::MessageToCustomer {
@@ -886,7 +886,7 @@ fn effect_removed_from_action_fires_effect() {
 #[test]
 fn entry_effect_and_team_notice_have_own_text() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         in_step(ir, "confirmacao")
             .on_enter
             .push(Effect::NotifyWhatsApp {
@@ -920,7 +920,7 @@ fn entry_effect_and_team_notice_have_own_text() {
 #[test]
 fn effect_of_new_step_without_arrival_does_not_fire() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         let mut sobra = etapa("sobra", "Sobra", None, Vec::new());
         sobra.on_enter.push(Effect::MessageToCustomer {
             texto: "Oi".to_owned(),
@@ -941,8 +941,8 @@ fn effect_that_already_existed_does_not_appear_again() {
                 texto: "Visita marcada!".to_owned(),
             });
     };
-    let a = com(&base(), with_effect_1);
-    let b = com(&a, |ir| {
+    let a = with(&base(), with_effect_1);
+    let b = with(&a, |ir| {
         in_action(ir, "coleta", "confirmar")
             .effects
             .push(Effect::Encaminhar {
@@ -961,7 +961,7 @@ fn effect_that_already_existed_does_not_appear_again() {
 #[test]
 fn trigger_changed_applies_to_new_conversations() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.gatilho = Gatilho {
             when: "Quando o cliente pedir remarcação.".to_owned(),
             not_when: None,
@@ -982,7 +982,7 @@ fn trigger_changed_applies_to_new_conversations() {
 #[test]
 fn initial_step_changed_applies_to_new_conversations() {
     let a = base();
-    let b = com(&a, |ir| ir.start = "confirmacao".to_owned());
+    let b = with(&a, |ir| ir.start = "confirmacao".to_owned());
     let list = diff(&a, &b);
     let beginning = single(&list, ChangeType::StartChanged);
     assert_eq!(beginning.impact, Impact::NewServices);
@@ -997,7 +997,7 @@ fn initial_step_changed_applies_to_new_conversations() {
 #[test]
 fn flow_name_changed_does_not_change_conversation() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.fluxo = Fluxo {
             id: ir.fluxo.id.clone(),
             nome: "Marcar visita".to_owned(),
@@ -1017,7 +1017,7 @@ fn flow_name_changed_does_not_change_conversation() {
 #[test]
 fn list_order_in_large_change_is_always_same() {
     let a = base();
-    let b = com(&a, |ir| {
+    let b = with(&a, |ir| {
         ir.start = "confirmacao".to_owned();
         in_step(ir, "coleta").campos[0].required = false;
         in_step(ir, "coleta")

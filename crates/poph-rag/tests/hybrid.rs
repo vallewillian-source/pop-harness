@@ -55,8 +55,8 @@ struct Labeled {
     texto: String,
 }
 
-fn fixtura() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
-    let raw: Value = serde_json::from_str(include_str!("fixtures/perguntas_rotuladas.json"))
+fn fixture() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
+    let raw: Value = serde_json::from_str(include_str!("fixtures/questions_labeled.json"))
         .expect("fixtura é JSON válido");
     let items = raw["itens"]
         .as_array()
@@ -96,7 +96,7 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
     let Some(model_folder) = available_model("hibrida_acerta_top3") else {
         return;
     };
-    let (items, questions) = fixtura();
+    let (items, questions) = fixture();
     assert_eq!(items.len(), 24);
     assert_eq!(questions.len(), 30);
 
@@ -104,7 +104,7 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
     let embedder: Arc<dyn Embedder> = Arc::new(
         OrtEmbedder::open_model(
             &ModelConfig {
-                diretorio: model_folder,
+                directory: model_folder,
                 ..ModelConfig::default()
             },
             None,

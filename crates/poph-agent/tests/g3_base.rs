@@ -8,12 +8,12 @@ use poph_agent::base_knowledge::{
     KnowledgeSearcher, QueryKnowledge, RecoveredPassage, SearchFuture, SearchParameters,
 };
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{
     FoundProduct, FutureProducts, ProductParameters, ProductSearcher, SearchProduct,
 };
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, ToolCall, Usage};
@@ -281,10 +281,10 @@ impl Scenario {
         )
         .with_pause(Arc::new(NoWait))
         .with_search(Arc::clone(&self.lookup));
-        let registro =
-            QueryKnowledge::registro(Arc::clone(engine.hot_config()), Arc::clone(&self.lookup))
-                .com(SearchProduct::new(Arc::clone(engine.hot_config()), catalog));
-        engine = engine.with_tools(Arc::new(registro));
+        let registration =
+            QueryKnowledge::registration(Arc::clone(engine.hot_config()), Arc::clone(&self.lookup))
+                .with(SearchProduct::new(Arc::clone(engine.hot_config()), catalog));
+        engine = engine.with_tools(Arc::new(registration));
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);
         }
@@ -378,7 +378,7 @@ async fn g3_nothing_discards_search_not_offers_base_nor_catalog() {
         "g3_precisa",
         G3_NOTHING,
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Oi! Tudo bem? Como posso ajudar?")],
         Some(engine_judge(Arc::clone(&jev))),
     );
@@ -393,7 +393,7 @@ async fn g3_nothing_discards_search_not_offers_base_nor_catalog() {
         Some(G3_NOTHING)
     );
 
-    let requests = provedor.received();
+    let requests = provider.received();
     assert_eq!(requests.len(), 1, "uma chamada ao modelo");
     let prompt = text_prompt(&requests[0]);
     assert!(
@@ -466,7 +466,7 @@ async fn g3_nothing_not_executes_tool_invented_model() {
 async fn g3_base_keeps_search_tools() {
     let scenario = Scenario::new("base");
     let jev = Arc::new(FakeJev::with_choices(choices(&[("g3_precisa", G3_BASE)])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("O prazo é de até 8 dias úteis.")],
         Some(engine_judge(Arc::clone(&jev))),
     );
@@ -475,7 +475,7 @@ async fn g3_base_keeps_search_tools() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let requests = provedor.received();
+    let requests = provider.received();
     assert_eq!(requests.len(), 1);
     assert!(
         text_prompt(&requests[0]).contains(TEXT_CHUNK),
@@ -489,7 +489,7 @@ async fn g3_base_keeps_search_tools() {
 #[tokio::test]
 async fn g3_disabled_not_changes_behaviour() {
     let scenario = Scenario::new("desligado");
-    let (engine, provedor) = scenario.engine(vec![script_text("Olá! Como posso ajudar?")], None);
+    let (engine, provider) = scenario.engine(vec![script_text("Olá! Como posso ajudar?")], None);
 
     let gatilho = scenario.say("oi");
     let summary = scenario.turno(&engine, gatilho).await;
@@ -499,7 +499,7 @@ async fn g3_disabled_not_changes_behaviour() {
         summary.jev.is_none(),
         "sem gate ligado o turno não consulta o Jev"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(text_prompt(&requests[0]).contains(TEXT_CHUNK));
     let tools = names_tools(&requests[0]);
     assert!(tools.contains(&"consultar_base".to_owned()), "{tools:?}");
@@ -510,7 +510,7 @@ async fn g3_disabled_not_changes_behaviour() {
 async fn g3_without_reply_falls_behaviour_today() {
     let scenario = Scenario::new("abstencao");
     let jev = Arc::new(FakeJev::with_choices(BTreeMap::new()));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Olá! Como posso ajudar?")],
         Some(engine_judge(Arc::clone(&jev))),
     );
@@ -519,7 +519,7 @@ async fn g3_without_reply_falls_behaviour_today() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(text_prompt(&requests[0]).contains(TEXT_CHUNK));
     let tools = names_tools(&requests[0]);
     assert!(tools.contains(&"consultar_base".to_owned()), "{tools:?}");
@@ -546,7 +546,7 @@ async fn g3_confidence_low_falls_behaviour_today() {
             ..BatchResponse::default()
         })
     }));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Olá! Como posso ajudar?")],
         Some(engine_judge(Arc::clone(&jev))),
     );
@@ -555,7 +555,7 @@ async fn g3_confidence_low_falls_behaviour_today() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(
         text_prompt(&requests[0]).contains(TEXT_CHUNK),
         "confiança baixa não pode descartar a base"
@@ -569,7 +569,7 @@ async fn g3_judge_out_ar_falls_behaviour_today() {
         code: 503,
         motivo: "Service Unavailable".to_owned(),
     }));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Olá! Como posso ajudar?")],
         Some(engine_judge(Arc::clone(&jev))),
     );
@@ -578,7 +578,7 @@ async fn g3_judge_out_ar_falls_behaviour_today() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(text_prompt(&requests[0]).contains(TEXT_CHUNK));
     let tools = names_tools(&requests[0]);
     assert!(tools.contains(&"consultar_base".to_owned()), "{tools:?}");
@@ -770,14 +770,14 @@ async fn measurement_tokens_latency_g3() {
             }),
             Arc::new(AtomicU64::new(0)),
         );
-        let (engine, provedor) = scenario.engine(vec![script_text("Oi! Como posso ajudar?")], None);
+        let (engine, provider) = scenario.engine(vec![script_text("Oi! Como posso ajudar?")], None);
         let conversa = scenario.new_conversation();
         let gatilho = scenario.say_in(conversa, mensagem);
         let beginning = Instant::now();
         let summary = scenario.turn(&engine, conversa, gatilho).await;
         duration_without += beginning.elapsed().as_micros();
         assert_eq!(summary.estado, poph_store::TurnState::Completed);
-        let request = provedor.received().remove(0);
+        let request = provider.received().remove(0);
         total_without += text_prompt(&request).chars().count();
         tools_without += request.tools.len();
 
@@ -792,7 +792,7 @@ async fn measurement_tokens_latency_g3() {
             "g3_precisa",
             G3_NOTHING,
         )])));
-        let (engine, provedor) = scenario.engine(
+        let (engine, provider) = scenario.engine(
             vec![script_text("Oi! Como posso ajudar?")],
             Some(engine_judge(Arc::clone(&jev))),
         );
@@ -802,7 +802,7 @@ async fn measurement_tokens_latency_g3() {
         let summary = scenario.turn(&engine, conversa, gatilho).await;
         duration_with += beginning.elapsed().as_micros();
         assert_eq!(summary.estado, poph_store::TurnState::Completed);
-        let request = provedor.received().remove(0);
+        let request = provider.received().remove(0);
         total_with += text_prompt(&request).chars().count();
         tools_with += request.tools.len();
     }
@@ -846,7 +846,7 @@ async fn default_installation_enables_g3_without_configure_agent() {
     )])));
     let gates_default = poph_types::JevConfig::default().gates;
     let evaluator = Arc::new(JevEngine::new(jev, gates_default, "jev-latest"));
-    let (engine, provedor) =
+    let (engine, provider) =
         scenario.engine(vec![script_text("Oi! Como posso ajudar?")], Some(evaluator));
 
     let gatilho = scenario.say("oi, bom dia");
@@ -858,7 +858,7 @@ async fn default_installation_enables_g3_without_configure_agent() {
         Some(G3_NOTHING),
         "sem configuração no agente, o G3 do padrão de instalação precisa perguntar"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(
         !text_prompt(&requests[0]).contains(TEXT_CHUNK),
         "com `nada`, a base não entra no prompt"
@@ -897,7 +897,7 @@ async fn agent_disables_g3_return_behaviour_today() {
     )])));
     let gates_default = poph_types::JevConfig::default().gates;
     let evaluator = Arc::new(JevEngine::new(jev, gates_default, "jev-latest"));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Olá! Como posso ajudar?")],
         Some(evaluator),
     );
@@ -914,7 +914,7 @@ async fn agent_disables_g3_return_behaviour_today() {
             .is_none(),
         "com o G3 desligado no agente, o Jev não decide o G3"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(text_prompt(&requests[0]).contains(TEXT_CHUNK));
     assert!(names_tools(&requests[0]).contains(&"consultar_base".to_owned()));
 }
@@ -947,7 +947,7 @@ async fn agent_with_active_false_not_query_judge_nor_g3() {
     )])));
     let gates_default = poph_types::JevConfig::default().gates;
     let evaluator = Arc::new(JevEngine::new(jev, gates_default, "jev-latest"));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Olá! Como posso ajudar?")],
         Some(evaluator),
     );
@@ -962,7 +962,7 @@ async fn agent_with_active_false_not_query_judge_nor_g3() {
             .is_none_or(|jev| jev.decisions.is_empty()),
         "agente com ativo=false não recebe decisão nenhuma do Jev"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(text_prompt(&requests[0]).contains(TEXT_CHUNK));
     assert!(names_tools(&requests[0]).contains(&"consultar_base".to_owned()));
 }

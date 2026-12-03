@@ -24,10 +24,10 @@ reclamação, cobrança, orçamento e dúvida comum não são risco. Na ausênci
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HandoffGuidance {
-    pub ativo: bool,
+    pub active: bool,
     pub confidence: f64,
     pub timeout: Duration,
-    pub mensagem_automatica: String,
+    pub automatic_message: String,
     pub texts: BTreeMap<String, String>,
 }
 
@@ -53,10 +53,10 @@ impl HandoffGuidance {
             config.guidance_other_health_risk.clone(),
         );
         Self {
-            ativo: config.guidance_enabled,
+            active: config.guidance_enabled,
             confidence: config.guidance_confidence.clamp(0.0, 1.0),
             timeout: Duration::from_secs(u64::from(config.guidance_timeout_seconds.max(1))),
-            mensagem_automatica: config.automatic_message.clone(),
+            automatic_message: config.automatic_message.clone(),
             texts,
         }
     }
@@ -80,7 +80,7 @@ impl HandoffGuidance {
     }
 
     pub fn reliable_type(&self, resultado: &GuidanceResult) -> Option<String> {
-        if !self.ativo || !resultado.queried || resultado.failure.is_some() {
+        if !self.active || !resultado.queried || resultado.failure.is_some() {
             return None;
         }
         let tipo = resultado.tipo.as_deref()?;
@@ -97,7 +97,7 @@ impl HandoffGuidance {
     }
 
     pub fn compose(&self, tipo: Option<&str>) -> String {
-        let automatic_message = self.mensagem_automatica.clone();
+        let automatic_message = self.automatic_message.clone();
         match tipo {
             Some(tipo) if !self.texto(tipo).trim().is_empty() => {
                 format!("{}\n\n{automatic_message}", self.texto(tipo))

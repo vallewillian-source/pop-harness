@@ -16,7 +16,7 @@ The administrative endpoints are implemented in [`api/agents.rs`](../crates/poph
 | Piece | Where | What it does |
 |---|---|---|
 | Instruction types | `crates/poph-types/src/instructions.rs` | `StructuredInstructions` with the same names, defaults and tolerances as POP Atende (HR-03 §9.1). Tool names are validated on write against the standard list and the organization's HTTP declarations. |
-| Composer | `crates/poph-core/src/compositor.rs` | Faithful port of `core/agent/instructions_composer.py`: same output, byte for byte. |
+| Composer | `crates/poph-core/src/composer.rs` | Faithful port of `core/agent/instructions_composer.py`: same output, byte for byte. |
 | Repositories | `crates/poph-store/src/repos/agentes.rs` and `instrucoes.rs` | Agent (`V1` fields), agent↔category link, instructions with `If-Match`. |
 | CLI | `crates/poph/src/agent.rs` | `poph agent ...` and `poph instructions ...` (text and `--json`). |
 
@@ -88,7 +88,7 @@ stable prefix, never inside it.
 
 ### Proven parity and how to regenerate
 
-Fixtures in `crates/poph-core/tests/fixtures/compositor/`: `<nome>.json` (input) and
+Fixtures in `crates/poph-core/tests/fixtures/composer/`: `<nome>.json` (input) and
 `<nome>.esperado.txt` (real output of the POP Atende composer). The test
 `crates/poph-core/tests/compositor_paridade.rs` compares byte for byte across 9 inputs and covers the edge
 cases in §9.3 (identity without name, company without name, disabled tool, `flow_steps`).
@@ -97,7 +97,7 @@ To regenerate the references when POP Atende changes:
 
 ```bash
 cd apps/backend
-.venv/bin/python ../pop-harness/crates/poph-core/tests/fixtures/compositor/gerar_referencia.py
+.venv/bin/python ../pop-harness/crates/poph-core/tests/fixtures/composer/gerar_referencia.py
 ```
 
 The script only imports `core.agent.instructions_composer` and calls the same function that
@@ -137,7 +137,7 @@ poph --org demo agent update bia-atendente --if-match 2 --category-id <cat_id>
 
 Exit codes: `0` success, `1` error (message on stderr), `2` incorrect usage (clap).
 
-While `poph org` does not exist (HR-08), the example `crates/poph/examples/semear_org.rs` creates an org and
+While `poph org` does not exist (HR-08), the example `crates/poph/examples/seed_org.rs` creates an org and
 a department to exercise the CLI:
 
 ```bash

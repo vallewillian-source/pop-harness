@@ -48,7 +48,7 @@ pub struct OrgJson {
 }
 
 impl OrgJson {
-    fn de(org: &Org) -> Self {
+    fn of(org: &Org) -> Self {
         let config = serde_json::from_str(&org.config_json)
             .unwrap_or_else(|_| Value::Object(Default::default()));
         Self {
@@ -87,7 +87,7 @@ fn items_with_active_agents(
         .iter()
         .map(|org| {
             let item =
-                OrgJson::de(org).with_active_agents(count.get(&org.id).copied().unwrap_or(0));
+                OrgJson::of(org).with_active_agents(count.get(&org.id).copied().unwrap_or(0));
             match instancia {
                 Some(instancia) => item.on_instance(instancia),
                 None => item,
@@ -455,7 +455,7 @@ pub async fn create(
         "org",
         org.id.to_string(),
     )?;
-    Ok((StatusCode::CREATED, Json(OrgJson::de(&org))))
+    Ok((StatusCode::CREATED, Json(OrgJson::of(&org))))
 }
 
 #[doc = " `GET /admin/v1/orgs/{org_id}`."]
@@ -482,7 +482,7 @@ pub async fn show(
     let org = state.store.orgs().get(id)?;
     let item = items_with_active_agents(&state, std::slice::from_ref(&org), None)?
         .pop()
-        .unwrap_or_else(|| OrgJson::de(&org));
+        .unwrap_or_else(|| OrgJson::of(&org));
     Ok(Json(item))
 }
 
@@ -537,7 +537,7 @@ pub async fn update(
     super::audit::register(&state, &identity, Some(id), "update", "org", id.to_string())?;
     let item = items_with_active_agents(&state, std::slice::from_ref(&org), None)?
         .pop()
-        .unwrap_or_else(|| OrgJson::de(&org));
+        .unwrap_or_else(|| OrgJson::of(&org));
     Ok(Json(item))
 }
 

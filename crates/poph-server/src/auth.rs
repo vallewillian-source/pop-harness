@@ -83,24 +83,24 @@ pub async fn autenticar(value: &str, estado: &ServerState) -> Result<Identity, A
         .ok_or_else(ApiError::unauthorized)?;
     let (text_id, secret) = rest.split_once('_').ok_or_else(ApiError::unauthorized)?;
     let id: AdminTokenId = text_id.parse().map_err(|_| ApiError::unauthorized())?;
-    let registro = estado
+    let registration = estado
         .store
         .tokens()
         .by_id(id)
         .map_err(ApiError::from)?
         .ok_or_else(ApiError::unauthorized)?;
-    if registro.revoked_at.is_some() {
+    if registration.revoked_at.is_some() {
         return Err(ApiError::unauthorized());
     }
-    let hash = registro.hash.clone();
+    let hash = registration.hash.clone();
     let secret = secret.to_owned();
     if !check_in_thread(secret, hash).await {
         return Err(ApiError::unauthorized());
     }
     Ok(Identity {
         token_id: Some(id),
-        label: registro.label,
-        org: registro.org_id,
+        label: registration.label,
+        org: registration.org_id,
     })
 }
 

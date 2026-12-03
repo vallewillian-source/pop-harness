@@ -61,22 +61,22 @@ execution, if there is one (reason `atendimento_encerrado`). The paths are:
 
 Tests: `cases_invariant.rs` (`closing_conversation_closes_case_and_records_event`,
 `changing_status_to_closed_also_closes_case`, `closing_with_active_execution_abandons_execution_in_same_write`,
-`failure_midway_through_closing_leaves_no_closed_conversation_with_open_case`), `fichas_acoes.rs` (close with and
-without a conversation) and `fluxos_e2e.rs` (closing by the agent). The list of paths is maintained by hand; there
+`failure_midway_through_closing_leaves_no_closed_conversation_with_open_case`), `cases_actions.rs` (close with and
+without a conversation) and `flows_e2e.rs` (closing by the agent). The list of paths is maintained by hand; there
 is no test that enumerates it on its own.
 
 **After closing.** A closed conversation does not reopen: reopening returns `409 conversa_encerrada` (PRD L13). A
 transferred conversation reopens normally. The customer's next message, after the closing, opens a new conversation
 and a new Case (`message_after_closing_opens_new_conversation_and_case`,
 `reopening_closed_conversation_is_refused_and_transferred_keeps_reopening`, in `cases_invariant.rs`; and the closing
-with the following Case in `fluxos_e2e.rs`, `encerramento_do_agente_e_proxima_mensagem_abrem_nova_ficha`).
+with the following Case in `flows_e2e.rs`, `encerramento_do_agente_e_proxima_mensagem_abrem_nova_ficha`).
 
 **History.** Each Case has a timeline in `ficha_eventos`, numbered by `seq` and with idempotency by key. The types
 are `ficha_aberta`, `fluxo_iniciado`, `etapa_entrou`, `campos_preenchidos`, `acao_executada`, `decisao_resolvida`,
 `etapa_concluida`, `efeito_criado`, `efeito_enviado`, `efeito_falhou`, `execucao_concluida`, `execucao_abandonada`,
 `execucao_falhou`, `atendimento_transferido` and `ficha_fechada`. The API reads the Case with the executions, the
 steps, the answered fields and the events (`cases_invariant.rs`, `events_leave_in_order_and_paginate_by_seq`). The
-full history of each Case is checked in the end-to-end proof (`fluxos_e2e.rs`).
+full history of each Case is checked in the end-to-end proof (`flows_e2e.rs`).
 
 **Who closed it.** The column `fechada_por` accepts `cliente`, `agente`, `atendente`, `admin`, `fluxo`, `sistema`
 and `migracao`. Each path above writes its own value; there is no test covering each value separately.
@@ -100,11 +100,11 @@ its own for Cases does not exist (see Limits).
    `fluxo_iniciar`, which goes through the same validation.
 
 If an active execution already exists, the turn asks the Jev nothing: the block of the current step enters the
-prompt. Tests: `poph-jev/tests/g9_fluxo.rs` (options, cuts at 400 characters, thresholds, fallback, flag),
+prompt. Tests: `poph-jev/tests/g9_flow.rs` (options, cuts at 400 characters, thresholds, fallback, flag),
 `poph-agent/tests/flow_turn.rs` (start before the model, reserve, step block) and `poph-agent/tests/flow_tools.rs`.
 
 **Pinned revision.** The execution keeps the revision it started with. Publishing revision 2 does not change the
-execution that is on 1 (`fluxos_e2e.rs`, `old_revision_human_action_and_two_flows_in_same_case`;
+execution that is on 1 (`flows_e2e.rs`, `old_revision_human_action_and_two_flows_in_same_case`;
 `flows_migration.rs`, `published_revision_cannot_be_changed_nor_deleted`). `poph flow diff` shows how many services
 are stuck in each revision.
 
@@ -137,13 +137,13 @@ compiling (`max_fonte_bytes`), and a script with more nodes than `max_nos` is al
 `script_of_40_kib_refused_with_default`, `node_cap_from_configuration_refuses_what_exceeds_it`).
 
 **Agent and attendant acting at the same time.** Only one wins; the other receives `412` (old version) and nothing
-is written (`fichas_acoes.rs`: `corrida_atendente_com_agente_da_412_e_nao_grava_nada`; `flow_executions.rs`:
+is written (`cases_actions.rs`: `corrida_atendente_com_agente_da_412_e_nao_grava_nada`; `flow_executions.rs`:
 `two_threads_agent_and_attendant_only_one_wins`).
 
 **Human actions in the API.** The attendant opens a flow granted to the Case's agent, without going through the
 Jev (`POST .../flow-runs`), acts (`.../actions`), abandons and closes the Case. All of them require `If-Match` and
 `chave_idempotencia`; repeating the key returns the result of the first call, without duplicating the event
-(`fichas_acoes.rs`).
+(`cases_actions.rs`).
 
 **Revision cache.** Compiled revisions stay in memory, with a cap (`cache_revisoes_mb`, default 16 MB), and the
 least used one that is not in use leaves first. Concurrent loading of the same revision compiles it once. A load
@@ -192,18 +192,18 @@ does not consume an attempt.
 **"At least once" delivery.** If the server goes down after the send and before writing `enviado`, the effect may
 come out again. That is accepted and documented. An effect already sent does not come out again when the execution
 continues: the end-to-end proof runs an extra cycle of effects and output and checks that nothing is resent
-(`fluxos_e2e.rs`, `example_single_notification_and_transfer_with_open_case`).
+(`flows_e2e.rs`, `example_single_notification_and_transfer_with_open_case`).
 
-**Tests.** Delivery loop in `poph-server/tests/fluxos_efeitos.rs` (`customer_message_reaches_customer_once`,
+**Tests.** Delivery loop in `poph-server/tests/flows_efeitos.rs` (`customer_message_reaches_customer_once`,
 `notify_whatsapp_goes_to_team_not_customer`,
 `without_integration_effect_stays_pending_and_does_not_block_loop`,
 `crash_between_enqueue_and_confirm_resends_and_accepts_duplicate`,
 `permanent_failure_becomes_failed_with_event_and_metric`); transition, effects in the same write and a failure in
 the middle without an orphan event in `poph-store/tests/flow_executions.rs`
 (`transition_writes_state_step_event_and_effect_in_one_write`, `failure_midway_leaves_no_event_without_state`);
-the three examples with effects in `fluxos_e2e.rs`.
+the three examples with effects in `flows_e2e.rs`.
 
-**Delivery rules that the tests prove** (`fluxos_efeitos.rs`):
+**Delivery rules that the tests prove** (`flows_effects.rs`):
 
 - Text above 4,000 characters is cut at the channel cap and ends in `…`, so the customer sees that there was a cut.
 - The customer's phone and the team's do not appear in a log nor in the reason stored in the effect (`ultimo_erro`).
@@ -315,7 +315,7 @@ The step by step to discover the reason is in [RUNBOOKS.md](RUNBOOKS.md), in the
 - **G9 with the real Jev: measured in the laboratory, not in production.** The FX-37 measurement (with Willian's
   authorisation and the Jev key) gave 48/50 of correct behaviour in both runs; the set is 50 lines written to be
   measured, not real traffic. Numbers and recommendation in [JEV.md](JEV.md) §5-I.
-- **No real LLM, WhatsApp, Matrix or Synapse.** The end-to-end proof (`fluxos_e2e.rs`) uses fake LLM, Jev and
+- **No real LLM, WhatsApp, Matrix or Synapse.** The end-to-end proof (`flows_e2e.rs`) uses fake LLM, Jev and
   Evolution, without network and without a credential.
 - **Full CI not run.** `scripts/ci.sh` (Console, `cargo deny`, `cargo audit` and aarch64 check) was not executed in
   the deliveries. The tests of the affected crates, `clippy` and `fmt` were run. The ARM64 check depends on
@@ -349,14 +349,14 @@ The step by step to discover the reason is in [RUNBOOKS.md](RUNBOOKS.md), in the
 | Schema (tables, triggers, one active execution) | `poph-store/tests/flows_migration.rs`, `flows_repo.rs` |
 | Language (compiler, validator, rules, limits) | `poph-flows/tests/compiler.rs`, `validator.rs`, `rules.rs`, `limits.rs` |
 | Engine (start, actions, decisions, end, effects) | `poph-flows/tests/engine.rs`, `engine_outcome.rs`, `poph-store/tests/flow_executions.rs` |
-| Gate G9 and turn | `poph-jev/tests/g9_fluxo.rs`, `poph-agent/tests/flow_turn.rs`, `flow_tools.rs` |
+| Gate G9 and turn | `poph-jev/tests/g9_flow.rs`, `poph-agent/tests/flow_turn.rs`, `flow_tools.rs` |
 | Parity with POP Atende | `poph-flows/tests/parity.rs` and [FLOW_PARITY.md](FLOW_PARITY.md) |
-| API, permission, Cases and human actions | `poph-server/tests/agent_flows.rs`, `fichas_leitura.rs`, `fichas_acoes.rs`, `org_isolation.rs` |
+| API, permission, Cases and human actions | `poph-server/tests/agent_flows.rs`, `cases_read.rs`, `cases_actions.rs`, `org_isolation.rs` |
 | CLI | `poph/tests/cli_flow.rs` |
 | Backup | backup tests in `poph-store` (19), `poph-server/tests/backup_http.rs` (9) and `poph/tests/cli_backup.rs` (6) |
 | Retention and cluster | `poph-retention/tests/database.rs`, `poph/tests/cli_retention.rs`, `poph-server/tests/cluster_forwarding.rs` |
-| End-to-end proof | `poph-server/tests/fluxos_e2e.rs` (7 tests) |
-| Execution counters | `poph-server/tests/fluxos_contadores.rs` (7 tests) and the counters case in `fluxos_e2e.rs` |
+| End-to-end proof | `poph-server/tests/flows_e2e.rs` (7 tests) |
+| Execution counters | `poph-server/tests/flows_contadores.rs` (7 tests) and the counters case in `flows_e2e.rs` |
 | Performance | section [Measurements](#measurements) below |
 
 
@@ -655,7 +655,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   would change the value.
 - Optional arguments at their default are not written: without `atores` the stage is `["agente"]`,
   without `obrigatorio` the field is optional, without `opcoes` the field is not `opcao`, and an
-  empty list is not written. The three examples under `tests/fluxos/exemplos/` fit in `WIDTH` and
+  empty list is not written. The three examples under `tests/flows/exemplos/` fit in `WIDTH` and
   come back identical once their `def`s are not out of place.
 - Comments: one **attached** to a declaration — the block of `#` lines whose last line is
   immediately above the declaration — is preserved and reprinted left-aligned above it. A **loose**

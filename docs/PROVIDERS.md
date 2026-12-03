@@ -10,7 +10,7 @@ the reference configuration is in [`CONFIGURATION.md`](CONFIGURATION.md).
 
 ## 1. The contract of a provider
 
-The contract is the `LlmProvider` trait, in `crates/poph-core/src/llm/provedor.rs`. It has one method:
+The contract is the `LlmProvider` trait, in `crates/poph-core/src/llm/provider.rs`. It has one method:
 
 ```rust
 fn stream<'a>(&'a self, pedido: Pedido) -> BoxFuture<'a, Result<FluxoLlm, ErroLlm>>;
@@ -42,7 +42,7 @@ variable and the model is enough.
   `tools`;
 - messages in the `system`, `user`, `assistant` (with `tool_calls`) and `tool` (with `tool_call_id`) roles;
 - image in the user message as `data:<mime>;base64,...`; the accepted mimes are `image/jpeg`, `image/png`,
-  `image/gif` and `image/webp` (`MIMES_IMAGEM` in `provedor.rs`).
+  `image/gif` and `image/webp` (`MIMES_IMAGEM` in `provider.rs`).
 
 **Response** — SSE stream (`data:` events and the `[DONE]` marker). The client reads
 `choices[0].delta.content` as text, assembles `tool_calls` by index (id, name and arguments in pieces), reads
@@ -120,7 +120,7 @@ applies to the turn.
 
 `llm.recusa_turno_modelo` (default `true`) was born from an HTTP 400 answer from `antigravity2api`:
 "Requests ending with a model turn are not supported". With `true`, `validar_pedido`
-(`crates/poph-core/src/llm/provedor.rs`) refuses before sending a request whose last message is from the
+(`crates/poph-core/src/llm/provider.rs`) refuses before sending a request whose last message is from the
 model, and the error mentions the option. In a provider that accepts that format, set `false` in `[llm]` or in
 the provider block: the client sends the request normally.
 
