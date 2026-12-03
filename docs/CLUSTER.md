@@ -178,7 +178,7 @@ shows `0`.
 **`/healthz` in cluster mode** returns `instance_id` and `cluster_map_fingerprint` (additive, absent in
 single-instance mode).
 
-**`poph cluster check --remoto`.** Queries the `/healthz` of each declared instance (except the local one, which is
+**`poph cluster check --remote`.** Queries the `/healthz` of each declared instance (except the local one, which is
 the file itself), in parallel, with a 3 s limit each, and reports:
 
 - **unreachable** — it did not respond, responded with an error, or responded without stating the map
@@ -186,7 +186,7 @@ the file itself), in parallel, with a 3 s limit each, and reports:
 - **mapa divergente** (divergent map) — its map fingerprint is different (update `cluster.toml` on both sides and reload both);
 - **identidade divergente** (divergent identity) — it declares itself with a different `instance_id` (fix its `instance_id`).
 
-It exits with code 1 when there is any problem. Without `--remoto`, the command keeps validating only the file, as
+It exits with code 1 when there is any problem. Without `--remote`, the command keeps validating only the file, as
 before. In JSON, the report includes `remoto` (one item per instance) and `problemas_remotos`.
 
 ### Request body and response streaming
@@ -210,7 +210,7 @@ and no configured shared secret is refused with `401`.
   retry on another instance.
 - **Forwarding with a global token:** the original `Authorization` stays attached, and the owner is the one who validates it.
 - **Map in `/healthz` of older versions:** an instance older than HR-50b-2 shows up as unreachable in
-  `cluster check --remoto` (it does not state the map).
+  `cluster check --remote` (it does not state the map).
 
 ## Known limits
 
@@ -222,9 +222,9 @@ and no configured shared secret is refused with `401`.
   to paginate on the client side.
 - **Medium, remote listing with the caller's token:** if the token is valid on this instance and not on the neighbor
   (different global tokens), the neighbor shows as `inacessivel` with the HTTP code.
-- **Low, `cluster check --remoto` does not check the local instance:** it is the file in use; the command looks at
+- **Low, `cluster check --remote` does not check the local instance:** it is the file in use; the command looks at
   the neighbors. The local URL in the map is not queried.
-- **Low, `cluster check --remoto` uses `/healthz`:** a public route on the internal network, without the cluster
+- **Low, `cluster check --remote` uses `/healthz`:** a public route on the internal network, without the cluster
   secret; anyone who can reach the port can read the map fingerprint (it is not a secret).
 - **Medium, `cluster.toml` reloaded only on the instance that received the reload:** the others also need
   `POST /admin/v1/cluster/reload`; a different map between them gives `421 mapa_divergente` (the request is refused,

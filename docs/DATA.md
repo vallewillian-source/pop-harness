@@ -506,7 +506,7 @@ additive: items already sent keep `NULL` (their id was never stored).
   in `poph-types`) carries no id; whoever needs it uses `WhatsAppEvolution::send_with_receipt` (`ReceiptFuture`).
 - **Read:** `caixa_saida().id_externo(org, id)`. It stays out of the `ItemSaida` format on purpose — the format of
   the item is used by other crates and the column is a detail of the channel.
-- **Backup:** the column travels with `outbox` in `--com-conversas`; an old file, without it, imports and leaves
+- **Backup:** the column travels with `outbox` in `--with-conversations`; an old file, without it, imports and leaves
   the id null.
 
 ## 5. The `agents` table in detail
@@ -692,7 +692,7 @@ Repository operations (all with `org_id`, except the discovery `linked_orgs`):
 
 | Operation | Behaviour |
 |---|---|
-| `ligar` / `desligar` / `estado` | idempotent; repeating does not fail. Turning it back on writes a new `enabled_at` (the backfill does not go back in time); turning it off preserves the cut |
+| `enable` / `disable` / `state` | idempotent; repeating does not fail. Turning it back on writes a new `enabled_at` (the backfill does not go back in time); turning it off preserves the cut |
 | `ensure_room` | idempotent per conversation: it returns the room that exists; a room already linked to another conversation is a conflict |
 | `mark_room_ready` | `creating` → `ready`; an already ready one is not rewritten |
 | `room` / `room_by_room_id` | read by conversation or by the Synapse id |

@@ -10,23 +10,22 @@ It is the basis of the Console's "export/import org" (HR-48): the screen will ca
 ## Commands
 
 ```
-poph --offline backup export <org> --out <arquivo> [--com-conversas] [--sobrescrever] [--json]
-poph --offline backup import <arquivo> [--org <destino>] [--sobrescrever] [--json]
+poph --offline backup export <org> --out <file> [--with-conversations] [--overwrite] [--json]
+poph --offline backup import <file> [--org <destination>] [--overwrite] [--json]
 ```
 
 - `<org>` is an id (UUID v7) or a slug. Both commands run **directly on the database** and require `--offline`
   (like `org`, `file` and `kb`): run them with the server stopped.
-- `--com-conversas` includes conversations, messages, attachments, turns, both queues (`inbox`/`outbox`) and
+- `--with-conversations` includes conversations, messages, attachments, turns, both queues (`inbox`/`outbox`) and
   the carts. Without the flag, the file carries only the configuration, the knowledge base, the catalog and the
   library.
-- `export` **does not overwrite** an existing file without `--sobrescrever` (the flag's name is Portuguese and is
-  kept; here it means "overwrite"). The file is written to a temporary file next to it and renamed at the end: an
-  error in the middle does not leave a half-finished backup.
-- `import --org <destino>` writes inside an **already existing** org (id or slug), keeping that org's name and
+- `export` **does not overwrite** an existing file without `--overwrite`. The file is written to a temporary
+  file next to it and renamed at the end: an error in the middle does not leave a half-finished backup.
+- `import --org <destination>` writes inside an **already existing** org (id or slug), keeping that org's name and
   configuration. Without `--org`, the source org from the file is used — created if it does not exist.
 - `import` **refuses by default** when it would update a row that already exists in the destination: it says how
   many rows, in which tables, and up to five examples (`tabela: slug`), writes nothing and exits with code `1`.
-  `--sobrescrever` authorizes it (the `--sobrescrever` of `export` is a different thing: there it is the output
+  `--overwrite` authorizes it (the `--overwrite` of `export` is a different thing: there it is the output
   file). A clean destination goes in without the flag.
 - Output: `0` when finished (including with the pending-index warning); `1` on error; `2` is incorrect command-line
   usage. `--json` has `versao_relatorio: 1`.
@@ -56,18 +55,18 @@ JSON, with whatever extension the operator wants (suggestion: `.json`). Structur
 | `file_library` (+ blob bytes) | yes |
 | `integrations` (without the secret) | yes |
 | `fluxos`, `fluxo_revisoes` (source and IR), `agente_fluxos` | yes |
-| `conversations`, `messages`, `attachments` (+ blob bytes), `turns`, `inbox`, `outbox`, `carts`, `cart_items` | only with `--com-conversas` |
-| `fichas`, `ficha_eventos`, `fluxo_execucoes`, `fluxo_execucao_etapas`, `fluxo_efeitos` | only with `--com-conversas` |
+| `conversations`, `messages`, `attachments` (+ blob bytes), `turns`, `inbox`, `outbox`, `carts`, `cart_items` | only with `--with-conversations` |
+| `fichas`, `ficha_eventos`, `fluxo_execucoes`, `fluxo_execucao_etapas`, `fluxo_efeitos` | only with `--with-conversations` |
 
 Published revisions keep their numbers and are immutable on import, including when overwriting is authorized.
 Version 1 backups with conversations are imported with a Ficha created for each conversation.
 
 **Customer name (`conversations.client_name`, MX-32).** The column travels with `conversations` and goes in under the
-same `--com-conversas`, like `external_peer`: it is personal data of the customer, and the handling is the same.
+same `--with-conversations`, like `external_peer`: it is personal data of the customer, and the handling is the same.
 A backup made before migration `0008` does not have the column; the import accepts that file and leaves the name
 empty in the conversations.
 
-**Send id (`outbox.external_message_id`, MX-40).** Travels with `outbox` under `--com-conversas`, like the rest of
+**Send id (`outbox.external_message_id`, MX-40).** Travels with `outbox` under `--with-conversations`, like the rest of
 the queue. It is not customer data: it is the id the channel gave the sent message. A backup made before migration
 `0011` does not have the column; the import accepts the file and leaves the id empty, with no effect on the rest of
 the queue (the item stays `sent`).
@@ -110,8 +109,8 @@ with an org that has an encrypted secret saved).
 - **Finds by the table key**: each row is looked up by `id` (or by the columns of the composite primary key). A row
   that does not exist is inserted (`inseridas`); a row that already exists is **updated** (`atualizadas`) with the
   value from the file — and that is why the update needs explicit authorization (below). Importing the same file
-  twice, with `--sobrescrever`, leaves the same state, without duplicating anything.
-- **Update requires authorization (HR-48e-3)**: without `--sobrescrever`, the import checks before writing (read-only)
+  twice, with `--overwrite`, leaves the same state, without duplicating anything.
+- **Update requires authorization (HR-48e-3)**: without `--overwrite`, the import checks before writing (read-only)
   and, if any row in the file already exists in the destination, **refuses**: it shows the total, the tables and up
   to five examples, and writes nothing. Re-importing an old file into the same org would revert what changed after
   it (agent version, instructions, Jev) — this is the case the refusal protects against. In a destination org
@@ -122,7 +121,7 @@ with an org that has an encrypted secret saved).
   This is what keeps conversation → agent, message → turn and attachment → message linked.
 - **Natural key conflict**: if the destination already has an agent/product with the same **slug** (or
   category/department/group with the same name, or the org with the same slug), with a **different id**, the import
-  is refused by the store with the list of what conflicted, even with `--sobrescrever`. The CLI gives the
+  is refused by the store with the list of what conflicted, even with `--overwrite`. The CLI gives the
   natural-key diagnostic priority over the existing-row diagnostic. The database transaction commits no rows on
   that failure. Blobs written before the transaction follow the retention rule above. Re-importing the same ids
   counts as an update.
@@ -157,12 +156,12 @@ each), so `poph kb search` and the `buscar_produto` tool already work.
 | unknown `versao_formato` | "unknown format version: N; this installation understands M" |
 | blob whose content does not match the sha256 | "the content of a backup file does not match the recorded sha256" |
 | column outside the schema | "o arquivo traz a coluna `x` em `tabela`…" |
-| natural key repeated with another id | list of conflicts, and nothing is written (not even with `--sobrescrever`) |
-| rows that already exist in the destination, without `--sobrescrever` | total, tables and up to 5 examples, and nothing is written |
+| natural key repeated with another id | list of conflicts, and nothing is written (not even with `--overwrite`) |
+| rows that already exist in the destination, without `--overwrite` | total, tables and up to 5 examples, and nothing is written |
 | blob missing from disk on export | error with the file name and the sha256 (no path) |
 
-(The messages above are emitted by the code in Portuguese and are kept as they are, because they are the text the
-operator sees.)
+(The CLI messages above are in English; the ones the store emits are still in Portuguese and are kept as they are,
+because they are the text the operator sees.)
 
 ## Limits
 
@@ -172,13 +171,13 @@ operator sees.)
   files this weighs on memory; there is no sending in pieces.
 - **No secret**: the integration comes back without a credential; whoever imported has to type the secret again.
   Rotating `POPH_CHAVE_CIFRA` before exporting only removes the field names (`null`), never the value.
-- **History**: `--com-conversas` carries the whole live history of the org (retention already deletes what is expired
+- **History**: `--with-conversations` carries the whole live history of the org (retention already deletes what is expired
   first, if it is configured).
 - **Concurrency**: this is an offline command. With the server writing at the same time, the snapshot may not reflect
   the last instant of each table (the read uses a single connection, but does not lock the server). Run it with the
   server stopped.
 - **Import into an org that already has data**: re-importing the same file updates **only** if it comes with
-  `--sobrescrever` (without it, it refuses with the list of what would be overwritten); a different file with the
+  `--overwrite` (without it, it refuses with the list of what would be overwritten); a different file with the
   same slugs and another id is always refused. There is no "merge" mode.
 - **HTTP**: the same two operations exist in the administrative API (`GET …/backup` and `POST …/backup/import`, with
-  `?sobrescrever=true` to authorize the update) — see `docs/API.md`. The Console uses these routes, not the CLI.
+  `?overwrite=true` to authorize the update) — see `docs/API.md`. The Console uses these routes, not the CLI.

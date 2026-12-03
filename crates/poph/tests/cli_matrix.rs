@@ -79,8 +79,8 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -103,8 +103,8 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
+            "registration",
+            "--verify",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -113,7 +113,10 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
     );
     let stdout = text(&verified.stdout);
     assert_eq!(verified.status.code(), Some(0), "stdout: {stdout}");
-    assert!(stdout.contains("registro em dia"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("registration up to date"),
+        "stdout: {stdout}"
+    );
     without_tokens(&stdout);
     without_tokens(&text(&verified.stderr));
 }
@@ -136,8 +139,8 @@ fn refuses_overwrite_without_force_and_overwrites_with_force() {
     let args = |extra: &'static str| {
         let mut args = vec![
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -151,15 +154,15 @@ fn refuses_overwrite_without_force_and_overwrites_with_force() {
     let refused = poph(&dir, &args(""), &env_vars);
     assert_eq!(refused.status.code(), Some(1));
     let stderr = text(&refused.stderr);
-    assert!(stderr.contains("já existe"), "stderr: {stderr}");
-    assert!(stderr.contains("--forcar"), "stderr: {stderr}");
+    assert!(stderr.contains("already exists"), "stderr: {stderr}");
+    assert!(stderr.contains("--force"), "stderr: {stderr}");
     assert_eq!(
         fs::read_to_string(&registration).expect("lê"),
         "id: antigo\n",
         "o arquivo não pode ter sido tocado"
     );
 
-    let forced = poph(&dir, &args("--forcar"), &env_vars);
+    let forced = poph(&dir, &args("--force"), &env_vars);
     assert_eq!(
         forced.status.code(),
         Some(0),
@@ -185,8 +188,8 @@ fn missing_token_names_the_variable_without_showing_the_other() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -219,8 +222,8 @@ fn without_url_the_error_explains_what_is_missing() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             dir.join("registro.yaml").to_str().expect("utf-8"),
         ],
         &env_vars,
@@ -249,8 +252,8 @@ fn url_from_environment_variable_works() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             registration.to_str().expect("utf-8"),
         ],
         &env_vars,
@@ -284,8 +287,8 @@ fn verify_refuses_swapped_url_naming_the_field() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -298,8 +301,8 @@ fn verify_refuses_swapped_url_naming_the_field() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
+            "registration",
+            "--verify",
             registration.to_str().expect("utf-8"),
             "--url",
             "http://outro-endereco:9000",
@@ -308,7 +311,7 @@ fn verify_refuses_swapped_url_naming_the_field() {
     );
     assert_eq!(verified.status.code(), Some(1));
     let stderr = text(&verified.stderr);
-    assert!(stderr.contains("campo url"), "stderr: {stderr}");
+    assert!(stderr.contains("field url"), "stderr: {stderr}");
     assert!(
         stderr.contains("http://outro-endereco:9000"),
         "stderr: {stderr}"
@@ -333,8 +336,8 @@ fn verify_refuses_swapped_prefix_naming_the_namespaces() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -355,8 +358,8 @@ fn verify_refuses_swapped_prefix_naming_the_namespaces() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
+            "registration",
+            "--verify",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -366,15 +369,15 @@ fn verify_refuses_swapped_prefix_naming_the_namespaces() {
     assert_eq!(verified.status.code(), Some(1));
     let stderr = text(&verified.stderr);
     assert!(
-        stderr.contains("campo sender_localpart"),
+        stderr.contains("field sender_localpart"),
         "stderr: {stderr}"
     );
     assert!(
-        stderr.contains("campo namespaces.users"),
+        stderr.contains("field namespaces.users"),
         "stderr: {stderr}"
     );
     assert!(
-        stderr.contains("campo namespaces.aliases"),
+        stderr.contains("field namespaces.aliases"),
         "stderr: {stderr}"
     );
     without_tokens(&stderr);
@@ -389,8 +392,8 @@ fn verify_refuses_token_different_from_environment_without_showing_value() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -409,8 +412,8 @@ fn verify_refuses_token_different_from_environment_without_showing_value() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
+            "registration",
+            "--verify",
             registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -425,7 +428,7 @@ fn verify_refuses_token_different_from_environment_without_showing_value() {
     );
     assert_eq!(verified.status.code(), Some(1));
     let stderr = text(&verified.stderr);
-    assert!(stderr.contains("campo as_token"), "stderr: {stderr}");
+    assert!(stderr.contains("field as_token"), "stderr: {stderr}");
     assert!(stderr.contains("POPH_MATRIX_AS_TOKEN"), "stderr: {stderr}");
     without_tokens(&stderr);
     assert!(
@@ -450,8 +453,8 @@ fn without_matrix_section_the_error_says_what_is_missing() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             dir.join("registro.yaml").to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -479,8 +482,8 @@ fn verify_missing_file_does_not_pass_in_silence() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
+            "registration",
+            "--verify",
             dir.join("nao-existe.yaml").to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
@@ -488,7 +491,7 @@ fn verify_missing_file_does_not_pass_in_silence() {
         &env_vars,
     );
     assert_eq!(saida.status.code(), Some(1));
-    assert!(text(&saida.stderr).contains("não consegui ler"));
+    assert!(text(&saida.stderr).contains("could not read"));
 }
 
 #[test]
@@ -500,14 +503,14 @@ fn output_and_verify_together_are_refused() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             "a.yaml",
-            "--verificar",
+            "--verify",
             "b.yaml",
         ],
         &env_vars,
     );
     assert_eq!(saida.status.code(), Some(1));
-    assert!(text(&saida.stderr).contains("não os dois"));
+    assert!(text(&saida.stderr).contains("not both"));
 }

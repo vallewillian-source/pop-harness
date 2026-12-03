@@ -274,7 +274,7 @@ fn org_token_shows_once_and_stays_only_as_hash() {
         token_id.as_str(),
     ]);
     assert!(
-        text(&show.stdout).contains("valor: não disponível"),
+        text(&show.stdout).contains("value: not available"),
         "mensagem: {}",
         text(&show.stdout)
     );
@@ -400,11 +400,11 @@ fn org_with_agents_only_goes_with_force() {
     assert_eq!(exit_code(&refused), 1, "sem --force a exclusão é recusada");
     let warning = text(&refused.stderr);
     assert!(warning.contains("--force"), "mensagem: {warning}");
-    assert!(warning.contains("1 agente(s)"), "mensagem: {warning}");
+    assert!(warning.contains("1 agent"), "mensagem: {warning}");
 
     let still_exists = scenario.poph(&["--offline", "org", "show", "org-com-agente"]);
     assert_eq!(exit_code(&still_exists), 0);
-    assert!(text(&still_exists.stdout).contains("agentes: 1"));
+    assert!(text(&still_exists.stdout).contains("agents: 1"));
 
     let confirmed = scenario.poph(&[
         "--offline",
@@ -419,7 +419,7 @@ fn org_with_agents_only_goes_with_force() {
 
     let gone = scenario.poph(&["--offline", "org", "show", "org-com-agente"]);
     assert_eq!(exit_code(&gone), 1);
-    assert!(text(&gone.stderr).contains("não existe org com o slug `org-com-agente`"));
+    assert!(text(&gone.stderr).contains("no org with slug `org-com-agente`"));
 }
 
 #[test]
@@ -447,7 +447,7 @@ fn org_with_category_also_asks_for_force() {
 
     let refused = scenario.poph(&["--offline", "org", "delete", "org-conteudo"]);
     assert_eq!(exit_code(&refused), 1);
-    assert!(text(&refused.stderr).contains("1 categoria(s)"));
+    assert!(text(&refused.stderr).contains("1 category"));
 }
 
 #[test]
@@ -485,7 +485,7 @@ fn error_messages_are_readable() {
         "A_B",
     ]);
     assert_eq!(exit_code(&bad_slug), 1);
-    assert!(text(&bad_slug.stderr).contains("slug `A_B` inválido"));
+    assert!(text(&bad_slug.stderr).contains("invalid slug `A_B`"));
 
     let duplicate = scenario.poph(&[
         "--offline",
@@ -497,7 +497,7 @@ fn error_messages_are_readable() {
         "org-msg",
     ]);
     assert_eq!(exit_code(&duplicate), 1);
-    assert!(text(&duplicate.stderr).contains("já existe uma org com o slug `org-msg`"));
+    assert!(text(&duplicate.stderr).contains("an org with slug `org-msg` already exists"));
 
     let v4 = scenario.poph(&["--offline", "org", "show", UUID_V4]);
     assert_eq!(exit_code(&v4), 1);
@@ -509,7 +509,7 @@ fn error_messages_are_readable() {
 
     let without_org = scenario.poph(&["--offline", "token", "list"]);
     assert_eq!(exit_code(&without_org), 1);
-    assert!(text(&without_org.stderr).contains("informe --org"));
+    assert!(text(&without_org.stderr).contains("pass --org"));
 
     let bad_category = scenario.poph(&["--offline", "--org", "org-msg", "category", "show", "abc"]);
     assert_eq!(exit_code(&bad_category), 1);
@@ -524,7 +524,7 @@ fn error_messages_are_readable() {
         "0190a000-0000-7000-8000-000000000000",
     ]);
     assert_eq!(exit_code(&missing_token), 1);
-    assert!(text(&missing_token.stderr).contains("não existe token"));
+    assert!(text(&missing_token.stderr).contains("no token"));
 
     for name in ["Planos", "planos"] {
         let _ = scenario.poph(&[
@@ -555,7 +555,7 @@ fn error_messages_are_readable() {
 
     let nothing = scenario.poph(&["--offline", "org", "update", "org-msg", "--if-match", "1"]);
     assert_eq!(exit_code(&nothing), 1);
-    assert!(text(&nothing.stderr).contains("nada a alterar"));
+    assert!(text(&nothing.stderr).contains("nothing to change"));
 }
 
 #[test]
@@ -601,7 +601,7 @@ fn change_requires_the_right_version() {
         "Outro",
     ]);
     assert_eq!(exit_code(&old), 1);
-    assert!(text(&old.stderr).contains("a versão não confere"));
+    assert!(text(&old.stderr).contains("version mismatch"));
 
     let org_ok = scenario.poph(&[
         "--offline",
@@ -696,7 +696,7 @@ fn category_only_goes_with_force_and_department_goes_directly() {
         &department_id,
     ]);
     assert_eq!(exit_code(&gone), 1);
-    assert!(text(&gone.stderr).contains("não existe departamento"));
+    assert!(text(&gone.stderr).contains("no department"));
 }
 
 #[test]

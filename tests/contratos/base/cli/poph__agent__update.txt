@@ -1,56 +1,56 @@
-Altera um agente com `If-Match`; também define as categorias de produto
+Updates an agent with `If-Match`; also sets the product categories
 
-Usage: poph agent update [OPTIONS] --if-match <IF_MATCH> <AGENTE>
+Usage: poph agent update [OPTIONS] --if-match <IF_MATCH> <AGENT>
 
 Arguments:
-  <AGENTE>  Id (UUID v7) ou slug do agente
+  <AGENT>  Agent id (UUID v7) or slug
 
 Options:
-      --config <ARQUIVO>
-          Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
+      --config <FILE>
+          TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
       --if-match <IF_MATCH>
-          Versão lida (`If-Match`). Obrigatória
+          Version read (`If-Match`). Required
       --name <NAME>
-          Novo nome
+          New name
       --org <ORG>
-          Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
+          Context org (UUID v7 id or slug). Required by the commands that touch org data
       --description <DESCRIPTION>
-          Nova descrição
+          New description
       --offline
-          Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
+          Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
       --status <STATUS>
-          Nova situação: `active`, `inactive` ou `archived` (D-05: só `active` abre turno)
+          New status: `active`, `inactive` or `archived` (D-05: only `active` opens a turn)
       --department <DEPARTMENT>
-          Novo departamento padrão (id)
+          New default department (id)
       --handoff <HANDOFF>
-          Liga/desliga o gate G1 de transferência (`--handoff true|false`) [possible values: true, false]
+          Enables/disables the G1 transfer gate (`--handoff true|false`) [possible values: true, false]
       --handoff-department <HANDOFF_DEPARTMENT>
-          Novo departamento humano do gate G4 (id)
+          New human department of gate G4 (id)
       --provider <PROVIDER>
-          Novo provedor do LLM
+          New LLM provider
       --model <MODEL>
-          Novo modelo do LLM
+          New LLM model
       --temperature <TEMPERATURE>
-          Nova temperatura
+          New temperature
       --max-output-tokens <MAX_OUTPUT_TOKENS>
-          Novo teto de tokens de saída
+          New output token cap
       --max-context-tokens <MAX_CONTEXT_TOKENS>
-          Novo orçamento de contexto em tokens
+          New context budget in tokens
       --grouping-window-ms <GROUPING_WINDOW_MS>
-          Nova janela de agrupamento em ms
+          New grouping window in ms
       --max-tool-rounds <MAX_TOOL_ROUNDS>
-          Novo máximo de rodadas de ferramenta
+          New maximum tool rounds
       --max-tool-calls <MAX_TOOL_CALLS>
-          Novo máximo de chamadas de ferramenta por mensagem
+          New maximum tool calls per message
       --rag-top-k <RAG_TOP_K>
-          Novo top-k do RAG
+          New RAG top-k
       --rag-min-score <RAG_MIN_SCORE>
-          Novo corte mínimo do RAG
+          New RAG minimum cutoff
       --jev-json <JEV_JSON>
-          Flags do Jev do agente (JSON)
-      --category-id <CATEGORIAS>
-          Substitui as categorias de produto do agente (repita a opção; sem ela, não mexe)
+          Agent Jev flags (JSON)
+      --category-id <CATEGORIES>
+          Replaces the agent product categories (repeat the option; without it, nothing changes)
       --json
-          Saída em JSON (formato estável)
+          JSON output (stable format)
   -h, --help
           Print help

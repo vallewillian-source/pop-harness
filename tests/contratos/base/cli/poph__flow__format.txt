@@ -1,0 +1,14 @@
+Shows the script in canonical form. With `--write`, writes it to the file itself
+
+Usage: poph flow format [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  Script file to format
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --write          Writes the result to the file itself instead of showing it
+      --json           JSON output (stable format, with `versao_relatorio`)
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

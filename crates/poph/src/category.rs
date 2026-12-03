@@ -8,21 +8,21 @@ use serde_json::{Value, json};
 
 use crate::config;
 use crate::support::{
-    describe, failure, open_with_org, parse_id, parse_status, print_json, status_in_portuguese,
+    describe, failure, open_with_org, parse_id, parse_status, print_json, status_label,
     validate_limit, validate_text,
 };
 
 #[derive(Debug, Subcommand)]
 pub enum CategoryAction {
-    #[command(about = "Cria uma categoria de produto na org")]
+    #[command(about = "Creates a product category in the org")]
     Create(CreateCategory),
-    #[command(about = "Lista as categorias da org (primeira página, por id)")]
+    #[command(about = "Lists the org categories (first page, by id)")]
     List(ListCategories),
-    #[command(about = "Mostra uma categoria")]
+    #[command(about = "Shows a category")]
     Show(CategoryReference),
-    #[command(about = "Altera uma categoria com `--if-match`")]
+    #[command(about = "Updates a category with `--if-match`")]
     Update(UpdateCategory),
-    #[command(about = "Exclui a categoria (e os produtos dela). Exige `--force`")]
+    #[command(about = "Deletes the category (and its products). Requires `--force`")]
     Delete(DeleteCategory),
 }
 
@@ -30,14 +30,14 @@ pub enum CategoryAction {
 pub struct CreateCategory {
     #[arg(
         long,
-        help = "Nome (até 120 caracteres; não pode repetir na org, sem diferenciar maiúsculas)"
+        help = "Name (up to 120 characters; it cannot repeat in the org, case-insensitively)"
     )]
     pub name: String,
 
-    #[arg(long, default_value = "", help = "Descrição curta")]
+    #[arg(long, default_value = "", help = "Short description")]
     pub description: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -46,53 +46,53 @@ pub struct ListCategories {
     #[arg(
         long,
         default_value_t = 50,
-        help = "Quantas categorias trazer (1 a 200)"
+        help = "How many categories to fetch (1 to 200)"
     )]
     pub limit: u32,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct CategoryReference {
-    #[arg(value_name = "CATEGORIA", help = "Id (UUID v7) da categoria")]
+    #[arg(value_name = "CATEGORY", help = "Category id (UUID v7)")]
     pub category: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct UpdateCategory {
-    #[arg(value_name = "CATEGORIA", help = "Id (UUID v7) da categoria")]
+    #[arg(value_name = "CATEGORY", help = "Category id (UUID v7)")]
     pub category: String,
 
-    #[arg(long, help = "Versão lida com `show` (`If-Match`). Obrigatória")]
+    #[arg(long, help = "Version read with `show` (`If-Match`). Required")]
     pub if_match: u64,
 
-    #[arg(long, help = "Novo nome")]
+    #[arg(long, help = "New name")]
     pub name: Option<String>,
 
-    #[arg(long, help = "Nova descrição")]
+    #[arg(long, help = "New description")]
     pub description: Option<String>,
 
-    #[arg(long, help = "Nova situação: `active`, `inactive` ou `archived`")]
+    #[arg(long, help = "New status: `active`, `inactive` or `archived`")]
     pub status: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct DeleteCategory {
-    #[arg(value_name = "CATEGORIA", help = "Id (UUID v7) da categoria")]
+    #[arg(value_name = "CATEGORY", help = "Category id (UUID v7)")]
     pub category: String,
 
-    #[arg(long, help = "Confirma: os produtos da categoria saem junto")]
+    #[arg(long, help = "Confirms: the category products go with it")]
     pub force: bool,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -117,7 +117,7 @@ pub fn run(
 }
 
 fn criar(store: &Store, org: OrgId, args: CreateCategory) -> ExitCode {
-    let nome = match validate_text("nome", &args.name, 120) {
+    let nome = match validate_text("name", &args.name, 120) {
         Ok(nome) => nome,
         Err(error) => return failure(error),
     };
@@ -126,7 +126,7 @@ fn criar(store: &Store, org: OrgId, args: CreateCategory) -> ExitCode {
         description: args.description.trim().to_owned(),
     };
     match store.categories().create(org, new_category) {
-        Ok(category) => saida(&category, args.json, "categoria criada"),
+        Ok(category) => saida(&category, args.json, "category created"),
         Err(error) => failure(describe(&error)),
     }
 }
@@ -147,17 +147,17 @@ fn listar(store: &Store, org: OrgId, args: ListCategories) -> ExitCode {
                     "categories": items,
                 }));
             } else if categories.is_empty() {
-                println!("Nenhuma categoria na org.");
+                println!("No category in the org.");
             } else {
                 for category in &categories {
                     println!(
                         "{}  {:<9} {}",
                         category.id,
-                        status_in_portuguese(category.status),
+                        status_label(category.status),
                         category.name
                     );
                 }
-                println!("\n{} categoria(s).", categories.len());
+                println!("\n{} categories.", categories.len());
             }
             ExitCode::SUCCESS
         }
@@ -181,7 +181,7 @@ fn atualizar(store: &Store, org: OrgId, args: UpdateCategory) -> ExitCode {
     let nome = match args
         .name
         .as_deref()
-        .map(|nome| validate_text("nome", nome, 120))
+        .map(|nome| validate_text("name", nome, 120))
         .transpose()
     {
         Ok(nome) => nome,
@@ -193,7 +193,7 @@ fn atualizar(store: &Store, org: OrgId, args: UpdateCategory) -> ExitCode {
     };
     let descricao = args.description.map(|texto| texto.trim().to_owned());
     if nome.is_none() && descricao.is_none() && status.is_none() {
-        return failure("nada a alterar: informe --name, --description ou --status");
+        return failure("nothing to change: pass --name, --description or --status");
     }
     let change = CategoryChange {
         name: nome,
@@ -201,7 +201,7 @@ fn atualizar(store: &Store, org: OrgId, args: UpdateCategory) -> ExitCode {
         status,
     };
     match store.categories().update(org, id, args.if_match, change) {
-        Ok(category) => saida(&category, args.json, "categoria alterada"),
+        Ok(category) => saida(&category, args.json, "category updated"),
         Err(error) => failure(describe(&error)),
     }
 }
@@ -213,8 +213,8 @@ fn excluir(store: &Store, org: OrgId, args: DeleteCategory) -> ExitCode {
     };
     if !args.force {
         return failure(
-            "excluir a categoria apaga também os produtos dela e os vínculos com agentes. \
-             Para confirmar, repita o comando com --force",
+            "deleting the category also deletes its products and the links to agents. \
+             To confirm, repeat the command with --force",
         );
     }
     if let Err(error) = store.categories().get(org, id) {
@@ -230,7 +230,7 @@ fn excluir(store: &Store, org: OrgId, args: DeleteCategory) -> ExitCode {
                     "category_id": id.to_string(),
                 }));
             } else {
-                println!("categoria {id} excluída (e os produtos dela)");
+                println!("category {id} deleted (and its products)");
             }
             ExitCode::SUCCESS
         }
@@ -248,7 +248,7 @@ fn load(store: &Store, org: OrgId, texto: &str) -> Result<ProductCategory, Strin
 
 fn absence_message(error: poph_store::StoreError, texto: &str) -> String {
     if error.is_not_found() {
-        format!("não existe categoria `{texto}` nesta org")
+        format!("no category `{texto}` in this org")
     } else {
         describe(&error)
     }
@@ -285,7 +285,7 @@ fn category_json(category: &ProductCategory) -> Value {
 
 fn category_text(category: &ProductCategory) -> String {
     format!(
-        "categoria {}\n  nome: {}\n  descrição: {}\n  situação: {}\n  versão: {}\n",
+        "category {}\n  name: {}\n  description: {}\n  status: {}\n  version: {}\n",
         category.id,
         category.name,
         if category.description.is_empty() {
@@ -293,7 +293,7 @@ fn category_text(category: &ProductCategory) -> String {
         } else {
             &category.description
         },
-        status_in_portuguese(category.status),
+        status_label(category.status),
         category.version
     )
 }

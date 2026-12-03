@@ -28,12 +28,12 @@ validation runs after deserialization.
 
 Each error says where it came from (the file or the variable) and which key is involved:
 
-- `arquivo.toml: chave \`servidor.portaa\` invalid: unknown field ...` (unknown key)
-- `arquivo.toml: erro de sintaxe no TOML: ...` (the message includes line and column)
-- `POPH_SERVIDOR_PORTA: invalid value (an integer was expected)`
+- `config.toml: invalid key \`servidor.portaa\`: unknown field ...` (unknown key)
+- `config.toml: TOML syntax error: ...` (the message includes line and column)
+- `POPH_SERVIDOR_PORTA: invalid value (expected an integer)`
 - `invalid configuration: field servidor.porta invalid: ...` (range or format rule)
 
-> Note: the messages above are emitted by the code in Portuguese, so they are kept as they are.
+> Note: the messages above are emitted by the code in English.
 
 ## TOML file fields
 
@@ -260,15 +260,15 @@ beyond that the client returns the error with the requested wait, and the loop i
 retry happens inside the client: the loop decides based on transient errors (network, timeout, 429, 5xx) and
 definitive ones (4xx, response outside the contract).
 
-### Application Service registration (`poph matrix registro`)
+### Application Service registration (`poph matrix registration`)
 
 ```bash
-poph matrix registro --saida /etc/poph/registro.yaml --url https://harness.exemplo.com
-poph matrix registro --verificar /etc/poph/registro.yaml
+poph matrix registration --output /etc/poph/registro.yaml --url https://harness.exemplo.com
+poph matrix registration --verify /etc/poph/registro.yaml
 ```
 
 - Registration works without an org context. It reads the `[matrix]` section and the two tokens from the
-  environment and writes the file with **0600** permissions on Unix, including when `--forcar` replaces an
+  environment and writes the file with **0600** permissions on Unix, including when `--force` replaces an
   existing file. Keep the generated registration out of version control. The CLI never prints either token.
 - `--url` is the address where **Synapse reaches Harness** (the section's `homeserver_url` is Synapse's address).
   Without `--url`, `POPH_MATRIX_URL_AS` is used.
@@ -278,38 +278,38 @@ poph matrix registro --verificar /etc/poph/registro.yaml
 - The generated YAML sets `rate_limited: false` to keep Synapse from throttling bursts by the bot. The instance's
   exclusive user and alias namespaces coexist with the non-exclusive `#dep_.*` alias shared with the Python
   registration.
-- `--verificar` reads the generated YAML and the repository's registration template. It accepts top-level
+- `--verify` reads the generated YAML and the repository's registration template. It accepts top-level
   scalars and the `users`, `aliases` and `rooms` namespace groups. It ignores the room list and reports
   unsupported syntax by line where it can. It compares `url`, `sender_localpart`, `rate_limited`,
   `namespaces.*` and both tokens. Token diagnostics identify the affected field without printing its value.
 - Synapse reads registrations at startup. Restart the environment's Synapse after generating one.
 
-### Operating the Matrix module per org (`poph matrix estado|ligar|desligar|espaco`, MX-23)
+### Operating the Matrix module per org (`poph matrix state|enable|disable|space`, MX-23)
 
 ```bash
-poph --offline --org loja matrix estado [--json]
-poph --offline --org loja matrix ligar [--json]
-poph --offline --org loja matrix desligar [--json]
-poph --offline --org loja matrix espaco [--json]
-poph --offline --org loja matrix espaco --departamento <id> [--espaco <!id|#alias>] [--json]
-poph --offline --org loja matrix espaco desligar --departamento <id> [--json]
+poph --offline --org loja matrix state [--json]
+poph --offline --org loja matrix enable [--json]
+poph --offline --org loja matrix disable [--json]
+poph --offline --org loja matrix space [--json]
+poph --offline --org loja matrix space --department <id> [--space <!id|#alias>] [--json]
+poph --offline --org loja matrix space disable --department <id> [--json]
 ```
 
 - Like the other administrative CLI commands (`org`, `department`, `token`), they require `--offline` and `--org`
   (slug or id) and work directly on the database. The CLI does **not** use a token and does **not** talk to the
   server. `poph serve` picks up the change in the next cycle, without restarting.
-- `estado` shows whether the module is on, the backfill cutoff, how many messages are still to be mirrored, the
+- `state` shows whether the module is on, the backfill cutoff, how many messages are still to be mirrored, the
   isolated failures and the last reason. It does not show whether Synapse is responding: that probe runs on the
   server (in the API, the `connected` field).
-- `ligar` and `desligar` read the org's version (the same one as the API's `ETag`) before writing. If it changes
+- `enable` and `disable` read the org's version (the same one as the API's `ETag`) before writing. If it changes
   between the read and the write, nothing is written and the exit code is `3`. Turning off keeps the backfill
   cutoff and does not delete any room or space.
-- `espaco --departamento` creates the department's space; with `--espaco` it links a space that already exists in
+- `space --department` creates the department's space; with `--space` it links a space that already exists in
   Element (id `!…` or alias `#…`). It talks to the Synapse in `[matrix]`, so it requires `POPH_MATRIX_AS_TOKEN` and
   `POPH_MATRIX_HS_TOKEN` in the environment. Repeating it does not create a second space.
-- `espaco desligar --departamento <id>` removes the department's space only from Harness. Nothing leaves Element.
+- `space disable --department <id>` removes the department's space only from Harness. Nothing leaves Element.
   On the next conversation change for that department, the room is placed back into the same space.
-- `espaco` without `--departamento` lists the org's spaces.
+- `space` without `--department` lists the org's spaces.
 - Output: `0` ok; `1` error (org or department does not exist, configuration, Synapse or database); `3` the version
   changed between the read and the write. `--json` has a stable format, with `versao_relatorio` = 1.
 - Unlike the API, the command writes audit records with the actor `cli`.
@@ -319,7 +319,7 @@ poph --offline --org loja matrix espaco desligar --departamento <id> [--json]
 ```
 poph doctor            # readable output
 poph doctor --json     # stable output for machines (versao_relatorio = 1)
-poph --config arq.toml doctor
+poph --config config.toml doctor
 ```
 
 Checks: the binary and the compiler used; the configuration file; valid configuration; the flows module (`fluxos.ativo` and the caps in use, as information); the data folder (exists and
@@ -377,7 +377,7 @@ folder. A file that already checks out is not downloaded again.
 
 - The administrative commands that work directly on the database (`org`, `token`, `category`, `department`, `kb`
   and `file`) require `--offline`: the server-backed mode does not exist yet.
-- A business error exits with `1` and a message in Portuguese on stderr; the value of a token only appears when it
+- A business error exits with `1` and a message in English on stderr; the value of a token only appears when it
   is created. Wrong command-line usage exits with `2` and is decided by the parser.
 - Token generation uses `rand_core` with `getrandom` enabled to obtain randomness from the operating
   system through `OsRng`.

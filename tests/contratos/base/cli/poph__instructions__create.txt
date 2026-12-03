@@ -1,16 +1,16 @@
-Grava as instruções do agente (o agente não pode ter instruções ainda)
+Writes the agent instructions (the agent cannot have instructions yet)
 
-Usage: poph instructions create [OPTIONS] <AGENTE>
+Usage: poph instructions create [OPTIONS] <AGENT>
 
 Arguments:
-  <AGENTE>  Id (UUID v7) ou slug do agente
+  <AGENT>  Agent id (UUID v7) or slug
 
 Options:
-      --config <ARQUIVO>         Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --if-match <IF_MATCH>      Versão lida da instrução (`If-Match`). Obrigatória no `update`
-      --file <ARQUIVO>           Arquivo JSON com o `StructuredInstructions`. O texto é recomposto pelo compositor
-      --org <ORG>                Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --markdown-file <ARQUIVO>  Arquivo markdown com o prompt editado à mão. Sem recomposição (`derived_from_json = 0`)
-      --offline                  Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-      --json                     Saída em JSON (formato estável)
-  -h, --help                     Print help
+      --config <FILE>         TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --if-match <IF_MATCH>   Instruction version read (`If-Match`). Required in `update`
+      --file <FILE>           JSON file with the `StructuredInstructions`. The text is recomposed by the composer
+      --org <ORG>             Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --markdown-file <FILE>  Markdown file with the hand-edited prompt. No recomposition (`derived_from_json = 0`)
+      --offline               Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --json                  JSON output (stable format)
+  -h, --help                  Print help

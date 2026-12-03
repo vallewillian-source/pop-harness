@@ -58,7 +58,7 @@ In practice you get:
 
 > **Status as of 2026-11-22: parts of this page describe what is being built.** Already working in the code:
 > multi-org, agents, knowledge base, WhatsApp, files, Jev, Matrix/Element (text) and the Case created for each
-> conversation. **Still in development:** the `poph flow` and `poph ficha` commands, flow effects and
+> conversation. **Still in development:** the `poph flow` and `poph case` commands, flow effects and
 > revisions, Matrix media (images and files) and multiple Matrix instances. Status per item is in
 > [ROADMAP.md](ROADMAP.md). Where this page disagrees with the binary, trust the binary and `ROADMAP.md`.
 
@@ -345,7 +345,7 @@ conversation, and it closes only when the conversation closes: by whoever is ser
 customer message opens **another conversation and another Case**. A closed Case never changes.
 
 > **Naming:** *Case* is the English name for what the Portuguese documentation, the database tables
-> (`fichas`, `ficha_eventos`) and the CLI (`poph ficha`) call a **Ficha**. Published names are not renamed.
+> (`fichas`, `ficha_eventos`) and the CLI (`poph case`) call a **Ficha**. Published names are not renamed.
 > See the [glossary](docs/GLOSSARY.md).
 
 ### Flow: a plain-text script
@@ -415,10 +415,10 @@ What this gives you in practice:
   server.
 
 ```bash
-poph --org clinica-exemplo flow validar triagem_suporte.star      # errors and warnings, writes nothing
-poph --org clinica-exemplo flow publicar triagem_suporte.star
-poph --org clinica-exemplo flow diff triagem_suporte --de 1 --para 2
-poph --org clinica-exemplo ficha listar --status open
+poph --org clinica-exemplo flow validate triagem_suporte.star      # errors and warnings, writes nothing
+poph --org clinica-exemplo flow publish triagem_suporte.star
+poph --org clinica-exemplo flow diff triagem_suporte --from 1 --to 2
+poph --org clinica-exemplo case list --status open
 ```
 
 Full language reference, the "configure → what happens" table and the list of diagnostics:
@@ -459,11 +459,11 @@ prefixo        = "ph"        # prefix for virtual users and aliases (differs fro
 export POPH_MATRIX_AS_TOKEN='<application service token>'
 export POPH_MATRIX_HS_TOKEN='<homeserver token>'
 
-poph matrix registro --saida registro.yaml --url https://harness.example.com   # writes the registration (mode 0600, never prints tokens)
+poph matrix registration --output registro.yaml --url https://harness.example.com   # writes the registration (mode 0600, never prints tokens)
 # add registro.yaml to Synapse and restart Synapse: it only reads registrations at startup
 
-poph --offline --org clinica-exemplo matrix ligar
-poph --offline --org clinica-exemplo matrix espaco --departamento <id>
+poph --offline --org clinica-exemplo matrix enable
+poph --offline --org clinica-exemplo matrix space --department <id>
 ```
 
 Synapse and Element are **yours**: Harness neither installs nor changes them. A development Synapse with two

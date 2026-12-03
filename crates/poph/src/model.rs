@@ -8,13 +8,15 @@ use crate::config;
 
 #[derive(Debug, Subcommand)]
 pub enum ModelAction {
-    #[command(about = "Baixa o modelo e o tokenizador para a pasta de modelos e confere o sha256")]
+    #[command(
+        about = "Downloads the model and the tokenizer to the models folder and checks the sha256"
+    )]
     Install(InstallArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct InstallArgs {
-    #[arg(long, help = "Saída em JSON (formato estável, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `versao_relatorio` = 1)")]
     json: bool,
 }
 
@@ -61,28 +63,28 @@ fn run_install(
                 });
                 println!("{value}");
             }
-            eprintln!("não consegui instalar o modelo: {error}");
+            eprintln!("could not install the model: {error}");
             ExitCode::from(1)
         }
     }
 }
 
 fn installation_text(report: &InstallReport) -> String {
-    let mut text = String::from("POP Harness: instalação do modelo de embedding\n\n");
-    text.push_str(&format!("Pasta: {}\n", report.directory.display()));
+    let mut text = String::from("POP Harness: embedding model installation\n\n");
+    text.push_str(&format!("Folder: {}\n", report.directory.display()));
     for file in &report.files {
         let status = match file.status {
-            poph_rag::installation::InstallStatus::Downloaded => "baixado",
-            poph_rag::installation::InstallStatus::AlreadyInstalled => "já estava instalado",
+            poph_rag::installation::InstallStatus::Downloaded => "downloaded",
+            poph_rag::installation::InstallStatus::AlreadyInstalled => "already installed",
         };
         text.push_str(&format!(
-            "  {}: {} ({:.1} MB, sha256 conferido)\n",
+            "  {}: {} ({:.1} MB, sha256 checked)\n",
             file.name,
             status,
             file.bytes as f64 / 1_000_000.0
         ));
     }
-    text.push_str("\nModelo pronto para uso.\n");
+    text.push_str("\nModel ready to use.\n");
     text
 }
 

@@ -168,11 +168,11 @@ TOML
 echo "== 2. registro do Synapse (caminho real, com /matrix) =="
 CURRENT_REGISTRY="$HOME/.cache/poph-matrix/data/registro-harness.yaml"
 [ -f "$CURRENT_REGISTRY" ] \
-    || fail "registro do Harness ausente em $CURRENT_REGISTRY (gere com: poph matrix registro --saida ...)"
+    || fail "registro do Harness ausente em $CURRENT_REGISTRY (gere com: poph matrix registration --output ...)"
 REGISTRY_URL="$(sed -nE 's/^url:[[:space:]]*"([^"]+)".*/\1/p' "$CURRENT_REGISTRY" | head -1)"
 case "$REGISTRY_URL" in
     "http://$IP_LAN:$SERVE_PORT/matrix") : ;;
-    *) fail "o registro do Harness aponta para '$REGISTRY_URL'; este roteiro espera 'http://$IP_LAN:$SERVE_PORT/matrix' (o caminho real, com /matrix). Se o IP da estação mudou, regenere com: poph matrix registro --saida $CURRENT_REGISTRY --url http://$IP_LAN:$SERVE_PORT/matrix --forcar" ;;
+    *) fail "o registro do Harness aponta para '$REGISTRY_URL'; este roteiro espera 'http://$IP_LAN:$SERVE_PORT/matrix' (o caminho real, com /matrix). Se o IP da estação mudou, regenere com: poph matrix registration --output $CURRENT_REGISTRY --url http://$IP_LAN:$SERVE_PORT/matrix --force" ;;
 esac
 cp "$CURRENT_REGISTRY" "$DIR/registro-harness.yaml"
 chmod 600 "$DIR/registro-harness.yaml"

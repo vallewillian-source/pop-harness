@@ -22,149 +22,126 @@ const REPORT_VERSION: u64 = 1;
 #[derive(Debug, Subcommand)]
 pub enum FlowAction {
     #[command(
-        name = "validar",
-        about = "Compila e valida um script, sem gravar nada. Sai com 1 se há erro"
+        about = "Compiles and validates a script without writing anything. Exits with 1 on error"
     )]
     Validate(FileArgs),
     #[command(
-        name = "publicar",
-        about = "Publica o script como revisão nova. Se o fluxo ainda não existe, cria e publica a revisão 1"
+        about = "Publishes the script as a new revision. If the flow does not exist yet, creates it and publishes revision 1"
     )]
     Publish(PublishArgs),
-    #[command(
-        name = "listar",
-        about = "Lista os fluxos da org (primeira página, em ordem de id)"
-    )]
+    #[command(about = "Lists the org flows (first page, in id order)")]
     List(ListArgs),
     #[command(
-        name = "mostrar",
-        about = "Mostra um fluxo: o rascunho e a revisão que vale hoje. Aceita id ou slug"
+        about = "Shows a flow: the draft and the revision in force today. Accepts id or slug"
     )]
     Show(ReferenceArgs),
     #[command(
-        about = "Compara duas revisões: o que mudou e quantos atendimentos estão em cada uma"
+        about = "Compares two revisions: what changed and how many conversations are in each one"
     )]
     Diff(DiffArgs),
     #[command(
-        name = "formatar",
-        about = "Mostra o script na forma canônica. Com `--escrever`, grava no próprio arquivo"
+        about = "Shows the script in canonical form. With `--write`, writes it to the file itself"
     )]
     Format(FormatArgs),
-    #[command(
-        name = "liberar",
-        about = "Libera o fluxo a um agente (o agente só usa fluxos liberados a ele)"
-    )]
+    #[command(about = "Releases the flow to an agent (the agent only uses flows released to it)")]
     Release(PermissionArgs),
-    #[command(name = "retirar", about = "Tira a permissão do fluxo de um agente")]
+    #[command(about = "Withdraws the flow permission from an agent")]
     Withdraw(PermissionArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct FileArgs {
-    #[arg(
-        id = "arquivo",
-        value_name = "ARQUIVO",
-        help = "Arquivo do script do fluxo"
-    )]
+    #[arg(id = "arquivo", value_name = "FILE", help = "Flow script file")]
     pub file: PathBuf,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct PublishArgs {
-    #[arg(
-        id = "arquivo",
-        value_name = "ARQUIVO",
-        help = "Arquivo do script a publicar"
-    )]
+    #[arg(id = "arquivo", value_name = "FILE", help = "Script file to publish")]
     pub file: PathBuf,
 
     #[arg(
         long,
-        help = "Versão do fluxo lida com `mostrar` (`If-Match`). Obrigatória quando o fluxo já existe"
+        help = "Flow version read with `show` (`If-Match`). Required when the flow already exists"
     )]
     pub if_match: Option<u64>,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    #[arg(long, help = "Situação: `active` ou `inactive`. Sem ele, lista todos")]
+    #[arg(
+        long,
+        help = "Status: `active` or `inactive`. Without it, lists every flow"
+    )]
     pub status: Option<String>,
 
-    #[arg(long, default_value_t = 50, help = "Quantos fluxos trazer (1 a 200)")]
+    #[arg(
+        long,
+        default_value_t = 50,
+        help = "How many flows to fetch (1 to 200)"
+    )]
     pub limit: u32,
 
-    #[arg(long, help = "`next_cursor` da página anterior")]
+    #[arg(long, help = "`next_cursor` of the previous page")]
     pub cursor: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ReferenceArgs {
-    #[arg(
-        id = "fluxo",
-        value_name = "FLUXO",
-        help = "Id (UUID v7) ou slug do fluxo"
-    )]
+    #[arg(id = "fluxo", value_name = "FLOW", help = "Flow id (UUID v7) or slug")]
     pub flow: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct DiffArgs {
-    #[arg(
-        id = "fluxo",
-        value_name = "FLUXO",
-        help = "Id (UUID v7) ou slug do fluxo"
-    )]
+    #[arg(id = "fluxo", value_name = "FLOW", help = "Flow id (UUID v7) or slug")]
     pub flow: String,
 
     #[arg(
-        long = "de",
-        value_name = "DE",
-        id = "de",
-        help = "Número da revisão antiga. Padrão: a revisão nova menos 1"
+        long = "from",
+        value_name = "FROM",
+        id = "from",
+        help = "Old revision number. Default: the new revision minus 1"
     )]
     pub from: Option<u64>,
 
     #[arg(
-        long = "para",
-        value_name = "PARA",
-        id = "para",
-        help = "Número da revisão nova. Padrão: a revisão que vale hoje"
+        long = "to",
+        value_name = "TO",
+        id = "to",
+        help = "New revision number. Default: the revision in force today"
     )]
     pub to: Option<u64>,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct FormatArgs {
-    #[arg(
-        id = "arquivo",
-        value_name = "ARQUIVO",
-        help = "Arquivo do script a formatar"
-    )]
+    #[arg(id = "arquivo", value_name = "FILE", help = "Script file to format")]
     pub file: PathBuf,
 
     #[arg(
-        long = "escrever",
-        id = "escrever",
-        help = "Grava o resultado no próprio arquivo, em vez de mostrar"
+        long = "write",
+        id = "write",
+        help = "Writes the result to the file itself instead of showing it"
     )]
     pub write: bool,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     pub json: bool,
 }
 
@@ -172,20 +149,20 @@ pub struct FormatArgs {
 pub struct PermissionArgs {
     #[arg(
         id = "agente",
-        value_name = "AGENTE",
-        help = "Agente: id (UUID v7) ou slug"
+        value_name = "AGENT",
+        help = "Agent: id (UUID v7) or slug"
     )]
     pub agent: String,
 
     #[arg(
-        long = "fluxo",
+        long = "flow",
         id = "fluxo",
-        value_name = "FLUXO",
-        help = "Fluxo: id (UUID v7) ou slug"
+        value_name = "FLOW",
+        help = "Flow: id (UUID v7) or slug"
     )]
     pub flow: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     pub json: bool,
 }
 
@@ -213,8 +190,7 @@ impl Session {
     }
 
     fn org(&self, text: Option<&str>) -> Result<OrgId, String> {
-        let text =
-            text.ok_or_else(|| "informe --org com o id (UUID v7) ou o slug da org".to_owned())?;
+        let text = text.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
         resolve_org(&self.store, text)
     }
 }
@@ -269,16 +245,16 @@ fn validate(session: &Session, org: Option<&str>, args: FileArgs) -> Result<Exit
         print_json(&with_version(validation_json(&validation)));
     } else {
         if validation.is_valid() {
-            println!("{}: script válido.", args.file.display());
+            println!("{}: valid script.", args.file.display());
         } else {
-            println!("{}: script inválido.", args.file.display());
+            println!("{}: invalid script.", args.file.display());
         }
         print_diagnostics(&validation.diagnostics);
         for resolution in &validation.resolutions {
             match &resolution.department_id {
-                Some(id) => println!("  departamento \"{}\": encontrado ({id})", resolution.name),
+                Some(id) => println!("  department \"{}\": found ({id})", resolution.name),
                 None => println!(
-                    "  departamento \"{}\": não encontrado nesta org",
+                    "  department \"{}\": not found in this org",
                     resolution.name
                 ),
             }
@@ -295,14 +271,14 @@ fn format(session: &Session, args: FormatArgs) -> Result<ExitCode, String> {
             print_diagnostics(&diagnostics);
             let errors = diagnostics.iter().filter(|d| d.is_error()).count();
             return Err(format!(
-                "o script não compila: {errors} erro(s) a corrigir antes de formatar"
+                "the script does not compile: {errors} error(s) to fix before formatting"
             ));
         }
         Err(other) => return Err(other.to_string()),
     };
     if args.write {
         fs::write(&args.file, &text)
-            .map_err(|error| format!("não consegui gravar `{}`: {error}", args.file.display()))?;
+            .map_err(|error| format!("could not write `{}`: {error}", args.file.display()))?;
     }
     if args.json {
         print_json(&json!({
@@ -312,7 +288,7 @@ fn format(session: &Session, args: FormatArgs) -> Result<ExitCode, String> {
         }));
     } else if args.write {
         println!(
-            "{}: formatado e gravado no próprio arquivo.",
+            "{}: formatted and written to the file itself.",
             args.file.display()
         );
     } else {
@@ -330,11 +306,11 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
         print_diagnostics(&compiled.diagnostics);
         let errors = compiled.diagnostics.iter().filter(|d| d.is_error()).count();
         return Err(format!(
-            "o script não passa na validação: {errors} erro(s) a corrigir; nada foi gravado"
+            "the script does not pass validation: {errors} error(s) to fix; nothing was written"
         ));
     }
     let Some(ir) = compiled.ir.as_ref() else {
-        return Err("erro interno: o compilador não devolveu a estrutura do script".to_owned());
+        return Err("internal error: the compiler did not return the script structure".to_owned());
     };
     let actor = Actor::cli();
     let existing = session
@@ -347,10 +323,9 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
             let creation = ops
                 .create(org, &source, true, &actor)
                 .map_err(|error| error.to_string())?;
-            let publication = creation
-                .publication
-                .as_ref()
-                .ok_or_else(|| "erro interno: a criação não publicou a revisão 1".to_owned())?;
+            let publication = creation.publication.as_ref().ok_or_else(|| {
+                "internal error: the creation did not publish revision 1".to_owned()
+            })?;
             if args.json {
                 print_json(&json!({
                     "versao_relatorio": REPORT_VERSION,
@@ -361,7 +336,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
                 }));
             } else {
                 println!(
-                    "fluxo `{}` criado e publicado como revisão {}.",
+                    "flow `{}` created and published as revision {}.",
                     creation.flow.slug, publication.revision.numero
                 );
                 print_diagnostics(&publication.warnings);
@@ -370,8 +345,8 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
         Some(flow) => {
             let expected = args.if_match.ok_or_else(|| {
                 format!(
-                    "o fluxo `{}` já existe: informe --if-match com a versão atual (veja com \
-                     `poph --org ... flow mostrar {}`)",
+                    "flow `{}` already exists: pass --if-match with the current version (see it with \
+                     `poph --org ... flow show {}`)",
                     flow.slug, flow.slug
                 )
             })?;
@@ -389,7 +364,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
                 }));
             } else {
                 println!(
-                    "fluxo `{}` publicado como revisão {}.",
+                    "flow `{}` published as revision {}.",
                     flow.slug, publication.revision.numero
                 );
                 print_diagnostics(&publication.warnings);
@@ -424,11 +399,11 @@ fn list(session: &Session, org: Option<&str>, args: ListArgs) -> Result<ExitCode
             "next_cursor": next_cursor,
         }));
     } else if items.is_empty() {
-        println!("Nenhum fluxo nesta org.");
+        println!("No flow in this org.");
     } else {
         for item in &items {
             println!(
-                "{}  {:<9} {:<28} {}  (revisão {}, versão {})",
+                "{}  {:<9} {:<28} {}  (revision {}, version {})",
                 json_value_text(&item["id"]),
                 json_value_text(&item["status"]),
                 json_value_text(&item["slug"]),
@@ -438,7 +413,7 @@ fn list(session: &Session, org: Option<&str>, args: ListArgs) -> Result<ExitCode
             );
         }
         if let Some(cursor) = &next_cursor {
-            println!("\nPróxima página: --cursor {cursor}");
+            println!("\nNext page: --cursor {cursor}");
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -458,18 +433,18 @@ fn show(session: &Session, org: Option<&str>, args: ReferenceArgs) -> Result<Exi
         print_json(&with_version(body));
         return Ok(ExitCode::SUCCESS);
     }
-    println!("fluxo `{}` — {}", flow.slug, flow.name);
+    println!("flow `{}` — {}", flow.slug, flow.name);
     println!("  id: {}", flow.id);
-    println!("  situação: {}", json_value_text(&body["status"]));
-    println!("  versão: {}", flow.version);
+    println!("  status: {}", json_value_text(&body["status"]));
+    println!("  version: {}", flow.version);
     match &revision {
         Some(r) => println!(
-            "  revisão que vale hoje: {} (publicada por {})",
+            "  revision in force today: {} (published by {})",
             r.numero, r.publicada_por
         ),
-        None => println!("  revisão que vale hoje: nenhuma (só rascunho)"),
+        None => println!("  revision in force today: none (draft only)"),
     }
-    println!("\nRascunho:\n{}", flow.rascunho_fonte);
+    println!("\nDraft:\n{}", flow.rascunho_fonte);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -485,13 +460,13 @@ fn diff(session: &Session, org: Option<&str>, args: DiffArgs) -> Result<ExitCode
         return Ok(ExitCode::SUCCESS);
     }
     println!(
-        "revisão {} → revisão {}: {} mudança(s).",
+        "revision {} → revision {}: {} change(s).",
         comparison.from.numero,
         comparison.to.numero,
         comparison.changes.len()
     );
     println!(
-        "  atendimentos ativos: {} na revisão {}, {} na revisão {}.",
+        "  active conversations: {} in revision {}, {} in revision {}.",
         comparison.active_from, comparison.from.numero, comparison.active_to, comparison.to.numero
     );
     for change in &comparison.changes {
@@ -524,7 +499,7 @@ fn permission(
         agent.id.to_string(),
     )
     .map_err(|error| describe(&error))?;
-    let action = if release { "liberado" } else { "retirado" };
+    let action = if release { "released" } else { "withdrawn" };
     if args.json {
         print_json(&json!({
             "versao_relatorio": REPORT_VERSION,
@@ -534,16 +509,19 @@ fn permission(
             "action": action,
         }));
     } else if release {
-        println!("fluxo `{}` liberado ao agente `{}`.", flow.slug, agent.name);
+        println!("flow `{}` released to agent `{}`.", flow.slug, agent.name);
     } else {
-        println!("fluxo `{}` retirado do agente `{}`.", flow.slug, agent.name);
+        println!(
+            "flow `{}` withdrawn from agent `{}`.",
+            flow.slug, agent.name
+        );
     }
     Ok(ExitCode::SUCCESS)
 }
 
 fn read_script(file: &Path) -> Result<String, String> {
     fs::read_to_string(file)
-        .map_err(|error| format!("não consegui ler `{}`: {error}", file.display()))
+        .map_err(|error| format!("could not read `{}`: {error}", file.display()))
 }
 
 fn exit_code(without_error: bool) -> ExitCode {
@@ -570,7 +548,7 @@ fn json_value_text(value: &Value) -> String {
 fn print_diagnostics(diagnostics: &[Diagnostic]) {
     for diagnostic in diagnostics {
         let location = match (diagnostic.line(), diagnostic.column()) {
-            (Some(line), Some(column)) => format!("linha {line}, coluna {column}: "),
+            (Some(line), Some(column)) => format!("line {line}, column {column}: "),
             _ => String::new(),
         };
         println!(
@@ -594,7 +572,7 @@ mod tests {
 
     #[test]
     fn json_value_text_unquotes_strings_and_marks_null() {
-        assert_eq!(json_value_text(&json!("ativo")), "ativo");
+        assert_eq!(json_value_text(&json!("active")), "active");
         assert_eq!(json_value_text(&Value::Null), "-");
         assert_eq!(json_value_text(&json!(3)), "3");
     }

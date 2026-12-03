@@ -1,15 +1,15 @@
-Compara duas revisões: o que mudou e quantos atendimentos estão em cada uma
+Compares two revisions: what changed and how many conversations are in each one
 
-Usage: poph flow diff [OPTIONS] <FLUXO>
+Usage: poph flow diff [OPTIONS] <FLOW>
 
 Arguments:
-  <FLUXO>  Id (UUID v7) ou slug do fluxo
+  <FLOW>  Flow id (UUID v7) or slug
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --de <DE>           Número da revisão antiga. Padrão: a revisão nova menos 1
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --para <PARA>       Número da revisão nova. Padrão: a revisão que vale hoje
-      --json              Saída em JSON (formato estável, com `versao_relatorio`)
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --from <FROM>    Old revision number. Default: the new revision minus 1
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --to <TO>        New revision number. Default: the revision in force today
+      --json           JSON output (stable format, with `versao_relatorio`)
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

@@ -1018,7 +1018,7 @@ nonce
   `cluster=true` the number comes in the payload of the instance that owns the org; an instance of a previous version
   that does not return the field yet appears with `0`.
 - `/healthz` in cluster mode starts returning `instance_id` and `cluster_map_fingerprint` (additive; absent in
-  single-instance mode) — it is what `poph cluster check --remoto` compares between the instances.
+  single-instance mode) — it is what `poph cluster check --remote` compares between the instances.
 - An instance that receives a request with any peer header without a shared secret configured answers `401
   assinatura_invalida`.
 
@@ -1102,8 +1102,8 @@ org (token of org A on a route of org B → `403`); without a token it is `401`;
 them changes the configuration of the homeserver** — that is `poph.toml` + environment.
 
 The same operation is in the CLI, without a token and without a server (`--offline --org <org>`, MX-23):
-`poph matrix estado`, `poph matrix ligar`, `poph matrix desligar`, `poph matrix espaco` and `poph matrix espaco
-desligar`. That is why the CLI column of the five routes is `yes`.
+`poph matrix state`, `poph matrix enable`, `poph matrix disable`, `poph matrix space` and `poph matrix space
+disable`. That is why the CLI column of the five routes is `yes`.
 
 ### `GET /admin/v1/orgs/{org_id}/matrix`
 

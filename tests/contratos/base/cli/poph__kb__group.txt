@@ -1,17 +1,17 @@
-Grupos de conhecimento: criar, listar, mostrar, alterar e excluir
+Knowledge groups: create, list, show, update and delete
 
 Usage: poph kb group [OPTIONS] <COMMAND>
 
 Commands:
-  create  Cria um grupo
-  list    Lista os grupos da org
-  show    Mostra um grupo e os agentes que o usam
-  update  Altera um grupo com `--if-match`
-  delete  Exclui o grupo e os itens dele. Exige `--force`
+  create  Creates a group
+  list    Lists the org groups
+  show    Shows a group and the agents that use it
+  update  Updates a group with `--if-match`
+  delete  Deletes the group and its items. Requires `--force`
   help    Print this message or the help of the given subcommand(s)
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

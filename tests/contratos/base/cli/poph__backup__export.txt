@@ -1,15 +1,15 @@
-Exporta uma org inteira num arquivo único
+Exports a whole org to a single file
 
-Usage: poph backup export [OPTIONS] --out <ARQUIVO> <ORG>
+Usage: poph backup export [OPTIONS] --out <FILE> <ORG>
 
 Arguments:
-  <ORG>  Org a exportar: id (UUID v7) ou slug
+  <ORG>  Org to export: id (UUID v7) or slug
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --out <ARQUIVO>     Arquivo de saída (um só, com tudo dentro)
-      --com-conversas     Inclui conversas, mensagens, turnos, as duas filas e os carrinhos
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-      --sobrescrever      Sobrescreve o arquivo se ele já existir
-      --json              Saída em JSON (formato estável, sem segredo e sem caminho de blob)
-  -h, --help              Print help
+      --config <FILE>       TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --out <FILE>          Output file (a single one, with everything inside)
+      --with-conversations  Includes conversations, messages, turns, both queues and the carts
+      --offline             Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --overwrite           Overwrites the file if it already exists
+      --json                JSON output (stable format, without secrets and without blob paths)
+  -h, --help                Print help

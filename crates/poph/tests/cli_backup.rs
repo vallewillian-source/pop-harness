@@ -462,7 +462,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         &origin.slug,
         "--out",
         file.to_str().expect("caminho"),
-        "--com-conversas",
+        "--with-conversations",
         "--json",
     ]);
     assert_eq!(report["versao_relatorio"], 1);
@@ -559,12 +559,12 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    assert!(refusal.contains("--sobrescrever"), "{refusal}");
-    assert!(refusal.contains("a importação atualizaria"), "{refusal}");
+    assert!(refusal.contains("--overwrite"), "{refusal}");
+    assert!(refusal.contains("the import would update"), "{refusal}");
     assert!(refusal.contains("agents "), "{refusal}");
     assert!(
         refusal.contains(&format!(
-            "{} linha(s)",
+            "{} row(s)",
             import_report["total"].as_u64().expect("total") + 1
         )),
         "a conta inclui a linha da org: {refusal}"
@@ -577,7 +577,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "backup",
         "import",
         file.to_str().expect("caminho"),
-        "--sobrescrever",
+        "--overwrite",
         "--json",
     ]);
     assert_eq!(second["org"]["criada"], false);
@@ -653,7 +653,7 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
     assert_eq!(import_report["org"]["criada"], false);
 
     let error = destination.failure(&["--offline", "org", "show", &origin.slug, "--json"]);
-    assert!(error.contains("não existe org"), "{error}");
+    assert!(error.contains("no org"), "{error}");
 
     let after = read_snapshot(&destination, neighbor);
     assert_eq!(
@@ -710,7 +710,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         truncated.to_str().expect("caminho"),
         "--json",
     ]);
-    assert!(error.contains("JSON inválido"), "{error}");
+    assert!(error.contains("invalid JSON"), "{error}");
 
     let mut document: Value = serde_json::from_str(&texto).expect("JSON");
     document["format_version"] = serde_json::json!(99);
@@ -750,7 +750,7 @@ fn export_refuses_overwrite_without_flag() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    assert!(error.contains("--sobrescrever"), "{error}");
+    assert!(error.contains("--overwrite"), "{error}");
     assert_eq!(
         fs::read_to_string(&file).expect("lê"),
         "nao-apague-por-engano"
@@ -762,7 +762,7 @@ fn export_refuses_overwrite_without_flag() {
         &origin.slug,
         "--out",
         file.to_str().expect("caminho"),
-        "--sobrescrever",
+        "--overwrite",
         "--json",
     ]);
     assert!(

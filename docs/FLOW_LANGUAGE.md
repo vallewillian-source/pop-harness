@@ -907,7 +907,7 @@ Two different operations, on purpose:
 
 | Operation | Input | Output | Comments |
 |---|---|---|---|
-| **Format** (`POST /flows/format`, CLI `poph flow formatar`) | script text | the same script, formatted | **preserved** |
+| **Format** (`POST /flows/format`, CLI `poph flow format`) | script text | the same script, formatted | **preserved** |
 | **Generate** (future UI, from the IR) | IR | script | **lost** (the IR keeps no comment) |
 
 Rules of the canonical form (for the formatter, FX-29):
@@ -1082,7 +1082,7 @@ These are choices that this document closes one way, but that belong to the owne
 | P10 | Form of the call | `mensagem_ao_cliente`/`encaminhar` with the positional text; `notificar_whatsapp` with named `para`/`mensagem` | it follows the example of the PRD; if you prefer everything named, it is only the compiler accepting both forms when reading |
 | P11 | `fim.resultado` | free text, written in the execution | if it becomes a closed enum (for metrics), it needs a list of results per flow |
 | P12 | `campo.ajuda` | new argument, no effect in the service | it is a hint for the future UI; if you do not want a new field in the IR, it leaves now (before publishing) |
-| P13 | Comments | `formatar` preserves them, generating from the IR loses them | the IR is structure, it keeps no comment; documented so that the author is not surprised |
+| P13 | Comments | the formatter preserves them, generating from the IR loses them | the IR is structure, it keeps no comment; documented so that the author is not surprised |
 | P14 | Maximum source | 32 KB (D1) | PRD §9 still carries `65536` in `max_fonte_bytes`; the PRD needs to change to 32,768 |
 | P15 | Variables in the closed list | only `{etapa.campo}`, `{ficha.id}`, `{cliente.peer}` | if the operation asks for one, e.g. `{ficha.aberta_em}`, it enters as a new field (additive change) |
 

@@ -1,17 +1,17 @@
-Altera uma categoria com `--if-match`
+Updates a category with `--if-match`
 
-Usage: poph category update [OPTIONS] --if-match <IF_MATCH> <CATEGORIA>
+Usage: poph category update [OPTIONS] --if-match <IF_MATCH> <CATEGORY>
 
 Arguments:
-  <CATEGORIA>  Id (UUID v7) da categoria
+  <CATEGORY>  Category id (UUID v7)
 
 Options:
-      --config <ARQUIVO>           Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --if-match <IF_MATCH>        Versão lida com `show` (`If-Match`). Obrigatória
-      --name <NAME>                Novo nome
-      --org <ORG>                  Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --description <DESCRIPTION>  Nova descrição
-      --offline                    Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-      --status <STATUS>            Nova situação: `active`, `inactive` ou `archived`
-      --json                       Saída em JSON (formato estável)
+      --config <FILE>              TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --if-match <IF_MATCH>        Version read with `show` (`If-Match`). Required
+      --name <NAME>                New name
+      --org <ORG>                  Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --description <DESCRIPTION>  New description
+      --offline                    Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --status <STATUS>            New status: `active`, `inactive` or `archived`
+      --json                       JSON output (stable format)
   -h, --help                       Print help

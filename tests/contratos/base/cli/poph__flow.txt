@@ -1,20 +1,20 @@
-Fluxos da org: validar, publicar, listar, mostrar, comparar, formatar e liberar a agentes
+Org flows: validate, publish, list, show, diff, format and release to agents
 
 Usage: poph flow [OPTIONS] <COMMAND>
 
 Commands:
-  validar   Compila e valida um script, sem gravar nada. Sai com 1 se há erro
-  publicar  Publica o script como revisão nova. Se o fluxo ainda não existe, cria e publica a revisão 1
-  listar    Lista os fluxos da org (primeira página, em ordem de id)
-  mostrar   Mostra um fluxo: o rascunho e a revisão que vale hoje. Aceita id ou slug
-  diff      Compara duas revisões: o que mudou e quantos atendimentos estão em cada uma
-  formatar  Mostra o script na forma canônica. Com `--escrever`, grava no próprio arquivo
-  liberar   Libera o fluxo a um agente (o agente só usa fluxos liberados a ele)
-  retirar   Tira a permissão do fluxo de um agente
+  validate  Compiles and validates a script without writing anything. Exits with 1 on error
+  publish   Publishes the script as a new revision. If the flow does not exist yet, creates it and publishes revision 1
+  list      Lists the org flows (first page, in id order)
+  show      Shows a flow: the draft and the revision in force today. Accepts id or slug
+  diff      Compares two revisions: what changed and how many conversations are in each one
+  format    Shows the script in canonical form. With `--write`, writes it to the file itself
+  release   Releases the flow to an agent (the agent only uses flows released to it)
+  withdraw  Withdraws the flow permission from an agent
   help      Print this message or the help of the given subcommand(s)
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

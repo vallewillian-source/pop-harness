@@ -17,23 +17,23 @@ use crate::support;
 #[derive(Debug, Args)]
 pub struct ChatArgs {
     #[arg(
-        value_name = "AGENTE",
-        help = "Id (UUID v7) ou slug do agente que atende"
+        value_name = "AGENT",
+        help = "Agent that answers: id (UUID v7) or slug"
     )]
     pub agente: String,
 
     #[arg(
         long,
-        help = "Saída em JSON: uma linha por evento (`usuario`, `inicio`, `texto`, `ferramenta`, `fim`, `erro`)"
+        help = "JSON output: one line per event (`user`, `start`, `text`, `tool`, `end`, `error`)"
     )]
     pub json: bool,
 
     #[arg(
-        long = "conversa",
-        value_name = "CONVERSA",
-        help = "Retoma uma conversa existente (id UUID v7) em vez de abrir uma nova com memória zerada"
+        long = "conversation",
+        value_name = "CONVERSATION",
+        help = "Resumes an existing conversation (UUID v7 id) instead of opening a new one with empty memory"
     )]
-    pub conversa: Option<String>,
+    pub conversation: Option<String>,
 }
 
 pub fn run(
@@ -55,7 +55,7 @@ fn run_chat(
     args: ChatArgs,
 ) -> Result<(), String> {
     let org_text = org.ok_or_else(|| {
-        "informe --org com o id (UUID v7) ou o slug da org para abrir a conversa".to_owned()
+        "pass --org with the org id (UUID v7) or slug to open the conversation".to_owned()
     })?;
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
@@ -63,7 +63,7 @@ fn run_chat(
         config::load(file.as_deref(), environment).map_err(|error| format!("{error}"))?;
     let store = Arc::new(
         Store::open(&configuracao)
-            .map_err(|error| format!("não consegui abrir o banco: {error}"))?,
+            .map_err(|error| format!("could not open the database: {error}"))?,
     );
     let org = support::resolve_org(&store, org_text)?;
     let agente = resolve_agent(&store, org, &args.agente)?;
@@ -71,11 +71,11 @@ fn run_chat(
 
     let key_name = configuracao.llm.api_key_env.clone();
     let chave = config::llm_key(environment, &key_name).ok_or_else(|| {
-        format!("defina {key_name} no ambiente desta sessão para conversar com o modelo")
+        format!("set {key_name} in this session environment to talk to the model")
     })?;
     let registration = Registry::new();
     let base_metrics =
-        BaseMetrics::register(&registration).map_err(|error| format!("métricas base: {error}"))?;
+        BaseMetrics::register(&registration).map_err(|error| format!("base metrics: {error}"))?;
     let assembly = assembly::assemble(
         &configuracao,
         Arc::clone(&store),
@@ -98,14 +98,14 @@ fn run_chat(
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("não consegui iniciar o runtime: {error}"))?;
+        .map_err(|error| format!("could not start the runtime: {error}"))?;
 
     let transport = TransportConsole::silencioso();
     if args.json {
         println!(
             "{}",
             json!({
-                "tipo": "conversa",
+                "tipo": "conversation",
                 "conversa": conversa.id.to_string(),
                 "agente": agente.id.to_string(),
                 "slug": agente.slug,
@@ -114,8 +114,11 @@ fn run_chat(
             })
         );
     } else {
-        println!("POP Harness · {} · conversa {}", agente.name, conversa.id);
-        println!("Digite /sair para encerrar.\n");
+        println!(
+            "POP Harness · {} · conversation {}",
+            agente.name, conversa.id
+        );
+        println!("Type /exit to quit.\n");
     }
 
     let interativo = std::io::stdin().is_terminal();
@@ -123,16 +126,16 @@ fn run_chat(
         if let Some(base) = &base
             && let Err(error) = base.synchronise_agent(org, agente.id).await
         {
-            eprintln!("[aviso] não consegui sincronizar o índice da base: {error}");
+            eprintln!("[warning] could not synchronise the base index: {error}");
         }
         if let Some(catalog) = &catalog
             && let Err(error) = catalog.synchronise_agent(org, agente.id).await
         {
-            eprintln!("[aviso] não consegui sincronizar o índice de produtos: {error}");
+            eprintln!("[warning] could not synchronise the product index: {error}");
         }
         loop {
             if interativo && !args.json {
-                print!("você> ");
+                print!("you> ");
                 let _ = std::io::stdout().flush();
             }
             let Some(line) = read_line().await else {
@@ -142,7 +145,7 @@ fn run_chat(
             if texto.is_empty() {
                 continue;
             }
-            if texto == "/sair" || texto == "/exit" {
+            if texto == "/exit" {
                 break;
             }
 
@@ -162,12 +165,12 @@ fn run_chat(
                         author_name: None,
                     },
                 )
-                .map_err(|error| format!("não consegui gravar a mensagem: {error}"))?;
+                .map_err(|error| format!("could not write the message: {error}"))?;
             if args.json {
                 println!(
                     "{}",
                     json!({
-                        "tipo": "usuario",
+                        "tipo": "user",
                         "conversa": conversa.id.to_string(),
                         "mensagem": mensagem.id.to_string(),
                     })
@@ -185,7 +188,7 @@ fn run_chat(
                     resultado = &mut turno => break resultado,
                     _ = tokio::signal::ctrl_c() => {
                         if !args.json {
-                            eprintln!("\n[cancelando o turno…]");
+                            eprintln!("\n[cancelling the turn…]");
                         }
                         cancellation.cancel();
                     }
@@ -198,7 +201,7 @@ fn run_chat(
                         println!(
                             "{}",
                             json!({
-                                "tipo": "fim",
+                                "tipo": "end",
                                 "turno": summary.turno.to_string(),
                                 "estado": summary.estado.as_text(),
                                 "motivo": summary.motivo_fim,
@@ -217,9 +220,12 @@ fn run_chat(
                 }
                 Err(error) => {
                     if args.json {
-                        println!("{}", json!({"tipo": "erro", "mensagem": error.to_string()}));
+                        println!(
+                            "{}",
+                            json!({"tipo": "error", "mensagem": error.to_string()})
+                        );
                     } else {
-                        eprintln!("\n[erro] {error}");
+                        eprintln!("\n[error] {error}");
                     }
                 }
             }
@@ -228,10 +234,10 @@ fn run_chat(
                 if args.json {
                     println!(
                         "{}",
-                        json!({"tipo": "erro", "mensagem": format!("saída: {error}")})
+                        json!({"tipo": "error", "mensagem": format!("output: {error}")})
                     );
                 } else {
-                    eprintln!("[aviso] a saída não foi confirmada: {error}");
+                    eprintln!("[warning] the output was not confirmed: {error}");
                 }
             }
         }
@@ -282,7 +288,7 @@ fn resolve_conversation(
     agente: &AgentId,
     args: &ChatArgs,
 ) -> Result<Conversa, String> {
-    match &args.conversa {
+    match &args.conversation {
         Some(texto) => {
             let id: ConversationId = support::parse_id(texto)?;
             let conversa = store
@@ -291,8 +297,8 @@ fn resolve_conversation(
                 .map_err(|error| support::describe(&error))?;
             if conversa.agent_id != *agente {
                 return Err(format!(
-                    "a conversa {id} é de outro agente; abra uma conversa nova ou passe o agente \
-                     dono dela"
+                    "conversation {id} belongs to another agent; open a new conversation or pass its \
+                     owning agent"
                 ));
             }
             Ok(conversa)
@@ -309,7 +315,7 @@ fn resolve_conversation(
                     target_department: None,
                 },
             )
-            .map_err(|error| format!("não consegui abrir a conversa: {error}")),
+            .map_err(|error| format!("could not open the conversation: {error}")),
     }
 }
 
@@ -332,12 +338,12 @@ impl TurnObserver for ChatObserver {
         match evento {
             TurnEvent::Started { turno, .. } => {
                 if self.json {
-                    println!("{}", json!({"tipo": "inicio", "turno": turno.to_string()}));
+                    println!("{}", json!({"tipo": "start", "turno": turno.to_string()}));
                 }
             }
             TurnEvent::Texto(piece) => {
                 if self.json {
-                    println!("{}", json!({"tipo": "texto", "delta": piece}));
+                    println!("{}", json!({"tipo": "text", "delta": piece}));
                 } else {
                     if !self.wrote_text {
                         println!();
@@ -359,12 +365,9 @@ impl TurnObserver for ChatObserver {
             }
             TurnEvent::Tool { nome, round } => {
                 if self.json {
-                    println!(
-                        "{}",
-                        json!({"tipo": "ferramenta", "nome": nome, "rodada": round})
-                    );
+                    println!("{}", json!({"tipo": "tool", "nome": nome, "rodada": round}));
                 } else {
-                    eprintln!("\n[ferramenta: {nome}]");
+                    eprintln!("\n[tool: {nome}]");
                 }
             }
             TurnEvent::Handoff {
@@ -376,7 +379,7 @@ impl TurnObserver for ChatObserver {
                     println!(
                         "{}",
                         json!({
-                            "tipo": "transferencia",
+                            "tipo": "handoff",
                             "departamento": departamento.map(|dep| dep.to_string()),
                             "tipo_risco": risk_kind,
                             "orientacao": guidance,
@@ -384,12 +387,12 @@ impl TurnObserver for ChatObserver {
                     );
                 } else {
                     eprintln!(
-                        "\n[transferida para humano{}{}]",
+                        "\n[transferred to a human{}{}]",
                         departamento
-                            .map(|dep| format!(" · departamento {dep}"))
+                            .map(|dep| format!(" · department {dep}"))
                             .unwrap_or_default(),
                         if guidance {
-                            " · com orientação ao cliente"
+                            " · with guidance to the customer"
                         } else {
                             ""
                         }

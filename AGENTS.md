@@ -40,7 +40,7 @@ no customer data, machine path or internal document entered the diff.
 - **All documentation is in English.** Every document in this repository is written in English: `docs/`, the
   root `*.md` files, `console/UX_SPEC.md` and the READMEs in the test fixtures. Do not add a document in
   Portuguese. If a document in Portuguese is found, translate it or delete it when it is obsolete. Published
-  names (`fichas`, `poph ficha`) keep their form inside code formatting; in English prose, use the English term
+  names (`fichas`, `poph case`) keep their form inside code formatting; in English prose, use the English term
   from `docs/GLOSSARY.md` (for example, *Case* for *Ficha*).
 - **Code is in English, with no comments.** Identifiers, log keys, test names and code file names are in English.
   Comments are removed: code and configuration carry none, so the code has to read on its own; an explanation that

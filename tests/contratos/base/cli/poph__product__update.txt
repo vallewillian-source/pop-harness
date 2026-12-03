@@ -1,27 +1,27 @@
-Altera um produto com `--if-match`
+Updates a product with `--if-match`
 
-Usage: poph product update [OPTIONS] --if-match <IF_MATCH> <PRODUTO>
+Usage: poph product update [OPTIONS] --if-match <IF_MATCH> <PRODUCT>
 
 Arguments:
-  <PRODUTO>  Id (UUID v7) ou slug do produto
+  <PRODUCT>  Product id (UUID v7) or slug
 
 Options:
-      --config <ARQUIVO>           Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --if-match <IF_MATCH>        Versão lida com `show` (`If-Match`). Obrigatória
-      --category <CATEGORY>        Nova categoria (id ou nome exato)
-      --org <ORG>                  Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --name <NAME>                Novo nome
-      --offline                    Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-      --slug <SLUG>                Novo slug
-      --price <PRICE>              Novo preço em centavos
-      --price-text <PRICE_TEXT>    Novo texto de preço
-      --alias <ALIAS>              Novos aliases (substitui a lista)
-      --tag <TAG>                  Novas tags (substitui a lista)
-      --description <DESCRIPTION>  Nova descrição
-      --unit <UNIT>                Nova unidade
-      --includes <INCLUDES>        Novo inclui
-      --excludes <EXCLUDES>        Novo exclui
-      --conditions <CONDITIONS>    Novas condições
-      --status <STATUS>            Nova situação: `active`, `inactive` ou `archived` (inativo sai da busca, D-05)
-      --json                       Saída em JSON (formato estável)
+      --config <FILE>              TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --if-match <IF_MATCH>        Version read with `show` (`If-Match`). Required
+      --category <CATEGORY>        New category (id or exact name)
+      --org <ORG>                  Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --name <NAME>                New name
+      --offline                    Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --slug <SLUG>                New slug
+      --price <PRICE>              New price in cents
+      --price-text <PRICE_TEXT>    New price text
+      --alias <ALIAS>              New aliases (replace the list)
+      --tag <TAG>                  New tags (replace the list)
+      --description <DESCRIPTION>  New description
+      --unit <UNIT>                New unit
+      --includes <INCLUDES>        New includes
+      --excludes <EXCLUDES>        New excludes
+      --conditions <CONDITIONS>    New conditions
+      --status <STATUS>            New status: `active`, `inactive` or `archived` (inactive leaves the search, D-05)
+      --json                       JSON output (stable format)
   -h, --help                       Print help

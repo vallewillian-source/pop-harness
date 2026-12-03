@@ -414,7 +414,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
             "--org",
             "loja-mx23",
             "matrix",
-            "estado",
+            "state",
             "--json",
         ],
         false,
@@ -440,7 +440,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
             "--org",
             "loja-mx23",
             "matrix",
-            "ligar",
+            "enable",
             "--json",
         ],
         false,
@@ -459,7 +459,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
             "--org",
             "loja-mx23",
             "matrix",
-            "ligar",
+            "enable",
             "--json",
         ],
         false,
@@ -473,7 +473,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
             "--org",
             "loja-mx23",
             "matrix",
-            "desligar",
+            "disable",
             "--json",
         ],
         false,
@@ -487,16 +487,16 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
     );
 
     let state_text = scenario.poph(
-        &["--offline", "--org", "loja-mx23", "matrix", "estado"],
+        &["--offline", "--org", "loja-mx23", "matrix", "state"],
         false,
     );
     assert_eq!(code(&state_text), 0, "{}", text(&state_text.stderr));
     let saida = text(&state_text.stdout);
     assert!(
-        saida.contains("ligado:                 não"),
+        saida.contains("enabled:                no"),
         "saída: {saida}"
     );
-    assert!(saida.contains("desconhecido pela CLI"), "saída: {saida}");
+    assert!(saida.contains("unknown to the CLI"), "saída: {saida}");
     without_tokens(&state_text);
 }
 
@@ -506,23 +506,23 @@ fn org_and_usage_without_the_flags_give_a_clear_error() {
     scenario.create_org("existe-mx23");
 
     let missing = scenario.poph(
-        &["--offline", "--org", "nao-existe", "matrix", "estado"],
+        &["--offline", "--org", "nao-existe", "matrix", "state"],
         false,
     );
     assert_eq!(code(&missing), 1);
     assert!(
-        text(&missing.stderr).contains("não existe org com o slug `nao-existe`"),
+        text(&missing.stderr).contains("no org with slug `nao-existe`"),
         "stderr: {}",
         text(&missing.stderr)
     );
 
-    let without_offline = scenario.poph(&["--org", "existe-mx23", "matrix", "ligar"], false);
+    let without_offline = scenario.poph(&["--org", "existe-mx23", "matrix", "enable"], false);
     assert_eq!(code(&without_offline), 1);
     assert!(text(&without_offline.stderr).contains("--offline"));
 
-    let without_org = scenario.poph(&["--offline", "matrix", "desligar"], false);
+    let without_org = scenario.poph(&["--offline", "matrix", "disable"], false);
     assert_eq!(code(&without_org), 1);
-    assert!(text(&without_org.stderr).contains("informe --org"));
+    assert!(text(&without_org.stderr).contains("pass --org"));
 
     let state = json_output(&scenario.poph(
         &[
@@ -530,7 +530,7 @@ fn org_and_usage_without_the_flags_give_a_clear_error() {
             "--org",
             "existe-mx23",
             "matrix",
-            "estado",
+            "state",
             "--json",
         ],
         false,
@@ -551,8 +551,8 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
             "--json",
         ],
@@ -572,8 +572,8 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
             "--json",
         ],
@@ -593,7 +593,7 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
+            "space",
             "--json",
         ],
         true,
@@ -611,9 +611,9 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
-            "desligar",
-            "--departamento",
+            "space",
+            "disable",
+            "--department",
             &department,
             "--json",
         ],
@@ -634,7 +634,7 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
+            "space",
             "--json",
         ],
         true,
@@ -654,8 +654,8 @@ fn space_without_tokens_names_the_variable_and_writes_nothing() {
             "--org",
             "sem-token-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
         ],
         false,
@@ -671,7 +671,7 @@ fn space_without_tokens_names_the_variable_and_writes_nothing() {
             "--org",
             "sem-token-mx23",
             "matrix",
-            "espaco",
+            "space",
             "--json",
         ],
         false,
@@ -691,8 +691,8 @@ fn space_with_module_off_refuses_with_the_instruction() {
             "--org",
             "desligado-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
         ],
         true,
@@ -720,15 +720,15 @@ fn department_space_from_another_org_does_not_exist_for_this_org() {
             "--org",
             "dona-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &other_org_department,
         ],
         true,
     );
     assert_eq!(code(&saida), 1);
     assert!(
-        text(&saida.stderr).contains("não existe nesta org"),
+        text(&saida.stderr).contains("does not exist in this org"),
         "stderr: {}",
         text(&saida.stderr)
     );
@@ -740,15 +740,15 @@ fn department_space_from_another_org_does_not_exist_for_this_org() {
             "--org",
             "dona-mx23",
             "matrix",
-            "espaco",
-            "desligar",
-            "--departamento",
+            "space",
+            "disable",
+            "--department",
             &other_org_department,
         ],
         true,
     );
     assert_eq!(code(&disable), 1);
-    assert!(text(&disable.stderr).contains("não existe nesta org"));
+    assert!(text(&disable.stderr).contains("does not exist in this org"));
 }
 
 #[test]
@@ -764,14 +764,14 @@ fn space_refuses_combinations_and_invalid_space() {
             "--org",
             "combina-mx23",
             "matrix",
-            "espaco",
-            "--espaco",
+            "space",
+            "--space",
             "!abc:matrix-dev.local",
         ],
         true,
     );
     assert_eq!(code(&sozinho), 1);
-    assert!(text(&sozinho.stderr).contains("junto com --departamento"));
+    assert!(text(&sozinho.stderr).contains("together with --department"));
 
     let misturado = scenario.poph(
         &[
@@ -779,17 +779,17 @@ fn space_refuses_combinations_and_invalid_space() {
             "--org",
             "combina-mx23",
             "matrix",
-            "espaco",
-            "--espaco",
+            "space",
+            "--space",
             "!abc:matrix-dev.local",
-            "desligar",
-            "--departamento",
+            "disable",
+            "--department",
             &department,
         ],
         true,
     );
     assert_eq!(code(&misturado), 1);
-    assert!(text(&misturado.stderr).contains("sozinho"));
+    assert!(text(&misturado.stderr).contains("alone"));
 
     let invalid = scenario.poph(
         &[
@@ -797,17 +797,17 @@ fn space_refuses_combinations_and_invalid_space() {
             "--org",
             "combina-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
-            "--espaco",
+            "--space",
             "sem-prefixo",
         ],
         true,
     );
     assert_eq!(code(&invalid), 1);
     assert!(
-        text(&invalid.stderr).contains("espaço informado inválido"),
+        text(&invalid.stderr).contains("invalid space informed"),
         "stderr: {}",
         text(&invalid.stderr)
     );

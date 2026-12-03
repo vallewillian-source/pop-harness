@@ -184,8 +184,8 @@ in `Pedido` and one line in `montar_corpo`), and nothing changes for anyone who 
 - **Grouped message**: the `inbox` items of the messages that entered the same turn are completed together.
   The lookup is `listar_pendentes(org, 500)` per turn; with a queue longer than that, the item left over is
   dispatched again and falls into "message already answered" (turn `skipped`).
-- **`--conversa` from another agent** is refused; to switch agents, open a new conversation.
-- **Memory starts zeroed.** Each `poph chat` run without `--conversa` opens a new conversation; to continue an
+- **`--conversation` from another agent** is refused; to switch agents, open a new conversation.
+- **Memory starts zeroed.** Each `poph chat` run without `--conversation` opens a new conversation; to continue an
   earlier one, pass its id.
 - **Real transport** (Evolution/plugin) is phase 4. `TransporteConsole` confirms text items; `file`/`presence`
   are confirmed without printing, so they are not sent forever.

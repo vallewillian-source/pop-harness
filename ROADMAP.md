@@ -15,7 +15,7 @@ binary yet:
 - [ ] **Flows:** `poph flow` (validate, publish, diff, format), effects, revisions, the `fluxo_iniciar` tool
       and the G9 gate. The language is in [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md).
 - [ ] **Cases:** a Case is already created for each conversation and closed with it; still missing are
-      `poph ficha`, listing, and the flow history as a sub-item.
+      `poph case`, listing, and the flow history as a sub-item.
 - [ ] **Matrix, phase 2:** images and files in both directions, messages from the device, and expiry.
 - [ ] **Matrix, phase 3:** several instances on the same Synapse.
 - [ ] **Console:** Matrix, flows and Cases screens (today they appear as "coming soon" in the menu).

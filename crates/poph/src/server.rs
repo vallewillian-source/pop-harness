@@ -13,8 +13,8 @@ use crate::config;
 #[derive(Debug, Args)]
 pub struct ServeArgs {
     #[arg(
-        long = "somente-endereco",
-        help = "Imprime o endereço e sai (útil para scripts de teste)"
+        long = "address-only",
+        help = "Prints the address and exits (useful for test scripts)"
     )]
     pub address_only: bool,
 }
@@ -23,8 +23,8 @@ pub struct ServeArgs {
 pub struct OpenapiArgs {
     #[arg(
         long,
-        value_name = "ARQUIVO",
-        help = "Grava o documento no arquivo (sem isso, imprime na saída padrão)"
+        value_name = "FILE",
+        help = "Writes the document to the file (without it, prints to standard output)"
     )]
     pub out: Option<PathBuf>,
 }
@@ -80,7 +80,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
             match poph_server::evolution::EvolutionRuntime::new(evolution.url_base.clone(), key) {
                 Ok(runtime) => Some(runtime),
                 Err(error) => {
-                    eprintln!("ambiente da Evolution: {error}");
+                    eprintln!("Evolution environment: {error}");
                     return ExitCode::from(1);
                 }
             }
@@ -99,7 +99,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
     ) {
         Ok(channels) => channels,
         Err(error) => {
-            eprintln!("instâncias da Evolution: {error}");
+            eprintln!("Evolution instances: {error}");
             return ExitCode::from(1);
         }
     };
@@ -110,7 +110,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("não consegui iniciar o runtime do servidor: {error}");
+            eprintln!("could not start the server runtime: {error}");
             return ExitCode::from(1);
         }
     };
@@ -119,7 +119,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         let store = match Store::open(&configuracao) {
             Ok(store) => Arc::new(store),
             Err(error) => {
-                eprintln!("não consegui abrir o banco: {error}");
+                eprintln!("could not open the database: {error}");
                 return ExitCode::from(1);
             }
         };
@@ -150,7 +150,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         let listener = match tokio::net::TcpListener::bind(address).await {
             Ok(listener) => listener,
             Err(error) => {
-                eprintln!("não consegui abrir {address}: {error}");
+                eprintln!("could not open {address}: {error}");
                 return ExitCode::from(1);
             }
         };
@@ -158,22 +158,22 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         if args.address_only {
             println!("{address}");
         } else {
-            println!("POP Harness: servidor em http://{address}");
+            println!("POP Harness: server at http://{address}");
             println!("  API:      /admin/v1  (Bearer; OpenAPI em /admin/v1/openapi.json)");
-            println!("  Saúde:    /healthz");
-            println!("  Métricas: /metrics");
-            println!("\nCtrl-C encerra.");
+            println!("  Health:   /healthz");
+            println!("  Metrics:  /metrics");
+            println!("\nCtrl-C stops it.");
         }
         tracing::info!(target: "poph::servidor", %address, "servidor no ar");
 
         let desligamento = async {
             let _ = tokio::signal::ctrl_c().await;
-            println!("\nencerrando o servidor…");
+            println!("\nthe server is shutting down…");
         };
         match poph_server::serve_at(listener, estado, desligamento).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("o servidor parou com erro: {error}");
+                eprintln!("the server stopped with an error: {error}");
                 ExitCode::from(1)
             }
         }
@@ -217,7 +217,7 @@ async fn wire_turn(
             Ok(None) => continue,
             Err(error) => {
                 eprintln!(
-                    "[aviso] não consegui ler a integração de {}: {error}",
+                    "[warning] could not read the integration of {}: {error}",
                     canal.instance
                 );
                 continue;
@@ -226,12 +226,12 @@ async fn wire_turn(
         if let Some(base) = &assembly.base
             && let Err(error) = base.synchronise_agent(canal.org, agente).await
         {
-            eprintln!("[aviso] não consegui sincronizar o índice da base: {error}");
+            eprintln!("[warning] could not synchronise the base index: {error}");
         }
         if let Some(catalog) = &assembly.catalog
             && let Err(error) = catalog.synchronise_agent(canal.org, agente).await
         {
-            eprintln!("[aviso] não consegui sincronizar o índice de produtos: {error}");
+            eprintln!("[warning] could not synchronise the product index: {error}");
         }
     }
 
@@ -246,7 +246,7 @@ pub fn run_openapi(args: OpenapiArgs) -> ExitCode {
     let text = match serde_json::to_string_pretty(&document) {
         Ok(text) => text,
         Err(error) => {
-            eprintln!("não consegui serializar o OpenAPI: {error}");
+            eprintln!("could not serialise the OpenAPI: {error}");
             return ExitCode::from(1);
         }
     };
@@ -256,14 +256,14 @@ pub fn run_openapi(args: OpenapiArgs) -> ExitCode {
                 && !folder.as_os_str().is_empty()
                 && let Err(error) = std::fs::create_dir_all(folder)
             {
-                eprintln!("não consegui criar {}: {error}", folder.display());
+                eprintln!("could not create {}: {error}", folder.display());
                 return ExitCode::from(1);
             }
             if let Err(error) = std::fs::write(&path, format!("{text}\n")) {
-                eprintln!("não consegui gravar {}: {error}", path.display());
+                eprintln!("could not write {}: {error}", path.display());
                 return ExitCode::from(1);
             }
-            println!("OpenAPI gravado em {}", path.display());
+            println!("OpenAPI written to {}", path.display());
         }
         None => println!("{text}"),
     }
@@ -278,11 +278,11 @@ fn check_migration(configuracao: &poph_types::HarnessConfig) -> Result<(), Strin
     }
     match poph_store::file_version(&path) {
         Ok(Some(versao)) if versao < target => Err(format!(
-            "o banco {} está na versão {versao} e o código espera a {target}: rode `poph migrate` \
-             com o servidor parado e suba de novo",
+            "database {} is at version {versao} and the code expects {target}: run `poph migrate` \
+             with the server stopped and start it again",
             path.display()
         )),
         Ok(_) => Ok(()),
-        Err(error) => Err(format!("não consegui ler a versão do banco: {error}")),
+        Err(error) => Err(format!("could not read the database version: {error}")),
     }
 }

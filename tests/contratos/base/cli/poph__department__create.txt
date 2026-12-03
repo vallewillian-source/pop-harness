@@ -1,12 +1,12 @@
-Cria um departamento na org
+Creates a department in the org
 
 Usage: poph department create [OPTIONS] --name <NAME>
 
 Options:
-      --config <ARQUIVO>           Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --name <NAME>                Nome (até 120 caracteres; não pode repetir na org, sem diferenciar maiúsculas)
-      --description <DESCRIPTION>  Descrição curta [default: ""]
-      --org <ORG>                  Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --json                       Saída em JSON (formato estável)
-      --offline                    Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
+      --config <FILE>              TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --name <NAME>                Name (up to 120 characters; it cannot repeat in the org, case-insensitively)
+      --description <DESCRIPTION>  Short description [default: ""]
+      --org <ORG>                  Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --json                       JSON output (stable format)
+      --offline                    Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
   -h, --help                       Print help

@@ -1,13 +1,13 @@
-Mostra um departamento
+Shows a department
 
-Usage: poph department show [OPTIONS] <DEPARTAMENTO>
+Usage: poph department show [OPTIONS] <DEPARTMENT>
 
 Arguments:
-  <DEPARTAMENTO>  Id (UUID v7) do departamento
+  <DEPARTMENT>  Department id (UUID v7)
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --json              Saída em JSON (formato estável)
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --json           JSON output (stable format)
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

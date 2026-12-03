@@ -18,24 +18,24 @@ const REPORT_VERSION: u64 = 1;
 #[derive(Debug, Subcommand)]
 pub enum RetentionAction {
     #[command(
-        about = "Apaga o histórico vencido. Use `--dry-run` para ver o que sairia, sem apagar"
+        about = "Deletes expired history. Use `--dry-run` to see what would go, without deleting"
     )]
     Run(RunArgs),
-    #[command(about = "Mostra quantos dias de histórico cada org guarda (`--org` para uma só)")]
+    #[command(about = "Shows how many days of history each org keeps (`--org` for a single one)")]
     Show(ShowArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct RunArgs {
-    #[arg(long, help = "Só conta e lista o que sairia. Não apaga nada")]
+    #[arg(long, help = "Only counts and lists what would go. Deletes nothing")]
     dry_run: bool,
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ShowArgs {
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
     json: bool,
 }
 
@@ -62,9 +62,9 @@ fn open_store(
     let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let config_path = config::resolve_file(flag.as_deref(), environment, &current_dir);
     let harness_config = config::load(config_path.as_deref(), environment)
-        .map_err(|error| format!("configuração inválida: {error}"))?;
+        .map_err(|error| format!("invalid configuration: {error}"))?;
     let store = Store::open(&harness_config)
-        .map_err(|error| format!("não consegui abrir o banco: {error}"))?;
+        .map_err(|error| format!("could not open the database: {error}"))?;
     Ok((store, harness_config))
 }
 
@@ -190,12 +190,12 @@ fn json_run(report: &ExecutionReport) -> Value {
 
 fn print_run(report: &ExecutionReport) {
     if report.simulation {
-        println!("POP Harness: retenção do histórico (simulação: nada será apagado)\n");
+        println!("POP Harness: history retention (simulation: nothing will be deleted)\n");
     } else {
-        println!("POP Harness: retenção do histórico\n");
+        println!("POP Harness: history retention\n");
     }
     if report.orgs.is_empty() {
-        println!("Nenhuma org para varrer.");
+        println!("No org to sweep.");
         return;
     }
     for org in &report.orgs {
@@ -205,27 +205,27 @@ fn print_run(report: &ExecutionReport) {
 
 fn print_org(org: &OrgReport, simulation: bool) {
     let status_label = match org.situacao {
-        Situacao::Swept if simulation => "simulada",
-        Situacao::Swept => "varrida",
-        Situacao::Skipped => "pulada",
-        Situacao::Failed => "erro",
+        Situacao::Swept if simulation => "simulated",
+        Situacao::Swept => "swept",
+        Situacao::Skipped => "skipped",
+        Situacao::Failed => "error",
     };
     println!("Org {}: {status_label}", org.slug);
     if let Some(days) = org.dias {
         if days == 0 {
-            println!("  Retenção: nunca apagar");
+            println!("  Retention: never delete");
         } else {
-            println!("  Retenção: {days} dias");
+            println!("  Retention: {days} days");
         }
     }
     if let Some(database) = &org.database {
         let history_label = if simulation {
-            "Histórico que sairia"
+            "History that would go"
         } else {
-            "Histórico apagado"
+            "History deleted"
         };
         println!(
-            "  {history_label}: {} mensagens, {} anexos, {} turnos, {} entradas, {} saídas, {} conversas",
+            "  {history_label}: {} messages, {} attachments, {} turns, {} inbox entries, {} outbox entries, {} conversations",
             database.messages,
             database.anexos,
             database.turns,
@@ -235,49 +235,49 @@ fn print_org(org: &OrgReport, simulation: bool) {
         );
         if !database.conversation_ids.is_empty() {
             println!(
-                "  Conversas afetadas: {}",
+                "  Affected conversations: {}",
                 database.conversation_ids.join(", ")
             );
         }
         let files = if simulation {
-            format!("{} sairiam", org.orphan_files.len())
+            format!("{} would go", org.orphan_files.len())
         } else {
             format!(
-                "{} apagados de {} sem dono",
+                "{} deleted out of {} without owner",
                 org.deleted_files,
                 org.orphan_files.len()
             )
         };
-        println!("  Arquivos sem dono: {files}");
+        println!("  Files without owner: {files}");
     }
     if let Some(reason) = &org.motivo {
-        println!("  Motivo: {reason}");
+        println!("  Reason: {reason}");
     }
     println!();
 }
 
 fn print_show(default_days: u32, rows: &[Value]) {
-    println!("POP Harness: retenção por org (padrão da instância: {default_days} dias)\n");
+    println!("POP Harness: retention per org (instance default: {default_days} days)\n");
     if rows.is_empty() {
-        println!("Nenhuma org cadastrada.");
+        println!("No org registered.");
         return;
     }
     for row in rows {
         let slug = row["slug"].as_str().unwrap_or("?");
         if let Some(error) = row["erro"].as_str() {
-            println!("Org {slug}: configuração inválida. {error}");
+            println!("Org {slug}: invalid configuration. {error}");
             continue;
         }
         let days = row["dias"].as_u64().unwrap_or(0);
         let text = if days == 0 {
-            "nunca apagar".to_owned()
+            "never delete".to_owned()
         } else {
-            format!("{days} dias")
+            format!("{days} days")
         };
         let source = if row["origem"] == "org" {
-            "definida na org"
+            "set in the org"
         } else {
-            "padrão da instância"
+            "instance default"
         };
         println!("Org {slug}: {text} ({source})");
     }
