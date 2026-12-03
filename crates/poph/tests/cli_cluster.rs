@@ -140,7 +140,7 @@ fn broken_toml_fails_with_source() {
     let stderr = text(&output.stderr);
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr.contains("cluster.toml"), "stderr: {stderr}");
-    assert!(stderr.contains("sintaxe"), "stderr: {stderr}");
+    assert!(stderr.contains("syntax"), "stderr: {stderr}");
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn remote_check_approves_equal_map_across_instances() {
         stdout.contains("remote query (local map:"),
         "stdout: {stdout}"
     );
-    assert!(stdout.contains("mapa "), "stdout: {stdout}");
+    assert!(stdout.contains("map "), "stdout: {stdout}");
     assert!(
         stdout.contains("answers with the same map"),
         "stdout: {stdout}"
@@ -336,8 +336,8 @@ org_01 = "b"
     );
     let stdout = text(&check.stdout);
     assert_eq!(check.status.code(), Some(1), "stdout: {stdout}");
-    assert!(stdout.contains("mapa divergente"), "stdout: {stdout}");
-    assert!(stdout.contains("inacessível"), "stdout: {stdout}");
+    assert!(stdout.contains("divergent map"), "stdout: {stdout}");
+    assert!(stdout.contains("unreachable"), "stdout: {stdout}");
     assert!(
         stdout.contains("2 instance(s) with a problem"),
         "stdout: {stdout}"
