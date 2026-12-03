@@ -644,6 +644,58 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
 }
 
 #[test]
+fn external_tenant_migration_applies_to_existing_database() {
+    let folder = folder_new("external-tenant");
+    let harness = folder.join("harness.db");
+    {
+        let conn = Connection::open(&harness).expect("abre o banco antigo");
+        migrate(
+            &conn,
+            "harness.db",
+            &harness,
+            &HARNESS_MIGRATIONS[..HARNESS_MIGRATIONS.len() - 1],
+            1,
+        )
+        .expect("migra até a versão anterior");
+        conn.execute(
+            "INSERT INTO orgs (id, name, slug, created_at, updated_at)
+             VALUES ('org-antiga', 'Org antiga', 'org-antiga', 1, 1)",
+            [],
+        )
+        .expect("org anterior à migração");
+    }
+    let conn = Connection::open(&harness).expect("abre o banco migrado");
+    let report = migrate(&conn, "harness.db", &harness, HARNESS_MIGRATIONS, 2)
+        .expect("aplica a migração nova");
+    assert_eq!(report.version_after, harness_target_version());
+    let tenant: Option<String> = conn
+        .query_row(
+            "SELECT external_tenant_id FROM orgs WHERE id = 'org-antiga'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("a coluna existe e a org antiga continua");
+    assert_eq!(tenant, None);
+    conn.execute(
+        "INSERT INTO orgs (id, name, slug, external_tenant_id, created_at, updated_at)
+         VALUES ('org-nova', 'Org nova', 'org-nova', 'acme', 1, 1)",
+        [],
+    )
+    .expect("org nova com identificador");
+    let repeated = conn
+        .execute(
+            "INSERT INTO orgs (id, name, slug, external_tenant_id, created_at, updated_at)
+             VALUES ('org-repetida', 'Org repetida', 'org-repetida', 'acme', 1, 1)",
+            [],
+        )
+        .expect_err("o índice único recusa identificador repetido");
+    assert!(
+        repeated.to_string().contains("UNIQUE"),
+        "erro inesperado: {repeated}"
+    );
+}
+
+#[test]
 fn events_survive_case_and_disappear_with_it() {
     let database = DatabaseOld::build("cascata");
     let _store =

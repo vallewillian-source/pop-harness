@@ -364,6 +364,7 @@ fn json_org(org: &Org) -> Value {
         "slug": org.slug,
         "status": org.status.as_text(),
         "config": json_from_text(&org.config_json),
+        "external_tenant_id": org.external_tenant_id,
         "version": org.version,
         "created_at": org.created_at,
         "updated_at": org.updated_at,
