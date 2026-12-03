@@ -419,7 +419,7 @@ code	7	scripts/check_comments.py
 code	5	scripts/check_names.py
 code	3	scripts/ci.sh
 code	70	scripts/fake-jev.py
-code	6	scripts/glossary-terms.py
+code	2	scripts/glossary-terms.py
 code	28	scripts/jev-report.py
 code	3	scripts/matrix-dev.sh
 code	1	scripts/measure-memory.sh
@@ -472,8 +472,8 @@ config	84	tests/jev/guard_4_commitment.jsonl
 config	41	tests/jev/guard_5_third_party_leak.jsonl
 data	20	scripts/english-names.tsv
 docs	6	AGENTS.md
-docs	7	CONTRIBUTING.md
-docs	5	DEVELOPMENT.md
+docs	5	CONTRIBUTING.md
+docs	3	DEVELOPMENT.md
 docs	13	README.md
 docs	2	ROADMAP.md
 docs	14	console/UX_SPEC.md
@@ -492,7 +492,6 @@ docs	8	docs/FILE_LIBRARY.md
 docs	82	docs/FLOWS.md
 docs	85	docs/FLOW_LANGUAGE.md
 docs	6	docs/FLOW_PARITY.md
-docs	31	docs/GLOSSARY.md
 docs	11	docs/INPUT_AND_OUTPUT.md
 docs	246	docs/JEV.md
 docs	16	docs/KNOWLEDGE_BASE.md
