@@ -5,7 +5,7 @@ use poph_types::{
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::metrics::ExecutionMetrics;
 use crate::model::{Case, NewRecord, NewRecordEvent, Page, RecordEvent, RecordFilter};
 use crate::repos::{column_id, column_u64, id_optional, require};
@@ -14,7 +14,7 @@ const COLUMNS: &str =
     "id, org_id, conversation_id, agent_id, channel, external_peer, status, opened_at,
     closed_at, closed_by, closed_reason, version";
 
-const COLUMNS_EVENT: &str = "id, org_id, case_id, execution_id, seq, tipo, actor_kind, actor_ref,
+const COLUMNS_EVENT: &str = "id, org_id, case_id, execution_id, seq, kind, actor_kind, actor_ref,
     payload_json, idempotency_key, created_at";
 
 pub const REASON_ABANDONMENT_SERVICE: &str = "atendimento_encerrado";
@@ -22,7 +22,7 @@ pub const REASON_ABANDONMENT_SERVICE: &str = "atendimento_encerrado";
 pub struct Cases<'a>(pub(crate) &'a Store);
 
 impl Cases<'_> {
-    pub fn create(&self, org: OrgId, fresh: NewRecord) -> Resultado<Case> {
+    pub fn create(&self, org: OrgId, fresh: NewRecord) -> TransitionOutcome<Case> {
         let id = RecordId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -48,7 +48,7 @@ impl Cases<'_> {
                 &text_id,
                 &NewRecordEvent {
                     execution_id: None,
-                    tipo: RecordEventKind::RecordOpened,
+                    kind: RecordEventKind::RecordOpened,
                     actor_kind: EventActor::System,
                     actor_ref: None,
                     payload_json: "{}".to_owned(),
@@ -61,7 +61,7 @@ impl Cases<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: RecordId) -> Resultado<Case> {
+    pub fn get(&self, org: OrgId, id: RecordId) -> TransitionOutcome<Case> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let found = self.0.read(move |conn| {
@@ -80,7 +80,7 @@ impl Cases<'_> {
         &self,
         org: OrgId,
         conversation: ConversationId,
-    ) -> Resultado<Option<Case>> {
+    ) -> TransitionOutcome<Option<Case>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
@@ -94,7 +94,7 @@ impl Cases<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, filter: &RecordFilter, page: Page) -> Resultado<Vec<Case>> {
+    pub fn list(&self, org: OrgId, filter: &RecordFilter, page: Page) -> TransitionOutcome<Vec<Case>> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(org.to_string())];
@@ -141,7 +141,7 @@ impl Cases<'_> {
         case: RecordId,
         after: Option<i64>,
         limit: u32,
-    ) -> Resultado<Vec<RecordEvent>> {
+    ) -> TransitionOutcome<Vec<RecordEvent>> {
         self.get(org, case)?;
         let text_org = org.to_string();
         let text_case = case.to_string();
@@ -168,7 +168,7 @@ impl Cases<'_> {
         case: RecordId,
         expected: u64,
         reason: &str,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_case = case.to_string();
         let now = self.0.now();
@@ -232,12 +232,12 @@ impl Cases<'_> {
         org: OrgId,
         case: RecordId,
         new: NewRecordEvent<'_>,
-    ) -> Resultado<RecordEvent> {
+    ) -> TransitionOutcome<RecordEvent> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_case = case.to_string();
         let execution = new.execution_id;
-        let tipo = new.tipo;
+        let kind = new.kind;
         let actor_kind = new.actor_kind;
         let actor_ref = new.actor_ref.map(str::to_owned);
         let payload_json = new.payload_json;
@@ -266,7 +266,7 @@ impl Cases<'_> {
                 &text_case,
                 &NewRecordEvent {
                     execution_id: execution,
-                    tipo,
+                    kind,
                     actor_kind,
                     actor_ref: actor_ref.as_deref(),
                     payload_json,
@@ -296,7 +296,7 @@ impl Cases<'_> {
     }
 }
 
-fn case_situation(conn: &Connection, org: &str, case: &str) -> Resultado<Option<RecordStatus>> {
+fn case_situation(conn: &Connection, org: &str, case: &str) -> TransitionOutcome<Option<RecordStatus>> {
     let text: Option<String> = conn
         .query_row(
             "SELECT status FROM cases WHERE org_id = ?1 AND id = ?2",
@@ -315,7 +315,7 @@ pub(crate) fn event_by_key(
     org: &str,
     case: &str,
     key: &str,
-) -> Resultado<Option<RecordEvent>> {
+) -> TransitionOutcome<Option<RecordEvent>> {
     conn.query_row(
         &format!(
             "SELECT {COLUMNS_EVENT} FROM case_events
@@ -333,7 +333,7 @@ pub(crate) fn read_events_conn(
     org: &str,
     case: &str,
     after: i64,
-) -> Resultado<Vec<RecordEvent>> {
+) -> TransitionOutcome<Vec<RecordEvent>> {
     let mut statement = conn
         .prepare(&format!(
             "SELECT {COLUMNS_EVENT} FROM case_events
@@ -351,7 +351,7 @@ pub(crate) fn read_events_conn(
     Ok(events)
 }
 
-pub(crate) fn last_seq(conn: &Connection, org: &str, case: &str) -> Resultado<i64> {
+pub(crate) fn last_seq(conn: &Connection, org: &str, case: &str) -> TransitionOutcome<i64> {
     conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) FROM case_events WHERE org_id = ?1 AND case_id = ?2",
         params![org, case],
@@ -368,7 +368,7 @@ pub(crate) fn create_case_for_conversation(
     channel: &str,
     peer: Option<&str>,
     now: i64,
-) -> Resultado<String> {
+) -> TransitionOutcome<String> {
     let case = RecordId::generate().to_string();
     conn.execute(
         "INSERT INTO cases
@@ -384,7 +384,7 @@ pub(crate) fn create_case_for_conversation(
         &case,
         &NewRecordEvent {
             execution_id: None,
-            tipo: RecordEventKind::RecordOpened,
+            kind: RecordEventKind::RecordOpened,
             actor_kind: EventActor::System,
             actor_ref: None,
             payload_json: "{}".to_owned(),
@@ -403,7 +403,7 @@ pub(crate) fn close_case_for_conversation(
     reason: &str,
     now: i64,
     metrics: Option<&ExecutionMetrics>,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let situation: Option<(String, String)> = conn
         .query_row(
             "SELECT id, status FROM cases WHERE org_id = ?1 AND conversation_id = ?2",
@@ -462,7 +462,7 @@ pub(crate) fn close_case_by_id(
     reason: &str,
     now: i64,
     metrics: Option<&ExecutionMetrics>,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let situation: Option<String> = conn
         .query_row(
             "SELECT status FROM cases WHERE org_id = ?1 AND id = ?2",
@@ -497,7 +497,7 @@ pub(crate) fn close_case_by_id(
             case,
             &NewRecordEvent {
                 execution_id: execution.parse::<ExecutionId>().ok(),
-                tipo: RecordEventKind::ExecutionAbandoned,
+                kind: RecordEventKind::ExecutionAbandoned,
                 actor_kind: EventActor::System,
                 actor_ref: None,
                 payload_json: format!("{{\"motivo\":{}}}", json_string(REASON_ABANDONMENT_SERVICE)),
@@ -527,7 +527,7 @@ pub(crate) fn close_case_by_id(
 fn event_of_closing(by: ClosedBy, reason: &str) -> NewRecordEvent<'static> {
     NewRecordEvent {
         execution_id: None,
-        tipo: RecordEventKind::RecordClosed,
+        kind: RecordEventKind::RecordClosed,
         actor_kind: match by {
             ClosedBy::Admin => EventActor::Admin,
             ClosedBy::Agent => EventActor::Agent,
@@ -542,11 +542,11 @@ fn event_of_closing(by: ClosedBy, reason: &str) -> NewRecordEvent<'static> {
     }
 }
 
-fn executions_active(conn: &Connection, org: &str, case: &str) -> Resultado<Vec<String>> {
+fn executions_active(conn: &Connection, org: &str, case: &str) -> TransitionOutcome<Vec<String>> {
     let mut statement = conn
         .prepare(
             "SELECT id FROM flow_executions
-              WHERE org_id = ?1 AND case_id = ?2 AND status = 'ativa'",
+              WHERE org_id = ?1 AND case_id = ?2 AND status = 'active'",
         )
         .map_err(StoreError::from)?;
     let rows = statement
@@ -582,14 +582,14 @@ pub(crate) fn register_event_conn(
     case: &str,
     new: &NewRecordEvent<'_>,
     now: i64,
-) -> Resultado<String> {
+) -> TransitionOutcome<String> {
     if let Some(execution) = new.execution_id {
         belongs_to_case(conn, org, case, &execution.to_string())?;
     }
     let id = RecordEventId::generate().to_string();
     conn.execute(
         "INSERT INTO case_events
-            (id, org_id, case_id, execution_id, seq, tipo, actor_kind, actor_ref, payload_json,
+            (id, org_id, case_id, execution_id, seq, kind, actor_kind, actor_ref, payload_json,
              idempotency_key, created_at)
          VALUES (?1, ?2, ?3, ?4,
                  (SELECT COALESCE(MAX(seq), 0) + 1 FROM case_events
@@ -600,7 +600,7 @@ pub(crate) fn register_event_conn(
             org,
             case,
             new.execution_id.map(|execution| execution.to_string()),
-            new.tipo.as_text(),
+            new.kind.as_text(),
             new.actor_kind.as_text(),
             new.actor_ref,
             new.payload_json,
@@ -612,7 +612,7 @@ pub(crate) fn register_event_conn(
     Ok(id)
 }
 
-fn belongs_to_case(conn: &Connection, org: &str, case: &str, execution: &str) -> Resultado<()> {
+fn belongs_to_case(conn: &Connection, org: &str, case: &str, execution: &str) -> TransitionOutcome<()> {
     let exists: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM flow_executions WHERE org_id = ?1 AND case_id = ?2 AND id = ?3",
@@ -658,7 +658,7 @@ fn event_row(row: &Row<'_>) -> rusqlite::Result<RecordEvent> {
         case_id: column_id(row, 2)?,
         execution_id: id_optional(row, 3)?,
         seq: row.get(4)?,
-        tipo: RecordEventKind::from_text(&row.get::<_, String>(5)?)
+        kind: RecordEventKind::from_text(&row.get::<_, String>(5)?)
             .map_err(|error| conversao(5, error))?,
         actor_kind: EventActor::from_text(&row.get::<_, String>(6)?)
             .map_err(|error| conversao(6, error))?,

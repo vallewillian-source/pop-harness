@@ -823,7 +823,7 @@ fn characters_request(request: &poph_core::llm::Request) -> usize {
                 })
                 .sum(),
             poph_core::llm::Message::Assistant { text, .. } => text.chars().count(),
-            poph_core::llm::Message::Resultado { content, .. } => content.chars().count(),
+            poph_core::llm::Message::TransitionOutcome { content, .. } => content.chars().count(),
         })
         .sum()
 }

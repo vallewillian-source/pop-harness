@@ -19,7 +19,7 @@ pub const CONFLICT_EXIT: u8 = 3;
 
 #[derive(Debug, Args)]
 pub struct OutputArgs {
-    #[arg(long, help = "JSON output (stable format, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 }
 
@@ -39,7 +39,7 @@ pub struct SpaceArgs {
     )]
     pub space: Option<String>,
 
-    #[arg(long, help = "JSON output (stable format, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 
     #[command(subcommand)]
@@ -63,7 +63,7 @@ pub struct DisableSpaceArgs {
     )]
     pub department: String,
 
-    #[arg(long, help = "JSON output (stable format, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 }
 
@@ -188,7 +188,7 @@ fn show_state(ctx: &Context, json: bool) -> CommandResult {
 
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org": slug,
             "ligado": row.linked,
             "corte_do_backfill_ms": row.linked_at,
@@ -240,7 +240,7 @@ fn change_link(ctx: &Context, enable: bool, json: bool) -> CommandResult {
             let slug = read(ctx.store.orgs().get(ctx.org))?.slug;
             if json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org": slug,
                     "ligado": after.linked,
                     "corte_do_backfill_ms": after.linked_at,
@@ -317,7 +317,7 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
                 })
             })
             .collect();
-        print_json(&json!({ "versao_relatorio": 1, "org": slug, "espacos": listed }));
+        print_json(&json!({ "report_version": 1, "org": slug, "espacos": listed }));
     } else if items.is_empty() {
         println!("no department space in org `{slug}`.");
     } else {
@@ -379,7 +379,7 @@ fn ensure_space(
     };
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "departamento": department.id.to_string(),
             "departamento_nome": department.name,
             "espaco": stored.room_id,
@@ -405,7 +405,7 @@ fn disable_space(ctx: &Context, department_text: &str, json: bool) -> CommandRes
     record_audit(ctx, "delete", "matrix_space", department.id.to_string())?;
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "departamento": department.id.to_string(),
             "removido": disabled.removed,
             "salas_esquecidas": disabled.rooms_forgotten,

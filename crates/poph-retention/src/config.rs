@@ -90,10 +90,10 @@ mod tests {
             r#"[1,2]"#,
             r#"{"retencao":"#,
         ] {
-            let resultado = days_of_org(ORG, bad, 30);
+            let result = days_of_org(ORG, bad, 30);
             assert!(
-                matches!(resultado, Err(RetentionError::InvalidConfig { .. })),
-                "it should refuse {bad}, got {resultado:?}"
+                matches!(result, Err(RetentionError::InvalidConfig { .. })),
+                "it should refuse {bad}, got {result:?}"
             );
         }
     }

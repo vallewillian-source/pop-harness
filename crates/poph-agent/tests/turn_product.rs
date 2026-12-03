@@ -221,7 +221,7 @@ async fn turn_records_product_used_with_price_record() {
     let call = Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "c1".to_owned(),
-            nome: "buscar_produto".to_owned(),
+            name: "buscar_produto".to_owned(),
             arguments: serde_json::json!({"termo": "baratas"}),
         }),
         LlmEvent::End(FinishReason::ToolCalls),
@@ -245,7 +245,7 @@ async fn turn_records_product_used_with_price_record() {
     let names: Vec<String> = requests[0]
         .tools
         .iter()
-        .map(|tool| tool.nome.clone())
+        .map(|tool| tool.name.clone())
         .collect();
     assert_eq!(names, vec!["buscar_produto".to_owned()]);
 

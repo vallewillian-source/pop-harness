@@ -39,7 +39,7 @@ impl JevRole {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProductCandidate {
     pub id: String,
-    pub nome: String,
+    pub name: String,
     #[serde(default, rename = "detalhe")]
     pub detail: String,
 }
@@ -47,7 +47,7 @@ pub struct ProductCandidate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JevFlow {
     pub id: String,
-    pub nome: String,
+    pub name: String,
     #[serde(default, rename = "quando")]
     pub when: String,
     #[serde(default, rename = "nao_quando")]
@@ -214,7 +214,7 @@ impl JevState {
             .take(MAX_PRODUCT_CANDIDATES)
             .map(|candidate| ProductCandidate {
                 id: truncate(&candidate.id, MAX_CANDIDATE_CHARS),
-                nome: truncate(&candidate.nome, MAX_CANDIDATE_CHARS),
+                name: truncate(&candidate.name, MAX_CANDIDATE_CHARS),
                 detail: truncate(&candidate.detail, MAX_CANDIDATE_CHARS),
             })
             .collect();
@@ -236,7 +236,7 @@ impl JevState {
             .into_iter()
             .map(|flow| JevFlow {
                 id: truncate(&flow.id, MAX_CANDIDATE_CHARS),
-                nome: truncate(&flow.nome, MAX_CANDIDATE_CHARS),
+                name: truncate(&flow.name, MAX_CANDIDATE_CHARS),
                 when: truncate(&flow.when, MAX_TRIGGER_CHARS),
                 not_when: truncate(&flow.not_when, MAX_TRIGGER_CHARS),
                 examples: flow
@@ -288,7 +288,7 @@ impl JevState {
                     .iter()
                     .map(|candidate| json!({
                         "id": candidate.id,
-                        "nome": candidate.nome,
+                        "nome": candidate.name,
                         "detalhe": candidate.detail,
                     }))
                     .collect::<Vec<_>>(),
@@ -304,7 +304,7 @@ impl JevState {
                     .iter()
                     .map(|flow| json!({
                         "id": flow.id,
-                        "nome": flow.nome,
+                        "nome": flow.name,
                         "quando": flow.when,
                         "nao_quando": flow.not_when,
                         "exemplos": flow.examples,

@@ -458,8 +458,8 @@ async fn conversation_new_not_inherits_summary() {
         "Hello! How can I help?",
     )]));
     let engine2 = scenario.engine(fake2.clone(), SummaryOptions::default());
-    let resultado = scenario.turn(&engine2, new, trigger_new).await;
-    assert_eq!(resultado.state, TurnState::Completed);
+    let result = scenario.turn(&engine2, new, trigger_new).await;
+    assert_eq!(result.state, TurnState::Completed);
 
     let request = &fake2.received()[0];
     let block = block_volatile(request).expect("the turn carries the volatile block");
@@ -496,9 +496,9 @@ async fn summary_not_increases_time_turn() {
             let mut times = Vec::new();
             for turn in 0..TURNS {
                 let trigger = scenario.say(conversation, text(40 + turn + round * 10));
-                let resultado = scenario.turn(&engine, conversation, trigger).await;
-                assert_eq!(resultado.state, TurnState::Completed);
-                times.push(resultado.timings.total_ms as f64);
+                let result = scenario.turn(&engine, conversation, trigger).await;
+                assert_eq!(result.state, TurnState::Completed);
+                times.push(result.timings.total_ms as f64);
                 scenario.advance(5_000);
             }
             engine.wait_for_summaries(Duration::from_secs(10)).await;
@@ -542,8 +542,8 @@ async fn conversation_long_without_summary_reaches_window() {
     });
     let engine = scenario.engine(Arc::clone(&provider), SummaryOptions::default());
 
-    let resultado = scenario.turn(&engine, conversation, trigger).await;
-    assert_eq!(resultado.state, TurnState::Completed);
+    let result = scenario.turn(&engine, conversation, trigger).await;
+    assert_eq!(result.state, TurnState::Completed);
     assert!(engine.wait_for_summaries(Duration::from_secs(20)).await);
 
     let all = scenario

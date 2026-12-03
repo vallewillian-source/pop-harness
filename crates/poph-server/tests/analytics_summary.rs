@@ -231,7 +231,7 @@ impl Scenario {
         started: i64,
     ) -> String {
         let id = uuid::Uuid::now_v7().to_string();
-        let finished = (situation != "ativa").then_some(started + 1000);
+        let finished = (situation != "active").then_some(started + 1000);
         self.connection()
             .execute(
                 "INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, status,
@@ -360,10 +360,10 @@ async fn active_flow_runs_are_counted_per_node() {
     let closed = scenario.insert_closed_case(&org, &agent, 100, 400);
     let later = scenario.insert_open_case(&org, &agent, 2500);
 
-    scenario.insert_flow_run(&org, &open, "ativa", "aprovacao_orcamento", 700);
-    scenario.insert_flow_run(&org, &other_open, "ativa", "aprovacao_orcamento", 800);
-    scenario.insert_flow_run(&org, &closed, "concluida", "aprovacao_orcamento", 200);
-    scenario.insert_flow_run(&org, &later, "ativa", "aprovacao_orcamento", 2600);
+    scenario.insert_flow_run(&org, &open, "active", "aprovacao_orcamento", 700);
+    scenario.insert_flow_run(&org, &other_open, "active", "aprovacao_orcamento", 800);
+    scenario.insert_flow_run(&org, &closed, "completed", "aprovacao_orcamento", 200);
+    scenario.insert_flow_run(&org, &later, "active", "aprovacao_orcamento", 2600);
 
     let (status, body) = scenario
         .get(&format!("{}?from=1000&to=2000", summary_path(&org)), &token)

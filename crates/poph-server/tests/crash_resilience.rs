@@ -279,11 +279,11 @@ impl Server {
     }
 
     async fn send(&self, conversation: &str, text: &str) -> reqwest::Response {
-        let (tipo, body) = multipart(text);
+        let (kind, body) = multipart(text);
         self.client
             .post(format!("{}{}/{conversation}/messages", self.base, self.root()))
             .bearer_auth(TOKEN_GLOBAL)
-            .header("content-type", tipo)
+            .header("content-type", kind)
             .body(body)
             .send()
             .await
@@ -525,7 +525,7 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
                         conversation_id: conversation,
                         turn_id: turn.id,
                         seq: 0,
-                        tipo: "text".to_owned(),
+                        kind: "text".to_owned(),
                         content_json: "{\"texto\":\"answer already shown\"}".to_owned(),
                     },
                 )

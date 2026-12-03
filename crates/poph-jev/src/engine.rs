@@ -609,7 +609,7 @@ impl GateEvaluator for JevEngine {
                     let response = batch.answers.get(crate::handoff::RISK_QUESTION_ID);
                     GuidanceResult {
                         queried: true,
-                        tipo: response.and_then(|item| item.choice.clone()),
+                        kind: response.and_then(|item| item.choice.clone()),
                         confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                         ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                         tokens: batch.tokens,

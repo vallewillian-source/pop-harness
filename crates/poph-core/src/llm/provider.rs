@@ -26,13 +26,13 @@ pub fn validate_request(request: &Request, model_turn_refusal: bool) -> Result<(
 
     let mut names = HashSet::new();
     for tool in &request.tools {
-        if tool.nome.trim().is_empty() {
+        if tool.name.trim().is_empty() {
             return Err(LlmError::InvalidRequest("tool without a name".to_owned()));
         }
-        if !names.insert(tool.nome.as_str()) {
+        if !names.insert(tool.name.as_str()) {
             return Err(LlmError::InvalidRequest(format!(
                 "repeated tool: {}",
-                tool.nome
+                tool.name
             )));
         }
     }
@@ -99,11 +99,11 @@ mod tests {
                 text: String::new(),
                 calls: vec![crate::llm::types::ToolCall {
                     id: "c1".into(),
-                    nome: "buscar".into(),
+                    name: "buscar".into(),
                     arguments: serde_json::json!({}),
                 }],
             },
-            Message::Resultado {
+            Message::TransitionOutcome {
                 id: "c1".into(),
                 content: "R$ 10".into(),
             },
@@ -121,8 +121,8 @@ mod tests {
 
         p.messages = vec![Message::User(vec![Part::Text("x".into())])];
         let f = Tool {
-            nome: "a".into(),
-            descricao: String::new(),
+            name: "a".into(),
+            description: String::new(),
             parameters: serde_json::json!({"type": "object"}),
         };
         p.tools = vec![f.clone(), f];

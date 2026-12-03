@@ -335,9 +335,9 @@ fn jev(decision: &'static str, confidence: f64, risk: Option<(&'static str, f64)
             replies.insert("g1_transferir".to_owned(), response(decision, confidence));
         }
         if request.questions.contains_key(RISK_QUESTION_ID)
-            && let Some((tipo, confidence)) = risk
+            && let Some((kind, confidence)) = risk
         {
-            replies.insert(RISK_QUESTION_ID.to_owned(), response(tipo, confidence));
+            replies.insert(RISK_QUESTION_ID.to_owned(), response(kind, confidence));
         }
         Ok(BatchResponse {
             answers: replies,
@@ -391,7 +391,7 @@ async fn transfers_with_guidance_not_calls_model() {
         .list_pending(scenario.org, 10)
         .expect("lista a outbox");
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].tipo, "text");
+    assert_eq!(pending[0].kind, "text");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&pending[0].content_json)
             .expect("content is JSON")["texto"],
@@ -427,9 +427,9 @@ async fn transfers_with_guidance_not_calls_model() {
             event,
             TurnEvent::Handoff {
                 guidance: true,
-                risk_kind: Some(tipo),
+                risk_kind: Some(kind),
                 ..
-            } if tipo == INGESTION_RISK
+            } if kind == INGESTION_RISK
         )),
         "the transfer event is missing: {:?}",
         observer.events
@@ -445,17 +445,17 @@ async fn transfers_with_guidance_not_calls_model() {
 
 #[tokio::test]
 async fn others_two_kinds_risk_use_texts_approved() {
-    for (tipo, aprovado) in [(ANIMAL_RISK, APROVADO_ANIMAL), (OTHER_RISK, APPROVED_OTHER)] {
-        let scenario = Scenario::new(&format!("tipo-{tipo}"), true);
+    for (kind, aprovado) in [(ANIMAL_RISK, APROVADO_ANIMAL), (OTHER_RISK, APPROVED_OTHER)] {
+        let scenario = Scenario::new(&format!("tipo-{kind}"), true);
         let conversation = scenario.conversation();
-        let jev = jev(G1_TRANSFER, 0.95, Some((tipo, 0.8)));
+        let jev = jev(G1_TRANSFER, 0.95, Some((kind, 0.8)));
         let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
         let trigger = scenario.say(conversation, "there is a scorpion in my son crib");
         let summary = scenario.turn(&engine, conversation, trigger).await;
         assert_eq!(
             summary.text,
             format!("{aprovado}\n\n{APPROVED_AUTOMATIC}"),
-            "wrong text for {tipo}"
+            "wrong text for {kind}"
         );
     }
 }

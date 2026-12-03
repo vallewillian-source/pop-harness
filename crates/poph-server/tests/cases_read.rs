@@ -292,7 +292,7 @@ impl Scenario {
                     jev_decision: None,
                     initial_state: ExecutionState {
                         status: ExecutionStatus::Active,
-                        current_node: "coleta".to_owned(),
+                        current_node: "collect".to_owned(),
                         data_json: "{}".to_owned(),
                         acting_actors: Vec::new(),
                         result: None,
@@ -304,20 +304,20 @@ impl Scenario {
             .expect("opens the execution")
     }
 
-    fn answer_name(&self, org: &str, stored: &StoredExecution, nome: &str) {
+    fn answer_name(&self, org: &str, stored: &StoredExecution, name: &str) {
         let transition = FlowTransition {
             new_state: ExecutionState {
                 status: ExecutionStatus::Active,
-                current_node: "coleta".to_owned(),
-                data_json: json!({ "coleta": { "name": nome } }).to_string(),
+                current_node: "collect".to_owned(),
+                data_json: json!({ "collect": { "name": name } }).to_string(),
                 acting_actors: vec![ActionActor::Agent],
                 result: None,
                 reason: None,
             },
             events: vec![TransitionEvent {
-                tipo: RecordEventKind::FieldsFilled,
+                kind: RecordEventKind::FieldsFilled,
                 actor_kind: EventActor::Agent,
-                payload_json: json!({ "step": "coleta", "campos": ["name"] }).to_string(),
+                payload_json: json!({ "step": "collect", "campos": ["name"] }).to_string(),
             }],
             effects: Vec::new(),
             closes_service: false,
@@ -331,7 +331,7 @@ impl Scenario {
                 stored.execution.id,
                 stored.execution.version,
                 &transition,
-                &format!("coleta-{}", uuid::Uuid::now_v7()),
+                &format!("collect-{}", uuid::Uuid::now_v7()),
                 TransitionExtras {
                     actor_ref: None,
                     closed_by: None,
@@ -479,14 +479,14 @@ async fn isolated_and_combined_filters() {
             vec![],
         ),
     ];
-    for (nome, filters, expected) in &cases {
+    for (name, filters, expected) in &cases {
         let (status, body) = c
             .get(
                 &format!("/admin/v1/orgs/{org}/cases?limit=200{filters}"),
                 &token,
             )
             .await;
-        assert_eq!(status, StatusCode::OK, "caso {nome}: {body}");
+        assert_eq!(status, StatusCode::OK, "caso {name}: {body}");
         let seen: Vec<String> = body["items"]
             .as_array()
             .unwrap()
@@ -496,9 +496,9 @@ async fn isolated_and_combined_filters() {
         assert_eq!(
             id_set(&seen),
             id_set(expected),
-            "case `{nome}` returned a different set"
+            "case `{name}` returned a different set"
         );
-        assert_eq!(seen.len(), expected.len(), "caso `{nome}` repetiu item");
+        assert_eq!(seen.len(), expected.len(), "caso `{name}` repetiu item");
     }
 
     for (filter, field) in [
@@ -750,16 +750,16 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
     assert_eq!(execution["id"], stored.execution.id.to_string());
     assert_eq!(execution["flow_id"], flow.to_string());
     assert_eq!(execution["revision_id"], revision.to_string());
-    assert_eq!(execution["status"], "ativa");
-    assert_eq!(execution["current_node"], "coleta");
+    assert_eq!(execution["status"], "active");
+    assert_eq!(execution["current_node"], "collect");
 
     let stages = execution["steps"]
         .as_array()
         .expect("steps in the execution");
     assert_eq!(stages.len(), 1, "{execution}");
-    assert_eq!(stages[0]["no_id"], "coleta");
+    assert_eq!(stages[0]["no_id"], "collect");
     assert_eq!(stages[0]["order"], 1);
-    assert_eq!(stages[0]["status"], "parcial");
+    assert_eq!(stages[0]["status"], "partial");
     assert_eq!(
         stages[0]["data"]["name"], "Ana Test",
         "the answered field must be in the step inside the Case: {stages:?}"
@@ -773,7 +773,7 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
     assert_eq!(released[0]["slug"], "schedule-visit");
     assert_eq!(released[0]["id"], flow.to_string());
 
-    assert!(!body.to_string().contains("mensagem_ao_cliente"));
+    assert!(!body.to_string().contains("message_to_customer"));
 }
 
 #[tokio::test]
@@ -804,7 +804,7 @@ async fn closed_case_remains_readable() {
     );
     assert!(body["closed_reason"].is_string(), "{body}");
     let execution = &body["executions"][0];
-    assert_eq!(execution["status"], "abandonada", "{execution}");
+    assert_eq!(execution["status"], "abandoned", "{execution}");
     assert_eq!(execution["end_reason"], "atendimento_encerrado");
     assert_eq!(execution["steps"][0]["data"]["name"], "Ana Test");
 

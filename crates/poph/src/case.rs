@@ -50,7 +50,7 @@ pub struct ListArgs {
     #[arg(long, help = "`next_cursor` of the previous page")]
     pub cursor: Option<String>,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -59,7 +59,7 @@ pub struct ShowArgs {
     #[arg(help = "Case id (UUID v7)")]
     pub case: String,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -69,7 +69,7 @@ pub fn run(
     org: Option<&str>,
     action: CaseAction,
 ) -> ExitCode {
-    let resultado =
+    let result =
         open_with_configuration(flag, environment).and_then(|(store, _configuration)| {
             let org = org
                 .ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())
@@ -79,7 +79,7 @@ pub fn run(
                 CaseAction::Show(args) => show(&store, org, args),
             }
         });
-    match resultado {
+    match result {
         Ok(code) => code,
         Err(message) => failure(message),
     }
@@ -119,7 +119,7 @@ fn list(store: &Store, org: OrgId, args: ListArgs) -> Result<ExitCode, String> {
     let items: Vec<Value> = cases.iter().map(case_json).collect();
     if args.json {
         print_json(&json!({
-            "versao_relatorio": REPORT_VERSION,
+            "report_version": REPORT_VERSION,
             "org_id": org.to_string(),
             "items": items,
             "next_cursor": next_cursor,
@@ -155,7 +155,7 @@ fn show(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String> {
     })?;
     if args.json {
         let mut output = body;
-        output["versao_relatorio"] = json!(REPORT_VERSION);
+        output["report_version"] = json!(REPORT_VERSION);
         print_json(&output);
         return Ok(ExitCode::SUCCESS);
     }
@@ -183,7 +183,7 @@ fn show(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String> {
                 .as_object()
                 .map(|map| {
                     map.iter()
-                        .map(|(nome, value)| format!("{nome}={}", text_of(value)))
+                        .map(|(name, value)| format!("{name}={}", text_of(value)))
                         .collect::<Vec<_>>()
                         .join(", ")
                 })

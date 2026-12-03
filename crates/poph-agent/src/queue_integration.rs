@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::entry_output::{Flow, OutputTransport, ReceivedMessage, SendFailure, SendFuture};
-use crate::error::Resultado;
+use crate::error::TransitionOutcome;
 
 const QUEUE_EVENTS: usize = 1024;
 
@@ -45,12 +45,12 @@ impl OutputTransport for SendByChannel {
             let peer = peer_of_conversation(&store, &item)?;
             let idempotency = idempotency_key(&item);
             let command = command_item(&item, &peer, &idempotency)?;
-            let resultado = match &command {
+            let result = match &command {
                 OutboundCommand::Text(c) => channel.send_text(c.clone()).await,
                 OutboundCommand::File(c) => channel.send_file(c.clone()).await,
                 OutboundCommand::Presence(c) => channel.set_presence(c.clone()).await,
             };
-            resultado.map_err(|error| failure(&error))
+            result.map_err(|error| failure(&error))
         })
     }
 }
@@ -85,10 +85,10 @@ pub fn command_item(
     let value: Value = serde_json::from_str(&item.content_json).map_err(|error| {
         SendFailure::definitive(format!("invalid output item payload: {error}"))
     })?;
-    match item.tipo.as_str() {
+    match item.kind.as_str() {
         "text" => {
             let text = value
-                .get("texto")
+                .get("text")
                 .and_then(Value::as_str)
                 .ok_or_else(|| SendFailure::definitive("output item `text` without `texto`"))?;
             Ok(OutboundCommand::Text(SendText {
@@ -98,13 +98,13 @@ pub fn command_item(
             }))
         }
         "file" => {
-            let field = |nome: &str| {
+            let field = |name: &str| {
                 value
-                    .get(nome)
+                    .get(name)
                     .and_then(Value::as_str)
                     .map(str::to_owned)
                     .ok_or_else(|| {
-                        SendFailure::definitive(format!("output item `file` without `{nome}`"))
+                        SendFailure::definitive(format!("output item `file` without `{name}`"))
                     })
             };
             let size_bytes = value
@@ -157,7 +157,7 @@ fn failure(error: &IntegrationError) -> SendFailure {
 }
 
 pub trait ResolverConversation: Send + Sync + 'static {
-    fn resolver(&self, org: OrgId, event: &InboundEvent) -> Resultado<ConversationId>;
+    fn resolver(&self, org: OrgId, event: &InboundEvent) -> TransitionOutcome<ConversationId>;
 }
 
 pub struct ConversationChannel {
@@ -226,7 +226,7 @@ impl ConversationChannel {
 }
 
 impl ResolverConversation for ConversationChannel {
-    fn resolver(&self, org: OrgId, event: &InboundEvent) -> Resultado<ConversationId> {
+    fn resolver(&self, org: OrgId, event: &InboundEvent) -> TransitionOutcome<ConversationId> {
         if let Some(conversation) = self.do_cache(org, &event.peer) {
             return Ok(conversation);
         }
@@ -250,7 +250,7 @@ impl ResolverConversation for ConversationChannel {
 }
 
 impl ConversationChannel {
-    fn procurar(&self, org: OrgId, peer: &str) -> Resultado<Option<Conversation>> {
+    fn procurar(&self, org: OrgId, peer: &str) -> TransitionOutcome<Option<Conversation>> {
         let mut after = None;
         let mut found: Option<Conversation> = None;
         for _ in 0..PAGES_SEARCH {
@@ -443,14 +443,14 @@ mod tests {
     use poph_store::OutboxState;
     use poph_types::{OutboxId, TurnId};
 
-    fn item(tipo: &str, content: Value) -> OutboxItem {
+    fn item(kind: &str, content: Value) -> OutboxItem {
         OutboxItem {
             id: OutboxId::generate(),
             org_id: OrgId::generate(),
             conversation_id: ConversationId::generate(),
             turn_id: TurnId::generate(),
             seq: 3,
-            tipo: tipo.to_owned(),
+            kind: kind.to_owned(),
             content_json: content.to_string(),
             state: OutboxState::Pending,
             attempts: 0,
@@ -462,7 +462,7 @@ mod tests {
 
     #[test]
     fn text_becomes_send_text_with_a_key_of_outbox() {
-        let item = item("text", serde_json::json!({"texto": "hello"}));
+        let item = item("text", serde_json::json!({"text": "hello"}));
         let command = command_item(&item, "5511", &idempotency_key(&item)).unwrap();
         let OutboundCommand::Text(text) = command else {
             panic!("expected send_text");

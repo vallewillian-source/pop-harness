@@ -41,8 +41,8 @@ pub fn write(blob_folder: &Path, org: OrgId, bytes: &[u8]) -> Result<BlobWritten
     })?;
 
     let temporary = org_folder.join(format!(".{sha256}.{}.tmp", Uuid::now_v7().simple()));
-    let resultado = write_and_rename(&temporary, &destination, bytes);
-    if let Err(error) = resultado {
+    let result = write_and_rename(&temporary, &destination, bytes);
+    if let Err(error) = result {
         let _ = fs::remove_file(&temporary);
         return Err(FileError::WriteOutcome(format!("{}", error.kind())));
     }

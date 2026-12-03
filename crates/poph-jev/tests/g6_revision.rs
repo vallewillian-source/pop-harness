@@ -33,7 +33,7 @@ fn response(choice: &str, confidence_value: f64) -> JevResponse {
 #[test]
 fn question_has_approved_and_five_reasons() {
     let question = G6.question(&state("It costs R$ 180.00."));
-    assert_eq!(question.tipo, QuestionType::Choice);
+    assert_eq!(question.kind, QuestionType::Choice);
     assert!(!question.instructions.is_empty());
     let options: Vec<&String> = question.rubric.keys().collect();
     assert_eq!(
@@ -155,7 +155,7 @@ async fn g6_is_asked_outside_batch_only_with_candidate_under_review() {
     assert!(batch.decisions.is_empty(), "{:?}", batch.decisions);
     assert!(jev.requests().is_empty(), "no request to the Jev");
 
-    let resultado = evaluator
+    let result = evaluator
         .evaluate(
             state("It costs R$ 180.00."),
             Some(gate_override(IdGate::G6)),
@@ -171,7 +171,7 @@ async fn g6_is_asked_outside_batch_only_with_candidate_under_review() {
             .collect::<Vec<String>>(),
         vec!["g6_revisao".to_owned()]
     );
-    assert_eq!(resultado.reliable_choice(IdGate::G6), Some(G6_REVIEW_PRICE));
+    assert_eq!(result.reliable_choice(IdGate::G6), Some(G6_REVIEW_PRICE));
     assert_eq!(
         requests[0].state["resposta_candidata"].as_str(),
         Some("It costs R$ 180.00.")

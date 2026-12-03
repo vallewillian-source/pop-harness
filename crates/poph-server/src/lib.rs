@@ -70,7 +70,7 @@ where
     let effects = flow_effects::start(&state);
     let turn = turn_input::start(&state);
     let matrix = matrix_beginning::start(&mut state);
-    let resultado = axum::serve(listener, router(state))
+    let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
         .await;
     if let Some(matrix) = matrix {
@@ -85,7 +85,7 @@ where
     if let Some(effects) = effects {
         effects.abort();
     }
-    resultado
+    result
 }
 
 pub async fn serve<F>(

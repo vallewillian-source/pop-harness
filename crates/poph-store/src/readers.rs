@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use rusqlite::Connection;
 
 use crate::connection::open_for_read;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 
 const MAX_READERS: usize = 8;
 
@@ -21,7 +21,7 @@ impl ReaderPool {
         }
     }
 
-    pub fn run<T>(&self, query: impl FnOnce(&Connection) -> Resultado<T>) -> Resultado<T> {
+    pub fn run<T>(&self, query: impl FnOnce(&Connection) -> TransitionOutcome<T>) -> TransitionOutcome<T> {
         let mut connection = {
             let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
             free.pop()
@@ -49,7 +49,7 @@ impl std::fmt::Debug for ReaderPool {
     }
 }
 
-pub(crate) fn require<T>(value: Option<T>, entity: &'static str, id: &str) -> Resultado<T> {
+pub(crate) fn require<T>(value: Option<T>, entity: &'static str, id: &str) -> TransitionOutcome<T> {
     value.ok_or_else(|| {
         StoreError::Domain(poph_types::DomainError::NotFound {
             entity,

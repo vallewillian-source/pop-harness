@@ -36,7 +36,7 @@ const TOKEN_GLOBAL: &str = "pophg_teste-global-mx22";
 #[derive(Default, Clone)]
 struct FakeRoom {
     name: Option<String>,
-    tipo: Option<String>,
+    kind: Option<String>,
     members: Vec<String>,
     guests: Vec<String>,
     state: BTreeMap<(String, String), Value>,
@@ -187,7 +187,7 @@ async fn handle(
                 room.clone(),
                 FakeRoom {
                     name: body["name"].as_str().map(str::to_owned),
-                    tipo: body["creation_content"]["type"].as_str().map(str::to_owned),
+                    kind: body["creation_content"]["type"].as_str().map(str::to_owned),
                     members,
                     ..FakeRoom::default()
                 },
@@ -256,11 +256,11 @@ async fn handle(
                 ),
             }
         }
-        ("PUT", [rooms, room, state, tipo, key @ ..]) if rooms == "rooms" && state == "state" => {
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
             let key = key.join("/");
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), key), body);
+                    target.state.insert((kind.clone(), key), body);
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => respond(
@@ -269,10 +269,10 @@ async fn handle(
                 ),
             }
         }
-        ("GET", [rooms, room, state, tipo, key @ ..]) if rooms == "rooms" && state == "state" => {
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
             let key = key.join("/");
             match guard.rooms.get(room) {
-                Some(target) => match target.state.get(&(tipo.clone(), key)) {
+                Some(target) => match target.state.get(&(kind.clone(), key)) {
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
@@ -285,11 +285,11 @@ async fn handle(
                 ),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             match guard.rooms.get_mut(room) {
                 Some(target) => {
                     if !target.messages.iter().any(|(already, _, _)| already == txn) {
-                        target.messages.push((txn.clone(), tipo.clone(), body));
+                        target.messages.push((txn.clone(), kind.clone(), body));
                     }
                     respond(200, json!({ "event_id": format!("$msg_{txn}") }))
                 }
@@ -367,7 +367,7 @@ impl Synapse {
     fn space_count(&self) -> usize {
         self.rooms()
             .iter()
-            .filter(|(_, room)| room.tipo.as_deref() == Some("m.space"))
+            .filter(|(_, room)| room.kind.as_deref() == Some("m.space"))
             .count()
     }
 }
@@ -631,7 +631,7 @@ async fn request(
     }
 }
 
-async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
+async fn wait_until(description: &str, mut condition: impl FnMut() -> bool) {
     let started_at = Instant::now();
     while started_at.elapsed() < Duration::from_secs(20) {
         if condition() {
@@ -639,7 +639,7 @@ async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("timed out waiting: {descricao}");
+    panic!("timed out waiting: {description}");
 }
 
 #[tokio::test]
@@ -995,7 +995,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
         Some("Comercial"),
         "the created space carries the department name"
     );
-    assert_eq!(no_synapse.tipo.as_deref(), Some("m.space"));
+    assert_eq!(no_synapse.kind.as_deref(), Some("m.space"));
 
     let again = request(
         &base,

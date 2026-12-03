@@ -375,7 +375,7 @@ fn entry_from_channel(
     integration: IntegrationId,
     agent: &Agent,
     external_id: &str,
-    nome: Option<&str>,
+    name: Option<&str>,
 ) -> NewChannelInboxItem {
     NewChannelInboxItem {
         integration_id: integration,
@@ -386,7 +386,7 @@ fn entry_from_channel(
         event_json: "{}".to_owned(),
         text: "oi".to_owned(),
         attachments: Vec::new(),
-        customer_name: nome.map(str::to_owned),
+        customer_name: name.map(str::to_owned),
     }
 }
 

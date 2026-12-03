@@ -482,8 +482,8 @@ fn to_customer(text: &str) -> TransitionEffect {
 
 fn notify(message: &str) -> TransitionEffect {
     effect_of_transition(&ProducedEffect {
-        key: "acao:boas_vindas.registrar/0".to_owned(),
-        no: "acao:boas_vindas.registrar".to_owned(),
+        key: "action:boas_vindas.registrar/0".to_owned(),
+        no: "action:boas_vindas.registrar".to_owned(),
         index: 0,
         effect: Effect::NotifyWhatsApp {
             to: TEAM_PHONE.to_owned(),
@@ -494,8 +494,8 @@ fn notify(message: &str) -> TransitionEffect {
 
 fn forward(department: &str) -> TransitionEffect {
     effect_of_transition(&ProducedEffect {
-        key: "acao:boas_vindas.transferir/0".to_owned(),
-        no: "acao:boas_vindas.transferir".to_owned(),
+        key: "action:boas_vindas.transferir/0".to_owned(),
+        no: "action:boas_vindas.transferir".to_owned(),
         index: 0,
         effect: Effect::Forward {
             department: department.to_owned(),
@@ -503,14 +503,14 @@ fn forward(department: &str) -> TransitionEffect {
     })
 }
 
-fn department(scenario: &Scenario, nome: &str) -> DepartmentId {
+fn department(scenario: &Scenario, name: &str) -> DepartmentId {
     scenario
         .store
         .departments()
         .create(
             scenario.org,
             NewDepartment {
-                name: nome.to_owned(),
+                name: name.to_owned(),
                 description: String::new(),
             },
         )
@@ -578,7 +578,7 @@ async fn customer_message_reaches_customer_once() {
     let sent_items: Vec<_> = scenario
         .events(scenario.case)
         .into_iter()
-        .filter(|event| event.tipo == RecordEventKind::EffectSent)
+        .filter(|event| event.kind == RecordEventKind::EffectSent)
         .collect();
     assert_eq!(sent_items.len(), 1, "um evento `efeito_enviado`");
 }
@@ -667,7 +667,7 @@ async fn crash_between_enqueue_and_confirm_resends_and_accepts_duplicate() {
                 conversation_id: scenario.conversation,
                 turn_id: poph_types::TurnId::generate(),
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: json!({"texto": "Bem-vindo!"}).to_string(),
             },
         )
@@ -728,7 +728,7 @@ async fn permanent_failure_becomes_failed_with_event_and_metric() {
     let failures: Vec<_> = scenario
         .events(scenario.case)
         .into_iter()
-        .filter(|event| event.tipo == RecordEventKind::EffectFailed)
+        .filter(|event| event.kind == RecordEventKind::EffectFailed)
         .collect();
     assert_eq!(failures.len(), 1, "um evento `efeito_falhou`");
 
@@ -781,7 +781,7 @@ async fn transient_failure_retries_and_passes() {
 
 #[tokio::test]
 async fn forward_transfers_conversation_and_keeps_case_open() {
-    let scenario = Scenario::fresh("encaminhar", Instance::Normal, Vec::new()).await;
+    let scenario = Scenario::fresh("forward", Instance::Normal, Vec::new()).await;
     let sales = department(&scenario, "Comercial");
     let opened = scenario.open(vec![forward("Comercial")]);
     let execution = opened.execution.id;
@@ -824,7 +824,7 @@ async fn forward_transfers_conversation_and_keeps_case_open() {
     let types: Vec<RecordEventKind> = scenario
         .events(scenario.case)
         .into_iter()
-        .map(|event| event.tipo)
+        .map(|event| event.kind)
         .collect();
     assert!(types.contains(&RecordEventKind::EffectSent));
     assert!(types.contains(&RecordEventKind::ServiceTransferred));
@@ -1147,7 +1147,7 @@ fn calendar_registry(
 ) -> Arc<HttpEffectRegistry> {
     let mut kinds = BTreeMap::new();
     kinds.insert(
-        "sincronizar_agenda".to_owned(),
+        "sync_calendar".to_owned(),
         HttpEffectConfig {
             url: format!("{base}{CALENDAR_PATH}"),
             authorization_env: CALENDAR_VAR.to_owned(),
@@ -1178,8 +1178,8 @@ fn calendar(
     executor: Option<&str>,
 ) -> TransitionEffect {
     effect_of_transition(&ProducedEffect {
-        key: "acao:boas_vindas.agendar/0".to_owned(),
-        no: "acao:boas_vindas.agendar".to_owned(),
+        key: "action:boas_vindas.agendar/0".to_owned(),
+        no: "action:boas_vindas.agendar".to_owned(),
         index: 0,
         effect: Effect::SyncCalendar {
             operation: operation.to_owned(),
@@ -1206,7 +1206,7 @@ async fn calendar_create_sends_literal_context_body_and_headers() {
         Some(START),
         Some(END),
         Some("Visita"),
-        Some("Rua A, 10"),
+        Some("A Street, 10"),
         Some("exec_123"),
     )]);
     let execution = opened.execution.id;
@@ -1242,7 +1242,7 @@ async fn calendar_create_sends_literal_context_body_and_headers() {
                 "case_id": scenario.case.to_string(),
                 "execution_id": execution.to_string(),
                 "effect_id": effect.id.to_string(),
-                "effect_key": "acao:boas_vindas.agendar/0",
+                "effect_key": "action:boas_vindas.agendar/0",
                 "flow_id": scenario.flow.to_string(),
             },
             "operation": "create",
@@ -1250,7 +1250,7 @@ async fn calendar_create_sends_literal_context_body_and_headers() {
                 "start": START,
                 "end": END,
                 "title": "Visita",
-                "location": "Rua A, 10",
+                "location": "A Street, 10",
                 "executor_id": "exec_123",
             },
         })

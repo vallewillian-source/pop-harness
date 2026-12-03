@@ -295,7 +295,7 @@ impl Scenario {
         &self,
         conversation: ConversationId,
         seq: u32,
-        tipo: &str,
+        kind: &str,
         content: Value,
     ) -> OutboxItem {
         let (_, item) = self
@@ -307,7 +307,7 @@ impl Scenario {
                     conversation_id: conversation,
                     turn_id: TurnId::generate(),
                     seq,
-                    tipo: tipo.to_owned(),
+                    kind: kind.to_owned(),
                     content_json: content.to_string(),
                 },
             )

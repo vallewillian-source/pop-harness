@@ -358,7 +358,7 @@ fn seed_origin(scenario: &Scenario) {
                 conversation_id: conversation.id,
                 turn_id: turn.id,
                 seq: 1,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{\"text\":\"The deadline is 5 business days.\"}".to_owned(),
             },
         )
@@ -465,7 +465,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--with-conversations",
         "--json",
     ]);
-    assert_eq!(report["versao_relatorio"], 1);
+    assert_eq!(report["report_version"], 1);
     assert_eq!(report["com_conversas"], true);
     assert!(report["blobs"].as_u64().unwrap() >= 2, "biblioteca + anexo");
 

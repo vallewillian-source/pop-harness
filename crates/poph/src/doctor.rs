@@ -15,35 +15,29 @@ pub const REPORT_VERSION: u32 = 1;
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     Ok,
-    #[serde(rename = "aviso")]
     Warning,
-    #[serde(rename = "erro")]
     Error,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Check {
-    pub nome: String,
+    pub name: String,
     pub level: Level,
-    #[serde(rename = "detalhe")]
     pub detail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Binary {
-    pub nome: &'static str,
+    pub name: &'static str,
     pub version: &'static str,
     pub rustc: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Report {
-    #[serde(rename = "versao_relatorio")]
     pub report_version: u32,
     pub status: &'static str,
-    #[serde(rename = "binario")]
     pub binary: Binary,
-    #[serde(rename = "verificacoes")]
     pub checks: Vec<Check>,
 }
 
@@ -62,13 +56,13 @@ pub fn generate(input: Input<'_>) -> Report {
 
     match input.config {
         Err(error) => checks.push(Check {
-            nome: "configuration".to_owned(),
+            name: "configuration".to_owned(),
             level: Level::Error,
             detail: error.to_string(),
         }),
         Ok(config) => {
             checks.push(Check {
-                nome: "configuration".to_owned(),
+                name: "configuration".to_owned(),
                 level: Level::Ok,
                 detail: "valid values".to_owned(),
             });
@@ -106,15 +100,15 @@ pub fn generate(input: Input<'_>) -> Report {
     }
 
     for check in &checks {
-        debug!("verificacao" = %check.nome, level = ?check.level, "doctor check");
+        debug!("check" = %check.name, level = ?check.level, "doctor check");
     }
 
     let has_error = checks.iter().any(|v| v.level == Level::Error);
     Report {
         report_version: REPORT_VERSION,
-        status: if has_error { "erro" } else { "ok" },
+        status: if has_error { "error" } else { "ok" },
         binary: Binary {
-            nome: env!("CARGO_PKG_NAME"),
+            name: env!("CARGO_PKG_NAME"),
             version: env!("CARGO_PKG_VERSION"),
             rustc: env!("POPH_RUSTC_VERSION"),
         },
@@ -124,7 +118,7 @@ pub fn generate(input: Input<'_>) -> Report {
 
 impl Report {
     pub fn has_error(&self) -> bool {
-        self.status == "erro"
+        self.status == "error"
     }
 
     pub fn text(&self) -> String {
@@ -135,7 +129,7 @@ impl Report {
                 Level::Warning => "[warning]",
                 Level::Error => "[error]  ",
             };
-            output.push_str(&format!("{mark} {}: {}\n", check.nome, check.detail));
+            output.push_str(&format!("{mark} {}: {}\n", check.name, check.detail));
         }
         let errors = self
             .checks
@@ -160,14 +154,14 @@ impl Report {
 
     pub fn json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_else(|error| {
-            format!("{{\"versao_relatorio\":{REPORT_VERSION},\"status\":\"erro\",\"detalhe\":\"{error}\"}}")
+            format!("{{\"report_version\":{REPORT_VERSION},\"status\":\"erro\",\"detalhe\":\"{error}\"}}")
         })
     }
 }
 
 fn binary_check() -> Check {
     Check {
-        nome: "binary and toolchain".to_owned(),
+        name: "binary and toolchain".to_owned(),
         level: Level::Ok,
         detail: format!(
             "poph {}, compiled with {}",
@@ -187,7 +181,7 @@ fn file_check(file: Option<&Path>) -> Check {
         Some(path) => (Level::Error, format!("{} not found", path.display())),
     };
     Check {
-        nome: "configuration file".to_owned(),
+        name: "configuration file".to_owned(),
         level,
         detail,
     }
@@ -195,7 +189,7 @@ fn file_check(file: Option<&Path>) -> Check {
 
 fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
     let mut checks = Vec::new();
-    for (nome, sobreposicao) in &config.providers {
+    for (name, sobreposicao) in &config.providers {
         let efetivo = sobreposicao.effective(&config.llm);
         let key = match input.environment {
             Some(environment) => config::llm_key(environment, &efetivo.api_key_env),
@@ -215,7 +209,7 @@ fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
             format!(" · {key_text}")
         };
         checks.push(Check {
-            nome: format!("provider {nome}"),
+            name: format!("provider {name}"),
             level,
             detail: format!(
                 "{} · {} concurrent calls{suffix}",
@@ -238,7 +232,7 @@ fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
     }
     if !orphans.is_empty() {
         checks.push(Check {
-            nome: "agents provider".to_owned(),
+            name: "agents provider".to_owned(),
             level: Level::Warning,
             detail: format!(
                 "{} agent(s) point to a nonexistent provider: {}",
@@ -293,7 +287,7 @@ fn data_folder(directory: &Path) -> Check {
         }
     };
     Check {
-        nome: "data folder".to_owned(),
+        name: "data folder".to_owned(),
         level,
         detail,
     }
@@ -306,8 +300,8 @@ fn gravavel(folder: &Path) -> bool {
     ok
 }
 
-fn database_check(nome: &str, path: &Path) -> Check {
-    let nome = format!("database {nome}");
+fn database_check(name: &str, path: &Path) -> Check {
+    let name = format!("database {name}");
     let (level, detail) = if !path.exists() {
         (
             Level::Warning,
@@ -341,7 +335,7 @@ fn database_check(nome: &str, path: &Path) -> Check {
         }
     };
     Check {
-        nome,
+        name,
         level,
         detail,
     }
@@ -358,12 +352,12 @@ fn flow_checks(flows: &poph_types::FlowsConfig) -> Vec<Check> {
     };
     vec![
         Check {
-            nome: "flows.active".to_owned(),
+            name: "flows.active".to_owned(),
             level,
             detail,
         },
         Check {
-            nome: "flows.caps".to_owned(),
+            name: "flows.caps".to_owned(),
             level: Level::Ok,
             detail: format!(
                 "flows per org {}; script {} bytes; nodes {}; data {} bytes; rule steps {}; \
@@ -381,17 +375,17 @@ fn flow_checks(flows: &poph_types::FlowsConfig) -> Vec<Check> {
     ]
 }
 
-fn required_variable(nome: &str, presente: bool) -> Check {
+fn required_variable(name: &str, presente: bool) -> Check {
     let (level, detail) = if presente {
         (Level::Ok, "set (value not shown)".to_owned())
     } else {
         (
             Level::Error,
-            format!("missing; set {nome} in the environment"),
+            format!("missing; set {name} in the environment"),
         )
     };
     Check {
-        nome: format!("variable {nome}"),
+        name: format!("variable {name}"),
         level,
         detail,
     }
@@ -435,12 +429,12 @@ mod tests {
         Secret::new("SEGREDO-LLM-XYZ-2".to_owned())
     }
 
-    fn achar<'a>(report: &'a Report, nome: &str) -> &'a Check {
+    fn achar<'a>(report: &'a Report, name: &str) -> &'a Check {
         report
             .checks
             .iter()
-            .find(|v| v.nome == nome)
-            .unwrap_or_else(|| panic!("check {nome} not found"))
+            .find(|v| v.name == name)
+            .unwrap_or_else(|| panic!("check {name} not found"))
     }
 
     #[test]
@@ -622,7 +616,7 @@ mod tests {
             disabled
                 .checks
                 .iter()
-                .all(|v| v.nome != "variable TYPESAFE_API_KEY")
+                .all(|v| v.name != "variable TYPESAFE_API_KEY")
         );
         config.jev.enabled = true;
         let enabled = generate(Input {
@@ -673,13 +667,13 @@ mod tests {
             agents_by_provider: None,
         });
         let value: serde_json::Value = serde_json::from_str(&report.json()).expect("valid JSON");
-        assert_eq!(value["versao_relatorio"], 1);
+        assert_eq!(value["report_version"], 1);
         assert_eq!(value["status"], "ok");
-        assert_eq!(value["binario"]["nome"], "poph");
-        assert!(value["verificacoes"].is_array());
-        let first = &value["verificacoes"][0];
-        assert!(first["nome"].is_string());
-        assert!(["ok", "aviso", "erro"].contains(&first["nivel"].as_str().unwrap_or("")));
+        assert_eq!(value["binary"]["name"], "poph");
+        assert!(value["checks"].is_array());
+        let first = &value["checks"][0];
+        assert!(first["name"].is_string());
+        assert!(["ok", "warning", "error"].contains(&first["level"].as_str().unwrap_or("")));
     }
 
     #[test]

@@ -101,8 +101,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             conversation_id: conversation.id,
             turn_id: turn,
             seq: 0,
-            tipo: "text".to_owned(),
-            content_json: serde_json::json!({"texto": "hello, world"}).to_string(),
+            kind: "text".to_owned(),
+            content_json: serde_json::json!({"text": "hello, world"}).to_string(),
         },
     )?;
     println!(

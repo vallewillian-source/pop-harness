@@ -337,7 +337,7 @@ fn migration_json(reports: &poph_store::MigrationReports) -> String {
         })
     }
     let value = serde_json::json!({
-        "versao_relatorio": 1,
+        "report_version": 1,
         "harness": database_entry(&reports.harness),
         "rag": database_entry(&reports.rag),
         "ja_estava_em_dia": reports.already_up_to_date(),

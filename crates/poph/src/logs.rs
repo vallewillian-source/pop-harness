@@ -17,16 +17,16 @@ pub enum LogError {
 }
 
 pub fn start(config: &LogConfig, rust_log: Option<&str>) -> Result<(), LogError> {
-    let fonte = rust_log
+    let source = rust_log
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or(config.level.as_str());
-    let fonte = if fonte.contains("ort=") {
-        fonte.to_owned()
+    let source = if source.contains("ort=") {
+        source.to_owned()
     } else {
-        format!("{fonte},ort=warn")
+        format!("{source},ort=warn")
     };
-    let filter = parse_filter(&fonte)?;
+    let filter = parse_filter(&source)?;
     let assinante = build(config.format, filter, io::stderr);
     tracing::dispatcher::set_global_default(assinante)
         .map_err(|error| LogError::Start(error.to_string()))

@@ -1,6 +1,6 @@
 use crate::{
     Store,
-    error::{Resultado, StoreError},
+    error::{TransitionOutcome, StoreError},
 };
 use poph_types::OrgId;
 use rusqlite::params;
@@ -23,13 +23,13 @@ pub struct SlaReport {
 }
 pub struct SlaAnalytics<'a>(pub(crate) &'a Store);
 impl SlaAnalytics<'_> {
-    pub fn report(&self, org: OrgId, to: i64, now: i64, limit: usize) -> Resultado<SlaReport> {
+    pub fn report(&self, org: OrgId, to: i64, now: i64, limit: usize) -> TransitionOutcome<SlaReport> {
         let org = org.to_string();
         self.0.read(move |conn| {
             let tx = conn.unchecked_transaction().map_err(StoreError::from)?;
             let mut items = Vec::new();
             {
-                let mut stmt = tx.prepare("SELECT f.id,f.conversation_id,COALESCE(c.channel,f.channel),f.external_peer,c.client_name,(SELECT e.current_node FROM flow_executions e WHERE e.org_id=f.org_id AND e.case_id=f.id AND e.status='ativa'),f.opened_at,COALESCE((SELECT MAX(v.created_at) FROM case_events v WHERE v.org_id=f.org_id AND v.case_id=f.id),f.opened_at) FROM cases f LEFT JOIN conversations c ON c.org_id=f.org_id AND c.id=f.conversation_id WHERE f.org_id=?1 AND f.status='open' AND f.opened_at<?2").map_err(StoreError::from)?;
+                let mut stmt = tx.prepare("SELECT f.id,f.conversation_id,COALESCE(c.channel,f.channel),f.external_peer,c.client_name,(SELECT e.current_node FROM flow_executions e WHERE e.org_id=f.org_id AND e.case_id=f.id AND e.status='active'),f.opened_at,COALESCE((SELECT MAX(v.created_at) FROM case_events v WHERE v.org_id=f.org_id AND v.case_id=f.id),f.opened_at) FROM cases f LEFT JOIN conversations c ON c.org_id=f.org_id AND c.id=f.conversation_id WHERE f.org_id=?1 AND f.status='open' AND f.opened_at<?2").map_err(StoreError::from)?;
                 let mut rows = stmt.query(params![org,to]).map_err(StoreError::from)?;
                 while let Some(row) = rows.next().map_err(StoreError::from)? {
                     let opened: i64 = row.get(6).map_err(StoreError::from)?;

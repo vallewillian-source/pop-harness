@@ -557,7 +557,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
                     conversation_id: id,
                     turn_id: turn,
                     seq: 0,
-                    tipo: "text".to_owned(),
+                    kind: "text".to_owned(),
                     content_json: "{}".to_owned(),
                 }
             )
@@ -1003,7 +1003,7 @@ async fn lead_stub(
 fn register_lead_call(id: &str, consent: Option<bool>) -> Script {
     Script::Events(vec![LlmEvent::Tool(ToolCall {
         id: id.to_owned(),
-        nome: "register_lead".to_owned(),
+        name: "register_lead".to_owned(),
         arguments: json!({"consent": consent, "org_id": "ignorar", "message_id": "ignorar"}),
     })])
 }
@@ -1206,11 +1206,11 @@ response_fields = {{ status = "/lead/status" }}
     assert!(requests[7].tools.is_empty());
     assert!(matches!(
         requests[8].messages.last(),
-        Some(Message::Resultado { id, content })
+        Some(Message::TransitionOutcome { id, content })
             if id == "foreign-call" && content.starts_with("error:")
     ));
     let tool = &requests[0].tools[0];
-    assert_eq!(tool.nome, "register_lead");
+    assert_eq!(tool.name, "register_lead");
     assert_eq!(tool.parameters, json!({"type": "object"}));
     for (request, id, result) in [
         (
@@ -1236,7 +1236,7 @@ response_fields = {{ status = "/lead/status" }}
     ] {
         assert_eq!(
             request.messages.last(),
-            Some(&Message::Resultado {
+            Some(&Message::TransitionOutcome {
                 id: id.to_owned(),
                 content: result.to_owned()
             }),

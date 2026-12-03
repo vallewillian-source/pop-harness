@@ -11,13 +11,13 @@ use sha2::{Digest, Sha256};
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path = std::env::temp_dir().join(format!(
-            "poph-installation-{nome}-{}-{now}",
+            "poph-installation-{name}-{}-{now}",
             std::process::id()
         ));
         Self(path)
@@ -62,10 +62,10 @@ fn serve(responses: Vec<(u16, Vec<u8>)>) -> String {
     origin
 }
 
-fn file(nome: &str, origin: &str, sha: &str) -> ModelFile {
+fn file(name: &str, origin: &str, sha: &str) -> ModelFile {
     ModelFile {
-        name: nome.to_owned(),
-        url: format!("{origin}/{nome}"),
+        name: name.to_owned(),
+        url: format!("{origin}/{name}"),
         sha256: sha.to_owned(),
     }
 }

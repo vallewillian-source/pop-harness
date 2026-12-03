@@ -251,12 +251,12 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
         "the org must not exist in the database of `a`"
     );
 
-    let (tipo, bytes) = multipart("me responde");
+    let (kind, bytes) = multipart("me responde");
     let started = Instant::now();
     let response = client
         .post(format!("{}{root}/{conversation}/messages", a.base))
         .bearer_auth(TOKEN_GLOBAL)
-        .header("content-type", tipo)
+        .header("content-type", kind)
         .body(bytes)
         .send()
         .await

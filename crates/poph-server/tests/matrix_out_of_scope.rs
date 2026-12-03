@@ -234,7 +234,7 @@ impl MatrixTarget for Signal {
         let fake = &self.0;
         let txn = send.txn_id.clone();
         fake.attempts.lock().unwrap().push(txn.clone());
-        let resultado = {
+        let result = {
             let mut failures = fake.transient_failures.lock().unwrap();
             if *failures > 0 {
                 *failures -= 1;
@@ -243,7 +243,7 @@ impl MatrixTarget for Signal {
                 Ok(())
             }
         };
-        if resultado.is_ok() {
+        if result.is_ok() {
             let mut texts = fake.texts.lock().unwrap();
             if !texts.iter().any(|t| t.txn == txn) {
                 texts.push(DeliveredText {
@@ -254,7 +254,7 @@ impl MatrixTarget for Signal {
                 });
             }
         }
-        async move { resultado }
+        async move { result }
     }
 
     async fn send_asset(
@@ -285,8 +285,8 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
     let conversation = create_conversation(&store, org, agent, "5511977770001");
     store.matrix().enable(org).expect("enables the module");
 
-    for tipo in UnsupportedContent::ALL_VALUES {
-        client_message(&store, org, conversation, tipo.history_text());
+    for kind in UnsupportedContent::ALL_VALUES {
+        client_message(&store, org, conversation, kind.history_text());
     }
     client_message(
         &store,
@@ -307,9 +307,9 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
         7,
         "six notices and the text caption: {texts:?}"
     );
-    for (delivered, tipo) in texts.iter().zip(UnsupportedContent::ALL_VALUES) {
-        assert_eq!(delivered.msgtype, "m.notice", "{tipo:?}");
-        assert_eq!(delivered.body, tipo.room_notice(), "{tipo:?}");
+    for (delivered, kind) in texts.iter().zip(UnsupportedContent::ALL_VALUES) {
+        assert_eq!(delivered.msgtype, "m.notice", "{kind:?}");
+        assert_eq!(delivered.body, kind.room_notice(), "{kind:?}");
         assert_eq!(
             delivered.sender,
             format!("@ph_ag_{agent}:matrix-dev.local"),

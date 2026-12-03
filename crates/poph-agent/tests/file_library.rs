@@ -100,8 +100,8 @@ impl Scenario {
         let structured = StructuredInstructions {
             tools: tools
                 .iter()
-                .map(|nome| ToolConfig {
-                    name: (*nome).to_owned(),
+                .map(|name| ToolConfig {
+                    name: (*name).to_owned(),
                     enabled: true,
                     when_to_use: String::new(),
                 })
@@ -122,19 +122,19 @@ impl Scenario {
         agent
     }
 
-    fn file(store: &Store, org: OrgId, agent: AgentId, nome: &str, descricao: &str) -> FileId {
+    fn file(store: &Store, org: OrgId, agent: AgentId, name: &str, description: &str) -> FileId {
         store
             .library()
             .create(
                 org,
                 NewLibraryFile {
                     agent_id: agent,
-                    name: nome.to_owned(),
-                    description: descricao.to_owned(),
+                    name: name.to_owned(),
+                    description: description.to_owned(),
                     mime: "application/pdf".to_owned(),
                     size_bytes: 4_096,
                     sha256: "b".repeat(64),
-                    blob_path: format!("{org}/{nome}"),
+                    blob_path: format!("{org}/{name}"),
                 },
             )
             .expect("puts the file in the library")
@@ -264,7 +264,7 @@ fn call(id: &str, arguments: Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: id.to_owned(),
-            nome: NAME_TOOL.to_owned(),
+            name: NAME_TOOL.to_owned(),
             arguments,
         }),
         LlmEvent::End(FinishReason::ToolCalls),
@@ -354,7 +354,7 @@ async fn id_missing_returns_error_readable_turn_follows() {
     assert!(summary.text.contains("catalog"), "{}", summary.text);
     let outputs = scenario.outputs(summary.turn);
     assert!(
-        outputs.iter().all(|item| item.tipo == "text"),
+        outputs.iter().all(|item| item.kind == "text"),
         "nenhum arquivo enfileirado: {outputs:?}"
     );
 }
@@ -372,7 +372,7 @@ async fn send_enqueues_file_outbox_repeat_not_duplicates() {
     let outputs = scenario.outputs(turn);
     assert_eq!(outputs.len(), 1);
     let item = &outputs[0];
-    assert_eq!(item.tipo, "file");
+    assert_eq!(item.kind, "file");
     let payload = file_item(item).expect("content in JSON");
     assert_eq!(
         payload["blob_ref"],
@@ -404,7 +404,7 @@ async fn turn_complete_sends_file_answers() {
     ]);
     let summary = scenario.run_turn(&engine).await;
     let outputs = scenario.outputs(summary.turn);
-    let kinds: Vec<&str> = outputs.iter().map(|item| item.tipo.as_str()).collect();
+    let kinds: Vec<&str> = outputs.iter().map(|item| item.kind.as_str()).collect();
     assert!(kinds.contains(&"file"), "{kinds:?}");
     assert!(kinds.contains(&"text"), "{kinds:?}");
 }
@@ -417,7 +417,7 @@ async fn agent_without_tool_not_receives() {
     let names: Vec<String> = fake.received()[0]
         .tools
         .iter()
-        .map(|tool| tool.nome.clone())
+        .map(|tool| tool.name.clone())
         .collect();
     assert!(names.is_empty(), "{names:?}");
 }
@@ -431,22 +431,22 @@ async fn agent_with_tool_sees_description_files() {
     let tool = request
         .tools
         .iter()
-        .find(|tool| tool.nome == NAME_TOOL)
+        .find(|tool| tool.name == NAME_TOOL)
         .expect("a ferramenta vai no pedido");
     assert!(
-        tool.descricao.contains(&scenario.catalog.to_string()),
+        tool.description.contains(&scenario.catalog.to_string()),
         "the description brings the file id: {}",
-        tool.descricao
+        tool.description
     );
     assert!(
-        tool.descricao.contains("service catalog"),
+        tool.description.contains("service catalog"),
         "{}",
-        tool.descricao
+        tool.description
     );
     assert!(
-        tool.descricao.contains("modelo de proposta"),
+        tool.description.contains("modelo de proposta"),
         "{}",
-        tool.descricao
+        tool.description
     );
     assert_eq!(
         tool.parameters["properties"]
@@ -472,12 +472,12 @@ async fn library_empty_appears_as_such_not_breaks_turn() {
     let tool = received[0]
         .tools
         .iter()
-        .find(|tool| tool.nome == NAME_TOOL)
+        .find(|tool| tool.name == NAME_TOOL)
         .expect("a ferramenta continua no pedido");
     assert!(
-        tool.descricao.contains("file library is empty"),
+        tool.description.contains("file library is empty"),
         "{}",
-        tool.descricao
+        tool.description
     );
 }
 
@@ -597,7 +597,7 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
         .outbox()
         .list_pending(scenario.org, 50)
         .expect("output");
-    let files = outputs.iter().filter(|item| item.tipo == "file").count();
+    let files = outputs.iter().filter(|item| item.kind == "file").count();
     assert_eq!(files, 1, "the file leaves once");
     assert_eq!(
         scenario

@@ -75,12 +75,12 @@ impl Scenario {
             .expect("creates the flow")
     }
 
-    fn publication(expected: u64, fonte: &str, ir: &str) -> RevisionPublication {
+    fn publication(expected: u64, source: &str, ir: &str) -> RevisionPublication {
         RevisionPublication {
             expected,
-            fonte: fonte.to_owned(),
+            source: source.to_owned(),
             definition_json: ir.to_owned(),
-            schema_versao: Some(1),
+            schema_version: Some(1),
             resolutions_json: "{\"sales_department\":\"dep-1\"}".to_owned(),
             actor_kind: "admin_token".to_owned(),
             actor_id: Some("tok_1".to_owned()),
@@ -92,13 +92,13 @@ impl Scenario {
         org: &Org,
         flow: &Flow,
         expected: u64,
-        fonte: &str,
+        source: &str,
         ir: &str,
     ) -> Result<FlowRevision, StoreError> {
         self.store().revisions().publish_revision(
             org.id,
             flow.id,
-            Self::publication(expected, fonte, ir),
+            Self::publication(expected, source, ir),
         )
     }
 
@@ -156,13 +156,13 @@ fn publishing_writes_revision_one_and_updates_flow() {
         .expect("publishes revision 1");
 
     assert_eq!(revision.number, 1);
-    assert_eq!(revision.fonte, SOURCE_1);
+    assert_eq!(revision.source, SOURCE_1);
     assert_eq!(
         revision.source_sha256, SHA_1,
         "the hash is of the exact text"
     );
     assert_eq!(revision.definition_json, IR_1);
-    assert_eq!(revision.schema_versao, 1);
+    assert_eq!(revision.schema_version, 1);
     assert_eq!(revision.published_by, "admin_token");
     assert_eq!(revision.resolutions_json, "{\"sales_department\":\"dep-1\"}");
     assert!(revision.published_at > 0);
@@ -178,7 +178,7 @@ fn publishing_writes_revision_one_and_updates_flow() {
     assert_eq!(later.version, 2, "publishing advances the flow version");
 
     let conn = scenario.connection();
-    let (id, fonte, sha, ir): (String, String, String, String) = conn
+    let (id, source, sha, ir): (String, String, String, String) = conn
         .query_row(
             "SELECT id, fonte, source_sha256, definition_json FROM flow_revisions
               WHERE org_id = ?1 AND flow_id = ?2 AND number = 1",
@@ -187,7 +187,7 @@ fn publishing_writes_revision_one_and_updates_flow() {
         )
         .expect("reads the recorded revision");
     assert_eq!(id, revision.id.to_string());
-    assert_eq!(fonte, SOURCE_1);
+    assert_eq!(source, SOURCE_1);
     assert_eq!(sha, SHA_1);
     assert_eq!(ir, IR_1);
 }
@@ -303,7 +303,7 @@ fn two_threads_publishing_with_same_version_only_one_wins() {
     );
 
     let mut handles = Vec::new();
-    for (index, fonte) in [(1, SOURCE_1), (2, SOURCE_2)] {
+    for (index, source) in [(1, SOURCE_1), (2, SOURCE_2)] {
         let store = Arc::clone(&store);
         let org_id = org.id;
         let flow_id = flow.id;
@@ -313,7 +313,7 @@ fn two_threads_publishing_with_same_version_only_one_wins() {
                 .publish_revision(
                     org_id,
                     flow_id,
-                    Scenario::publication(1, fonte, if index == 1 { IR_1 } else { IR_2 }),
+                    Scenario::publication(1, source, if index == 1 { IR_1 } else { IR_2 }),
                 )
                 .map(|revision| revision.number)
         }));
@@ -323,12 +323,12 @@ fn two_threads_publishing_with_same_version_only_one_wins() {
         .map(|handle| handle.join().expect("the thread finishes"))
         .collect();
 
-    let vencedoras = results.iter().filter(|resultado| resultado.is_ok()).count();
+    let vencedoras = results.iter().filter(|result| result.is_ok()).count();
     let perdedoras = results
         .iter()
-        .filter(|resultado| {
+        .filter(|result| {
             matches!(
-                resultado,
+                result,
                 Err(StoreError::Domain(DomainError::VersionConflict { .. }))
             )
         })
@@ -355,7 +355,7 @@ fn revision_one_stays_identical_after_two() {
 
     assert_eq!(first.number, 1);
     assert_eq!(second.number, 2, "the two coexist, numbered in order");
-    assert_eq!(second.fonte, SOURCE_2);
+    assert_eq!(second.source, SOURCE_2);
     assert_eq!(second.source_sha256, SHA_2);
     assert_ne!(first.id, second.id);
 
@@ -365,12 +365,12 @@ fn revision_one_stays_identical_after_two() {
         .get(org.id, flow.id, 1)
         .expect("reads revision 1");
     assert_eq!(relida, first);
-    assert_eq!(relida.fonte, SOURCE_1);
+    assert_eq!(relida.source, SOURCE_1);
     assert_eq!(relida.source_sha256, SHA_1);
     assert_eq!(relida.definition_json, IR_1);
 
     let conn = scenario.connection();
-    let (fonte, sha, ir): (String, String, String) = conn
+    let (source, sha, ir): (String, String, String) = conn
         .query_row(
             "SELECT fonte, source_sha256, definition_json FROM flow_revisions
               WHERE org_id = ?1 AND flow_id = ?2 AND number = 1",
@@ -378,7 +378,7 @@ fn revision_one_stays_identical_after_two() {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .expect("reads the recorded revision 1");
-    assert_eq!(fonte, SOURCE_1);
+    assert_eq!(source, SOURCE_1);
     assert_eq!(sha, SHA_1);
     assert_eq!(ir, IR_1);
 
@@ -500,7 +500,7 @@ fn ir_without_schema_version_is_refused_without_writing_anything() {
     let flow = scenario.flow(&org, "schedule_visit");
 
     let mut without_version = Scenario::publication(1, SOURCE_1, IR_1);
-    without_version.schema_versao = None;
+    without_version.schema_version = None;
     let error = scenario
         .store()
         .revisions()
@@ -518,7 +518,7 @@ fn ir_without_schema_version_is_refused_without_writing_anything() {
     );
 
     let mut version_zero = Scenario::publication(1, SOURCE_1, IR_1);
-    version_zero.schema_versao = Some(0);
+    version_zero.schema_version = Some(0);
     let error = scenario
         .store()
         .revisions()
@@ -553,7 +553,7 @@ fn incoherent_ir_empty_source_and_unknown_actor_are_refused() {
         let mut ir_of_other_version = Scenario::publication(1, SOURCE_1, IR_1);
         ir_of_other_version.definition_json = "{\"schema_versao\":2}".to_owned();
         let mut without_text = Scenario::publication(1, SOURCE_1, IR_1);
-        without_text.fonte = "   ".to_owned();
+        without_text.source = "   ".to_owned();
         let mut actor_unknown = Scenario::publication(1, SOURCE_1, IR_1);
         actor_unknown.actor_kind = "robot".to_owned();
         let mut resolutions_that_are_not_objects = Scenario::publication(1, SOURCE_1, IR_1);

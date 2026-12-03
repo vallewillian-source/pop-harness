@@ -47,7 +47,7 @@ const ROOM_B: &str = "!sala-b:matrix-dev.local";
 #[derive(Clone, Debug)]
 struct Write {
     room: String,
-    tipo: String,
+    kind: String,
     txn: String,
     disfarcado: Option<String>,
     authorization: Option<String>,
@@ -83,7 +83,7 @@ async fn fake_profile(
 
 async fn send_fake(
     State(fake): State<FakeSynapse>,
-    Path((room, tipo, txn)): Path<(String, String, String)>,
+    Path((room, kind, txn)): Path<(String, String, String)>,
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
     Json(body): Json<Value>,
@@ -96,7 +96,7 @@ async fn send_fake(
     let position = writes.len() + 1;
     writes.push(Write {
         room,
-        tipo,
+        kind,
         txn,
         disfarcado: query.get("user_id").cloned(),
         authorization,
@@ -1187,7 +1187,7 @@ async fn synapse_and_harness_tokens_do_not_leak_to_customer_or_room() {
             format!(
                 "{} {} {} {} {}",
                 write.room,
-                write.tipo,
+                write.kind,
                 write.txn,
                 write.disfarcado.clone().unwrap_or_default(),
                 serde_json::to_string(&write.body).unwrap_or_default()

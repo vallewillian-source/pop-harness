@@ -450,11 +450,11 @@ fn execute(
                 None => missing(),
             }
         }
-        ("PUT", [rooms, room, state, tipo, key @ ..]) if rooms == "rooms" && state == "state" => {
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
             let key = key.join("/");
             match g.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), key), body.clone());
+                    target.state.insert((kind.clone(), key), body.clone());
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => missing(),
@@ -466,25 +466,25 @@ fn execute(
                     let events: Vec<Value> = target
                     .state
                     .iter()
-                    .map(|((tipo, key), body)| json!({ "type": tipo, "state_key": key, "content": body }))
+                    .map(|((kind, key), body)| json!({ "type": kind, "state_key": key, "content": body }))
                     .collect();
                     respond(200, Value::Array(events))
                 }
                 None => missing(),
             }
         }
-        ("GET", [rooms, room, state, tipo, key @ ..]) if rooms == "rooms" && state == "state" => {
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
             let key = key.join("/");
             match g
                 .rooms
                 .get(room)
-                .and_then(|target| target.state.get(&(tipo.clone(), key)))
+                .and_then(|target| target.state.get(&(kind.clone(), key)))
             {
                 Some(body) => respond(200, body.clone()),
                 None => missing(),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             let text = body["body"]
                 .as_str()
                 .map_or_else(|| body.to_string(), str::to_owned);
@@ -503,7 +503,7 @@ fn execute(
                     if !target.messages.iter().any(|(already, _, _)| already == txn) {
                         target
                             .messages
-                            .push((txn.clone(), tipo.clone(), body.clone()));
+                            .push((txn.clone(), kind.clone(), body.clone()));
                     }
                     if g.hold_if(Target::Send, &text) {
                         return Decision::Holds;
@@ -626,9 +626,9 @@ impl Synapse {
                 members: members.iter().map(|m| (*m).to_owned()).collect(),
                 ..FakeRoom::default()
             };
-            for ((tipo, key), value) in state {
+            for ((kind, key), value) in state {
                 room.state
-                    .insert((tipo.to_owned(), key.to_owned()), value);
+                    .insert((kind.to_owned(), key.to_owned()), value);
             }
             g.rooms.insert(id.to_owned(), room);
         });
@@ -1403,12 +1403,12 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
     first.crash();
 
     synapse.configure(|g| g.hold = None);
-    let resultado = position_with(&data, Arc::clone(&base.store), batch_limits())
+    let result = position_with(&data, Arc::clone(&base.store), batch_limits())
         .await
         .expect("next pass");
     assert!(
-        matches!(resultado, Position::Positioned { .. }),
-        "the next pass puts the room in the space: {resultado:?}"
+        matches!(result, Position::Positioned { .. }),
+        "the next pass puts the room in the space: {result:?}"
     );
     let guests = room_invitees(&synapse, &data.room);
     for human in &data.humans {
@@ -1606,7 +1606,7 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
         }
     };
     let server = boot_server(&base, config, StartupSettings::defaults(), samples * 4).await;
-    let mut resultado = Vec::with_capacity(samples);
+    let mut result = Vec::with_capacity(samples);
     for i in 0..samples {
         let before = Instant::now();
         let status = server
@@ -1624,7 +1624,7 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
         }
         let recorded = Instant::now();
         let arrival = wait_send(&server, i).await;
-        resultado.push(Amostra {
+        result.push(Amostra {
             recorded_ms: recorded.duration_since(before).as_secs_f64() * 1000.0,
             send_ms: arrival.duration_since(before).as_secs_f64() * 1000.0,
         });
@@ -1636,7 +1636,7 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
     );
     server.shutdown().await;
     drop(synapse);
-    resultado
+    result
 }
 
 #[tokio::test]

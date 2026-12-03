@@ -587,7 +587,7 @@ mod tests {
 
     #[test]
     fn field_outside_format_is_invalid_rule() {
-        for field in ["periodo", ".periodo", "relato."] {
+        for field in ["period", ".period", "relato."] {
             let error = evaluate(
                 &Rule::Empty {
                     field: field.into(),

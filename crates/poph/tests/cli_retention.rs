@@ -92,7 +92,7 @@ fn dry_run_json_has_stable_shape_and_deletes_nothing() {
 
     assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
     let value = json(&output);
-    assert_eq!(value["versao_relatorio"], 1);
+    assert_eq!(value["report_version"], 1);
     assert_eq!(value["simulacao"], true);
     let orgs = value["orgs"].as_array().expect("lista de orgs");
     assert_eq!(orgs.len(), 1);
@@ -182,7 +182,7 @@ fn show_json_with_invalid_org_exits_one() {
 
     assert_eq!(exit_code(&output), 1);
     let value = json(&output);
-    assert_eq!(value["versao_relatorio"], 1);
+    assert_eq!(value["report_version"], 1);
     assert_eq!(value["padrao_dias"], 30);
     assert_eq!(value["orgs"][0]["slug"], "ruim");
     assert!(value["orgs"][0]["dias"].is_null());
@@ -283,8 +283,8 @@ fn run_keeps_case_execution_step_event_and_effect() {
             .create(
                 org,
                 NewFlow {
-                    slug: "agendar_visita".to_owned(),
-                    name: "Agendar visita".to_owned(),
+                    slug: "schedule_visit".to_owned(),
+                    name: "Schedule a visit".to_owned(),
                     description: String::new(),
                     draft_source: "flow()".to_owned(),
                 },
@@ -297,9 +297,9 @@ fn run_keeps_case_execution_step_event_and_effect() {
                 flow.id,
                 RevisionPublication {
                     expected: flow.version,
-                    fonte: "flow()".to_owned(),
+                    source: "flow()".to_owned(),
                     definition_json: "{}".to_owned(),
-                    schema_versao: Some(1),
+                    schema_version: Some(1),
                     resolutions_json: "{}".to_owned(),
                     actor_kind: "cli".to_owned(),
                     actor_id: None,
@@ -341,7 +341,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
                     jev_decision: None,
                     initial_state: ExecutionState {
                         status: ExecutionStatus::Active,
-                        current_node: "coleta".to_owned(),
+                        current_node: "collect".to_owned(),
                         data_json: "{}".to_owned(),
                         acting_actors: Vec::new(),
                         result: None,
@@ -349,7 +349,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
                     },
                     inbound_effects: vec![TransitionEffect {
                         key: "entrada/0".to_owned(),
-                        tipo: "mensagem_ao_cliente".to_owned(),
+                        kind: "message_to_customer".to_owned(),
                         payload_json: "{\"texto\":\"hello\"}".to_owned(),
                     }],
                     idempotency_key: None,

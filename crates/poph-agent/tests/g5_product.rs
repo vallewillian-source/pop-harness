@@ -82,10 +82,10 @@ impl CatalogCounted {
     }
 }
 
-fn product(id: ProductId, nome: &str, price: &str, cents: i64) -> FoundProduct {
+fn product(id: ProductId, name: &str, price: &str, cents: i64) -> FoundProduct {
     FoundProduct {
         product: id,
-        nome: nome.to_owned(),
+        name: name.to_owned(),
         category: "Pragas".to_owned(),
         price_text: price.to_owned(),
         price_cents: cents,
@@ -339,7 +339,7 @@ fn choices(items: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn names_tools(request: &poph_core::llm::Request) -> Vec<String> {
-    request.tools.iter().map(|tool| tool.nome.clone()).collect()
+    request.tools.iter().map(|tool| tool.name.clone()).collect()
 }
 
 fn text_prompt(request: &poph_core::llm::Request) -> String {
@@ -357,7 +357,7 @@ fn text_prompt(request: &poph_core::llm::Request) -> String {
                 .collect::<Vec<_>>()
                 .join("\n"),
             poph_core::llm::Message::Assistant { text, .. } => text.clone(),
-            poph_core::llm::Message::Resultado { content, .. } => content.clone(),
+            poph_core::llm::Message::TransitionOutcome { content, .. } => content.clone(),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -704,7 +704,7 @@ async fn g5_tool_invented_model_not_executed() {
             Script::Events(vec![
                 LlmEvent::Tool(ToolCall {
                     id: "c1".to_owned(),
-                    nome: "buscar_produto".to_owned(),
+                    name: "buscar_produto".to_owned(),
                     arguments: serde_json::json!({"termo": "baratas"}),
                 }),
                 LlmEvent::End(FinishReason::ToolCalls),
@@ -725,10 +725,10 @@ async fn g5_tool_invented_model_not_executed() {
     );
     let requests = provider.received();
     assert_eq!(requests.len(), 2);
-    let resultado = text_prompt(&requests[1]);
+    let result = text_prompt(&requests[1]);
     assert!(
-        resultado.contains("already been queried"),
-        "the model receives the error explaining the catalog was already queried: {resultado}"
+        result.contains("already been queried"),
+        "the model receives the error explaining the catalog was already queried: {result}"
     );
 }
 
@@ -783,7 +783,7 @@ async fn measurement_rounds_tool_by_turn() {
             Script::Events(vec![
                 LlmEvent::Tool(ToolCall {
                     id: "c1".to_owned(),
-                    nome: "buscar_produto".to_owned(),
+                    name: "buscar_produto".to_owned(),
                     arguments: serde_json::json!({"termo": "baratas"}),
                 }),
                 LlmEvent::End(FinishReason::ToolCalls),

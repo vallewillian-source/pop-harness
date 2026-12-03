@@ -6,7 +6,7 @@ use moka::sync::Cache;
 use poph_store::{Agent, Instructions, Store};
 use poph_types::{AgentId, OrgId, StructuredInstructions};
 
-use crate::error::{AgentError, Resultado};
+use crate::error::{AgentError, TransitionOutcome};
 use crate::metrics::MetricsMemory;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,8 +56,8 @@ impl HotAgent {
         self.agent.can_open_turn()
     }
 
-    pub fn tool_enabled(&self, nome: &str) -> bool {
-        self.tools.iter().any(|enabled| enabled == nome)
+    pub fn tool_enabled(&self, name: &str) -> bool {
+        self.tools.iter().any(|enabled| enabled == name)
     }
 }
 
@@ -84,7 +84,7 @@ impl ConfigHot {
         }
     }
 
-    pub fn load(&self, org: OrgId, agent: AgentId) -> Resultado<Arc<HotAgent>> {
+    pub fn load(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Arc<HotAgent>> {
         let key = Key { org, agent };
         if let Some(hot) = self.cache.get(&key) {
             self.metrics.config_hits.increment(1);
@@ -94,7 +94,7 @@ impl ConfigHot {
         self.reload(key)
     }
 
-    pub fn load_verify(&self, org: OrgId, agent: AgentId) -> Resultado<Arc<HotAgent>> {
+    pub fn load_verify(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Arc<HotAgent>> {
         let key = Key { org, agent };
         let version = self.store.agents().version(org, agent)?;
         let version_instructions = self.store.instructions().version(org, agent)?.unwrap_or(0);
@@ -139,7 +139,7 @@ impl ConfigHot {
         self.cache.weighted_size()
     }
 
-    fn reload(&self, key: Key) -> Resultado<Arc<HotAgent>> {
+    fn reload(&self, key: Key) -> TransitionOutcome<Arc<HotAgent>> {
         self.metrics.config_errors.increment(1);
         let agent = self.store.agents().get_for_turn(key.org, key.agent)?;
         let instructions = match self.store.instructions().get(key.org, key.agent) {

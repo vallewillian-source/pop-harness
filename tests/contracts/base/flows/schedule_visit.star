@@ -17,8 +17,8 @@ step(
     name = "Coletar dados",
     instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
     fields = [
-        field("endereco", "Endereço completo", kind = "texto", required = True),
-        field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True),
+        field("endereco", "Endereço completo", kind = "text", required = True),
+        field("periodo", "Período", kind = "option", options = ["manhã", "tarde"], required = True),
     ],
     actions = [
         action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"),

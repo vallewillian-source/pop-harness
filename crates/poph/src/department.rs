@@ -107,12 +107,12 @@ pub fn run(
 }
 
 fn create(store: &Store, org: OrgId, args: CreateDepartment) -> ExitCode {
-    let nome = match validate_text("name", &args.name, 120) {
-        Ok(nome) => nome,
+    let name = match validate_text("name", &args.name, 120) {
+        Ok(name) => name,
         Err(error) => return failure(error),
     };
     let new_department = NewDepartment {
-        name: nome,
+        name: name,
         description: args.description.trim().to_owned(),
     };
     match store.departments().create(org, new_department) {
@@ -131,7 +131,7 @@ fn list(store: &Store, org: OrgId, args: ListDepartments) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = departments.iter().map(json_department).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "departments": items,
@@ -173,26 +173,26 @@ fn update(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
         Ok(id) => id,
         Err(error) => return failure(error),
     };
-    let nome = match args
+    let name = match args
         .name
         .as_deref()
-        .map(|nome| validate_text("name", nome, 120))
+        .map(|name| validate_text("name", name, 120))
         .transpose()
     {
-        Ok(nome) => nome,
+        Ok(name) => name,
         Err(error) => return failure(error),
     };
     let status = match args.status.as_deref().map(parse_status).transpose() {
         Ok(status) => status,
         Err(error) => return failure(error),
     };
-    let descricao = args.description.map(|text| text.trim().to_owned());
-    if nome.is_none() && descricao.is_none() && status.is_none() {
+    let description = args.description.map(|text| text.trim().to_owned());
+    if name.is_none() && description.is_none() && status.is_none() {
         return failure("nothing to change: pass --name, --description or --status");
     }
     let change = DepartmentChange {
-        name: nome,
-        description: descricao,
+        name: name,
+        description: description,
         status,
     };
     match store.departments().update(org, id, args.if_match, change) {
@@ -213,7 +213,7 @@ fn delete(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
         Ok(()) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "removido": true,
                     "department_id": id.to_string(),
@@ -240,7 +240,7 @@ fn absence_message(error: poph_store::StoreError, text: &str) -> String {
 fn output(department: &Department, json: bool, message: &str) -> ExitCode {
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": department.org_id.to_string(),
             "department": json_department(department),
         }));

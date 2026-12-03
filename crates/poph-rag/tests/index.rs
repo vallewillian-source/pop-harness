@@ -50,13 +50,13 @@ impl Embedder for CountingEmbedder {
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path = std::env::temp_dir().join(format!(
-            "poph-rag-index-{nome}-{}-{now}",
+            "poph-rag-index-{name}-{}-{now}",
             std::process::id()
         ));
         fs::create_dir_all(&path).expect("create the temporary folder");

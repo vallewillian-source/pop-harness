@@ -139,13 +139,13 @@ impl Scenario {
             .id
     }
 
-    fn department(&self, nome: &str) {
+    fn department(&self, name: &str) {
         self.store
             .departments()
             .create(
                 self.org,
                 NewDepartment {
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
                 },
             )
@@ -456,12 +456,12 @@ async fn g4_without_departments_not_question() {
         },
     );
 
-    let resultado = engine
+    let result = engine
         .evaluate(state, Some(poph_jev::eval::gate_override(IdGate::G4)))
         .await;
 
     assert_eq!(jev.calls(), 0);
-    assert!(resultado.decisions.is_empty());
+    assert!(result.decisions.is_empty());
     let _ = G4;
 }
 

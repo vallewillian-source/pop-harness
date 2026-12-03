@@ -369,7 +369,7 @@ fn text_request(request: &poph_core::llm::Request) -> String {
                 text.push_str(instructions);
                 text.push('\n');
             }
-            poph_core::llm::Message::Resultado { content, .. } => {
+            poph_core::llm::Message::TransitionOutcome { content, .. } => {
                 text.push_str(content);
                 text.push('\n');
             }

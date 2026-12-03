@@ -194,7 +194,7 @@ impl DatabaseOld {
         &self
             .conversations
             .iter()
-            .find(|(nome, _, _)| nome == scenario)
+            .find(|(name, _, _)| name == scenario)
             .expect("seeded scenario")
             .1
     }
@@ -572,7 +572,7 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
         })
         .expect("org of the seeded conversation");
 
-    let event = |case: &str, seq: i64, tipo: &str, actor: &str, key: Option<&str>| {
+    let event = |case: &str, seq: i64, kind: &str, actor: &str, key: Option<&str>| {
         conn.execute(
             "INSERT INTO case_events
                 (id, org_id, case_id, seq, tipo, actor_kind, idempotency_key, created_at)
@@ -582,7 +582,7 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
                 org,
                 case,
                 seq,
-                tipo,
+                kind,
                 actor,
                 key
             ],
@@ -593,10 +593,10 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
     let case = case_of_conversation(&conn, &case).id;
 
     let mut seq = 1;
-    for tipo in RecordEventKind::ALL {
+    for kind in RecordEventKind::ALL {
         for actor in EventActor::ALL {
-            event(&case, seq, tipo.as_text(), actor.as_text(), None)
-                .unwrap_or_else(|error| panic!("{tipo}/{actor} refused by the database: {error}"));
+            event(&case, seq, kind.as_text(), actor.as_text(), None)
+                .unwrap_or_else(|error| panic!("{kind}/{actor} refused by the database: {error}"));
             seq += 1;
         }
     }

@@ -67,13 +67,13 @@ pub fn compose_instructions(data: &StructuredInstructions) -> String {
     if !enabled.is_empty() {
         sections.push("\n## Available Tools\n".to_owned());
         for tool in enabled {
-            let descricao = if tool.when_to_use.is_empty() {
+            let description = if tool.when_to_use.is_empty() {
                 String::new()
             } else {
                 format!(" — {}", tool.when_to_use)
             };
-            let nome = &tool.name;
-            sections.push(format!("- `{nome}`{descricao}"));
+            let name = &tool.name;
+            sections.push(format!("- `{name}`{description}"));
         }
     }
 

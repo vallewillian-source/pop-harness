@@ -19,10 +19,10 @@ use tokio::sync::oneshot;
 const TOKEN_GLOBAL: &str = "pophg_teste-global-fx27";
 
 const SCRIPT_V1: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
     description = "Schedules a technical visit at the client address.",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule, reschedule or cancel a technical visit.",
         not_when = "They only want to know the price or deadline, without asking for a visit.",
@@ -31,34 +31,34 @@ const SCRIPT_V1: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collect data",
     instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Full address", kind = "texto", required = True),
-        field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True),
+        field("address", "Full address", kind = "text", required = True),
+        field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up")),
+        action("confirm", "Complete data", requires = ["address", "period"], goes_to = "confirmation"),
+        action("withdraw", "Client gave up", goes_to = end("withdrawal", result = "Client gave up")),
     ],
 )
 
 step(
-    id = "confirmacao",
+    id = "confirmation",
     name = "Confirm visit",
     instruction = "Repeat the agreed address and period and ask the client to confirm.",
     actions = [
-        action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled")),
+        action("ok", "Visit arranged", goes_to = end("completed", result = "Visit scheduled")),
     ],
 )
 "#;
 
 const SCRIPT_V2: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
     description = "Schedules a technical visit at the client address.",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule, reschedule or cancel a technical visit.",
         not_when = "They only want to know the price or deadline, without asking for a visit.",
@@ -67,34 +67,34 @@ const SCRIPT_V2: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collect data",
     instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Full address", kind = "texto", required = True),
-        field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True),
+        field("address", "Full address", kind = "text", required = True),
+        field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up")),
+        action("confirm", "Complete data", requires = ["address", "period"], goes_to = "confirmation"),
+        action("withdraw", "Client gave up", goes_to = end("withdrawal", result = "Client gave up")),
     ],
 )
 
 step(
-    id = "confirmacao",
+    id = "confirmation",
     name = "Confirm visit",
     instruction = "Confirm the address and the period and ask whether the client is on site.",
     actions = [
-        action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled")),
+        action("ok", "Visit arranged", goes_to = end("completed", result = "Visit scheduled")),
     ],
 )
 "#;
 
-const SCRIPT_TORTO: &str = r#"flow(id = "agendar_visita", name = "Schedule visit", description = "Schedules a technical visit at the client address.", start = "coleta", trigger = trigger(when = "The client wants to schedule, reschedule or cancel a technical visit.", not_when = "They only want to know the price or deadline, without asking for a visit.", examples = ["I wanted to schedule a visit", "can you come here tomorrow?"]))
+const SCRIPT_TORTO: &str = r#"flow(id = "schedule_visit", name = "Schedule visit", description = "Schedules a technical visit at the client address.", start = "collect", trigger = trigger(when = "The client wants to schedule, reschedule or cancel a technical visit.", not_when = "They only want to know the price or deadline, without asking for a visit.", examples = ["I wanted to schedule a visit", "can you come here tomorrow?"]))
 
-step(id = "coleta", name = "Collect data", instruction = "Ask for the address and the preferred period. One question at a time.", fields = [field("endereco", "Full address", kind = "texto", required = True), field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True)], actions = [action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up"))])
+step(id = "collect", name = "Collect data", instruction = "Ask for the address and the preferred period. One question at a time.", fields = [field("address", "Full address", kind = "text", required = True), field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True)], actions = [action("confirm", "Complete data", requires = ["address", "period"], goes_to = "confirmation"), action("withdraw", "Client gave up", goes_to = end("withdrawal", result = "Client gave up"))])
 
-step(id = "confirmacao", name = "Confirm visit", instruction = "Repeat the agreed address and period and ask the client to confirm.", actions = [action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled"))])
+step(id = "confirmation", name = "Confirm visit", instruction = "Repeat the agreed address and period and ask the client to confirm.", actions = [action("ok", "Visit arranged", goes_to = end("completed", result = "Visit scheduled"))])
 "#;
 
 const DELIVERY_SCRIPT: &str = r#"flow(
@@ -244,13 +244,13 @@ impl Scenario {
         (status, json)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> String {
+    async fn create_org(&self, name: &str, slug: &str) -> String {
         let (status, body) = self
             .ask(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
                 None,
             )
             .await;
@@ -334,7 +334,7 @@ impl Scenario {
                     jev_decision: None,
                     initial_state: poph_store::ExecutionState {
                         status: ExecutionStatus::Active,
-                        current_node: "coleta".to_owned(),
+                        current_node: "collect".to_owned(),
                         data_json: "{}".to_owned(),
                         acting_actors: Vec::new(),
                         result: None,
@@ -432,8 +432,8 @@ async fn validate_format_create_and_isolate() {
     assert_eq!(body["valid"], json!(true), "{body}");
     assert_eq!(body["diagnostics"], json!([]), "{body}");
     assert_eq!(body["ir"]["schema_version"], json!(1));
-    assert_eq!(body["ir"]["flow"]["id"], json!("agendar_visita"));
-    assert_eq!(body["ir"]["start"], json!("coleta"));
+    assert_eq!(body["ir"]["flow"]["id"], json!("schedule_visit"));
+    assert_eq!(body["ir"]["start"], json!("collect"));
 
     let (s, body) = c
         .ask(
@@ -546,7 +546,7 @@ async fn validate_format_create_and_isolate() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
     let flow = body["id"].as_str().expect("flow id").to_owned();
-    assert_eq!(body["slug"], json!("agendar_visita"));
+    assert_eq!(body["slug"], json!("schedule_visit"));
     assert_eq!(body["name"], json!("Schedule visit"));
     assert_eq!(body["current_revision"], Value::Null);
     assert_eq!(body["version"], json!(1));
@@ -728,7 +728,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     assert_eq!(one_before["source"], json!(SCRIPT_V1));
     assert_eq!(
         one_before["definition"]["flow"]["id"],
-        json!("agendar_visita")
+        json!("schedule_visit")
     );
     assert!(one_before["source_sha256"].as_str().unwrap_or("").len() == 64);
 
@@ -783,26 +783,26 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         .iter()
         .find(|m| m["kind"] == json!("instruction_changed"))
         .unwrap_or_else(|| panic!("no `instruction_changed` in the diff: {body}"));
-    assert_eq!(instruction["target"], json!("step:confirmacao"));
+    assert_eq!(instruction["target"], json!("step:confirmation"));
     assert!(
         instruction["text"]
             .as_str()
             .unwrap_or("")
-            .contains("instruction of step `confirmacao` changed"),
+            .contains("instruction of step `confirmation` changed"),
         "diff sentence: {instruction}"
     );
 
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("{route}/preview?step=coleta"),
+            &format!("{route}/preview?step=collect"),
             &ta,
             None,
             None,
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    assert_eq!(body["stage"], json!("coleta"));
+    assert_eq!(body["stage"], json!("collect"));
     assert_eq!(body["revision"], json!(2));
     let prompt = body["prompt"].as_str().expect("bloco do prompt");
     assert!(prompt.contains("Ask for the address"), "{prompt}");
@@ -811,7 +811,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         .ask(Method::GET, &format!("{route}/preview"), &ta, None, None)
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    assert_eq!(body["stage"], json!("coleta"));
+    assert_eq!(body["stage"], json!("collect"));
     let (s, body) = c
         .ask(
             Method::GET,

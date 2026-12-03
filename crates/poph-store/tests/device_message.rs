@@ -376,7 +376,7 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
                 conversation_id: received.conversation,
                 turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{\"texto\":\"hi\"}".to_owned(),
             },
         )

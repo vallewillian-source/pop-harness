@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
 use crate::context::{COST_BY_MESSAGE, build as build_window, estimate_tokens};
-use crate::error::{AgentError, Resultado};
+use crate::error::{AgentError, TransitionOutcome};
 use crate::limits::Limiter;
 
 const FORMAT_VERSION: u64 = 1;
@@ -50,7 +50,7 @@ impl Summary {
             && json.get("versao").and_then(Value::as_u64) == Some(FORMAT_VERSION)
         {
             let text = json
-                .get("texto")
+                .get("text")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .trim()
@@ -71,7 +71,7 @@ impl Summary {
         json!({
             "versao": FORMAT_VERSION,
             "ate": self.until.as_ref().map(MessageId::to_string),
-            "texto": self.text,
+            "text": self.text,
         })
         .to_string()
     }
@@ -308,7 +308,7 @@ impl Resumidor {
         org: OrgId,
         conversation: ConversationId,
         model: &str,
-    ) -> Resultado<bool> {
+    ) -> TransitionOutcome<bool> {
         let mut write = false;
         for _ in 0..MAX_ROUNDS_BY_EXECUTION {
             match self.round(org, conversation, model).await? {
@@ -324,7 +324,7 @@ impl Resumidor {
         Ok(write)
     }
 
-    async fn round(&self, org: OrgId, conversation: ConversationId, model: &str) -> Resultado<Round> {
+    async fn round(&self, org: OrgId, conversation: ConversationId, model: &str) -> TransitionOutcome<Round> {
         let registration = self.store.conversations().get(org, conversation)?;
         let agent = self.store.agents().get(org, registration.agent_id)?;
         let current = Summary::decode(registration.summary.as_deref());
@@ -340,7 +340,7 @@ impl Resumidor {
             return Ok(Round::Nothing);
         }
         let target = last[cutoff - 1].id;
-        let candidate = self.coletar(org, conversation, current.until, target)?;
+        let candidate = self.collectr(org, conversation, current.until, target)?;
         if candidate.is_empty() {
             return Ok(Round::Nothing);
         }
@@ -411,13 +411,13 @@ impl Resumidor {
         Ok(Round::Write { completa })
     }
 
-    fn coletar(
+    fn collectr(
         &self,
         org: OrgId,
         conversation: ConversationId,
         until: Option<MessageId>,
         target: MessageId,
-    ) -> Resultado<Vec<StoredMessage>> {
+    ) -> TransitionOutcome<Vec<StoredMessage>> {
         let mut candidate = Vec::new();
         let mut cursor = until;
         'paginas: loop {
@@ -447,7 +447,7 @@ impl Resumidor {
         Ok(candidate)
     }
 
-    async fn generate(&self, org: OrgId, model: &str, body: String) -> Resultado<String> {
+    async fn generate(&self, org: OrgId, model: &str, body: String) -> TransitionOutcome<String> {
         let mut request = Request::new(
             org,
             vec![
@@ -476,7 +476,7 @@ impl Resumidor {
             Ok::<String, AgentError>(text)
         };
         match tokio::time::timeout(self.options.time_maximum, call).await {
-            Ok(resultado) => resultado,
+            Ok(result) => result,
             Err(_) => Err(AgentError::Internal(format!(
                 "summary: maximum time of {} s",
                 self.options.time_maximum.as_secs()

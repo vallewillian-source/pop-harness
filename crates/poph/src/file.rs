@@ -206,7 +206,7 @@ fn list(store: &Store, org: OrgId, args: ListFiles) -> ExitCode {
     };
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "total": total,
             "arquivos": files.iter().map(file_json).collect::<Vec<_>>(),
         }));
@@ -271,7 +271,7 @@ fn delete(store: &Store, org: OrgId, args: DeleteFile) -> ExitCode {
     }
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "excluido": file_json(&file),
         }));
     } else {
@@ -287,7 +287,7 @@ fn delete(store: &Store, org: OrgId, args: DeleteFile) -> ExitCode {
 fn print_file(file: &LibraryFile, json_output: bool, notice: &str) -> ExitCode {
     if json_output {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "arquivo": file_json(file),
         }));
         return ExitCode::SUCCESS;

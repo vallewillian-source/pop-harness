@@ -119,9 +119,9 @@ impl Scenario {
         .expect("revision");
         conn.execute(
             "INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, status,
-                                         current_node, data_json, resultado, end_reason, started_at,
+                                         current_node, data_json, result, end_reason, started_at,
                                          completed_at, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'ask_address', '{}', NULL, NULL, ?6, NULL, 1)",
+             VALUES (?1, ?2, ?3, ?4, ?5, 'active', 'ask_address', '{}', NULL, NULL, ?6, NULL, 1)",
             rusqlite::params![
                 execution,
                 org.id.to_string(),
@@ -199,7 +199,7 @@ fn creating_conversation_creates_case_in_same_write() {
         .events(org.id, case.id, None, 50)
         .expect("events");
     assert_eq!(events.len(), 1);
-    assert_eq!(events[0].tipo, RecordEventKind::RecordOpened);
+    assert_eq!(events[0].kind, RecordEventKind::RecordOpened);
     assert_eq!(events[0].actor_kind, EventActor::System);
     assert_eq!(events[0].seq, 1);
 }
@@ -247,7 +247,7 @@ fn channel_reception_creates_one_case_per_conversation_and_not_per_message() {
     assert_eq!(
         events
             .iter()
-            .filter(|event| event.tipo == RecordEventKind::RecordOpened)
+            .filter(|event| event.kind == RecordEventKind::RecordOpened)
             .count(),
         1,
         "a case has exactly one opening event"
@@ -332,7 +332,7 @@ fn closing_conversation_closes_case_and_records_event() {
         .events(org.id, case.id, None, 50)
         .expect("events");
     let last_value = events.last().expect("has a closing event");
-    assert_eq!(last_value.tipo, RecordEventKind::RecordClosed);
+    assert_eq!(last_value.kind, RecordEventKind::RecordClosed);
     assert_eq!(last_value.actor_kind, EventActor::Admin);
     assert_eq!(
         last_value.seq, 2,
@@ -393,7 +393,7 @@ fn closing_with_active_execution_abandons_execution_in_same_write() {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .expect("execution");
-    assert_eq!(status, "abandonada");
+    assert_eq!(status, "abandoned");
     assert_eq!(reason.as_deref(), Some(REASON_ABANDONMENT_SERVICE));
     assert!(finalised.is_some(), "a closed execution has an end instant");
 
@@ -404,7 +404,7 @@ fn closing_with_active_execution_abandons_execution_in_same_write() {
         .expect("events");
     let abandonos: Vec<_> = events
         .iter()
-        .filter(|event| event.tipo == RecordEventKind::ExecutionAbandoned)
+        .filter(|event| event.kind == RecordEventKind::ExecutionAbandoned)
         .collect();
     assert_eq!(abandonos.len(), 1);
     assert_eq!(
@@ -412,7 +412,7 @@ fn closing_with_active_execution_abandons_execution_in_same_write() {
         Some(execution)
     );
     assert_eq!(
-        events.last().map(|event| event.tipo),
+        events.last().map(|event| event.kind),
         Some(RecordEventKind::RecordClosed),
         "the abandonment comes before the closing in the timeline"
     );
@@ -435,7 +435,7 @@ fn failure_midway_through_closing_leaves_no_closed_conversation_with_open_case()
         let conn = scenario.connection();
         conn.execute_batch(
             "CREATE TRIGGER injected_failure BEFORE INSERT ON case_events
-             WHEN NEW.tipo = 'ficha_fechada'
+             WHEN NEW.kind = 'case_closed'
              BEGIN SELECT RAISE(ABORT, 'injected failure in the test'); END;",
         )
         .expect("creates the failure trigger");
@@ -490,7 +490,7 @@ fn failure_midway_through_closing_leaves_no_closed_conversation_with_open_case()
     assert!(
         events
             .iter()
-            .all(|event| event.tipo != RecordEventKind::RecordClosed),
+            .all(|event| event.kind != RecordEventKind::RecordClosed),
         "no partial closing event was left"
     );
 }
@@ -562,7 +562,7 @@ fn message_after_closing_opens_new_conversation_and_case() {
             case_1.id,
             NewRecordEvent {
                 execution_id: None,
-                tipo: RecordEventKind::StepEntered,
+                kind: RecordEventKind::StepEntered,
                 actor_kind: EventActor::Agent,
                 actor_ref: None,
                 payload_json: "{}".to_owned(),
@@ -823,7 +823,7 @@ fn case_from_other_org_neither_appears_nor_accepts_event() {
             case_a.id,
             NewRecordEvent {
                 execution_id: None,
-                tipo: RecordEventKind::StepEntered,
+                kind: RecordEventKind::StepEntered,
                 actor_kind: EventActor::Agent,
                 actor_ref: None,
                 payload_json: "{}".to_owned(),
@@ -871,7 +871,7 @@ fn events_leave_in_order_and_paginate_by_seq() {
         .expect("query")
         .expect("Case");
 
-    for tipo in [
+    for kind in [
         RecordEventKind::FlowStarted,
         RecordEventKind::StepEntered,
         RecordEventKind::FieldsFilled,
@@ -884,7 +884,7 @@ fn events_leave_in_order_and_paginate_by_seq() {
                 case.id,
                 NewRecordEvent {
                     execution_id: None,
-                    tipo,
+                    kind,
                     actor_kind: EventActor::Agent,
                     actor_ref: Some("agent-1"),
                     payload_json: "{}".to_owned(),
@@ -910,7 +910,7 @@ fn events_leave_in_order_and_paginate_by_seq() {
     assert_eq!(
         second_page
             .iter()
-            .map(|event| event.tipo)
+            .map(|event| event.kind)
             .collect::<Vec<_>>(),
         vec![RecordEventKind::FieldsFilled, RecordEventKind::StepEntered,]
             .into_iter()
@@ -941,7 +941,7 @@ fn event_with_same_key_does_not_duplicate() {
 
     let new = || NewRecordEvent {
         execution_id: None,
-        tipo: RecordEventKind::ActionExecuted,
+        kind: RecordEventKind::ActionExecuted,
         actor_kind: EventActor::Attendant,
         actor_ref: Some("@attendant:matrix"),
         payload_json: "{\"acao\":\"inform_address\"}".to_owned(),
@@ -1003,7 +1003,7 @@ fn event_of_execution_of_other_org_is_refused() {
             case_a.id,
             NewRecordEvent {
                 execution_id: Some(execution_of_b),
-                tipo: RecordEventKind::StepEntered,
+                kind: RecordEventKind::StepEntered,
                 actor_kind: EventActor::Agent,
                 actor_ref: None,
                 payload_json: "{}".to_owned(),
@@ -1140,7 +1140,7 @@ fn event_of_execution_of_other_case_in_same_org_is_refused() {
             case_1.id,
             NewRecordEvent {
                 execution_id: Some(execution),
-                tipo: RecordEventKind::StepEntered,
+                kind: RecordEventKind::StepEntered,
                 actor_kind: EventActor::Agent,
                 actor_ref: None,
                 payload_json: "{}".to_owned(),
@@ -1161,7 +1161,7 @@ fn event_of_execution_of_other_case_in_same_org_is_refused() {
             case_2.id,
             NewRecordEvent {
                 execution_id: Some(execution),
-                tipo: RecordEventKind::StepEntered,
+                kind: RecordEventKind::StepEntered,
                 actor_kind: EventActor::Agent,
                 actor_ref: None,
                 payload_json: "{}".to_owned(),
@@ -1218,7 +1218,7 @@ fn conversation_without_case_that_is_closed_gains_closed_case() {
         .events(org.id, case.id, None, 50)
         .expect("events");
     assert_eq!(
-        events.last().map(|event| event.tipo),
+        events.last().map(|event| event.kind),
         Some(RecordEventKind::RecordClosed)
     );
 }
@@ -1263,14 +1263,14 @@ fn closing_by_agent_is_atomic_with_audit() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(status, "ativa");
+    assert_eq!(status, "active");
     assert!(
         c.store()
             .cases()
             .events(org.id, case.id, None, 50)
             .unwrap()
             .iter()
-            .all(|e| e.tipo != RecordEventKind::RecordClosed)
+            .all(|e| e.kind != RecordEventKind::RecordClosed)
     );
     let n: i64 = conn
         .query_row(

@@ -18,7 +18,7 @@ step(
     name = "Identificar o pedido",
     instruction = "Peça o número do pedido e confirme que é esse o atendimento.",
     fields = [
-        field("pedido", "Número do pedido", kind = "texto", required = True),
+        field("pedido", "Número do pedido", kind = "text", required = True),
     ],
     actions = [
         action("localizado", "Pedido localizado", requires = ["pedido"], goes_to = "confirmacao"),
@@ -30,7 +30,7 @@ step(
     name = "Confirmar a entrega",
     instruction = "Pergunte se a entrega foi recebida. Não prometa prazo novo.",
     fields = [
-        field("recebido", "Entrega recebida", kind = "opcao", options = ["sim", "nao"], required = True),
+        field("recebido", "Entrega recebida", kind = "option", options = ["sim", "nao"], required = True),
     ],
     on_enter = [
         message_to_customer("Vou confirmar a entrega do pedido {identificacao.pedido} com você."),

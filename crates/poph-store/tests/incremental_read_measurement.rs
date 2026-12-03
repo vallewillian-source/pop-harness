@@ -18,8 +18,8 @@ const QUERY_CONVERSATIONS: &str = "SELECT id, org_id, agent_id, integration_id, 
 const INDEX_CONVERSATIONS: &str =
     "CREATE INDEX ix_conversations_updated ON conversations (updated_at, id)";
 
-fn env_usize(nome: &str, default: usize) -> usize {
-    std::env::var(nome)
+fn env_usize(name: &str, default: usize) -> usize {
+    std::env::var(name)
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)

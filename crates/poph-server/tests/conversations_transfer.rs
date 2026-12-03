@@ -89,13 +89,13 @@ impl Scenario {
             .expect("creates the agent")
     }
 
-    fn department(&self, org: &Org, nome: &str) -> poph_types::DepartmentId {
+    fn department(&self, org: &Org, name: &str) -> poph_types::DepartmentId {
         self.store
             .departments()
             .create(
                 org.id,
                 NewDepartment {
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
                 },
             )

@@ -77,7 +77,7 @@ pub struct CaseDetail {
     pub failure: Option<String>,
     #[serde(rename = "categoria")]
     pub category: Option<String>,
-    pub resultado: String,
+    pub result: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -119,7 +119,7 @@ impl EvalReport {
             };
             let item = by_category.entry(category_name).or_insert((0, 0, 0, 0));
             item.0 += 1;
-            match detail.resultado.as_str() {
+            match detail.result.as_str() {
                 "acerto" => item.1 += 1,
                 "erro" => item.3 += 1,
                 _ => item.2 += 1,
@@ -205,7 +205,7 @@ impl EvalReport {
             output.push_str(&format!(
                 "  #{:02} {} · expected {} · jev {}{}\n",
                 index + 1,
-                detail.resultado,
+                detail.result,
                 detail.expected,
                 detail.choice.as_deref().unwrap_or("—"),
                 detail
@@ -268,7 +268,7 @@ impl EvalReport {
             reason: None,
             failure: call.failure.clone(),
             category: case.category.clone(),
-            resultado: "nao_aplicavel".to_owned(),
+            result: "nao_aplicavel".to_owned(),
         };
         let mut elapsed = call.ms;
         if let Some(decision) = decision {
@@ -276,17 +276,17 @@ impl EvalReport {
             detail.confidence = format!("{:.2}", decision.confidence);
             detail.reason = decision.reason.map(str::to_owned);
             if decision.origin == DecisionOrigin::Fallback {
-                detail.resultado = "abstencao".to_owned();
+                detail.result = "abstencao".to_owned();
                 self.abstentions += 1;
             } else {
                 self.mean_confidence += decision.confidence;
                 detail.obtained = decision.choice.map(str::to_owned);
                 if decision.choice == Some(case.expected.as_str()) {
                     self.correct += 1;
-                    detail.resultado = "acerto".to_owned();
+                    detail.result = "acerto".to_owned();
                 } else {
                     self.errors += 1;
-                    detail.resultado = "erro".to_owned();
+                    detail.result = "erro".to_owned();
                 }
             }
         } else {

@@ -106,11 +106,11 @@ async fn flow_series_appear_once_with_engine_on() {
     );
     let text = metrics_http(state).await;
     let _ = fs::remove_dir_all(&dir);
-    for nome in SERIES {
+    for name in SERIES {
         assert_eq!(
-            text.matches(&format!("# HELP {nome} ")).count(),
+            text.matches(&format!("# HELP {name} ")).count(),
             1,
-            "{nome} must appear exactly once in /metrics"
+            "{name} must appear exactly once in /metrics"
         );
     }
     for line in text.lines().filter(|l| l.starts_with("poph_flows_")) {
@@ -121,8 +121,8 @@ async fn flow_series_appear_once_with_engine_on() {
 #[tokio::test]
 async fn revision_loaded_by_engine_appears_in_cache_series() {
     let (state, dir) = state("cache", |_| {});
-    load(&state, "agendar_visita", 1);
-    load(&state, "agendar_visita", 1);
+    load(&state, "schedule_visit", 1);
+    load(&state, "schedule_visit", 1);
     let text = metrics_http(state).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
@@ -154,7 +154,7 @@ async fn cache_cap_comes_from_config() {
 #[tokio::test]
 async fn cache_zero_does_not_store_and_counts_uncached() {
     let (state, dir) = state("teto-zero", |cfg| cfg.flows.revision_cache_mb = 0);
-    load(&state, "agendar_visita", 1);
+    load(&state, "schedule_visit", 1);
     let text = metrics_http(state).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(

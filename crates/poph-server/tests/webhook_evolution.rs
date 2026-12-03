@@ -871,7 +871,7 @@ fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
     let with_value = channels_from_config(
         &config,
         Some(Secret::new(EVOLUTION_KEY.to_owned())),
-        &|nome| (nome == "POPH_EVO_SECRET_STORE").then(|| "  valor-do-segredo  ".to_owned()),
+        &|name| (name == "POPH_EVO_SECRET_STORE").then(|| "  valor-do-segredo  ".to_owned()),
     )
     .expect("canais");
     assert_eq!(with_value.len(), 1);
@@ -986,9 +986,9 @@ async fn real_evolution_223_bodies_change_right_state() {
     );
 }
 
-fn event_with_name(id: &str, text: &str, nome: Value) -> Value {
+fn event_with_name(id: &str, text: &str, name: Value) -> Value {
     let mut body = text_event(id, text);
-    body["data"]["pushName"] = nome;
+    body["data"]["pushName"] = name;
     body
 }
 
@@ -1044,13 +1044,13 @@ async fn push_name_is_cleaned_before_storing() {
     let raw_name = format!("  Ana\u{200B} Maria \u{202E}\n{}", "x".repeat(150));
     c.deliver(event_with_name("MSG-LIMPO-1", "oi", json!(raw_name)))
         .await;
-    let nome = c.conversations()[0]
+    let name = c.conversations()[0]
         .customer_name
         .clone()
         .expect("nome gravado");
-    assert!(nome.starts_with("Ana Maria x"), "{nome}");
-    assert_eq!(nome.chars().count(), 100, "corta em 100 caracteres");
-    assert!(!nome.contains('\u{200B}') && !nome.contains('\u{202E}'));
+    assert!(name.starts_with("Ana Maria x"), "{name}");
+    assert_eq!(name.chars().count(), 100, "corta em 100 caracteres");
+    assert!(!name.contains('\u{200B}') && !name.contains('\u{202E}'));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1126,13 +1126,13 @@ async fn name_recording_failure_does_not_stop_message_from_entering() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn customer_name_appears_in_no_log_or_response() {
-    const NOME: &str = "NOME-CANARIO-MX32-Zeca";
+    const NAME: &str = "NOME-CANARIO-MX32-Zeca";
     let c = Scenario::new("nome-canario").await;
     let response = c
-        .deliver(event_with_name("MSG-CAN-1", "hi, canary", json!(NOME)))
+        .deliver(event_with_name("MSG-CAN-1", "hi, canary", json!(NAME)))
         .await;
     assert_eq!(response.status, StatusCode::OK);
-    assert!(!response.raw.contains(NOME), "nome na resposta");
+    assert!(!response.raw.contains(NAME), "nome na resposta");
 
     {
         let connection =
@@ -1158,7 +1158,7 @@ async fn customer_name_appears_in_no_log_or_response() {
         "the log capture must have seen the delivery"
     );
     assert!(
-        !registration.contains(NOME),
+        !registration.contains(NAME),
         "the customer name leaked into the log"
     );
     assert!(

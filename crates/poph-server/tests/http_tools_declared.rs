@@ -115,7 +115,7 @@ async fn lookup_order(
 ) -> Json<Value> {
     calls.send((headers, body)).expect("receber chamada HTTP");
     Json(json!({
-        "pedido": {"estado": "enviado", "token": "valor-ficticio"},
+        "pedido": {"estado": "sent", "token": "valor-ficticio"},
         "interno": "somente na loja"
     }))
 }
@@ -159,7 +159,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         Script::Events(vec![LlmEvent::Tool(ToolCall {
             id: CALL_ID.to_owned(),
-            nome: TOOL.to_owned(),
+            name: TOOL.to_owned(),
             arguments: arguments.clone(),
         })]),
         Script::Events(vec![
@@ -299,7 +299,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     assert_eq!(record["chamadas"][0]["argumentos"], "null");
     assert_eq!(
         record["chamadas"][0]["resultado"],
-        r#"{"estado":"enviado","token":"[redigido]"}"#
+        r#"{"estado":"sent","token":"[redigido]"}"#
     );
 
     let (headers, body) = received.try_recv().expect("tool call");
@@ -321,8 +321,8 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let requests = fake.received();
     let tools = &requests[0].tools;
     assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].nome, TOOL);
-    assert_eq!(tools[0].descricao, DESCRIPTION);
+    assert_eq!(tools[0].name, TOOL);
+    assert_eq!(tools[0].description, DESCRIPTION);
     assert_eq!(
         tools[0].parameters,
         json!({
@@ -331,9 +331,9 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     );
     assert_eq!(
         requests[1].messages.last(),
-        Some(&Message::Resultado {
+        Some(&Message::TransitionOutcome {
             id: CALL_ID.to_owned(),
-            content: r#"{"estado":"enviado","token":"valor-ficticio"}"#.to_owned(),
+            content: r#"{"estado":"sent","token":"valor-ficticio"}"#.to_owned(),
         })
     );
 

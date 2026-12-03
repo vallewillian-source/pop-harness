@@ -188,7 +188,7 @@ mod tests {
             ),
             (
                 DomainError::IrDivergent {
-                    flow: "agendar_visita".to_owned(),
+                    flow: "schedule_visit".to_owned(),
                     reason: "the steps differ from recompiling the text".to_owned(),
                 },
                 "ir_divergent",

@@ -82,7 +82,7 @@ async fn measures_hits_abstentions_and_latency() {
     assert!((report.accuracy_rate() - 2.0 / 3.0).abs() < 1e-9);
     assert!((report.abstention_rate() - 1.0 / 3.0).abs() < 1e-9);
     assert_eq!(report.latencies_ms.len(), 3);
-    assert_eq!(report.details[2].resultado, "abstencao");
+    assert_eq!(report.details[2].result, "abstencao");
     assert!(!report.text("dataset.jsonl").is_empty());
 }
 
@@ -102,7 +102,7 @@ async fn gate_that_does_not_apply_counts_as_not_applicable() {
 
     assert_eq!(report.abstentions, 1);
     assert_eq!(report.correct, 0);
-    assert_eq!(report.details[0].resultado, "nao_aplicavel");
+    assert_eq!(report.details[0].result, "nao_aplicavel");
 }
 
 #[tokio::test]

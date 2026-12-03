@@ -187,7 +187,7 @@ pub enum QuestionType {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Question {
     #[serde(rename = "type")]
-    pub tipo: QuestionType,
+    pub kind: QuestionType,
     pub instructions: String,
     #[serde(rename = "criteria")]
     pub rubric: BTreeMap<String, String>,
@@ -196,7 +196,7 @@ pub struct Question {
 impl Question {
     pub fn choice(instructions: impl Into<String>, rubric: BTreeMap<String, String>) -> Self {
         Self {
-            tipo: QuestionType::Choice,
+            kind: QuestionType::Choice,
             instructions: instructions.into(),
             rubric,
         }
@@ -279,7 +279,7 @@ impl UsageTokens {
         let read = |names: &[&str]| -> Option<u64> {
             names
                 .iter()
-                .find_map(|nome| map.get(*nome).and_then(Value::as_u64))
+                .find_map(|name| map.get(*name).and_then(Value::as_u64))
         };
         let input = read(&["input_tokens", "prompt_tokens"]);
         let output = read(&["output_tokens", "completion_tokens"]);

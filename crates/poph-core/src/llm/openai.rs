@@ -320,7 +320,7 @@ fn message_json(message: &Message) -> Value {
                             json!({
                                 "id": c.id,
                                 "type": "function",
-                                "function": {"name": c.nome, "arguments": c.arguments.to_string()},
+                                "function": {"name": c.name, "arguments": c.arguments.to_string()},
                             })
                         })
                         .collect(),
@@ -328,7 +328,7 @@ fn message_json(message: &Message) -> Value {
             }
             obj
         }
-        Message::Resultado { id, content } => {
+        Message::TransitionOutcome { id, content } => {
             json!({"role": "tool", "tool_call_id": id, "content": content})
         }
     }
@@ -348,8 +348,8 @@ fn tool_json(tool: &Tool) -> Value {
     json!({
         "type": "function",
         "function": {
-            "name": tool.nome,
-            "description": tool.descricao,
+            "name": tool.name,
+            "description": tool.description,
             "parameters": tool.parameters,
         },
     })
@@ -358,7 +358,7 @@ fn tool_json(tool: &Tool) -> Value {
 #[derive(Default)]
 struct Partial {
     id: Option<String>,
-    nome: Option<String>,
+    name: Option<String>,
     arguments: String,
 }
 
@@ -481,8 +481,8 @@ fn process_payload(e: &mut StreamState, payload: &str) {
             if let Some(id) = call["id"].as_str().filter(|s| !s.is_empty()) {
                 partial.id = Some(id.to_owned());
             }
-            if let Some(nome) = call["function"]["name"].as_str().filter(|s| !s.is_empty()) {
-                partial.nome = Some(nome.to_owned());
+            if let Some(name) = call["function"]["name"].as_str().filter(|s| !s.is_empty()) {
+                partial.name = Some(name.to_owned());
             }
             if let Some(chunk) = call["function"]["arguments"].as_str() {
                 partial.arguments.push_str(chunk);
@@ -509,7 +509,7 @@ fn finish_response(e: &mut StreamState) {
     let partials = std::mem::take(&mut e.partials);
     let mut total_tools = 0usize;
     for (index, partial) in partials {
-        let Some(nome) = partial.nome else {
+        let Some(name) = partial.name else {
             let error = e.inner.record_failure(LlmError::InvalidResponse(
                 "tool call without a name".to_owned(),
             ));
@@ -523,7 +523,7 @@ fn finish_response(e: &mut StreamState) {
                 Ok(value) => value,
                 Err(_) => {
                     let error = e.inner.record_failure(LlmError::InvalidResponse(format!(
-                        "arguments of tool {nome} are not valid JSON"
+                        "arguments of tool {name} are not valid JSON"
                     )));
                     e.pending.push_back(Err(error));
                     return;
@@ -534,7 +534,7 @@ fn finish_response(e: &mut StreamState) {
         total_tools += 1;
         e.pending.push_back(Ok(LlmEvent::Tool(ToolCall {
             id,
-            nome,
+            name,
             arguments,
         })));
     }
@@ -623,8 +623,8 @@ mod tests {
         );
         request.model = Some("other-model".into());
         request.tools = vec![Tool {
-            nome: "search".into(),
-            descricao: "search".into(),
+            name: "search".into(),
+            description: "search".into(),
             parameters: json!({"type": "object"}),
         }];
         let body = build_body(&request, &cfg);

@@ -90,9 +90,9 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
     let channels = match poph_server::evolution::channels_from_config(
         &configuration,
         secrets.evolution.clone(),
-        &|nome: &str| {
+        &|name: &str| {
             environment
-                .get(nome)
+                .get(name)
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty())
         },

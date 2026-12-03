@@ -5,26 +5,26 @@ use poph_core::llm::{LlmError, LlmProvider};
 
 #[derive(Clone)]
 pub struct ResolvedProvider {
-    nome: String,
+    name: String,
     client: Arc<dyn LlmProvider>,
     model: String,
 }
 
 impl ResolvedProvider {
     pub fn new(
-        nome: impl Into<String>,
+        name: impl Into<String>,
         client: Arc<dyn LlmProvider>,
         model: impl Into<String>,
     ) -> Self {
         Self {
-            nome: nome.into(),
+            name: name.into(),
             client,
             model: model.into(),
         }
     }
 
-    pub fn nome(&self) -> &str {
-        &self.nome
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn client(&self) -> Arc<dyn LlmProvider> {
@@ -39,7 +39,7 @@ impl ResolvedProvider {
 impl std::fmt::Debug for ResolvedProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProvedorResolvido")
-            .field("nome", &self.nome)
+            .field("nome", &self.name)
             .field("modelo", &self.model)
             .finish_non_exhaustive()
     }
@@ -90,9 +90,9 @@ mod tests {
 
     use super::*;
 
-    fn fake(nome: &str) -> Arc<dyn LlmProvider> {
+    fn fake(name: &str) -> Arc<dyn LlmProvider> {
         Arc::new(FakeProvider::with_scripts(vec![Script::Events(vec![
-            poph_core::llm::LlmEvent::Text(nome.to_owned()),
+            poph_core::llm::LlmEvent::Text(name.to_owned()),
             poph_core::llm::LlmEvent::End(FinishReason::Completed),
         ])]))
     }
@@ -112,7 +112,7 @@ mod tests {
         let provider = registration();
         for choice in ["", "  ", "antigravity2api", "openai_compativel"] {
             let resolvido = provider.resolver(choice).expect("resolves to the default");
-            assert_eq!(resolvido.nome(), "antigravity2api");
+            assert_eq!(resolvido.name(), "antigravity2api");
             assert_eq!(resolvido.model(), "modelo-padrao");
         }
     }
@@ -121,7 +121,7 @@ mod tests {
     fn name_declared_returns_o_client_dele() {
         let provider = registration();
         let resolvido = provider.resolver("openai").expect("resolve o nomeado");
-        assert_eq!(resolvido.nome(), "openai");
+        assert_eq!(resolvido.name(), "openai");
         assert_eq!(resolvido.model(), "gpt-de-teste");
     }
 

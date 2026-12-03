@@ -302,7 +302,7 @@ mod tests {
             "if x == 1:\n    pass\n",
             "f = lambda: 1\n",
             "s = f\"{1}\"\n",
-            "def gira(dados):\n    while True: pass\n",
+            "def gira(data):\n    while True: pass\n",
         ] {
             assert!(
                 parse_ast(source, "t.star").is_err(),

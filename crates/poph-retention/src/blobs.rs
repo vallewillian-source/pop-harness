@@ -7,7 +7,7 @@ use crate::error::RetentionError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Orphan {
-    pub nome: String,
+    pub name: String,
     pub path: PathBuf,
 }
 
@@ -31,15 +31,15 @@ pub fn find_orphans(
         if !metadata.file_type().is_file() {
             continue;
         }
-        let Some(nome) = entry.file_name().to_str().map(str::to_owned) else {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        let is_temporary = nome.ends_with(".tmp");
-        let is_blob = is_sha256(&nome);
+        let is_temporary = name.ends_with(".tmp");
+        let is_blob = is_sha256(&name);
         if !is_temporary && !is_blob {
             continue;
         }
-        if is_blob && referenced.contains(&nome) {
+        if is_blob && referenced.contains(&name) {
             continue;
         }
         let Some(modified) = modified_at_ms(&metadata) else {
@@ -48,9 +48,9 @@ pub fn find_orphans(
         if modified >= cutoff_age_ms {
             continue;
         }
-        orphans.push(Orphan { nome, path });
+        orphans.push(Orphan { name, path });
     }
-    orphans.sort_by(|a, b| a.nome.cmp(&b.nome));
+    orphans.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(orphans)
 }
 
@@ -58,9 +58,9 @@ pub fn remove(orphan: &Orphan) -> Result<(), RetentionError> {
     fs::remove_file(&orphan.path).map_err(|error| file_error(&orphan.path, error))
 }
 
-pub fn is_sha256(nome: &str) -> bool {
-    nome.len() == 64
-        && nome
+pub fn is_sha256(name: &str) -> bool {
+    name.len() == 64
+        && name
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
@@ -93,8 +93,8 @@ mod tests {
     const OLD: i64 = NOW - 40 * 86_400_000;
     const RECENT: i64 = NOW - 60_000;
 
-    fn write_blob(folder: &Path, nome: &str, modified_ms: i64) -> PathBuf {
-        let path = folder.join(nome);
+    fn write_blob(folder: &Path, name: &str, modified_ms: i64) -> PathBuf {
+        let path = folder.join(name);
         fs::write(&path, b"content").unwrap();
         let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_modified(system_time_of(modified_ms)).unwrap();
@@ -102,7 +102,7 @@ mod tests {
     }
 
     fn names_of(orphans: &[Orphan]) -> Vec<&str> {
-        orphans.iter().map(|o| o.nome.as_str()).collect()
+        orphans.iter().map(|o| o.name.as_str()).collect()
     }
 
     #[test]
@@ -172,7 +172,7 @@ mod tests {
         let path = write_blob(folder.path(), SHA_A, OLD);
         let other = write_blob(folder.path(), SHA_B, OLD);
         let orphan = Orphan {
-            nome: SHA_A.to_owned(),
+            name: SHA_A.to_owned(),
             path: path.clone(),
         };
         remove(&orphan).unwrap();

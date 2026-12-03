@@ -93,7 +93,7 @@ pub struct Hit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductRag {
     pub id: ProductId,
-    pub nome: String,
+    pub name: String,
     pub text: String,
     pub version: u64,
 }
@@ -101,7 +101,7 @@ pub struct ProductRag {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProductHit {
     pub product: ProductId,
-    pub nome: String,
+    pub name: String,
     pub chunk: String,
     pub similarity: f32,
     pub relevance: f32,
@@ -649,7 +649,7 @@ impl Index {
         let mut to_write: Vec<PreparedProduct> = Vec::new();
         let mut to_delete: Vec<String> = Vec::new();
         for (position, product) in products.iter().enumerate() {
-            let hash = source_hash(&identity, &product.nome, &product.text);
+            let hash = source_hash(&identity, &product.name, &product.text);
             let id = product.id.to_string();
             match current.get(&id) {
                 Some(previous) if *previous == hash => {
@@ -680,7 +680,7 @@ impl Index {
             texts.extend(
                 chunks
                     .iter()
-                    .map(|chunk| embedding_text(&product.nome, chunk)),
+                    .map(|chunk| embedding_text(&product.name, chunk)),
             );
         }
         report.generated_embeddings = texts.len();
@@ -711,7 +711,7 @@ impl Index {
                         org.to_string(),
                         agent.to_string(),
                         product.id.to_string(),
-                        product.nome,
+                        product.name,
                         product.version as i64,
                         hash,
                         chunks.len() as i64,
@@ -741,7 +741,7 @@ impl Index {
                          VALUES (?1, ?2, ?3, ?4)",
                         params![
                             rowid,
-                            embedding_text(&product.nome, text),
+                            embedding_text(&product.name, text),
                             org.to_string(),
                             agent.to_string(),
                         ],
@@ -829,7 +829,7 @@ impl Index {
         let conn = lock(&self.conn);
         let mut output: Vec<ProductHit> = Vec::new();
         for (rowid, similarity, relevance) in ordered {
-            let Some((product, nome, chunk)) = product_detail(&conn, org, agent, rowid)? else {
+            let Some((product, name, chunk)) = product_detail(&conn, org, agent, rowid)? else {
                 continue;
             };
             if output.iter().any(|hit| hit.product == product) {
@@ -837,7 +837,7 @@ impl Index {
             }
             output.push(ProductHit {
                 product,
-                nome,
+                name,
                 chunk,
                 similarity,
                 relevance,
@@ -873,7 +873,7 @@ impl Index {
         let conn = lock(&self.conn);
         let mut output: Vec<ProductHit> = Vec::new();
         for (similarity, rowid) in best {
-            let Some((product, nome, chunk)) = product_detail(&conn, org, agent, rowid)? else {
+            let Some((product, name, chunk)) = product_detail(&conn, org, agent, rowid)? else {
                 continue;
             };
             if output.iter().any(|hit| hit.product == product) {
@@ -881,7 +881,7 @@ impl Index {
             }
             output.push(ProductHit {
                 product,
-                nome,
+                name,
                 chunk,
                 similarity,
                 relevance: similarity,
@@ -1426,10 +1426,10 @@ fn product_detail(
         .optional()
         .map_err(database_error)?;
     match row {
-        Some((product, nome, text)) => {
+        Some((product, name, text)) => {
             let id = ProductId::from_str(&product)
                 .map_err(|_| RagError::Database("invalid product id in rag.db".to_owned()))?;
-            Ok(Some((id, nome, text)))
+            Ok(Some((id, name, text)))
         }
         None => Ok(None),
     }

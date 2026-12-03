@@ -125,13 +125,13 @@ impl Scenario {
         (status, json)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> String {
+    async fn create_org(&self, name: &str, slug: &str) -> String {
         let (status, body) = self
             .send_request(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "create org: {body}");

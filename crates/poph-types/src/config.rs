@@ -43,7 +43,7 @@ pub type HttpToolsConfig = BTreeMap<OrgId, BTreeMap<String, HttpToolConfig>>;
 
 pub type HttpEffectsConfig = BTreeMap<OrgId, BTreeMap<String, HttpEffectConfig>>;
 
-pub const HTTP_EFFECT_KINDS: [&str; 2] = ["sincronizar_agenda", "agendar_transicao"];
+pub const HTTP_EFFECT_KINDS: [&str; 2] = ["sync_calendar", "schedule_transition"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1479,15 +1479,15 @@ mod tests {
 
     #[test]
     fn http_effects_accept_calendar_and_parked_schedule_kinds() {
-        let cfg = http_effect_config("sincronizar_agenda", valid_http_effect());
+        let cfg = http_effect_config("sync_calendar", valid_http_effect());
         assert_eq!(cfg.validate(), Ok(()));
-        let cfg = http_effect_config("agendar_transicao", valid_http_effect());
+        let cfg = http_effect_config("schedule_transition", valid_http_effect());
         assert_eq!(cfg.validate(), Ok(()));
     }
 
     #[test]
     fn http_effects_refuse_kinds_without_http_delivery() {
-        let cfg = http_effect_config("notificar_whatsapp", valid_http_effect());
+        let cfg = http_effect_config("notify_whatsapp", valid_http_effect());
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "http_effects"),
             other => panic!("expected a validation error, got {other:?}"),
@@ -1498,7 +1498,7 @@ mod tests {
     fn http_effects_name_the_bad_timeout_and_credential_variable() {
         let mut definition = valid_http_effect();
         definition.timeout_ms = 0;
-        let cfg = http_effect_config("sincronizar_agenda", definition);
+        let cfg = http_effect_config("sync_calendar", definition);
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.timeout_ms")
@@ -1508,7 +1508,7 @@ mod tests {
 
         let mut definition = valid_http_effect();
         definition.authorization_env = "POPH_HTTP_TOOL_CALENDAR".to_owned();
-        let cfg = http_effect_config("sincronizar_agenda", definition);
+        let cfg = http_effect_config("sync_calendar", definition);
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.authorization_env")
@@ -1521,7 +1521,7 @@ mod tests {
     fn http_effects_url_must_be_http_or_https() {
         let mut definition = valid_http_effect();
         definition.url = "pop-api-cases.internal/calendar".to_owned();
-        let cfg = http_effect_config("sincronizar_agenda", definition);
+        let cfg = http_effect_config("sync_calendar", definition);
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.url")

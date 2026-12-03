@@ -92,8 +92,8 @@ const ACCEPTED_MIMES: &[(&str, OutboundFamily)] = &[
     ("video/x-flv", OutboundFamily::Video),
 ];
 
-pub fn classify(bytes: &[u8], nome: &str) -> Result<OutboundType, FileError> {
-    let extension = lowercase_extension(nome);
+pub fn classify(bytes: &[u8], name: &str) -> Result<OutboundType, FileError> {
+    let extension = lowercase_extension(name);
 
     if let Some(ext) = extension.as_deref()
         && BLOCKED_EXTENSIONS.contains(&ext)
@@ -162,12 +162,12 @@ enum Group {
     Video,
 }
 
-fn group_of_type(tipo: OutboundType) -> Group {
-    match tipo.family() {
+fn group_of_type(kind: OutboundType) -> Group {
+    match kind.family() {
         OutboundFamily::Image => Group::Image,
         OutboundFamily::Audio => Group::Audio,
         OutboundFamily::Video => Group::Video,
-        OutboundFamily::Document => match tipo.mime() {
+        OutboundFamily::Document => match kind.mime() {
             "application/pdf" => Group::Pdf,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
                 Group::Docx

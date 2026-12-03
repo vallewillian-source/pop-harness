@@ -9,17 +9,17 @@ use rusqlite::{Connection, TransactionBehavior};
 use tracing::debug;
 
 use crate::connection::open_for_write;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 
 type Boxed = Box<dyn Any + Send>;
-type Task = Box<dyn FnOnce(&Connection) -> Resultado<Boxed> + Send>;
+type Task = Box<dyn FnOnce(&Connection) -> TransitionOutcome<Boxed> + Send>;
 
 const MAX_BATCH: usize = 512;
 const POLL_INTERVAL: Duration = Duration::from_millis(2);
 
 struct Command {
     task: Task,
-    response: Sender<Resultado<Boxed>>,
+    response: Sender<TransitionOutcome<Boxed>>,
 }
 
 enum Message {
@@ -33,7 +33,7 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
-    pub fn start(path: PathBuf) -> Resultado<Self> {
+    pub fn start(path: PathBuf) -> TransitionOutcome<Self> {
         let mut conn = open_for_write(&path)?;
         let (channel, receiver) = mpsc::channel();
         let tratador = thread::Builder::new()
@@ -55,8 +55,8 @@ impl Writer {
 
     pub fn run<T: Send + 'static>(
         &self,
-        task: impl FnOnce(&Connection) -> Resultado<T> + Send + 'static,
-    ) -> Resultado<T> {
+        task: impl FnOnce(&Connection) -> TransitionOutcome<T> + Send + 'static,
+    ) -> TransitionOutcome<T> {
         let (response, recebedor) = mpsc::channel();
         let delivery = {
             let channel = self.channel.lock().unwrap_or_else(|e| e.into_inner());

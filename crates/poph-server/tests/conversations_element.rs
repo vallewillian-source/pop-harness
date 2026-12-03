@@ -75,13 +75,13 @@ impl Scenario {
         format!("poph_{}_{secret}", created.id)
     }
 
-    fn agent(&self, org: &Org, slug: &str, nome: &str) -> Agent {
+    fn agent(&self, org: &Org, slug: &str, name: &str) -> Agent {
         self.store
             .agents()
             .create(
                 org.id,
                 NewAgent {
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     slug: slug.to_owned(),
                     ..NewAgent::default()
                 },

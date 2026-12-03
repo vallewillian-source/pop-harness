@@ -394,7 +394,7 @@ impl Scenario {
             room: ROOM.to_owned(),
             event: format!("$midia-{id}:matrix-dev.local"),
             mxc: format!("mxc://{SERVER}/media-{id}"),
-            nome: name.to_owned(),
+            name: name.to_owned(),
             mime: mime.to_owned(),
             category,
             size_bytes: 2_048,

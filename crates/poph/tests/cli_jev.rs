@@ -175,7 +175,7 @@ fn json_report_is_stable() {
     assert_eq!(exit_code(&output), 0, "stderr: {}", text(&output.stderr));
     let value: serde_json::Value =
         serde_json::from_str(&text(&output.stdout)).expect("output is JSON");
-    assert_eq!(value["versao_relatorio"], 1);
+    assert_eq!(value["report_version"], 1);
     assert_eq!(value["relatorio"]["gate"], "g1");
     assert_eq!(value["relatorio"]["casos"], 2);
     assert_eq!(value["relatorio"]["acertos"], 1);
@@ -267,7 +267,7 @@ fn abstention_shows_choice_and_reason() {
     assert_eq!(exit_code(&output), 0, "stderr: {}", text(&output.stderr));
     let value: serde_json::Value =
         serde_json::from_str(&text(&output.stdout)).expect("output is JSON");
-    assert_eq!(value["versao_relatorio"], 1);
+    assert_eq!(value["report_version"], 1);
     assert_eq!(value["relatorio"]["abstencoes"], 2);
     assert_eq!(value["relatorio"]["erros"], 0);
     assert_eq!(

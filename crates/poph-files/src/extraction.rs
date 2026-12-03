@@ -22,7 +22,7 @@ pub struct Extracted {
 pub fn extrair(config: &FileConfig, format: &str, bytes: &[u8]) -> Result<Extracted, FileError> {
     let program = config.effective_extractor_path()?;
     if !program.is_file() {
-        return Err(FileError::Extrator(
+        return Err(FileError::Extractor(
             "the poph-extrator program is not next to poph; run the build of the poph-files crate"
                 .to_owned(),
         ));
@@ -38,7 +38,7 @@ pub fn extrair(config: &FileConfig, format: &str, bytes: &[u8]) -> Result<Extrac
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| {
-            FileError::Extrator(format!("could not start the reader ({})", error.kind()))
+            FileError::Extractor(format!("could not start the reader ({})", error.kind()))
         })?;
 
     let mut input = child.stdin.take();

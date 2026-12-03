@@ -109,8 +109,8 @@ impl TurnObserver for AdapterObserver<'_> {
             TurnEvent::Text(text) => {
                 chat.record_progress(self.key, AdapterTurnProgress::TextDelta(text))
             }
-            TurnEvent::Tool { nome, .. } => {
-                chat.record_progress(self.key, AdapterTurnProgress::ToolCall(nome))
+            TurnEvent::Tool { name, .. } => {
+                chat.record_progress(self.key, AdapterTurnProgress::ToolCall(name))
             }
             _ => return,
         };

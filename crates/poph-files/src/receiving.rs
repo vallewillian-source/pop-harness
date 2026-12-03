@@ -7,7 +7,7 @@ use crate::config::FileConfig;
 use crate::envelope::{UNTRUSTED_NOTICE, envelopar};
 use crate::error::FileError;
 use crate::extraction;
-use crate::file_type::{Tipo, classify};
+use crate::file_type::{Kind, classify};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileMetadata {
@@ -15,7 +15,7 @@ pub struct FileMetadata {
     pub size_bytes: u64,
     pub sha256: String,
     pub mime_real: String,
-    pub tipo: Tipo,
+    pub kind: Kind,
     pub blob_path: PathBuf,
     pub blob_already_existed: bool,
 }
@@ -74,7 +74,7 @@ impl ReceivedFile {
 pub fn receive(
     config: &FileConfig,
     org: OrgId,
-    nome: &str,
+    name: &str,
     bytes: &[u8],
 ) -> Result<ReceivedFile, FileError> {
     config.validate()?;
@@ -90,14 +90,14 @@ pub fn receive(
         });
     }
 
-    let tipo = classify(bytes, nome)?;
-    let content = if tipo.is_image() {
+    let kind = classify(bytes, name)?;
+    let content = if kind.is_image() {
         Content::Image {
-            mime: tipo.mime().to_owned(),
+            mime: kind.mime().to_owned(),
             bytes: bytes.to_vec(),
         }
     } else {
-        let format = tipo
+        let format = kind
             .reader_format()
             .ok_or_else(|| FileError::Reading("format without a reader".to_owned()))?;
         let extracted = extraction::extrair(config, format, bytes)?;
@@ -115,11 +115,11 @@ pub fn receive(
     let stored = blob::write(&config.blob_folder, org, bytes)?;
     Ok(ReceivedFile {
         metadata: FileMetadata {
-            original_name: display_name(nome),
+            original_name: display_name(name),
             size_bytes: size,
             sha256: stored.sha256,
-            mime_real: tipo.mime().to_owned(),
-            tipo,
+            mime_real: kind.mime().to_owned(),
+            kind,
             blob_path: stored.path,
             blob_already_existed: stored.already_existed,
         },
@@ -127,8 +127,8 @@ pub fn receive(
     })
 }
 
-pub fn display_name(nome: &str) -> String {
-    let name_only = nome.rsplit(['/', '\\']).next().unwrap_or(nome);
+pub fn display_name(name: &str) -> String {
+    let name_only = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let clean: String = name_only
         .chars()
         .filter(|c| !c.is_control())

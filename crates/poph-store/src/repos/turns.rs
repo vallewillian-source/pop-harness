@@ -2,7 +2,7 @@ use poph_types::{AgentId, AuditId, ConversationId, OrgId, TurnId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{AuditEntry, NewAuditEntry, Page, TurnFinalization, TurnState, Turn};
 use crate::repos::{belongs, column_id, id_optional};
 
@@ -21,7 +21,7 @@ impl Turns<'_> {
         org: OrgId,
         conversation: ConversationId,
         agent: Option<AgentId>,
-    ) -> Resultado<Turn> {
+    ) -> TransitionOutcome<Turn> {
         let id = TurnId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -49,7 +49,7 @@ impl Turns<'_> {
         self.get(org, id)
     }
 
-    pub fn finalise(&self, org: OrgId, id: TurnId, end: TurnFinalization) -> Resultado<Turn> {
+    pub fn finalise(&self, org: OrgId, id: TurnId, end: TurnFinalization) -> TransitionOutcome<Turn> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -94,7 +94,7 @@ impl Turns<'_> {
         self.get(org, id)
     }
 
-    pub fn fail_orphans(&self, org: OrgId, reason: &str, before: i64) -> Resultado<u64> {
+    pub fn fail_orphans(&self, org: OrgId, reason: &str, before: i64) -> TransitionOutcome<u64> {
         let now = self.0.now();
         let text_org = org.to_string();
         let reason = reason.to_owned();
@@ -110,7 +110,7 @@ impl Turns<'_> {
         Ok(u64::try_from(effect).unwrap_or(u64::MAX))
     }
 
-    pub fn get(&self, org: OrgId, id: TurnId) -> Resultado<Turn> {
+    pub fn get(&self, org: OrgId, id: TurnId) -> TransitionOutcome<Turn> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -125,7 +125,7 @@ impl Turns<'_> {
         super::require(located, "turn", &id.to_string())
     }
 
-    pub fn in_progress(&self, org: OrgId, conversation: ConversationId) -> Resultado<bool> {
+    pub fn in_progress(&self, org: OrgId, conversation: ConversationId) -> TransitionOutcome<bool> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
@@ -147,7 +147,7 @@ impl Turns<'_> {
         org: OrgId,
         conversation: ConversationId,
         page: Page,
-    ) -> Resultado<Vec<Turn>> {
+    ) -> TransitionOutcome<Vec<Turn>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let after = page.after.map(|id| id.to_string());
@@ -172,7 +172,7 @@ impl Turns<'_> {
 pub struct Audit<'a>(pub(crate) &'a Store);
 
 impl Audit<'_> {
-    pub fn list_globals(&self, page: Page) -> Resultado<Vec<AuditEntry>> {
+    pub fn list_globals(&self, page: Page) -> TransitionOutcome<Vec<AuditEntry>> {
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
         self.0.read(move |conn| {
@@ -186,7 +186,7 @@ impl Audit<'_> {
         })
     }
 
-    pub fn register(&self, org: Option<OrgId>, new: NewAuditEntry) -> Resultado<AuditEntry> {
+    pub fn register(&self, org: Option<OrgId>, new: NewAuditEntry) -> TransitionOutcome<AuditEntry> {
         let registration = AuditEntry {
             id: AuditId::generate(),
             org_id: org,
@@ -223,7 +223,7 @@ impl Audit<'_> {
         Ok(registration)
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<AuditEntry>> {
+    pub fn list(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<AuditEntry>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);

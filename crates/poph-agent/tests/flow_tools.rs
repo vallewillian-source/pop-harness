@@ -32,14 +32,14 @@ impl Pause for NoWait {
 }
 
 const SCRIPT: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(when = "The client wants to schedule a technical visit."),
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collection",
     instruction = "Ask for the client name.",
     fields = [field("nome", "Name", required = True)],
@@ -48,19 +48,19 @@ step(
             "seguir",
             "Follow",
             requires = ["nome"],
-            goes_to = "confirmacao",
+            goes_to = "confirmation",
             effects = [message_to_customer("I will confirm your visit shortly.")],
         ),
     ],
 )
 
 step(
-    id = "confirmacao",
+    id = "confirmation",
     name = "Confirmation",
     instruction = "Confirm the visit with the client.",
     actions = [
         action(
-            "confirmar",
+            "confirm",
             "Confirm",
             goes_to = end("pronto", result = "Visit scheduled", ends_service = True),
         ),
@@ -143,7 +143,7 @@ impl Scenario {
         let structured = json!({
             "tools": tools
                 .iter()
-                .map(|nome| json!({ "name": nome, "enabled": true }))
+                .map(|name| json!({ "name": name, "enabled": true }))
                 .collect::<Vec<_>>()
         })
         .to_string();
@@ -166,13 +166,13 @@ impl Scenario {
     }
 
     fn flow(&self) -> poph_types::FlowId {
-        self.create_flow("agendar_visita", "Agendar visita", SCRIPT, true)
+        self.create_flow("schedule_visit", "Schedule a visit", SCRIPT, true)
     }
 
     fn create_flow(
         &self,
         slug: &str,
-        nome: &str,
+        name: &str,
         script: &str,
         release: bool,
     ) -> poph_types::FlowId {
@@ -183,7 +183,7 @@ impl Scenario {
                 self.org,
                 NewFlow {
                     slug: slug.to_owned(),
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
                     draft_source: script.to_owned(),
                 },
@@ -198,9 +198,9 @@ impl Scenario {
                 flow.id,
                 RevisionPublication {
                     expected: flow.version,
-                    fonte: script.to_owned(),
+                    source: script.to_owned(),
                     definition_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_version),
+                    schema_version: Some(ir.schema_version),
                     resolutions_json: "{}".to_owned(),
                     actor_kind: "system".to_owned(),
                     actor_id: None,
@@ -429,11 +429,11 @@ fn text(content: &str) -> Script {
     ])
 }
 
-fn call(nome: &str, arguments: Value) -> Script {
+fn call(name: &str, arguments: Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "chamada-1".to_owned(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             arguments,
         }),
         LlmEvent::End(FinishReason::Completed),
@@ -444,12 +444,12 @@ fn two_calls(first: (&str, Value), second_one: (&str, Value)) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "chamada-1".to_owned(),
-            nome: first.0.to_owned(),
+            name: first.0.to_owned(),
             arguments: first.1,
         }),
         LlmEvent::Tool(ToolCall {
             id: "chamada-2".to_owned(),
-            nome: second_one.0.to_owned(),
+            name: second_one.0.to_owned(),
             arguments: second_one.1,
         }),
         LlmEvent::End(FinishReason::Completed),
@@ -479,14 +479,14 @@ fn results(request: &Request) -> Vec<String> {
         .messages
         .iter()
         .filter_map(|message| match message {
-            Message::Resultado { content, .. } => Some(content.clone()),
+            Message::TransitionOutcome { content, .. } => Some(content.clone()),
             _ => None,
         })
         .collect()
 }
 
 fn offered(request: &Request) -> Vec<String> {
-    request.tools.iter().map(|tool| tool.nome.clone()).collect()
+    request.tools.iter().map(|tool| tool.name.clone()).collect()
 }
 
 async fn turn_with_flow(
@@ -496,7 +496,7 @@ async fn turn_with_flow(
 ) -> (Arc<FakeProvider>, TurnSummary) {
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        "agendar_visita",
+        "schedule_visit",
     )])));
     let (engine, provider) = scenario.engine(
         scripts,
@@ -520,7 +520,7 @@ async fn action_validates_advances_reply_says_step_new() {
                 "fluxo_executar_acao",
                 json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
             ),
-            text("Pronto, Ana! Visita confirmada."),
+            text("Pronto, Ana! Visit confirmed."),
         ],
         conversation,
     )
@@ -528,7 +528,7 @@ async fn action_validates_advances_reply_says_step_new() {
     assert_eq!(summary.state, TurnState::Completed);
 
     let execution = scenario.execution(conversation);
-    assert_eq!(execution.current_node, "confirmacao");
+    assert_eq!(execution.current_node, "confirmation");
     assert_eq!(execution.status, ExecutionStatus::Active);
 
     let requests = provider.received();
@@ -538,28 +538,28 @@ async fn action_validates_advances_reply_says_step_new() {
         "with an active execution the tool is offered: {:?}",
         offered(&requests[0])
     );
-    let resultado = results(&requests[1])
+    let result = results(&requests[1])
         .into_iter()
         .next()
         .expect("o modelo recebeu o resultado da ferramenta");
-    assert!(resultado.contains("moved forward"), "{resultado}");
-    assert!(resultado.contains("Confirmation"), "{resultado}");
-    assert!(resultado.contains("`confirmar`"), "{resultado}");
+    assert!(result.contains("moved forward"), "{result}");
+    assert!(result.contains("Confirmation"), "{result}");
+    assert!(result.contains("`confirmar`"), "{result}");
     assert!(
-        resultado.contains("scheduled a message of its own"),
-        "a resposta avisa do efeito enfileirado: {resultado}"
+        result.contains("scheduled a message of its own"),
+        "a resposta avisa do efeito enfileirado: {result}"
     );
 
     let events = scenario.events(conversation);
     let action = events
         .iter()
-        .find(|event| event.tipo == RecordEventKind::ActionExecuted)
+        .find(|event| event.kind == RecordEventKind::ActionExecuted)
         .expect("there is the acao_executada event");
     assert_eq!(action.actor_kind, poph_types::EventActor::Agent);
 
     let pending = scenario.pending();
     assert_eq!(pending.len(), 1, "um efeito na fila");
-    assert_eq!(pending[0].tipo, "mensagem_ao_cliente");
+    assert_eq!(pending[0].kind, "message_to_customer");
     let output: Vec<_> = scenario
         .messages(conversation)
         .into_iter()
@@ -593,21 +593,21 @@ async fn field_missing_returns_list_nothing_changes() {
     )
     .await;
 
-    let resultado = results(&provider.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("the model received the refusal");
     assert!(
-        resultado.contains("requires field `nome`"),
-        "the refusal says which field is missing: {resultado}"
+        result.contains("requires field `nome`"),
+        "the refusal says which field is missing: {result}"
     );
     assert!(
-        resultado.contains("Required fields missing: `nome`"),
-        "and the step description repeats the list: {resultado}"
+        result.contains("Required fields missing: `nome`"),
+        "and the step description repeats the list: {result}"
     );
 
     let execution = scenario.execution(conversation);
-    assert_eq!(execution.current_node, "coleta");
+    assert_eq!(execution.current_node, "collect");
     assert_eq!(
         execution.version, 1,
         "the version does not move on a refusal"
@@ -616,7 +616,7 @@ async fn field_missing_returns_list_nothing_changes() {
         scenario
             .events(conversation)
             .iter()
-            .all(|event| event.tipo != RecordEventKind::ActionExecuted),
+            .all(|event| event.kind != RecordEventKind::ActionExecuted),
         "no action event recorded"
     );
     assert!(scenario.pending().is_empty(), "nenhum efeito enfileirado");
@@ -637,18 +637,18 @@ async fn action_missing_returns_valid_nothing_changes() {
     )
     .await;
 
-    let resultado = results(&provider.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("the model received the refusal");
-    assert!(resultado.contains("`cancel_all`"), "{resultado}");
+    assert!(result.contains("`cancel_all`"), "{result}");
     assert!(
-        resultado.contains("valid: `seguir`") || resultado.contains("Valid actions: `seguir`"),
-        "the refusal brings the valid actions: {resultado}"
+        result.contains("valid: `seguir`") || result.contains("Valid actions: `seguir`"),
+        "the refusal brings the valid actions: {result}"
     );
     let execution = scenario.execution(conversation);
     assert_eq!(execution.version, 1);
-    assert_eq!(execution.current_node, "coleta");
+    assert_eq!(execution.current_node, "collect");
 }
 
 #[tokio::test]
@@ -677,18 +677,18 @@ async fn tool_disabled_agent_refused_without_run() {
     );
     assert!(names.contains(&"fluxo_abandonar".to_owned()), "{names:?}");
 
-    let resultado = results(&provider.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("the model received the refusal");
-    assert!(resultado.contains("is not enabled"), "{resultado}");
+    assert!(result.contains("is not enabled"), "{result}");
 
     let calls = scenario.calls(conversation);
     assert_eq!(calls[0]["estado"], "recusada");
     assert_eq!(calls[0]["motivo"], "nao_habilitada");
 
     let execution = scenario.execution(conversation);
-    assert_eq!(execution.current_node, "coleta", "nada mudou");
+    assert_eq!(execution.current_node, "collect", "nada mudou");
     assert_eq!(execution.version, 1);
 }
 
@@ -703,7 +703,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     )])));
     let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "agendar_visita"})),
+            call("fluxo_iniciar", json!({"fluxo_id": "schedule_visit"})),
             text("Certo."),
         ],
         Some(engine_judge(jev)),
@@ -727,7 +727,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     let conversation = scenario.conversation();
     let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "agendar_visita"})),
+            call("fluxo_iniciar", json!({"fluxo_id": "schedule_visit"})),
             text("Perfeito, vou agendar."),
         ],
         None,
@@ -743,27 +743,27 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     let active = scenario
         .active(conversation)
         .expect("the model opened the execution");
-    assert_eq!(active.current_node, "coleta");
-    let resultado = results(&provider.received()[1])
+    assert_eq!(active.current_node, "collect");
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("o modelo recebeu o estado da etapa de entrada");
-    assert!(resultado.contains("started"), "{resultado}");
-    assert!(resultado.contains("`seguir`"), "{resultado}");
+    assert!(result.contains("started"), "{result}");
+    assert!(result.contains("`seguir`"), "{result}");
     let started = scenario
         .events(conversation)
         .into_iter()
-        .find(|event| event.tipo == RecordEventKind::FlowStarted)
+        .find(|event| event.kind == RecordEventKind::FlowStarted)
         .expect("evento fluxo_iniciado");
     assert_eq!(started.actor_kind, poph_types::EventActor::Agent);
 
     let scenario = Scenario::new("iniciar-nao-liberado");
     scenario.create_flow("confirmar_dados", "Confirmar dados", SCRIPT_B, true);
-    scenario.create_flow("agendar_visita", "Agendar visita", SCRIPT, false);
+    scenario.create_flow("schedule_visit", "Schedule a visit", SCRIPT, false);
     let conversation = scenario.conversation();
     let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "agendar_visita"})),
+            call("fluxo_iniciar", json!({"fluxo_id": "schedule_visit"})),
             text("I did not find that script."),
         ],
         None,
@@ -776,13 +776,13 @@ async fn flow_start_appears_reservation_validates_as_g9() {
         names.contains(&"fluxo_iniciar".to_owned()),
         "the reservation happens through the released flow: {names:?}"
     );
-    let resultado = results(&provider.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("the model received the refusal");
     assert!(
-        resultado.contains("is not among the ones released"),
-        "{resultado}"
+        result.contains("is not among the ones released"),
+        "{result}"
     );
     assert!(scenario.active(conversation).is_none(), "nada iniciou");
 
@@ -793,7 +793,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     let conversation = scenario.conversation();
     let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "agendar_visita"})),
+            call("fluxo_iniciar", json!({"fluxo_id": "schedule_visit"})),
             text("That script is offline."),
         ],
         None,
@@ -801,13 +801,13 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     );
     let trigger = scenario.say(conversation, "I wanted to schedule a visit");
     scenario.turn(&engine, conversation, trigger).await;
-    let resultado = results(&provider.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("the model received the refusal");
     assert!(
-        resultado.contains("is inactive and does not start a new execution"),
-        "{resultado}"
+        result.contains("is inactive and does not start a new execution"),
+        "{result}"
     );
     assert!(scenario.active(conversation).is_none(), "nada iniciou");
 }
@@ -830,7 +830,7 @@ async fn key_repeated_not_duplicates_event_nor_effect() {
     )
     .await;
     let execution = scenario.execution(conversation);
-    assert_eq!(execution.current_node, "confirmacao");
+    assert_eq!(execution.current_node, "confirmation");
     let events_before = scenario.events(conversation).len();
     let effects_before = scenario.pending().len();
     assert_eq!(effects_before, 1, "the action effect entered once");
@@ -848,14 +848,14 @@ async fn key_repeated_not_duplicates_event_nor_effect() {
     );
     let trigger = scenario.say(conversation, "how did it turn out?");
     scenario.turn(&engine, conversation, trigger).await;
-    let resultado = results(&provider.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("the model received the repetition answer");
-    assert!(resultado.contains("was already recorded"), "{resultado}");
+    assert!(result.contains("was already recorded"), "{result}");
 
     let execution = scenario.execution(conversation);
-    assert_eq!(execution.current_node, "confirmacao", "did not move again");
+    assert_eq!(execution.current_node, "confirmation", "did not move again");
     assert_eq!(execution.version, 2, "the version stayed as it was");
     assert_eq!(scenario.pending().len(), effects_before, "no new effect");
     assert_eq!(
@@ -903,7 +903,7 @@ async fn limit_calls_by_message_continues_counting() {
     assert_eq!(calls[1]["motivo"], "limite_de_chamadas");
 
     let execution = scenario.execution(conversation);
-    assert_eq!(execution.current_node, "confirmacao");
+    assert_eq!(execution.current_node, "confirmation");
 }
 
 #[tokio::test]
@@ -924,13 +924,13 @@ async fn abandon_records_reason_not_generates_effect() {
     )
     .await;
 
-    let resultado = results(&provider.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("the model received the confirmation");
     assert!(
-        resultado.contains("was already abandoned") || resultado.contains("abandoned"),
-        "{resultado}"
+        result.contains("was already abandoned") || result.contains("abandoned"),
+        "{result}"
     );
 
     let execution = scenario.execution(conversation);
@@ -950,7 +950,7 @@ async fn abandon_records_reason_not_generates_effect() {
     let event = scenario
         .events(conversation)
         .into_iter()
-        .find(|event| event.tipo == RecordEventKind::ExecutionAbandoned)
+        .find(|event| event.kind == RecordEventKind::ExecutionAbandoned)
         .expect("evento de abandono");
     assert_eq!(event.actor_kind, poph_types::EventActor::Agent);
 }
@@ -967,18 +967,18 @@ async fn action_ends_service_closes_case() {
                 "fluxo_executar_acao",
                 json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
             ),
-            call("fluxo_executar_acao", json!({"acao": "confirmar"})),
+            call("fluxo_executar_acao", json!({"acao": "confirm"})),
             text("Visit confirmed, see you then!"),
         ],
         conversation,
     )
     .await;
 
-    let resultado = results(&provider.received()[2])
+    let result = results(&provider.received()[2])
         .into_iter()
         .last()
         .expect("o modelo recebeu o desfecho");
-    assert!(resultado.contains("reached the end"), "{resultado}");
+    assert!(result.contains("reached the end"), "{result}");
 
     let case = scenario.case(conversation);
     assert_eq!(case.status, RecordStatus::Closed);
@@ -1076,7 +1076,7 @@ async fn close_agent_closes_repetition_idempotent() {
     assert_eq!(
         c.events(conversation)
             .iter()
-            .filter(|e| e.tipo == RecordEventKind::RecordClosed)
+            .filter(|e| e.kind == RecordEventKind::RecordClosed)
             .count(),
         1
     );

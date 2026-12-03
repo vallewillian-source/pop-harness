@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Store,
-    error::{Resultado, StoreError},
+    error::{TransitionOutcome, StoreError},
 };
 use poph_types::OrgId;
 use rusqlite::params;
@@ -64,7 +64,7 @@ impl ConversationAnalytics<'_> {
         agent: Option<String>,
         channel: Option<String>,
         offset: i64,
-    ) -> Resultado<ConversationReport> {
+    ) -> TransitionOutcome<ConversationReport> {
         let org = org.to_string();
         self.0.read(move |conn| {
             let tx = conn.unchecked_transaction().map_err(StoreError::from)?;

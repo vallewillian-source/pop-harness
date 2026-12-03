@@ -183,21 +183,21 @@ fn transition_partial(step: &str) -> FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
             current_node: step.to_owned(),
-            data_json: format!("{{\"{step}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
+            data_json: format!("{{\"{step}\":{{\"address\":\"10 Flower Street\"}}}}"),
             acting_actors: vec![ActionActor::Agent],
             result: None,
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::FieldsFilled,
+                kind: RecordEventKind::FieldsFilled,
                 actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{step}\",\"campos\":{{\"endereco\":\"x\"}}}}"
+                    "{{\"etapa\":\"{step}\",\"campos\":{{\"address\":\"x\"}}}}"
                 ),
             },
             TransitionEvent {
-                tipo: RecordEventKind::ActionExecuted,
+                kind: RecordEventKind::ActionExecuted,
                 actor_kind: EventActor::Agent,
                 payload_json: format!(
                     "{{\"etapa\":\"{step}\",\"acao\":\"register\",\"parcial\":true}}"
@@ -205,8 +205,8 @@ fn transition_partial(step: &str) -> FlowTransition {
             },
         ],
         effects: vec![TransitionEffect {
-            key: format!("acao:{step}.register/0"),
-            tipo: "mensagem_ao_cliente".to_owned(),
+            key: format!("action:{step}.register/0"),
+            kind: "message_to_customer".to_owned(),
             payload_json: "{\"texto\":\"I received your address\"}".to_owned(),
         }],
         closes_service: false,
@@ -220,24 +220,24 @@ fn transition_advance(of: &str, to: &str) -> FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
             current_node: to.to_owned(),
-            data_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
+            data_json: format!("{{\"{of}\":{{\"address\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
             acting_actors: Vec::new(),
             result: None,
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::ActionExecuted,
+                kind: RecordEventKind::ActionExecuted,
                 actor_kind: EventActor::Attendant,
                 payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::StepCompleted,
+                kind: RecordEventKind::StepCompleted,
                 actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::StepEntered,
+                kind: RecordEventKind::StepEntered,
                 actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{to}\"}}"),
             },
@@ -254,19 +254,19 @@ fn transition_completes(of: &str) -> FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Completed,
             current_node: "completed".to_owned(),
-            data_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
+            data_json: format!("{{\"{of}\":{{\"address\":\"10 Flower Street\"}}}}"),
             acting_actors: Vec::new(),
             result: Some("Visit scheduled".to_owned()),
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::StepCompleted,
+                kind: RecordEventKind::StepCompleted,
                 actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{of}\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::ExecutionCompleted,
+                kind: RecordEventKind::ExecutionCompleted,
                 actor_kind: EventActor::System,
                 payload_json: "{\"resultado\":\"Visit scheduled\"}".to_owned(),
             },
@@ -336,7 +336,7 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
                 initial_state: state_initial("collection"),
                 inbound_effects: vec![TransitionEffect {
                     key: "etapa:collection/0".to_owned(),
-                    tipo: "mensagem_ao_cliente".to_owned(),
+                    kind: "message_to_customer".to_owned(),
                     payload_json: "{\"texto\":\"Let us schedule your visit\"}".to_owned(),
                 }],
             },
@@ -353,7 +353,7 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
     assert!(!stored.repeated);
 
     assert_eq!(stored.events.len(), 1);
-    assert_eq!(stored.events[0].tipo, RecordEventKind::FlowStarted);
+    assert_eq!(stored.events[0].kind, RecordEventKind::FlowStarted);
     assert_eq!(stored.events[0].actor_kind, EventActor::Jev);
     assert_eq!(stored.events[0].actor_ref.as_deref(), Some("jev"));
     assert!(
@@ -436,8 +436,8 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
         .effects(org.id, opened.execution.id)
         .expect("effects");
     assert_eq!(effects.len(), 1);
-    assert_eq!(effects[0].key, "acao:collection.register/0");
-    assert_eq!(effects[0].tipo, "mensagem_ao_cliente");
+    assert_eq!(effects[0].key, "action:collection.register/0");
+    assert_eq!(effects[0].kind, "message_to_customer");
     assert_eq!(effects[0].state, EffectState::Pending);
 
     let advanced = scenario
@@ -485,14 +485,14 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
     assert_eq!(
         events
             .iter()
-            .filter(|event| event.tipo == RecordEventKind::StepCompleted)
+            .filter(|event| event.kind == RecordEventKind::StepCompleted)
             .count(),
         1
     );
     assert_eq!(
         events
             .iter()
-            .filter(|event| event.tipo == RecordEventKind::StepEntered)
+            .filter(|event| event.kind == RecordEventKind::StepEntered)
             .count(),
         1
     );
@@ -514,7 +514,7 @@ fn failure_midway_leaves_no_event_without_state() {
     let mut broken = transition_advance("collection", "confirmation");
     broken.effects.push(TransitionEffect {
         key: "action:collection.confirm/0".to_owned(),
-        tipo: "kind_refused_by_the_column".to_owned(),
+        kind: "kind_refused_by_the_column".to_owned(),
         payload_json: "{}".to_owned(),
     });
     let error = scenario
@@ -635,7 +635,7 @@ fn old_version_gets_412_and_changes_nothing() {
     assert_eq!(
         events
             .iter()
-            .filter(|event| event.tipo == RecordEventKind::ActionExecuted)
+            .filter(|event| event.kind == RecordEventKind::ActionExecuted)
             .count(),
         1,
         "the refusal does not record an event"
@@ -949,7 +949,7 @@ fn end_with_close_service_closes_conversation_and_case_in_same_write() {
         .cases()
         .events(org.id, case, None, 100)
         .expect("events");
-    let kinds: Vec<RecordEventKind> = events.iter().map(|event| event.tipo).collect();
+    let kinds: Vec<RecordEventKind> = events.iter().map(|event| event.kind).collect();
     assert!(kinds.contains(&RecordEventKind::ExecutionCompleted));
     assert_eq!(
         kinds.last().copied(),
@@ -957,7 +957,7 @@ fn end_with_close_service_closes_conversation_and_case_in_same_write() {
         "the closing is the last event"
     );
     let closing = events.last().expect("last event");
-    assert_eq!(closing.tipo, RecordEventKind::RecordClosed);
+    assert_eq!(closing.kind, RecordEventKind::RecordClosed);
     assert!(closing.payload_json.contains("Visit scheduled"));
 }
 
@@ -1095,7 +1095,7 @@ fn closed_execution_accepts_no_transition() {
     match error {
         poph_store::StoreError::Domain(DomainError::Conflict { entity, reason, .. }) => {
             assert_eq!(entity, "flow execution");
-            assert!(reason.contains("concluida"), "reason: {reason}");
+            assert!(reason.contains("completed"), "reason: {reason}");
         }
         another => panic!("expected conflict, got {another:?}"),
     }
@@ -1203,7 +1203,7 @@ fn two_threads_agent_and_attendant_only_one_wins() {
     assert_eq!(
         events
             .iter()
-            .filter(|event| event.tipo == RecordEventKind::ActionExecuted)
+            .filter(|event| event.kind == RecordEventKind::ActionExecuted)
             .count(),
         1
     );
@@ -1296,12 +1296,12 @@ fn http_effect_types_of_the_next_cut_are_stored_and_listed() {
     transition.effects = vec![
         TransitionEffect {
             key: "action:collection.schedule/0".to_owned(),
-            tipo: "sincronizar_agenda".to_owned(),
+            kind: "sync_calendar".to_owned(),
             payload_json: "{\"operation\":\"create\"}".to_owned(),
         },
         TransitionEffect {
             key: "action:collection.return/0".to_owned(),
-            tipo: "agendar_transicao".to_owned(),
+            kind: "schedule_transition".to_owned(),
             payload_json: "{}".to_owned(),
         },
     ];
@@ -1325,7 +1325,7 @@ fn http_effect_types_of_the_next_cut_are_stored_and_listed() {
         .expect("effects");
     let mut listed: Vec<(String, String)> = effects
         .iter()
-        .map(|effect| (effect.key.clone(), effect.tipo.clone()))
+        .map(|effect| (effect.key.clone(), effect.kind.clone()))
         .collect();
     listed.sort();
     assert_eq!(
@@ -1333,11 +1333,11 @@ fn http_effect_types_of_the_next_cut_are_stored_and_listed() {
         vec![
             (
                 "action:collection.return/0".to_owned(),
-                "agendar_transicao".to_owned()
+                "schedule_transition".to_owned()
             ),
             (
                 "action:collection.schedule/0".to_owned(),
-                "sincronizar_agenda".to_owned()
+                "sync_calendar".to_owned()
             ),
         ]
     );

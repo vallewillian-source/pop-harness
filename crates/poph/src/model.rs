@@ -16,7 +16,7 @@ pub enum ModelAction {
 
 #[derive(Debug, Args)]
 pub struct InstallArgs {
-    #[arg(long, help = "JSON output (stable format, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     json: bool,
 }
 
@@ -58,7 +58,7 @@ fn run_install(
         Err(error) => {
             if args.json {
                 let value = serde_json::json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "erro": error.to_string(),
                 });
                 println!("{value}");
@@ -90,7 +90,7 @@ fn installation_text(report: &InstallReport) -> String {
 
 fn installation_json(report: &InstallReport) -> String {
     let value = serde_json::json!({
-        "versao_relatorio": 1,
+        "report_version": 1,
         "diretorio": report.directory.display().to_string(),
         "arquivos": report.files.iter().map(|file| serde_json::json!({
             "nome": file.name,

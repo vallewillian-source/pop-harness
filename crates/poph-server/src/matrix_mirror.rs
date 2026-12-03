@@ -1255,7 +1255,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
             room: room.to_owned(),
             event: published.event.clone(),
             mxc: published.mxc.clone(),
-            nome: asset.name.clone(),
+            name: asset.name.clone(),
             mime: asset.mime.clone(),
             category: if asset.msgtype == asset::MSGTYPE_IMAGE {
                 CategoryAsset::Image

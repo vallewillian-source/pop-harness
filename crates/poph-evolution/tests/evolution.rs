@@ -95,8 +95,8 @@ fn read_request(flow: &TcpStream) -> ReceivedRequest {
         if header == "\r\n" || header == "\n" {
             break;
         }
-        if let Some((nome, value)) = header.split_once(':') {
-            headers.insert(nome.trim().to_ascii_lowercase(), value.trim().to_owned());
+        if let Some((name, value)) = header.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
         }
     }
     let length: usize = headers
@@ -972,9 +972,9 @@ fn body_without_a_customer_message_does_not_become_an_event() {
 
 #[test]
 fn attachment_source_accepts_only_a_relative_path() {
-    let fonte = DiskBlobs::new("/tmp");
+    let source = DiskBlobs::new("/tmp");
     assert!(matches!(
-        AttachmentSource::read(&fonte, "../../etc/passwd"),
+        AttachmentSource::read(&source, "../../etc/passwd"),
         Err(EvolutionError::BlobUnreadable { .. })
     ));
 }

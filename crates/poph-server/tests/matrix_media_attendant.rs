@@ -65,7 +65,7 @@ const VIDEO_MP4: &[u8] = &[
 #[derive(Clone, Debug)]
 struct Write {
     room: String,
-    tipo: String,
+    kind: String,
     body: Value,
     masquerade: Option<String>,
 }
@@ -118,7 +118,7 @@ async fn fake_profile(
 
 async fn send_fake(
     State(fake): State<FakeSynapse>,
-    Path((room, tipo, txn)): Path<(String, String, String)>,
+    Path((room, kind, txn)): Path<(String, String, String)>,
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
@@ -131,7 +131,7 @@ async fn send_fake(
     let position = writes.len() + 1;
     writes.push(Write {
         room,
-        tipo,
+        kind,
         body,
         masquerade,
     });
@@ -667,7 +667,7 @@ fn single_notice(scenario: &Scenario) -> String {
         notices[0].room, ROOM,
         "the notice goes to the attendant room"
     );
-    assert_eq!(notices[0].tipo, "m.room.message");
+    assert_eq!(notices[0].kind, "m.room.message");
     assert_eq!(notices[0].body["msgtype"], json!("m.notice"));
     assert_eq!(
         notices[0].masquerade.as_deref(),
@@ -820,7 +820,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
         .iter()
         .zip([("foto.png", "image/png"), ("laudo.pdf", "application/pdf")])
     {
-        assert_eq!(item.tipo, "file");
+        assert_eq!(item.kind, "file");
         let payload: Value = serde_json::from_str(&item.content_json).expect("payload em JSON");
         assert_eq!(payload["nome"], json!(name));
         assert_eq!(payload["mime"], json!(mime));
@@ -1294,7 +1294,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
     let files = scenario.files_in_queue();
     assert_eq!(files.len(), 2);
     for (item, mime) in files.iter().zip(["audio/ogg", "video/mp4"]) {
-        assert_eq!(item.tipo, "file");
+        assert_eq!(item.kind, "file");
         let payload: Value = serde_json::from_str(&item.content_json).expect("payload em JSON");
         assert_eq!(payload["mime"], json!(mime));
         assert_eq!(payload["legenda"], json!("**[Ana Attendant]**"));

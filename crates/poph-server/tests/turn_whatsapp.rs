@@ -438,13 +438,13 @@ fn info_line(logs: &str, text: &str) -> bool {
         .any(|line| line.contains(" INFO ") && line.contains(text))
 }
 
-fn metric_value(text: &str, nome: &str) -> f64 {
+fn metric_value(text: &str, name: &str) -> f64 {
     for line in text.lines() {
         if line.starts_with('#') {
             continue;
         }
         let mut parts = line.split_whitespace();
-        if parts.next() == Some(nome)
+        if parts.next() == Some(name)
             && let Some(value) = parts
                 .next()
                 .and_then(|raw_bytes| raw_bytes.parse::<f64>().ok())
@@ -858,7 +858,7 @@ async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
                 conversation_id: conversation,
                 turn_id: turn.id,
                 seq: 1,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: json!({"texto": REPLY}).to_string(),
             },
         )

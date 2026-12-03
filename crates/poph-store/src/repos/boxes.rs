@@ -2,7 +2,7 @@ use poph_types::{AuditId, ConversationId, InboxId, IntegrationId, OrgId, OutboxI
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{
     AttachmentRecord, InboxItem, Message, NewChannelInboxItem, NewDeviceMessage, NewInboxItem,
     NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem, OutboxState, Received,
@@ -32,7 +32,7 @@ pub(crate) fn new_output_item(
         conversation_id: fresh.conversation_id,
         turn_id: fresh.turn_id,
         seq: fresh.seq,
-        tipo: fresh.tipo,
+        kind: fresh.kind,
         content_json: fresh.content_json,
         state: OutboxState::Pending,
         attempts: 0,
@@ -45,7 +45,7 @@ pub(crate) fn new_output_item(
 pub struct Inbox<'a>(pub(crate) &'a Store);
 
 impl Inbox<'_> {
-    pub fn receive(&self, org: OrgId, fresh: NewInboxItem) -> Resultado<(Received, InboxItem)> {
+    pub fn receive(&self, org: OrgId, fresh: NewInboxItem) -> TransitionOutcome<(Received, InboxItem)> {
         let id = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -110,7 +110,7 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn mark_processed(&self, org: OrgId, id: InboxId, error: Option<&str>) -> Resultado<()> {
+    pub fn mark_processed(&self, org: OrgId, id: InboxId, error: Option<&str>) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -131,7 +131,7 @@ impl Inbox<'_> {
         &self,
         org: OrgId,
         fresh: NewInboxItemWithMessage,
-    ) -> Resultado<ReceivedWithMessage> {
+    ) -> TransitionOutcome<ReceivedWithMessage> {
         let id = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -241,7 +241,7 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn count_pending(&self, org: OrgId) -> Resultado<u64> {
+    pub fn count_pending(&self, org: OrgId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
@@ -254,15 +254,15 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn list_pending(&self, org: OrgId, limit: u32) -> Resultado<Vec<InboxItem>> {
+    pub fn list_pending(&self, org: OrgId, limit: u32) -> TransitionOutcome<Vec<InboxItem>> {
         self.list(org, limit, true)
     }
 
-    pub fn list_opens(&self, org: OrgId, limit: u32) -> Resultado<Vec<InboxItem>> {
+    pub fn list_opens(&self, org: OrgId, limit: u32) -> TransitionOutcome<Vec<InboxItem>> {
         self.list(org, limit, false)
     }
 
-    fn list(&self, org: OrgId, limit: u32, so_vencidos: bool) -> Resultado<Vec<InboxItem>> {
+    fn list(&self, org: OrgId, limit: u32, so_vencidos: bool) -> TransitionOutcome<Vec<InboxItem>> {
         let text_org = org.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
         let now = self.0.now();
@@ -283,7 +283,7 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn adiar(&self, org: OrgId, ids: &[InboxId], next_at: i64, error: &str) -> Resultado<()> {
+    pub fn adiar(&self, org: OrgId, ids: &[InboxId], next_at: i64, error: &str) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let texts: Vec<String> = ids.iter().map(ToString::to_string).collect();
         let error = error.to_owned();
@@ -301,7 +301,7 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn attempts(&self, org: OrgId, ids: &[InboxId]) -> Resultado<Vec<u32>> {
+    pub fn attempts(&self, org: OrgId, ids: &[InboxId]) -> TransitionOutcome<Vec<u32>> {
         let mut total = Vec::with_capacity(ids.len());
         for id in ids {
             total.push(self.get(org, *id)?.attempts);
@@ -309,7 +309,7 @@ impl Inbox<'_> {
         Ok(total)
     }
 
-    pub fn get(&self, org: OrgId, id: InboxId) -> Resultado<InboxItem> {
+    pub fn get(&self, org: OrgId, id: InboxId) -> TransitionOutcome<InboxItem> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -328,7 +328,7 @@ impl Inbox<'_> {
 pub struct Outbox<'a>(pub(crate) &'a Store);
 
 impl Outbox<'_> {
-    pub fn count_turn(&self, org: OrgId, turn: TurnId) -> Resultado<u64> {
+    pub fn count_turn(&self, org: OrgId, turn: TurnId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         let text_turn = turn.to_string();
         self.0.read(move |conn| {
@@ -342,7 +342,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn enqueue(&self, org: OrgId, fresh: NewOutboxItem) -> Resultado<(bool, OutboxItem)> {
+    pub fn enqueue(&self, org: OrgId, fresh: NewOutboxItem) -> TransitionOutcome<(bool, OutboxItem)> {
         let id = OutboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -350,7 +350,7 @@ impl Outbox<'_> {
             conversation_id,
             turn_id,
             seq,
-            tipo,
+            kind,
             content_json,
         } = fresh;
         let text_turn = turn_id.to_string();
@@ -367,7 +367,7 @@ impl Outbox<'_> {
                         conversation_id.to_string(),
                         &text_turn,
                         i64::from(seq),
-                        tipo,
+                        kind,
                         &content_json,
                         now
                     ],
@@ -402,7 +402,7 @@ impl Outbox<'_> {
                         conversation_id,
                         turn_id,
                         seq,
-                        tipo,
+                        kind,
                         content_json,
                     },
                     now,
@@ -417,7 +417,7 @@ impl Outbox<'_> {
         id: OutboxId,
         state: OutboxState,
         error: Option<&str>,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -436,7 +436,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn start_send(&self, org: OrgId, id: OutboxId) -> Resultado<u32> {
+    pub fn start_send(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<u32> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.write(move |conn| {
@@ -460,7 +460,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn confirm_send(&self, org: OrgId, id: OutboxId) -> Resultado<()> {
+    pub fn confirm_send(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<()> {
         self.confirm_send_with_id(org, id, None)
     }
 
@@ -469,7 +469,7 @@ impl Outbox<'_> {
         org: OrgId,
         id: OutboxId,
         external_id: Option<&str>,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -496,7 +496,7 @@ impl Outbox<'_> {
         id: OutboxId,
         reason: &str,
         definitivo: bool,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let state = if definitivo {
             OutboxState::Failed
         } else {
@@ -515,7 +515,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn count_by_state(&self, org: OrgId, state: OutboxState) -> Resultado<u64> {
+    pub fn count_by_state(&self, org: OrgId, state: OutboxState) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
@@ -528,7 +528,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn list_pending(&self, org: OrgId, limit: u32) -> Resultado<Vec<OutboxItem>> {
+    pub fn list_pending(&self, org: OrgId, limit: u32) -> TransitionOutcome<Vec<OutboxItem>> {
         let text_org = org.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
         self.0.read(move |conn| {
@@ -546,7 +546,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn external_id(&self, org: OrgId, id: OutboxId) -> Resultado<Option<String>> {
+    pub fn external_id(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<Option<String>> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.read(move |conn| {
@@ -561,7 +561,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn sent_with_external_id(&self, org: OrgId, external_id: &str) -> Resultado<bool> {
+    pub fn sent_with_external_id(&self, org: OrgId, external_id: &str) -> TransitionOutcome<bool> {
         let text_org = org.to_string();
         let external_id = external_id.trim().to_owned();
         self.0.read(move |conn| {
@@ -584,7 +584,7 @@ impl Outbox<'_> {
         org: OrgId,
         conversation: ConversationId,
         limit: u32,
-    ) -> Resultado<Vec<OutboxItem>> {
+    ) -> TransitionOutcome<Vec<OutboxItem>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
@@ -604,7 +604,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn get(&self, org: OrgId, id: OutboxId) -> Resultado<OutboxItem> {
+    pub fn get(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<OutboxItem> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -641,7 +641,7 @@ pub(crate) fn output_row(row: &Row<'_>) -> rusqlite::Result<OutboxItem> {
         conversation_id: column_id::<ConversationId>(row, 2)?,
         turn_id: column_id::<TurnId>(row, 3)?,
         seq: row.get::<_, u32>(4)?,
-        tipo: row.get(5)?,
+        kind: row.get(5)?,
         content_json: row.get(6)?,
         state: OutboxState::from_text(&row.get::<_, String>(7)?).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
@@ -662,7 +662,7 @@ impl Inbox<'_> {
         &self,
         integration: poph_types::IntegrationId,
         external_id: &str,
-    ) -> Resultado<Option<ReceivedWithMessage>> {
+    ) -> TransitionOutcome<Option<ReceivedWithMessage>> {
         let text_integration = integration.to_string();
         let external_id = external_id.to_owned();
         self.0.read(move |conn| {
@@ -695,7 +695,7 @@ impl Inbox<'_> {
         &self,
         org: OrgId,
         fresh: NewChannelInboxItem,
-    ) -> Resultado<ReceivedWithMessage> {
+    ) -> TransitionOutcome<ReceivedWithMessage> {
         let id_entry = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -763,8 +763,8 @@ impl Inbox<'_> {
                 now,
             )?;
 
-            if let Some(nome) = name_client.as_deref() {
-                write_name_without_dropping(conn, &text_org, &conversation_id, nome, now);
+            if let Some(name) = name_client.as_deref() {
+                write_name_without_dropping(conn, &text_org, &conversation_id, name, now);
             }
 
             let message_id = poph_types::MessageId::generate().to_string();
@@ -864,7 +864,7 @@ impl Inbox<'_> {
         &self,
         org: OrgId,
         fresh: NewDeviceMessage,
-    ) -> Resultado<ReceivedFromDevice> {
+    ) -> TransitionOutcome<ReceivedFromDevice> {
         let now = self.0.now();
         let NewDeviceMessage {
             integration_id,
@@ -1004,7 +1004,7 @@ fn conversation_from_contact(
     channel: &str,
     peer: &str,
     now: i64,
-) -> Resultado<String> {
+) -> TransitionOutcome<String> {
     let existing: Option<String> = conn
         .query_row(
             "SELECT id FROM conversations
@@ -1036,7 +1036,7 @@ fn conversation_from_contact(
     Ok(id)
 }
 
-fn conversation_of_text(value: &str) -> Resultado<ConversationId> {
+fn conversation_of_text(value: &str) -> TransitionOutcome<ConversationId> {
     value
         .parse()
         .map_err(|_| StoreError::Internal("conversation recorded without a valid id".to_owned()))
@@ -1046,7 +1046,7 @@ fn write_name_without_dropping(
     conn: &rusqlite::Connection,
     org: &str,
     conversation: &str,
-    nome: &str,
+    name: &str,
     now: i64,
 ) {
     if let Err(error) = conn.execute_batch("SAVEPOINT client_name") {
@@ -1054,7 +1054,7 @@ fn write_name_without_dropping(
         tracing::warn!(target: "poph_store", org, conversation, code, "could not open the client name savepoint; the message continues");
         return;
     }
-    match write_name_client(conn, org, conversation, nome, now) {
+    match write_name_client(conn, org, conversation, name, now) {
         Ok(_) => {
             if let Err(error) = conn.execute_batch("RELEASE client_name") {
                 let code = error_code_name(&StoreError::Sqlite(error));
@@ -1082,7 +1082,7 @@ fn payload_of_channel_entry(
     conversation: &str,
     message: &str,
     event_json: &str,
-) -> Resultado<String> {
+) -> TransitionOutcome<String> {
     let channel: serde_json::Value = serde_json::from_str(event_json).map_err(|error| {
         StoreError::Internal(format!("channel event does not read as JSON: {error}"))
     })?;
@@ -1098,7 +1098,7 @@ fn delivery_message(
     conn: &rusqlite::Connection,
     integration: &str,
     external_id: &str,
-) -> Resultado<Option<Message>> {
+) -> TransitionOutcome<Option<Message>> {
     conn.query_row(
         "SELECT m.id, m.org_id, m.conversation_id, m.direction, m.role, m.text, m.attachments_json,
                 m.external_id, m.turn_id, m.created_at, m.origin, m.author_name
@@ -1114,7 +1114,7 @@ fn delivery_message(
 }
 
 impl Messages<'_> {
-    pub fn attachments(&self, org: OrgId, message: MessageId) -> Resultado<Vec<AttachmentRecord>> {
+    pub fn attachments(&self, org: OrgId, message: MessageId) -> TransitionOutcome<Vec<AttachmentRecord>> {
         let text_org = org.to_string();
         let text_message = message.to_string();
         self.0.read(move |conn| {

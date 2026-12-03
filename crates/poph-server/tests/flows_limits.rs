@@ -87,23 +87,23 @@ fn server_compiles_normal_example_with_32_kib_cap() {
 
 #[test]
 fn cache_loads_40_kib_with_default_cap_and_refuses_32_kib() {
-    let fonte = script_of_40_kib();
+    let source = script_of_40_kib();
     let publication = Limits {
         max_source_bytes: 65_536,
         ..Limits::default()
     };
-    let ir = compile(&fonte, &publication)
+    let ir = compile(&source, &publication)
         .ir
         .expect("published with 64 KiB the script compiles");
-    let key = RevisionKey::new("agendar_visita", 1, &fonte);
+    let key = RevisionKey::new("schedule_visit", 1, &source);
 
     let (cap64, dir_64) = state("cache-64", with_source_cap(65_536));
-    let loaded = cap64.load_flow_revision(&key, &ir, &fonte);
+    let loaded = cap64.load_flow_revision(&key, &ir, &source);
     let _ = fs::remove_dir_all(&dir_64);
     assert!(loaded.is_ok(), "load with 64 KiB: {loaded:?}");
 
     let (tight, dir_tight) = state("cache-32", with_source_cap(32_768));
-    let refused = tight.load_flow_revision(&key, &ir, &fonte);
+    let refused = tight.load_flow_revision(&key, &ir, &source);
     let _ = fs::remove_dir_all(&dir_tight);
     match refused {
         Err(LoadFailure::Form(diagnostics)) => assert!(

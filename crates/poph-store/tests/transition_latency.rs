@@ -169,21 +169,21 @@ fn transition_partial(step: &str) -> FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
             current_node: step.to_owned(),
-            data_json: format!("{{\"{step}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
+            data_json: format!("{{\"{step}\":{{\"address\":\"10 Flower Street\"}}}}"),
             acting_actors: vec![ActionActor::Agent],
             result: None,
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::FieldsFilled,
+                kind: RecordEventKind::FieldsFilled,
                 actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{step}\",\"campos\":{{\"endereco\":\"x\"}}}}"
+                    "{{\"etapa\":\"{step}\",\"campos\":{{\"address\":\"x\"}}}}"
                 ),
             },
             TransitionEvent {
-                tipo: RecordEventKind::ActionExecuted,
+                kind: RecordEventKind::ActionExecuted,
                 actor_kind: EventActor::Agent,
                 payload_json: format!(
                     "{{\"etapa\":\"{step}\",\"acao\":\"register\",\"parcial\":true}}"
@@ -191,8 +191,8 @@ fn transition_partial(step: &str) -> FlowTransition {
             },
         ],
         effects: vec![TransitionEffect {
-            key: format!("acao:{step}.register/0"),
-            tipo: "mensagem_ao_cliente".to_owned(),
+            key: format!("action:{step}.register/0"),
+            kind: "message_to_customer".to_owned(),
             payload_json: "{\"texto\":\"I received your address\"}".to_owned(),
         }],
         closes_service: false,
@@ -206,24 +206,24 @@ fn transition_advance(of: &str, to: &str) -> FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
             current_node: to.to_owned(),
-            data_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
+            data_json: format!("{{\"{of}\":{{\"address\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
             acting_actors: Vec::new(),
             result: None,
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::ActionExecuted,
+                kind: RecordEventKind::ActionExecuted,
                 actor_kind: EventActor::Attendant,
                 payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::StepCompleted,
+                kind: RecordEventKind::StepCompleted,
                 actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::StepEntered,
+                kind: RecordEventKind::StepEntered,
                 actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{to}\"}}"),
             },
@@ -240,19 +240,19 @@ fn transition_closes(of: &str) -> FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Completed,
             current_node: "completed".to_owned(),
-            data_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
+            data_json: format!("{{\"{of}\":{{\"address\":\"10 Flower Street\"}}}}"),
             acting_actors: Vec::new(),
             result: Some("Visit scheduled".to_owned()),
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::StepCompleted,
+                kind: RecordEventKind::StepCompleted,
                 actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{of}\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::ExecutionCompleted,
+                kind: RecordEventKind::ExecutionCompleted,
                 actor_kind: EventActor::System,
                 payload_json: "{\"resultado\":\"Visit scheduled\"}".to_owned(),
             },

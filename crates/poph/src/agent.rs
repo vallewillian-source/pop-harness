@@ -426,7 +426,7 @@ fn list(store: &Store, org: OrgId, args: ListAgents) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = agents.iter().map(agent_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "agentes": items,
@@ -477,7 +477,7 @@ fn show(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
             );
         }
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": org.to_string(),
             "agent": value,
         }));
@@ -598,7 +598,7 @@ fn delete(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
         Ok(()) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "removido": true,
                     "agent_id": agent.id.to_string(),
                 }));
@@ -673,7 +673,7 @@ fn write_instructions(
         Ok(instructions) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "instructions": instructions_json(&instructions),
                 }));
             } else {
@@ -698,7 +698,7 @@ fn show_instructions(store: &Store, org: OrgId, args: AgentReference) -> ExitCod
         Ok(instructions) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "instructions": instructions_json(&instructions),
                 }));
             } else {
@@ -727,7 +727,7 @@ fn delete_instructions(store: &Store, org: OrgId, args: AgentReference) -> ExitC
         Ok(()) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "removido": true,
                     "agent_id": agent.id.to_string(),
                 }));
@@ -746,7 +746,7 @@ fn list_instructions(store: &Store, org: OrgId, args: ListInstructions) -> ExitC
             if args.json {
                 let items: Vec<Value> = instructions.iter().map(instructions_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "instructions": items,
@@ -1012,7 +1012,7 @@ fn truncate(text: &str, limit: usize) -> String {
 fn agent_success(agent: &Agent, json: bool, message: &str) -> ExitCode {
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "mensagem": message,
             "agent": agent_json(agent),
         }));

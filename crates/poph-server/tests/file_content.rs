@@ -154,13 +154,13 @@ impl Scenario {
         (status, headers, bytes)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> String {
+    async fn create_org(&self, name: &str, slug: &str) -> String {
         let (status, body) = self
             .ask(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "create org: {body}");
@@ -295,10 +295,10 @@ async fn library_content_serves_bytes_with_headers() {
         sha,
         "SHA-256 checked on both sides (response and sending)"
     );
-    let header = |nome: &str| {
+    let header = |name: &str| {
         headers
-            .get(nome)
-            .unwrap_or_else(|| panic!("header `{nome}` missing"))
+            .get(name)
+            .unwrap_or_else(|| panic!("header `{name}` missing"))
             .to_str()
             .unwrap()
             .to_owned()
@@ -459,10 +459,10 @@ async fn attachment_content_serves_bytes_from_the_test_chat() {
     assert_eq!(status, StatusCode::OK, "attachment content");
     assert_eq!(bytes, PNG, "bytes identical to the blob");
     assert_eq!(sha256_hex(&bytes), sha, "sha256 conferido");
-    let header = |nome: &str| {
+    let header = |name: &str| {
         headers
-            .get(nome)
-            .unwrap_or_else(|| panic!("header `{nome}` missing"))
+            .get(name)
+            .unwrap_or_else(|| panic!("header `{name}` missing"))
             .to_str()
             .unwrap()
             .to_owned()

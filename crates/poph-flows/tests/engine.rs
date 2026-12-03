@@ -106,16 +106,16 @@ fn without_fields() -> Fields {
 fn flow_simple() -> Ir {
     flow(vec![
         step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent],
-            vec![field("endereco", FieldKind::Text, true, &[])],
+            vec![field("address", FieldKind::Text, true, &[])],
             vec![
-                action("confirmar", None, &["endereco"], "confirmacao"),
-                action("desistir", None, &[], "confirmacao"),
+                action("confirm", None, &["address"], "confirmation"),
+                action("withdraw", None, &[], "confirmation"),
             ],
         ),
         step(
-            "confirmacao",
+            "confirmation",
             &[ActionActor::Agent],
             Vec::new(),
             vec![action_for_end("ok", None)],
@@ -128,7 +128,7 @@ fn flow_with_two_actors() -> Ir {
         step(
             "triagem",
             &[ActionActor::Agent, ActionActor::Attendant],
-            vec![field("resumo", FieldKind::Text, false, &[])],
+            vec![field("summary", FieldKind::Text, false, &[])],
             vec![
                 action("registrar", Some(ActionActor::Agent), &[], "depois"),
                 action("assumir", Some(ActionActor::Attendant), &[], "depois"),
@@ -157,7 +157,7 @@ fn errors_fields(error: &DomainError) -> Vec<String> {
     }
 }
 
-fn kinds(result: &poph_flows::engine::Resultado) -> Vec<RecordEventKind> {
+fn kinds(result: &poph_flows::engine::TransitionOutcome) -> Vec<RecordEventKind> {
     result.events.iter().map(|event| event.kind).collect()
 }
 
@@ -171,7 +171,7 @@ fn start_begins_at_start_step_with_empty_state() {
     assert_eq!(
         state.current_node,
         Destination::Step {
-            id: "coleta".to_owned()
+            id: "collect".to_owned()
         }
     );
     assert!(state.data.is_empty(), "a execução nova não tem dado");
@@ -201,8 +201,8 @@ fn action_validates_records_fields_and_advances_for_step_target() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua das Flores, 10" })),
+        "confirm",
+        &fields(json!({ "address": "10 Flowers Street" })),
         ActionActor::Agent,
         None,
         &context(),
@@ -212,13 +212,13 @@ fn action_validates_records_fields_and_advances_for_step_target() {
     assert_eq!(
         result.new_state.current_node,
         Destination::Step {
-            id: "confirmacao".to_owned()
+            id: "confirmation".to_owned()
         }
     );
     assert_eq!(
-        result.new_state.data.get("coleta"),
-        Some(&json!({ "endereco": "Rua das Flores, 10" })),
-        "os fields ficam em dados[step][field]"
+        result.new_state.data.get("collect"),
+        Some(&json!({ "address": "10 Flowers Street" })),
+        "os fields ficam em data[step][field]"
     );
     assert!(
         result.new_state.actors_who_acted.is_empty(),
@@ -238,7 +238,7 @@ fn action_validates_records_fields_and_advances_for_step_target() {
     );
     assert_eq!(
         result.events[3].payload,
-        json!({ "etapa": "confirmacao" }),
+        json!({ "etapa": "confirmation" }),
         "o evento de entrada diz a step nova"
     );
 }
@@ -250,8 +250,8 @@ fn data_from_previous_steps_remains_in_execution() {
     state = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua A" })),
+        "confirm",
+        &fields(json!({ "address": "A Street" })),
         ActionActor::Agent,
         None,
         &context(),
@@ -271,8 +271,8 @@ fn data_from_previous_steps_remains_in_execution() {
     .expect("segunda ação");
 
     assert_eq!(
-        result.new_state.data.get("coleta"),
-        Some(&json!({ "endereco": "Rua A" })),
+        result.new_state.data.get("collect"),
+        Some(&json!({ "address": "A Street" })),
         "o dado da step anterior não é perdido"
     );
     assert_eq!(
@@ -294,8 +294,8 @@ fn field_text_stored_without_edge_spaces() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "  Rua B  " })),
+        "confirm",
+        &fields(json!({ "address": "  B Street  " })),
         ActionActor::Agent,
         None,
         &context(),
@@ -303,8 +303,8 @@ fn field_text_stored_without_edge_spaces() {
     .expect("a ação é válida");
 
     assert_eq!(
-        result.new_state.data.get("coleta"),
-        Some(&json!({ "endereco": "Rua B" }))
+        result.new_state.data.get("collect"),
+        Some(&json!({ "address": "B Street" }))
     );
 }
 
@@ -316,20 +316,20 @@ fn required_field_missing_returns_list_of_what_is_missing() {
     let error = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &without_fields(),
         ActionActor::Agent,
         None,
         &context(),
     )
-    .expect_err("`endereco` é exigido");
+    .expect_err("`address` é exigido");
 
     let errors = errors_fields(&error);
     assert_eq!(error.api_code(), "invalid_fields");
     assert!(
         errors
             .iter()
-            .any(|error| error.contains("`confirmar`") && error.contains("`endereco`")),
+            .any(|error| error.contains("`confirm`") && error.contains("`address`")),
         "a message diz a ação e o field: {errors:?}"
     );
 }
@@ -338,10 +338,10 @@ fn required_field_missing_returns_list_of_what_is_missing() {
 fn requires_field_step_does_not_declare_warns_that() {
     let ir = flow(vec![
         step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent],
             Vec::new(),
-            vec![action("confirmar", None, &["cep"], "depois")],
+            vec![action("confirm", None, &["cep"], "depois")],
         ),
         step(
             "depois",
@@ -355,7 +355,7 @@ fn requires_field_step_does_not_declare_warns_that() {
     let error = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &without_fields(),
         ActionActor::Agent,
         None,
@@ -374,16 +374,16 @@ fn requires_field_step_does_not_declare_warns_that() {
 fn field_informed_before_counts_for_requires_of_next_action() {
     let ir = flow(vec![
         step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent],
-            vec![field("endereco", FieldKind::Text, true, &[])],
+            vec![field("address", FieldKind::Text, true, &[])],
             vec![
-                action("anotar", None, &[], "coleta"),
-                action("confirmar", None, &["endereco"], "confirmacao"),
+                action("anotar", None, &[], "collect"),
+                action("confirm", None, &["address"], "confirmation"),
             ],
         ),
         step(
-            "confirmacao",
+            "confirmation",
             &[ActionActor::Agent],
             Vec::new(),
             vec![action_for_end("ok", None)],
@@ -395,7 +395,7 @@ fn field_informed_before_counts_for_requires_of_next_action() {
         &ir,
         &state,
         "anotar",
-        &fields(json!({ "endereco": "Rua C" })),
+        &fields(json!({ "address": "C Street" })),
         ActionActor::Agent,
         None,
         &context(),
@@ -406,7 +406,7 @@ fn field_informed_before_counts_for_requires_of_next_action() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &without_fields(),
         ActionActor::Agent,
         None,
@@ -416,7 +416,7 @@ fn field_informed_before_counts_for_requires_of_next_action() {
     assert_eq!(
         result.new_state.current_node,
         Destination::Step {
-            id: "confirmacao".to_owned()
+            id: "confirmation".to_owned()
         }
     );
 }
@@ -425,7 +425,7 @@ fn field_informed_before_counts_for_requires_of_next_action() {
 fn field_with_wrong_kind_refused_with_what_came() {
     let ir = flow(vec![
         step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent],
             vec![field("idade", FieldKind::Number, false, &[])],
             vec![action("ok", None, &[], "depois")],
@@ -467,8 +467,8 @@ fn each_field_kind_refuses_value_not_its_own() {
             vec![
                 field("text", FieldKind::Text, false, &[]),
                 field("data", FieldKind::Data, false, &[]),
-                field("booleano", FieldKind::Boolean, false, &[]),
-                field("anexo", FieldKind::Attachment, false, &[]),
+                field("boolean", FieldKind::Boolean, false, &[]),
+                field("attachment", FieldKind::Attachment, false, &[]),
             ],
             vec![action("ok", None, &[], "depois")],
         ),
@@ -488,8 +488,8 @@ fn each_field_kind_refuses_value_not_its_own() {
         &fields(json!({
             "text": 10,
             "data": "22/11/2026",
-            "booleano": "sim",
-            "anexo": { "kind": "application/pdf" },
+            "boolean": "sim",
+            "attachment": { "kind": "application/pdf" },
         })),
         ActionActor::Agent,
         None,
@@ -499,8 +499,8 @@ fn each_field_kind_refuses_value_not_its_own() {
 
     let errors = errors_fields(&error);
     assert_eq!(errors.len(), 4, "{errors:?}");
-    assert!(errors[0].starts_with("anexo:"), "{errors:?}");
-    assert!(errors[1].starts_with("booleano:"), "{errors:?}");
+    assert!(errors[0].starts_with("attachment:"), "{errors:?}");
+    assert!(errors[1].starts_with("boolean:"), "{errors:?}");
     assert!(errors[2].starts_with("data:"), "{errors:?}");
     assert!(errors[3].starts_with("text:"), "{errors:?}");
 }
@@ -513,10 +513,10 @@ fn valid_values_of_each_kind_are_stored() {
             &[ActionActor::Agent],
             vec![
                 field("text", FieldKind::Text, false, &[]),
-                field("numero", FieldKind::Number, false, &[]),
+                field("number", FieldKind::Number, false, &[]),
                 field("data", FieldKind::Data, false, &[]),
-                field("booleano", FieldKind::Boolean, false, &[]),
-                field("anexo", FieldKind::Attachment, false, &[]),
+                field("boolean", FieldKind::Boolean, false, &[]),
+                field("attachment", FieldKind::Attachment, false, &[]),
             ],
             vec![action("ok", None, &[], "depois")],
         ),
@@ -536,10 +536,10 @@ fn valid_values_of_each_kind_are_stored() {
         "ok",
         &fields(json!({
             "text": "ok",
-            "numero": 42,
+            "number": 42,
             "data": "2026-11-22",
-            "booleano": true,
-            "anexo": attachment,
+            "boolean": true,
+            "attachment": attachment,
         })),
         ActionActor::Agent,
         None,
@@ -551,10 +551,10 @@ fn valid_values_of_each_kind_are_stored() {
         result.new_state.data.get("cadastro"),
         Some(&json!({
             "text": "ok",
-            "numero": 42,
+            "number": 42,
             "data": "2026-11-22",
-            "booleano": true,
-            "anexo": attachment,
+            "boolean": true,
+            "attachment": attachment,
         }))
     );
 }
@@ -563,13 +563,13 @@ fn valid_values_of_each_kind_are_stored() {
 fn option_outside_list_refused_with_options() {
     let ir = flow(vec![
         step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent],
             vec![field(
-                "periodo",
+                "period",
                 FieldKind::Option,
                 false,
-                &["manhã", "tarde"],
+                &["morning", "afternoon"],
             )],
             vec![action("ok", None, &[], "depois")],
         ),
@@ -586,7 +586,7 @@ fn option_outside_list_refused_with_options() {
         &ir,
         &state,
         "ok",
-        &fields(json!({ "periodo": "noite" })),
+        &fields(json!({ "period": "evening" })),
         ActionActor::Agent,
         None,
         &context(),
@@ -595,7 +595,7 @@ fn option_outside_list_refused_with_options() {
 
     let errors = errors_fields(&error);
     assert!(
-        errors[0].contains("`manhã`") && errors[0].contains("`tarde`"),
+        errors[0].contains("`morning`") && errors[0].contains("`afternoon`"),
         "a message lista as opções: {errors:?}"
     );
 }
@@ -608,18 +608,18 @@ fn field_other_step_and_refused_with_fields_step() {
     let error = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "cep": "20000-000", "endereco": "Rua D" })),
+        "confirm",
+        &fields(json!({ "cep": "20000-000", "address": "D Street" })),
         ActionActor::Agent,
         None,
         &context(),
     )
-    .expect_err("`cep` não é field de `coleta`");
+    .expect_err("`cep` não é field de `collect`");
 
     let errors = errors_fields(&error);
     assert_eq!(errors.len(), 1);
     assert!(
-        errors[0].contains("`cep`") && errors[0].contains("`endereco`"),
+        errors[0].contains("`cep`") && errors[0].contains("`address`"),
         "a message cita o field recusado e os válidos: {errors:?}"
     );
 }
@@ -632,8 +632,8 @@ fn field_with_prefix_step_and_refused_with_hint() {
     let error = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "coleta.endereco": "Rua E" })),
+        "confirm",
+        &fields(json!({ "collect.address": "E Street" })),
         ActionActor::Agent,
         None,
         &context(),
@@ -655,8 +655,8 @@ fn field_required_not_accepts_value_empty() {
     let error = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "   " })),
+        "confirm",
+        &fields(json!({ "address": "   " })),
         ActionActor::Agent,
         None,
         &context(),
@@ -670,12 +670,12 @@ fn field_required_not_accepts_value_empty() {
 fn field_optional_accepts_null_and_field_counts_as_empty() {
     let ir = flow(vec![
         step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent],
             vec![field("bairro", FieldKind::Text, false, &[])],
             vec![
-                action("limpar", None, &[], "coleta"),
-                action("confirmar", None, &["bairro"], "depois"),
+                action("limpar", None, &[], "collect"),
+                action("confirm", None, &["bairro"], "depois"),
             ],
         ),
         step(
@@ -698,14 +698,14 @@ fn field_optional_accepts_null_and_field_counts_as_empty() {
     )
     .expect("field opcional aceita nulo");
     assert_eq!(
-        with_null.new_state.data.get("coleta"),
+        with_null.new_state.data.get("collect"),
         Some(&json!({ "bairro": Json::Null }))
     );
 
     let error = execute_action(
         &ir,
         &with_null.new_state,
-        "confirmar",
+        "confirm",
         &without_fields(),
         ActionActor::Agent,
         None,
@@ -723,8 +723,8 @@ fn actor_outside_actors_step_and_refused() {
     let error = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua F" })),
+        "confirm",
+        &fields(json!({ "address": "F Street" })),
         ActionActor::Attendant,
         None,
         &context(),
@@ -733,7 +733,7 @@ fn actor_outside_actors_step_and_refused() {
 
     let text = reason(&error);
     assert!(
-        text.contains("`atendente`") && text.contains("`agente`"),
+        text.contains("`attendant`") && text.contains("`agent`"),
         "a message diz quem tentou e quem pode: {text}"
     );
 }
@@ -756,7 +756,7 @@ fn action_restricted_attendant_refused_for_agent() {
 
     let text = reason(&error);
     assert!(
-        text.contains("`assumir`") && text.contains("`atendente`"),
+        text.contains("`assumir`") && text.contains("`attendant`"),
         "a message diz a ação e o dono: {text}"
     );
 }
@@ -770,7 +770,7 @@ fn step_with_two_actors_stays_partial_and_says_who_missing() {
         &ir,
         &state,
         "registrar",
-        &fields(json!({ "resumo": "client quer troca" })),
+        &fields(json!({ "summary": "client quer troca" })),
         ActionActor::Agent,
         None,
         &context(),
@@ -1081,12 +1081,12 @@ fn action_that_goes_for_end_and_decisive_same_with_other_actor_pending() {
 fn step_with_restricted_action_single_actor_does_not_wait_other() {
     let ir = flow(vec![
         step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent, ActionActor::Attendant],
             Vec::new(),
             vec![
-                action("confirmar", None, &[], "depois"),
-                action_for_end("desistir", Some(ActionActor::Attendant)),
+                action("confirm", None, &[], "depois"),
+                action_for_end("withdraw", Some(ActionActor::Attendant)),
             ],
         ),
         step(
@@ -1101,7 +1101,7 @@ fn step_with_restricted_action_single_actor_does_not_wait_other() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &without_fields(),
         ActionActor::Agent,
         None,
@@ -1126,7 +1126,7 @@ fn required_actors_come_from_actions_in_text_order() {
         Vec::new(),
         vec![
             action("assumir", Some(ActionActor::Attendant), &[], "depois"),
-            action_for_end("desistir", Some(ActionActor::Attendant)),
+            action_for_end("withdraw", Some(ActionActor::Attendant)),
             action("livre", None, &[], "depois"),
             action("registrar", Some(ActionActor::Agent), &[], "depois"),
             action("registrar_de_novo", Some(ActionActor::Agent), &[], "depois"),
@@ -1143,26 +1143,26 @@ fn required_actors_come_from_actions_in_text_order() {
 #[test]
 fn missing_fields_lists_only_required_in_script_order() {
     let step = step(
-        "coleta",
+        "collect",
         &[ActionActor::Agent],
         vec![
-            field("endereco", FieldKind::Text, true, &[]),
+            field("address", FieldKind::Text, true, &[]),
             field("bairro", FieldKind::Text, false, &[]),
-            field("periodo", FieldKind::Option, true, &["manhã", "tarde"]),
+            field("period", FieldKind::Option, true, &["morning", "afternoon"]),
         ],
         Vec::new(),
     );
     let mut data = poph_flows::Data::new();
     data.insert(
-        "coleta".to_owned(),
-        json!({ "endereco": "Rua G", "bairro": "Centro" }),
+        "collect".to_owned(),
+        json!({ "address": "G Street", "bairro": "Centro" }),
     );
 
-    assert_eq!(missing_fields(&step, &data), vec!["periodo".to_owned()]);
+    assert_eq!(missing_fields(&step, &data), vec!["period".to_owned()]);
 
     data.insert(
-        "coleta".to_owned(),
-        json!({ "endereco": "Rua G", "periodo": "tarde" }),
+        "collect".to_owned(),
+        json!({ "address": "G Street", "period": "afternoon" }),
     );
     assert!(missing_fields(&step, &data).is_empty());
 }
@@ -1171,12 +1171,12 @@ fn missing_fields_lists_only_required_in_script_order() {
 fn repeating_key_generates_no_second_event() {
     let ir = flow_simple();
     let state = start(&ir).expect("início");
-    let entry = fields(json!({ "endereco": "Rua H" }));
+    let entry = fields(json!({ "address": "H Street" }));
 
     let first_pass = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave-1"),
@@ -1189,7 +1189,7 @@ fn repeating_key_generates_no_second_event() {
     let second_pass = execute_action(
         &ir,
         &first_pass.new_state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave-1"),
@@ -1264,7 +1264,7 @@ fn missing_action_returns_valid_ones_and_changes_nothing() {
         &ir,
         &state,
         "concluir",
-        &fields(json!({ "endereco": "Rua I" })),
+        &fields(json!({ "address": "I Street" })),
         ActionActor::Agent,
         None,
         &context(),
@@ -1273,7 +1273,7 @@ fn missing_action_returns_valid_ones_and_changes_nothing() {
 
     let text = reason(&error);
     assert!(
-        text.contains("`confirmar`") && text.contains("`desistir`"),
+        text.contains("`confirm`") && text.contains("`withdraw`"),
         "a message lista as ações válidas: {text}"
     );
     assert_eq!(error.http_status(), 409);
@@ -1281,7 +1281,7 @@ fn missing_action_returns_valid_ones_and_changes_nothing() {
     assert_eq!(
         state.current_node,
         Destination::Step {
-            id: "coleta".to_owned()
+            id: "collect".to_owned()
         }
     );
 }
@@ -1289,7 +1289,7 @@ fn missing_action_returns_valid_ones_and_changes_nothing() {
 #[test]
 fn step_without_action_warns_it_has_no_exit() {
     let ir = flow(vec![
-        step("coleta", &[ActionActor::Agent], Vec::new(), Vec::new()),
+        step("collect", &[ActionActor::Agent], Vec::new(), Vec::new()),
         step(
             "depois",
             &[ActionActor::Agent],
@@ -1321,14 +1321,14 @@ fn already_closed_execution_refuses_action() {
     let error = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua J" })),
+        "confirm",
+        &fields(json!({ "address": "J Street" })),
         ActionActor::Agent,
         None,
         &context(),
     )
     .expect_err("execução concluída não aceita ação");
-    assert!(reason(&error).contains("concluida"));
+    assert!(reason(&error).contains("completed"));
 }
 
 #[test]
@@ -1337,13 +1337,13 @@ fn execution_stopped_at_decision_settles_before_running_action() {
     ir.decisions = vec![poph_flows::ir::Decision {
         id: "escolher_rota".to_owned(),
         condition: poph_flows::ir::Rule::Empty {
-            field: "coleta.endereco".to_owned(),
+            field: "collect.address".to_owned(),
         },
         then: Destination::Step {
-            id: "coleta".to_owned(),
+            id: "collect".to_owned(),
         },
         otherwise: Destination::Step {
-            id: "confirmacao".to_owned(),
+            id: "confirmation".to_owned(),
         },
     }];
     let mut state = start(&ir).expect("início");
@@ -1354,8 +1354,8 @@ fn execution_stopped_at_decision_settles_before_running_action() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua das Flores, 10" })),
+        "confirm",
+        &fields(json!({ "address": "10 Flowers Street" })),
         ActionActor::Agent,
         None,
         &context(),
@@ -1377,7 +1377,7 @@ fn execution_stopped_at_decision_settles_before_running_action() {
     assert_eq!(
         result.new_state.current_node,
         Destination::Step {
-            id: "confirmacao".to_owned()
+            id: "confirmation".to_owned()
         }
     );
 }
@@ -1385,7 +1385,7 @@ fn execution_stopped_at_decision_settles_before_running_action() {
 #[test]
 fn action_for_step_missing_and_ir_divergent() {
     let ir = flow(vec![step(
-        "coleta",
+        "collect",
         &[ActionActor::Agent],
         Vec::new(),
         vec![action("ok", None, &[], "step_que_nao_existe")],
@@ -1412,7 +1412,7 @@ fn action_for_step_missing_and_ir_divergent() {
 fn same_entry_produces_same_result() {
     let ir = flow_with_two_actors();
     let state = start(&ir).expect("início");
-    let entry = fields(json!({ "resumo": "troca de produto" }));
+    let entry = fields(json!({ "summary": "troca de produto" }));
 
     let first_result = execute_action(
         &ir,
@@ -1451,30 +1451,30 @@ fn golden_ir_schedule_visit_runs_from_start_to_end_of_step() {
     assert_eq!(
         state.current_node,
         Destination::Step {
-            id: "coleta".to_owned()
+            id: "collect".to_owned()
         }
     );
 
-    let coletado = execute_action(
+    let collectdo = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua das Flores, 10", "periodo": "manhã" })),
+        "confirm",
+        &fields(json!({ "address": "10 Flowers Street", "period": "morning" })),
         ActionActor::Agent,
         Some("action-1"),
         &context(),
     )
     .expect("a ação confirmar é válida");
     assert_eq!(
-        coletado.new_state.current_node,
+        collectdo.new_state.current_node,
         Destination::Step {
-            id: "confirmacao".to_owned()
+            id: "confirmation".to_owned()
         }
     );
 
     let confirmed = execute_action(
         &ir,
-        &coletado.new_state,
+        &collectdo.new_state,
         "ok",
         &without_fields(),
         ActionActor::Agent,
@@ -1498,8 +1498,8 @@ fn customer_data_stored_as_value_never_interpreted() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": client })),
+        "confirm",
+        &fields(json!({ "address": client })),
         ActionActor::Agent,
         None,
         &context(),
@@ -1507,7 +1507,7 @@ fn customer_data_stored_as_value_never_interpreted() {
     .expect("o text do client é só um text");
 
     assert_eq!(
-        result.new_state.data["coleta"]["endereco"],
+        result.new_state.data["collect"]["address"],
         json!(client),
         "o value sai como entrou, sem virar código"
     );
@@ -1519,8 +1519,8 @@ fn state_survives_json_round_trip() {
     let result = execute_action(
         &ir,
         &start(&ir).expect("início"),
-        "confirmar",
-        &fields(json!({ "endereco": "Rua K" })),
+        "confirm",
+        &fields(json!({ "address": "K Street" })),
         ActionActor::Agent,
         Some("chave"),
         &context(),

@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::flow_effects::DeliveryFailure;
 
-pub const CALENDAR_KIND: &str = "sincronizar_agenda";
+pub const CALENDAR_KIND: &str = "sync_calendar";
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 4 * 1024;
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
@@ -206,7 +206,7 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
     let operation = payload
         .get("operacao")
         .and_then(Value::as_str)
-        .ok_or("sincronizar_agenda without `operacao` in the effect")?;
+        .ok_or("sync_calendar without `operacao` in the effect")?;
     if !matches!(operation, "create" | "update" | "remove") {
         return Err(format!("unknown schedule operation: `{operation}`"));
     }
@@ -233,7 +233,7 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
     body.insert("operation".to_owned(), json!(operation));
     if operation != "remove" {
         let start =
-            optional("inicio").ok_or("sincronizar_agenda without `inicio` in the effect")?;
+            optional("inicio").ok_or("sync_calendar without `inicio` in the effect")?;
         let mut event = Map::new();
         event.insert("start".to_owned(), json!(start));
         for (member, field) in [

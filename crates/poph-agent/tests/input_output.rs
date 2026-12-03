@@ -247,7 +247,7 @@ fn enqueue_text(flow: &Flow, scenario: &Scenario, turn: TurnId, seq: u32) -> Out
                 conversation_id: scenario.conversation,
                 turn_id: turn,
                 seq,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: format!("{{\"texto\":\"resposta {seq}\"}}"),
             },
         )
@@ -524,7 +524,7 @@ fn child_stays_sending_locks() {
                 conversation_id: conversation,
                 turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{\"texto\":\"resposta\"}".to_owned(),
             },
         )
@@ -701,7 +701,7 @@ async fn output_idempotent_by_turn_sequence() {
                 conversation_id: scenario.conversation,
                 turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{\"texto\":\"other\"}".to_owned(),
             },
         )

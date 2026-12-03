@@ -302,9 +302,9 @@ impl<'a> FlowOperations<'a> {
             flow.id,
             RevisionPublication {
                 expected,
-                fonte: source.to_owned(),
+                source: source.to_owned(),
                 definition_json: definition_json,
-                schema_versao: Some(ir.schema_version),
+                schema_version: Some(ir.schema_version),
                 resolutions_json: resolutions_json,
                 actor_kind: actor.kind.clone(),
                 actor_id: actor.id.clone(),
@@ -339,7 +339,7 @@ impl<'a> FlowOperations<'a> {
             revision.source_sha256.clone(),
         );
         self.cache
-            .load(&key, &stored, &revision.fonte, &self.limits)
+            .load(&key, &stored, &revision.source, &self.limits)
             .map_err(|failure| {
                 tracing::error!(
                     failure = %failure.code(),
@@ -453,7 +453,7 @@ pub fn revision_summary_json(r: &FlowRevision) -> Value {
         "id": r.id.to_string(),
         "flow_id": r.flow_id.to_string(),
         "number": r.number,
-        "schema_version": r.schema_versao,
+        "schema_version": r.schema_version,
         "source_sha256": r.source_sha256,
         "published_at": r.published_at,
         "published_by": r.published_by,
@@ -463,7 +463,7 @@ pub fn revision_summary_json(r: &FlowRevision) -> Value {
 
 pub fn full_revision_json(r: &FlowRevision) -> Value {
     let mut body = revision_summary_json(r);
-    body["source"] = json!(r.fonte);
+    body["source"] = json!(r.source);
     body["definition"] = serde_json::from_str::<Value>(&r.definition_json).unwrap_or(Value::Null);
     body
 }

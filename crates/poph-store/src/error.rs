@@ -2,7 +2,7 @@ use poph_types::DomainError;
 use rusqlite::ffi;
 use thiserror::Error;
 
-pub type Resultado<T> = Result<T, StoreError>;
+pub type TransitionOutcome<T> = Result<T, StoreError>;
 
 #[derive(Debug, Error)]
 #[non_exhaustive]

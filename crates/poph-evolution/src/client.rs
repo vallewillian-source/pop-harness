@@ -484,11 +484,11 @@ impl EvolutionClient {
         if let Some(m) = &metrics {
             m.evolution_calls.increment(1);
         }
-        let resultado = self.attempt_uncounted(method, url, body, body_cap).await;
-        if let (Err(_), Some(m)) = (&resultado, &metrics) {
+        let result = self.attempt_uncounted(method, url, body, body_cap).await;
+        if let (Err(_), Some(m)) = (&result, &metrics) {
             m.evolution_errors.increment(1);
         }
-        resultado
+        result
     }
 
     async fn attempt_uncounted(

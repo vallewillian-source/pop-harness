@@ -100,7 +100,7 @@ fn def_goes_before_its_users() {
     let source = example("triage_support.star");
     let canonical = format(&source).expect("o exemplo compila");
     let def_position = canonical
-        .find("def problema_grave")
+        .find("def serious_problem")
         .expect("a def está no text");
     let flow_position = canonical.find("flow(").expect("o flow está no text");
     let decision_position = canonical.find("decision(").expect("a decisão está no text");
@@ -111,7 +111,7 @@ fn def_goes_before_its_users() {
     );
     assert!(
         canonical
-            .contains("    # Regra avançada: recebe os dados do fluxo e devolve True ou False."),
+            .contains("    # Advanced rule: receives the flow data and returns True or False."),
         "o comentário de dentro da def se perdeu"
     );
     assert_eq!(compiles(&canonical), compiles(&source));
@@ -152,11 +152,11 @@ fn defs_keep_the_ir_order() {
     ir.defs = vec![
         Def {
             name: "zeta".to_owned(),
-            source: "def zeta(dados):\n    return True".to_owned(),
+            source: "def zeta(data):\n    return True".to_owned(),
         },
         Def {
             name: "alfa".to_owned(),
-            source: "def alfa(dados):\n    return False".to_owned(),
+            source: "def alfa(data):\n    return False".to_owned(),
         },
     ];
     let printed = print(&ir);
@@ -546,7 +546,7 @@ impl Generator {
                     defs.push(Def {
                         name: def_name.clone(),
                         source: format!(
-                            "def {def_name}(dados):\n    # regra gerada no caso {marker}\n    return True"
+                            "def {def_name}(data):\n    # regra gerada no caso {marker}\n    return True"
                         ),
                     });
                     Rule::Function { name: def_name }
@@ -724,20 +724,20 @@ step(
     fields = [
         field("data", "Data", required = True),
         field("end", "Fim"),
-        field("endereco", "Endereço"),
+        field("address", "Endereço"),
         field("executor", "Executor"),
     ],
     on_enter = [sync_calendar("update", start = "{entrada.data}")],
     actions = [action(
         "seguir",
         "Seguir",
-        requires = ["data", "end", "endereco", "executor"],
+        requires = ["data", "end", "address", "executor"],
         effects = [sync_calendar(
             "create",
             start = "{entrada.data}",
             end = "{entrada.end}",
             title = "Visita {case.id}",
-            location = "{entrada.endereco}",
+            location = "{entrada.address}",
             executor = "{entrada.executor}",
         )],
         goes_to = end("pronto"),

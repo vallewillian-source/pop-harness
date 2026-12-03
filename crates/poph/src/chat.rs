@@ -185,7 +185,7 @@ fn run_chat(
             tokio::pin!(turn);
             let summary = loop {
                 tokio::select! {
-                    resultado = &mut turn => break resultado,
+                    result = &mut turn => break result,
                     _ = tokio::signal::ctrl_c() => {
                         if !args.json {
                             eprintln!("\n[cancelling the turn…]");
@@ -363,11 +363,11 @@ impl TurnObserver for ChatObserver {
                     eprintln!("\n[base: {}]", sources.join("; "));
                 }
             }
-            TurnEvent::Tool { nome, round } => {
+            TurnEvent::Tool { name, round } => {
                 if self.json {
-                    println!("{}", json!({"tipo": "tool", "nome": nome, "rodada": round}));
+                    println!("{}", json!({"tipo": "tool", "nome": name, "rodada": round}));
                 } else {
-                    eprintln!("\n[tool: {nome}]");
+                    eprintln!("\n[tool: {name}]");
                 }
             }
             TurnEvent::Handoff {

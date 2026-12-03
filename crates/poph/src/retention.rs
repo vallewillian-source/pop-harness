@@ -29,13 +29,13 @@ pub enum RetentionAction {
 pub struct RunArgs {
     #[arg(long, help = "Only counts and lists what would go. Deletes nothing")]
     dry_run: bool,
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ShowArgs {
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     json: bool,
 }
 
@@ -159,7 +159,7 @@ fn show_settings(
 
     if args.json {
         print_json(&json!({
-            "versao_relatorio": REPORT_VERSION,
+            "report_version": REPORT_VERSION,
             "padrao_dias": default_days,
             "orgs": rows,
         }));
@@ -183,7 +183,7 @@ fn has_retention_override(config_json: &str) -> bool {
 fn json_run(report: &ExecutionReport) -> Value {
     let mut value = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
     if let Some(object) = value.as_object_mut() {
-        object.insert("versao_relatorio".to_owned(), json!(REPORT_VERSION));
+        object.insert("report_version".to_owned(), json!(REPORT_VERSION));
     }
     value
 }

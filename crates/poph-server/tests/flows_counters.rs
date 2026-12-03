@@ -17,7 +17,7 @@ use poph_types::{ActionActor, EventActor, ExecutionStatus, FlowId, HarnessConfig
 const CONCLUSIVO: &str = r#"flow(
     id = "triagem_contadores",
     name = "Counters triage",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client needs help with the equipment.",
         not_when = "The client only wants the price.",
@@ -26,11 +26,11 @@ const CONCLUSIVO: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collection",
-    fields = [field("resumo", "Summary", kind = "texto")],
+    fields = [field("resumo", "Summary", kind = "text")],
     actions = [
-        action("concluir", "Finish", actor = "agente", goes_to = end("pronto", result = "Resolved")),
+        action("concluir", "Finish", actor = "agent", goes_to = end("pronto", result = "Resolved")),
     ],
 )
 "#;
@@ -38,7 +38,7 @@ step(
 const BROKEN_RULE: &str = r#"flow(
     id = "quebra_de_regra",
     name = "Rule break",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client reports a defect.",
         not_when = "The client wants to buy.",
@@ -47,10 +47,10 @@ const BROKEN_RULE: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collection",
     actions = [
-        action("ir", "Go to the decision", actor = "agente", goes_to = "escolher"),
+        action("ir", "Go to the decision", actor = "agent", goes_to = "escolher"),
     ],
 )
 
@@ -61,17 +61,17 @@ decision(
     otherwise = "etapa_b",
 )
 
-step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agente", goes_to = end("fim_a"))])
-step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agente", goes_to = end("fim_b"))])
+step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_a"))])
+step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_b"))])
 
-def quebrada(dados):
+def quebrada(data):
     return "sim"
 "#;
 
 const TWO_DECISIONS: &str = r#"flow(
     id = "laco_de_decisoes",
     name = "Decision loop",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to talk about the invoice.",
         not_when = "The client wants to schedule a visit.",
@@ -80,20 +80,20 @@ const TWO_DECISIONS: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collection",
-    fields = [field("marca", "Brand", kind = "texto")],
+    fields = [field("marca", "Brand", kind = "text")],
     actions = [
-        action("ir", "Go to the decision", actor = "agente", goes_to = "primeira"),
+        action("ir", "Go to the decision", actor = "agent", goes_to = "primeira"),
     ],
 )
 
-decision(id = "primeira", condition = equal("coleta.marca", "x"), then = "segunda", otherwise = "segunda")
+decision(id = "primeira", condition = equal("collect.marca", "x"), then = "segunda", otherwise = "segunda")
 
-decision(id = "segunda", condition = equal("coleta.marca", "x"), then = "etapa_a", otherwise = "etapa_b")
+decision(id = "segunda", condition = equal("collect.marca", "x"), then = "etapa_a", otherwise = "etapa_b")
 
-step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agente", goes_to = end("fim_a"))])
-step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agente", goes_to = end("fim_b"))])
+step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_a"))])
+step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_b"))])
 "#;
 
 struct Scenario {
@@ -189,9 +189,9 @@ impl Scenario {
                 flow.id,
                 RevisionPublication {
                     expected: flow.version,
-                    fonte: script.to_owned(),
+                    source: script.to_owned(),
                     definition_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_version),
+                    schema_version: Some(ir.schema_version),
                     resolutions_json: "{}".to_owned(),
                     actor_kind: "system".to_owned(),
                     actor_id: None,
@@ -252,7 +252,7 @@ impl Scenario {
                     jev_decision: None,
                     initial_state: ExecutionState {
                         status: ExecutionStatus::Active,
-                        current_node: "coleta".to_owned(),
+                        current_node: "collect".to_owned(),
                         data_json: "{}".to_owned(),
                         acting_actors: Vec::new(),
                         result: None,
@@ -284,7 +284,7 @@ impl Scenario {
         if let Some(jumps) = jumps {
             context = context.with_jump_limit(jumps);
         }
-        let resultado = engine::execute_action(
+        let result = engine::execute_action(
             ir,
             &state,
             action,
@@ -300,7 +300,7 @@ impl Scenario {
                 self.org,
                 execution.id,
                 execution.version,
-                &transition_engine(&resultado),
+                &transition_engine(&result),
                 key,
                 TransitionExtras {
                     actor_ref: Some("test-attendant"),
@@ -376,7 +376,7 @@ fn open_counts_once_and_repeat_key_does_not_count_again() {
                 jev_decision: None,
                 initial_state: ExecutionState {
                     status: ExecutionStatus::Active,
-                    current_node: "coleta".to_owned(),
+                    current_node: "collect".to_owned(),
                     data_json: "{}".to_owned(),
                     acting_actors: Vec::new(),
                     result: None,
@@ -418,7 +418,7 @@ fn completion_counts_completed_and_repeat_key_does_not_add() {
             scenario.org,
             stored.execution.id,
             stored.execution.version,
-            &transition_engine(&engine::Resultado {
+            &transition_engine(&engine::TransitionOutcome {
                 new_state: db_state(&stored.execution),
                 events: Vec::new(),
                 effects: Vec::new(),
@@ -443,7 +443,7 @@ fn abandon_by_agent_counts_abandoned() {
     let execution = scenario.open(case, flow, revision, "abandono-1");
 
     let state = db_state(&execution);
-    let resultado = engine::abandon(
+    let result = engine::abandon(
         &state,
         "cliente desistiu",
         ActionActor::Agent,
@@ -457,7 +457,7 @@ fn abandon_by_agent_counts_abandoned() {
             scenario.org,
             execution.id,
             execution.version,
-            &transition_engine(&resultado),
+            &transition_engine(&result),
             "ab-1",
             TransitionExtras::default(),
         )

@@ -8,13 +8,13 @@ use poph_jev::{
 };
 use poph_types::JevGates;
 
-fn flow(id: &str, nome: &str) -> JevFlow {
+fn flow(id: &str, name: &str) -> JevFlow {
     JevFlow {
         id: id.to_owned(),
-        nome: nome.to_owned(),
-        when: format!("The customer wants {nome}."),
+        name: name.to_owned(),
+        when: format!("The customer wants {name}."),
         not_when: "Only asking about something else.".to_owned(),
-        examples: vec![format!("I want to {nome}"), format!("can I {nome}?")],
+        examples: vec![format!("I want to {name}"), format!("can I {name}?")],
     }
 }
 
@@ -99,7 +99,7 @@ fn each_trigger_piece_is_cut_at_400_chars() {
     let long_text = "a".repeat(1000);
     let long_flow = JevFlow {
         id: "schedule_visit".to_owned(),
-        nome: "Schedule visit".to_owned(),
+        name: "Schedule visit".to_owned(),
         when: long_text.clone(),
         not_when: long_text.clone(),
         examples: vec![long_text.clone()],
@@ -130,7 +130,7 @@ fn each_trigger_piece_is_cut_at_400_chars() {
 fn criterion_falls_back_to_name_when_trigger_is_empty() {
     let without_trigger = JevFlow {
         id: "open_ticket".to_owned(),
-        nome: "Open ticket".to_owned(),
+        name: "Open ticket".to_owned(),
         when: String::new(),
         not_when: "  ".to_owned(),
         examples: Vec::new(),
@@ -202,9 +202,9 @@ async fn more_than_twenty_flows_makes_gate_inapplicable_with_warning() {
 
     let jev = Arc::new(FakeJev::with_choices(BTreeMap::new()));
     let engine = JevEngine::new(jev.clone(), gates(false, false, true), "jev-latest");
-    let resultado = engine.evaluate(state, None).await;
+    let result = engine.evaluate(state, None).await;
     assert_eq!(jev.calls(), 0, "above the ceiling: no call");
-    assert!(resultado.decision(IdGate::G9).is_none());
+    assert!(result.decision(IdGate::G9).is_none());
 }
 
 #[test]
@@ -322,7 +322,7 @@ async fn three_gates_with_flow_make_one_request_only() {
         .with_capabilities(true, true)
         .with_released_flows(flows());
 
-    let resultado = engine.evaluate(state, None).await;
+    let result = engine.evaluate(state, None).await;
 
     assert_eq!(jev.calls(), 1, "the batch is a single request");
     let request = &jev.requests()[0];
@@ -337,7 +337,7 @@ async fn three_gates_with_flow_make_one_request_only() {
             .contains("When to use:")
     );
     assert_eq!(
-        resultado.reliable_choice(IdGate::G9),
+        result.reliable_choice(IdGate::G9),
         Some("schedule_visit")
     );
 }
@@ -352,10 +352,10 @@ async fn gate_without_released_flow_is_not_asked() {
 
     let state = JevState::new("whatsapp")
         .with_messages([JevMessage::from_customer("I wanted to book a visit")]);
-    let resultado = engine.evaluate(state, None).await;
+    let result = engine.evaluate(state, None).await;
 
     assert_eq!(jev.calls(), 0, "with no released flow it costs no call");
-    assert!(resultado.decision(IdGate::G9).is_none());
+    assert!(result.decision(IdGate::G9).is_none());
 }
 
 #[tokio::test]
@@ -368,17 +368,17 @@ async fn agent_flag_and_global_govern_the_question() {
     let engine = JevEngine::new(jev.clone(), gates(false, false, true), "jev-latest");
     let disabled = GateOverrides::from_json(r#"{"gates": {"g9": false}}"#).expect("valid override");
     assert!(!engine.effective_gates(Some(disabled)).g9);
-    let resultado = engine.evaluate(state(), Some(disabled)).await;
+    let result = engine.evaluate(state(), Some(disabled)).await;
     assert_eq!(jev.calls(), 0, "the agent flag turns G9 off");
-    assert!(resultado.decision(IdGate::G9).is_none());
+    assert!(result.decision(IdGate::G9).is_none());
 
     let engine = JevEngine::new(jev.clone(), gates(false, false, false), "jev-latest");
     let enabled = GateOverrides::from_json(r#"{"g9": true}"#).expect("valid override");
     assert!(engine.effective_gates(Some(enabled)).g9);
-    let resultado = engine.evaluate(state(), Some(enabled)).await;
+    let result = engine.evaluate(state(), Some(enabled)).await;
     assert_eq!(jev.calls(), 1);
     assert_eq!(
-        resultado.reliable_choice(IdGate::G9),
+        result.reliable_choice(IdGate::G9),
         Some("schedule_visit")
     );
 
@@ -410,7 +410,7 @@ fn state_carries_flows_only_when_present_and_changes_hash() {
 fn flow_examples_are_capped_in_state() {
     let many = JevFlow {
         id: "schedule_visit".to_owned(),
-        nome: "Schedule visit".to_owned(),
+        name: "Schedule visit".to_owned(),
         when: "The customer wants to schedule.".to_owned(),
         not_when: String::new(),
         examples: (0..20).map(|index| format!("example {index}")).collect(),

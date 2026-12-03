@@ -688,7 +688,7 @@ impl<'a> Validator<'a> {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "{context} compares `{field}`; use `step.field`, for example `coleta.endereco`."
+                    "{context} compares `{field}`; use `step.field`, for example `collect.address`."
                 ),
                 path,
             );
@@ -698,7 +698,7 @@ impl<'a> Validator<'a> {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "{context} compares `{field}`; use `step.field`, with lowercase ids (for example `coleta.endereco`)."
+                    "{context} compares `{field}`; use `step.field`, with lowercase ids (for example `collect.address`)."
                 ),
                 path,
             );

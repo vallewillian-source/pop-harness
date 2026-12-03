@@ -168,7 +168,7 @@ fn data(value: Json) -> Data {
         .clone()
 }
 
-fn kinds(result: &poph_flows::engine::Resultado) -> Vec<RecordEventKind> {
+fn kinds(result: &poph_flows::engine::TransitionOutcome) -> Vec<RecordEventKind> {
     result.events.iter().map(|event| event.kind).collect()
 }
 
@@ -498,7 +498,7 @@ fn action_restricted_attendant_refused_for_agent() {
     assert!(
         error
             .to_string()
-            .contains("restricted to actor `atendente`"),
+            .contains("restricted to actor `attendant`"),
         "{error}"
     );
 }
@@ -585,14 +585,14 @@ fn missing_action_returns_valid_ones_and_changes_nothing() {
 #[test]
 fn closed_execution_does_not_accept_action() {
     let ir = flow(
-        "coleta",
+        "collect",
         vec![step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent],
             Vec::new(),
             vec![
                 action_for_end("concluir", None, "Feito", false),
-                action_for_step("voltar", None, &[], "coleta"),
+                action_for_step("voltar", None, &[], "collect"),
             ],
         )],
         Vec::new(),
@@ -637,10 +637,10 @@ fn no_state_closing_pending() {
     assert!(
         error
             .to_string()
-            .contains("accepted: ativa, concluida, abandonada, falha"),
+            .contains("accepted: active, completed, abandoned, failed"),
         "{error}"
     );
-    for situation in ["ativa", "concluida", "abandonada", "falha"] {
+    for situation in ["active", "completed", "abandoned", "failed"] {
         assert!(
             ExecutionStatus::from_text(situation).is_ok(),
             "`{situation}` é situação válida"
@@ -900,8 +900,8 @@ step(
 
 end("pronto", result = "Registrado")
 
-def grave(dados):
-    resumo = dados.get("triagem", {}).get("relato", "").lower()
+def grave(data):
+    resumo = data.get("triagem", {}).get("relato", "").lower()
     return "parou" in resumo
 "#;
 
@@ -1157,7 +1157,7 @@ fn field_option_refusal_value_outside_list() {
         vec![step(
             "triagem",
             &[ActionActor::Agent],
-            vec![field_option("periodo", &["manha", "tarde"])],
+            vec![field_option("period", &["manha", "afternoon"])],
             vec![action_for_end("agendar", None, "Agendado", false)],
         )],
         Vec::new(),
@@ -1168,22 +1168,22 @@ fn field_option_refusal_value_outside_list() {
         &ir,
         &state,
         "agendar",
-        &fields(json!({ "periodo": "tarde" })),
+        &fields(json!({ "period": "afternoon" })),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
     .expect("opção declarada é aceita");
     assert_eq!(
-        accepted.new_state.data["triagem"]["periodo"],
-        json!("tarde")
+        accepted.new_state.data["triagem"]["period"],
+        json!("afternoon")
     );
 
     let error = execute_action(
         &ir,
         &state,
         "agendar",
-        &fields(json!({ "periodo": "madrugada" })),
+        &fields(json!({ "period": "madrugada" })),
         ActionActor::Agent,
         Some("k2"),
         &context(),
@@ -1194,7 +1194,7 @@ fn field_option_refusal_value_outside_list() {
     let message = error.to_string();
     assert!(message.contains("expected one of the options"), "{message}");
     assert!(message.contains("manha"), "{message}");
-    assert!(message.contains("tarde"), "{message}");
+    assert!(message.contains("afternoon"), "{message}");
 }
 
 #[test]
@@ -1205,7 +1205,7 @@ fn date_field_accepts_iso_refuses_free_text() {
             "agendamento",
             &[ActionActor::Agent],
             vec![field("data_hora_visita", FieldKind::Data, true)],
-            vec![action_for_end("confirmar", None, "Confirmado", false)],
+            vec![action_for_end("confirm", None, "Confirmado", false)],
         )],
         Vec::new(),
     );
@@ -1214,7 +1214,7 @@ fn date_field_accepts_iso_refuses_free_text() {
     let accepted = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &fields(json!({ "data_hora_visita": "2026-03-15T14:00:00" })),
         ActionActor::Agent,
         Some("k1"),
@@ -1229,7 +1229,7 @@ fn date_field_accepts_iso_refuses_free_text() {
     let error = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &fields(json!({ "data_hora_visita": "amanhã de manhã" })),
         ActionActor::Agent,
         Some("k2"),
@@ -1389,7 +1389,7 @@ fn closure_is_declared_not_deduced_from_step_name() {
 
 #[test]
 fn there_are_only_two_action_actors() {
-    for accepted in ["agente", "atendente"] {
+    for accepted in ["agent", "attendant"] {
         assert!(
             ActionActor::from_text(accepted).is_ok(),
             "`{accepted}` é actor de ação"
@@ -1402,7 +1402,7 @@ fn there_are_only_two_action_actors() {
             ActionActor::from_text(refused).expect_err("actor do POP Atende que o Harness não tem");
         assert_eq!(error.api_code(), "validation_error");
         assert!(
-            error.to_string().contains("accepted: agente, atendente"),
+            error.to_string().contains("accepted: agent, attendant"),
             "`{refused}`: {error}"
         );
     }
@@ -1421,9 +1421,9 @@ fn notification_and_forwarding_come_as_action_effect() {
         },
     ];
     let ir = flow(
-        "coleta",
+        "collect",
         vec![step(
-            "coleta",
+            "collect",
             &[ActionActor::Agent],
             Vec::new(),
             vec![notify],
@@ -1446,7 +1446,7 @@ fn notification_and_forwarding_come_as_action_effect() {
     .expect("a ação é aceita");
 
     assert_eq!(result.effects.len(), 2);
-    assert_eq!(result.effects[0].key, "acao:coleta.concluir/0");
+    assert_eq!(result.effects[0].key, "action:collect.concluir/0");
     assert_eq!(result.effects[0].kind(), "notify_whatsapp");
     assert_eq!(
         result.effects[0].effect,
@@ -1455,7 +1455,7 @@ fn notification_and_forwarding_come_as_action_effect() {
             message: "O atendimento do client cli_ficticio foi concluído".to_owned(),
         }
     );
-    assert_eq!(result.effects[1].key, "acao:coleta.concluir/1");
+    assert_eq!(result.effects[1].key, "action:collect.concluir/1");
     assert_eq!(result.effects[1].kind(), "forward");
     assert_eq!(
         result.effects[1].effect,

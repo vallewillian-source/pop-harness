@@ -143,7 +143,7 @@ fn cases() -> Vec<Case> {
         ),
         case(
             Code::UnknownName,
-            format!("{BASE}\ndef minha(dados):\n    aberto = open(\"x.txt\")\n    return len(aberto) > 0\n"),
+            format!("{BASE}\ndef minha(data):\n    aberto = open(\"x.txt\")\n    return len(aberto) > 0\n"),
         ),
         case(
             Code::MissingFlow,
@@ -184,7 +184,7 @@ fn cases() -> Vec<Case> {
             Code::InvalidOptions,
             BASE.replace(
                 "field(\"name\", \"Nome\", required = True)",
-                "field(\"name\", \"Nome\", kind = \"opcao\", required = True)",
+                "field(\"name\", \"Nome\", kind = \"option\", required = True)",
             ),
         ),
         case(
@@ -253,7 +253,7 @@ fn cases() -> Vec<Case> {
                 "{}\ndecision(\n    id = \"escolha\",\n    condition = equal(\"entrada.name\", \"talvez\"),\n    then = \"entrada\",\n    otherwise = \"entrada\",\n)\n",
                 BASE.replace(
                     "field(\"name\", \"Nome\", required = True)",
-                    "field(\"name\", \"Nome\", kind = \"opcao\", options = [\"sim\", \"nao\"], required = True)",
+                    "field(\"name\", \"Nome\", kind = \"option\", options = [\"sim\", \"nao\"], required = True)",
                 )
             ),
         ),
@@ -286,17 +286,17 @@ fn cases() -> Vec<Case> {
         case(Code::TextComparison, with_rule("greater(\"entrada.name\", \"10\")")),
         case(
             Code::UnusedDef,
-            format!("{BASE}\ndef minha(dados):\n    return True\n"),
+            format!("{BASE}\ndef minha(data):\n    return True\n"),
         ),
         case(
             Code::ActorWithoutAction,
             BASE.replace(
                 "    name = \"Entrada\",\n",
-                "    name = \"Entrada\",\n    actors = [\"agente\", \"atendente\"],\n",
+                "    name = \"Entrada\",\n    actors = [\"agent\", \"attendant\"],\n",
             )
             .replace(
                 "action(\"seguir\", \"Seguir\",",
-                "action(\"seguir\", \"Seguir\", actor = \"agente\",",
+                "action(\"seguir\", \"Seguir\", actor = \"agent\",",
             ),
         ),
         case(
@@ -355,7 +355,7 @@ fn flow_with_61_nodes() -> String {
 #[test]
 fn def_with_name_declaration_and_refused_with_position() {
     for name in ["step", "flow"] {
-        let source = format!("{BASE}\ndef {name}(dados):\n    return True\n");
+        let source = format!("{BASE}\ndef {name}(data):\n    return True\n");
         let compiled = compiles(&source);
         let diagnostic = compiled
             .diagnostics
@@ -363,7 +363,7 @@ fn def_with_name_declaration_and_refused_with_position() {
             .find(|d| d.code == Code::InvalidDef)
             .unwrap_or_else(|| {
                 panic!(
-                    "`def {name}(dados)` devia dar FLX24; diagnósticos: {:?}",
+                    "`def {name}(data)` devia dar FLX24; diagnósticos: {:?}",
                     compiled.diagnostics
                 )
             });
@@ -624,11 +624,11 @@ fn pathological_script_ends_with_error_without_hanging() {
         ("load", format!("load(\"outro.star\", \"x\")\n{BASE}")),
         (
             "while",
-            format!("{BASE}\ndef gira(dados):\n    while True:\n        pass\n    return True\n"),
+            format!("{BASE}\ndef gira(data):\n    while True:\n        pass\n    return True\n"),
         ),
         (
             "recursao",
-            format!("{BASE}\ndef gira(dados):\n    return gira(dados)\n"),
+            format!("{BASE}\ndef gira(data):\n    return gira(data)\n"),
         ),
         (
             "alocacao monstro",
@@ -639,19 +639,19 @@ fn pathological_script_ends_with_error_without_hanging() {
         ),
         (
             "relogio",
-            format!("{BASE}\ndef agora(dados):\n    return time.time() > 0\n"),
+            format!("{BASE}\ndef agora(data):\n    return time.time() > 0\n"),
         ),
         (
             "arquivo",
-            format!("{BASE}\ndef ler(dados):\n    return open(\"/etc/passwd\").read() != \"\"\n"),
+            format!("{BASE}\ndef ler(data):\n    return open(\"/etc/passwd\").read() != \"\"\n"),
         ),
         (
             "rede",
-            format!("{BASE}\ndef baixar(dados):\n    return socket.gethostname() != \"\"\n"),
+            format!("{BASE}\ndef baixar(data):\n    return socket.gethostname() != \"\"\n"),
         ),
         (
             "aleatorio",
-            format!("{BASE}\ndef sorte(dados):\n    return random.random() > 0.5\n"),
+            format!("{BASE}\ndef sorte(data):\n    return random.random() > 0.5\n"),
         ),
     ];
     for (name, source) in cases {
@@ -675,7 +675,7 @@ fn foreign_input_does_not_crash_compiler() {
         "",
         "   \n\n\t\n",
         "# só comentário\n",
-        "def minha(dados):\n    return True\n",
+        "def minha(data):\n    return True\n",
         "flow()\n",
         "flow(trigger = \"x\")\n",
         "step()\n",
@@ -739,10 +739,10 @@ fn load_accepts_ir_that_came_from_own_text() {
 fn load_refuses_tampered_ir_with_divergent_ir() {
     let source = example("schedule_visit.star");
     let mut ir = compiles(&source).ir.expect("IR");
-    ir.steps[1].actions[0].label = "Visita combinada (adulterado)".to_owned();
+    ir.steps[1].actions[0].label = "Visit agreed (adulterado)".to_owned();
     match load(&ir, &source, &limits()) {
         Err(LoadFailure::Divergent { flow, reason }) => {
-            assert_eq!(flow, "agendar_visita");
+            assert_eq!(flow, "schedule_visit");
             assert!(
                 reason.contains("the steps"),
                 "o motivo tem de dizer o que divergiu: {reason}"
@@ -756,7 +756,7 @@ fn load_refuses_tampered_ir_with_divergent_ir() {
 fn load_refuses_text_that_does_not_compile() {
     let source = example("schedule_visit.star");
     let ir = compiles(&source).ir.expect("IR");
-    let quebrado = source.replace("start = \"coleta\",", "");
+    let quebrado = source.replace("start = \"collect\",", "");
     match load(&ir, &quebrado, &limits()) {
         Err(LoadFailure::Form(diagnostics)) => {
             assert!(
@@ -797,19 +797,19 @@ step(
     fields = [
         field("data", "Data", required = True),
         field("end", "Fim"),
-        field("endereco", "Endereço"),
+        field("address", "Endereço"),
         field("executor", "Executor"),
     ],
     actions = [action(
         "seguir",
         "Seguir",
-        requires = ["data", "end", "endereco", "executor"],
+        requires = ["data", "end", "address", "executor"],
         effects = [sync_calendar(
             "create",
             start = "{entrada.data}",
             end = "{entrada.end}",
             title = "Visita {case.id}",
-            location = "{entrada.endereco}",
+            location = "{entrada.address}",
             executor = "{entrada.executor}",
         )],
         goes_to = "remarcar",
@@ -849,7 +849,7 @@ fn calendar_effect_compiles_create_update_and_remove() {
             "start": "{entrada.data}",
             "end": "{entrada.end}",
             "title": "Visita {case.id}",
-            "location": "{entrada.endereco}",
+            "location": "{entrada.address}",
             "executor": "{entrada.executor}",
         })
     );

@@ -2,7 +2,7 @@ use poph_types::{AttachmentId, AuditId, ConversationId, MessageId, OrgId, Outbox
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{
     ConversationStatus, Direction, HumanRecording, HumanResponse, HumanResponseWithFile, Message,
     NewChannelAttachment, NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page,
@@ -24,7 +24,7 @@ struct EventHuman<'a> {
 }
 
 impl Messages<'_> {
-    pub fn write(&self, org: OrgId, fresh: NewMessage) -> Resultado<Message> {
+    pub fn write(&self, org: OrgId, fresh: NewMessage) -> TransitionOutcome<Message> {
         let now = self.0.now();
         let id = MessageId::generate();
         let text_org = org.to_string();
@@ -105,7 +105,7 @@ impl Messages<'_> {
         org: OrgId,
         fresh: NewMessage,
         attachments: &[NewChannelAttachment],
-    ) -> Resultado<Message> {
+    ) -> TransitionOutcome<Message> {
         let now = self.0.now();
         let id = MessageId::generate();
         let text_org = org.to_string();
@@ -229,7 +229,7 @@ impl Messages<'_> {
         org: OrgId,
         fresh: NewMessage,
         output: NewOutboxItem,
-    ) -> Resultado<(Message, OutboxItem)> {
+    ) -> TransitionOutcome<(Message, OutboxItem)> {
         let now = self.0.now();
         let id = MessageId::generate();
         let output_id = OutboxId::generate();
@@ -250,7 +250,7 @@ impl Messages<'_> {
                 conversation_id: conversation_of_output,
                 turn_id: output_turn,
                 seq,
-                tipo,
+                kind,
                 content_json,
             } = output;
             if conversation_of_output != conversation_id || turn_id != Some(output_turn) {
@@ -295,7 +295,7 @@ impl Messages<'_> {
                         &conversation,
                         &text_turn,
                         i64::from(seq),
-                        &tipo,
+                        &kind,
                         &content_json,
                         now
                     ],
@@ -323,7 +323,7 @@ impl Messages<'_> {
                         conversation_id,
                         turn_id: output_turn,
                         seq,
-                        tipo,
+                        kind,
                         content_json,
                     },
                     now,
@@ -355,8 +355,8 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         fresh: NewHumanResponse<'_>,
-    ) -> Resultado<HumanResponse> {
-        let payload = serde_json::json!({ "texto": fresh.sent_text }).to_string();
+    ) -> TransitionOutcome<HumanResponse> {
+        let payload = serde_json::json!({ "text": fresh.sent_text }).to_string();
         self.write_response_human(
             org,
             conversation,
@@ -377,7 +377,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         fresh: HumanResponseWithFile<'_>,
-    ) -> Resultado<HumanResponse> {
+    ) -> TransitionOutcome<HumanResponse> {
         let file = fresh.file;
         let attachment_id = AttachmentId::generate();
         let payload = serde_json::json!({
@@ -422,14 +422,14 @@ impl Messages<'_> {
         output_kind: &str,
         content_json: String,
         attachment: Option<(AttachmentId, NewChannelAttachment)>,
-    ) -> Resultado<HumanResponse> {
+    ) -> TransitionOutcome<HumanResponse> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let event = fresh.event_id.to_owned();
         let raw = fresh.text_raw.to_owned();
         let actor = fresh.author_id.to_owned();
-        let nome = fresh.author_name.to_owned();
+        let name = fresh.author_name.to_owned();
         let output_kind = output_kind.to_owned();
         let attachments_json = match &attachment {
             Some((id, _)) => serde_json::json!([id.to_string()]).to_string(),
@@ -486,7 +486,7 @@ impl Messages<'_> {
                     turn.to_string(),
                     now,
                     Origin::Human.as_text(),
-                    &nome
+                    &name
                 ],
             )
             .map_err(StoreError::from)?;
@@ -518,7 +518,7 @@ impl Messages<'_> {
                 conversation_id: conversation,
                 turn_id: turn,
                 seq: 0,
-                tipo: output_kind.clone(),
+                kind: output_kind.clone(),
                 content_json: content_json.clone(),
             };
             conn.execute(
@@ -585,7 +585,7 @@ impl Messages<'_> {
                     direction: Direction::Outbound,
                     role: Role::Assistant,
                     origin: Origin::Human,
-                    author_name: Some(nome),
+                    author_name: Some(name),
                     text: raw,
                     attachments_json,
                     external_id: Some(event),
@@ -603,7 +603,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         page: Page,
-    ) -> Resultado<Vec<Message>> {
+    ) -> TransitionOutcome<Vec<Message>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let after = page.after.map(|id| id.to_string());
@@ -629,7 +629,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         limit: u32,
-    ) -> Resultado<Vec<Message>> {
+    ) -> TransitionOutcome<Vec<Message>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
@@ -655,7 +655,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         id: MessageId,
-    ) -> Resultado<Message> {
+    ) -> TransitionOutcome<Message> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let text_id = id.to_string();
@@ -679,7 +679,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         cutoff: i64,
-    ) -> Resultado<bool> {
+    ) -> TransitionOutcome<bool> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
@@ -693,7 +693,7 @@ impl Messages<'_> {
         })
     }
 
-    pub fn last_rowid(&self) -> Resultado<Option<(u64, MessageId)>> {
+    pub fn last_rowid(&self) -> TransitionOutcome<Option<(u64, MessageId)>> {
         self.0.read(|conn| {
             let row: Option<(i64, String)> = conn
                 .query_row(
@@ -718,7 +718,7 @@ impl Messages<'_> {
         })
     }
 
-    pub fn count_rows(&self, org: OrgId, conversation: ConversationId) -> Resultado<u64> {
+    pub fn count_rows(&self, org: OrgId, conversation: ConversationId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
@@ -732,7 +732,7 @@ impl Messages<'_> {
         })
     }
 
-    pub fn since(&self, after: u64, limit: u32) -> Resultado<Vec<MessageSince>> {
+    pub fn since(&self, after: u64, limit: u32) -> TransitionOutcome<Vec<MessageSince>> {
         let after = i64::try_from(after).unwrap_or(i64::MAX);
         let limit = i64::from(limit.clamp(1, LIMIT_SINCE));
         self.0.read(move |conn| {

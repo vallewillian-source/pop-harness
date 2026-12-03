@@ -155,7 +155,7 @@ impl Scenario {
                     conversation_id: self.conversation.id,
                     turn_id: turn,
                     seq: 0,
-                    tipo: "text".to_owned(),
+                    kind: "text".to_owned(),
                     content_json: serde_json::json!({"texto": text}).to_string(),
                 },
             )

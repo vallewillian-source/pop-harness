@@ -308,7 +308,7 @@ fn verify_refuses_swapped_url_naming_the_field() {
             "--verify",
             registration.to_str().expect("utf-8"),
             "--url",
-            "http://outro-endereco:9000",
+            "http://outro-address:9000",
         ],
         &env_vars,
     );
@@ -316,7 +316,7 @@ fn verify_refuses_swapped_url_naming_the_field() {
     let stderr = text(&verified.stderr);
     assert!(stderr.contains("field url"), "stderr: {stderr}");
     assert!(
-        stderr.contains("http://outro-endereco:9000"),
+        stderr.contains("http://outro-address:9000"),
         "stderr: {stderr}"
     );
     without_tokens(&stderr);

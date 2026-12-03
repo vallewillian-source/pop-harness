@@ -113,7 +113,7 @@ async fn risk_question_stays_out_of_the_batch() {
 
     let risk = evaluator.orientar(state(), Duration::from_secs(1)).await;
     assert!(risk.queried);
-    assert_eq!(risk.tipo.as_deref(), Some(INGESTION_RISK));
+    assert_eq!(risk.kind.as_deref(), Some(INGESTION_RISK));
     assert!((risk.confidence - 0.92).abs() < 1e-9);
     assert_eq!(risk.tokens, 7);
     let requests = jev.requests();
@@ -133,10 +133,10 @@ fn question_has_the_four_options() {
     let question = poph_jev::risk_question();
     let options: Vec<&String> = question.rubric.keys().collect();
     assert_eq!(options.len(), 4);
-    for tipo in [NO_RISK, INGESTION_RISK, ANIMAL_RISK, OTHER_RISK] {
+    for kind in [NO_RISK, INGESTION_RISK, ANIMAL_RISK, OTHER_RISK] {
         assert!(
-            question.rubric.contains_key(tipo),
-            "missing the option {tipo}"
+            question.rubric.contains_key(kind),
+            "missing the option {kind}"
         );
     }
     assert!(!question.rubric[NO_RISK].trim().is_empty());
@@ -161,7 +161,7 @@ async fn second_question_deadline_becomes_failure() {
 
     assert!(risk.queried);
     assert!(risk.failed(), "a missed deadline is a failure, not a type");
-    assert!(risk.tipo.is_none());
+    assert!(risk.kind.is_none());
     assert!(
         elapsed < Duration::from_millis(250),
         "the question must give up at its own deadline, it took {elapsed:?}"
@@ -177,7 +177,7 @@ async fn provider_error_becomes_failure() {
     let evaluator = engine(jev);
     let risk = evaluator.orientar(state(), Duration::from_secs(1)).await;
     assert!(risk.failed());
-    assert!(risk.tipo.is_none());
+    assert!(risk.kind.is_none());
 }
 
 #[tokio::test]

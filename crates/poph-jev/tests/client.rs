@@ -270,7 +270,7 @@ fn batch_reads_the_api_answer_format() {
     assert!(note.choice.is_none());
 
     let question = poph_jev::Question::choice("judge", Default::default());
-    assert_eq!(question.tipo, QuestionType::Choice);
+    assert_eq!(question.kind, QuestionType::Choice);
 }
 
 #[test]

@@ -22,7 +22,7 @@ pub enum FileError {
     Time { limit_seconds: f64 },
 
     #[error("file reading program unavailable: {0}")]
-    Extrator(String),
+    Extractor(String),
 
     #[error("failed to write the file to disk: {0}")]
     WriteOutcome(String),

@@ -166,7 +166,7 @@ impl WhatsAppOutput {
 
         let id = item.id;
         let conversation_id = item.conversation_id;
-        let kind = kind_label(&item.tipo);
+        let kind = kind_label(&item.kind);
         if self.waiting(id) {
             report.deferred += 1;
             return Ok(());

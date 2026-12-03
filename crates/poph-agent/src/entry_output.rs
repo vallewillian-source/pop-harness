@@ -12,7 +12,7 @@ use poph_store::{
 use poph_types::{ConversationId, InboxId, IntegrationId, MessageId, OrgId, OutboxId};
 
 use crate::actors::{Actors, Task};
-use crate::error::{AgentError, Resultado};
+use crate::error::{AgentError, TransitionOutcome};
 use crate::metrics::MetricsFlow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -22,13 +22,13 @@ pub struct InputEvent {
 }
 
 impl InputEvent {
-    pub fn for_json(self) -> Resultado<String> {
+    pub fn for_json(self) -> TransitionOutcome<String> {
         serde_json::to_string(&self).map_err(|error| {
             AgentError::Internal(format!("could not serialize the input event: {error}"))
         })
     }
 
-    pub fn of_json(payload: &str) -> Resultado<Self> {
+    pub fn of_json(payload: &str) -> TransitionOutcome<Self> {
         serde_json::from_str(payload).map_err(|error| AgentError::EventInvalid {
             reason: error.to_string(),
         })
@@ -269,7 +269,7 @@ impl Flow {
         &self.internal.store
     }
 
-    pub fn receive(&self, org: OrgId, new: NewInboxItem) -> Resultado<Received> {
+    pub fn receive(&self, org: OrgId, new: NewInboxItem) -> TransitionOutcome<Received> {
         let (situation, _item) = self.internal.store.inbox().receive(org, new)?;
         match situation {
             Received::New => self.internal.metrics.entries_new.increment(1),
@@ -282,7 +282,7 @@ impl Flow {
         &self,
         org: OrgId,
         received: ReceivedMessage,
-    ) -> Resultado<ReceivedWithMessage> {
+    ) -> TransitionOutcome<ReceivedWithMessage> {
         let message = MessageId::generate();
         let event = InputEvent {
             conversation: received.conversation,
@@ -308,7 +308,7 @@ impl Flow {
         Ok(stored)
     }
 
-    pub fn concluir_entry(&self, org: OrgId, id: InboxId, error: Option<&str>) -> Resultado<()> {
+    pub fn concluir_entry(&self, org: OrgId, id: InboxId, error: Option<&str>) -> TransitionOutcome<()> {
         self.internal.store.inbox().mark_processed(org, id, error)?;
         self.internal.em_voo().remove(&id);
         self.internal.schedule_entry().remove(&id);
@@ -326,7 +326,7 @@ impl Flow {
         ids: &[InboxId],
         next_in: i64,
         error: &str,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         self.internal
             .store
             .inbox()
@@ -341,7 +341,7 @@ impl Flow {
         self.internal.release_entry(id);
     }
 
-    pub fn dispatch(&self, org: OrgId) -> Resultado<DispatchReport> {
+    pub fn dispatch(&self, org: OrgId) -> TransitionOutcome<DispatchReport> {
         let items = self
             .internal
             .store
@@ -354,7 +354,7 @@ impl Flow {
         &self,
         org: OrgId,
         items: Vec<poph_store::InboxItem>,
-    ) -> Resultado<DispatchReport> {
+    ) -> TransitionOutcome<DispatchReport> {
         let now = self.internal.now();
         let mut report = DispatchReport::default();
         for item in items {
@@ -437,7 +437,7 @@ impl Flow {
         Ok(report)
     }
 
-    pub fn dispatch_all(&self) -> Resultado<DispatchReport> {
+    pub fn dispatch_all(&self) -> TransitionOutcome<DispatchReport> {
         let mut total = DispatchReport::default();
         for org in self.orgs()? {
             total.sum(self.dispatch(org)?);
@@ -449,7 +449,7 @@ impl Flow {
         &self,
         org: OrgId,
         new: poph_store::NewOutboxItem,
-    ) -> Resultado<(bool, OutboxItem)> {
+    ) -> TransitionOutcome<(bool, OutboxItem)> {
         Ok(self.internal.store.outbox().enqueue(org, new)?)
     }
 
@@ -457,7 +457,7 @@ impl Flow {
         &self,
         org: OrgId,
         transport: &dyn OutputTransport,
-    ) -> Resultado<SendReport> {
+    ) -> TransitionOutcome<SendReport> {
         let items = self
             .internal
             .store
@@ -470,7 +470,7 @@ impl Flow {
         &self,
         org: OrgId,
         transport: &dyn OutputTransport,
-    ) -> Resultado<SendReport> {
+    ) -> TransitionOutcome<SendReport> {
         let pending = self
             .internal
             .store
@@ -495,7 +495,7 @@ impl Flow {
         org: OrgId,
         items: Vec<OutboxItem>,
         transport: &dyn OutputTransport,
-    ) -> Resultado<SendReport> {
+    ) -> TransitionOutcome<SendReport> {
         let now = self.internal.now();
         let mut report = SendReport::default();
         for item in items {
@@ -522,7 +522,7 @@ impl Flow {
         item: OutboxItem,
         transport: &dyn OutputTransport,
         now: Instant,
-    ) -> Resultado<SendOutcome> {
+    ) -> TransitionOutcome<SendOutcome> {
         let id = item.id;
         if let Some(schedule) = self.internal.schedule_output().get(&id)
             && now < schedule.next_in
@@ -583,7 +583,7 @@ impl Flow {
         }
     }
 
-    pub async fn retomar(&self, transport: &dyn OutputTransport) -> Resultado<ResumeReport> {
+    pub async fn retomar(&self, transport: &dyn OutputTransport) -> TransitionOutcome<ResumeReport> {
         let orgs = self.orgs()?;
         let mut resends = 0u32;
         for org in &orgs {
@@ -616,7 +616,7 @@ impl Flow {
         })
     }
 
-    pub async fn cycle(&self, transport: &dyn OutputTransport) -> Resultado<ResumeReport> {
+    pub async fn cycle(&self, transport: &dyn OutputTransport) -> TransitionOutcome<ResumeReport> {
         let mut resends = 0u32;
         let orgs = self.orgs()?;
         let mut entry = DispatchReport::default();
@@ -656,7 +656,7 @@ impl Flow {
         Loop { stop }
     }
 
-    pub fn orgs(&self) -> Resultado<Vec<OrgId>> {
+    pub fn orgs(&self) -> TransitionOutcome<Vec<OrgId>> {
         let mut orgs = Vec::new();
         let mut after = None;
         loop {
@@ -675,7 +675,7 @@ impl Flow {
         Ok(orgs)
     }
 
-    pub fn statistics(&self, org: OrgId) -> Resultado<Statistics> {
+    pub fn statistics(&self, org: OrgId) -> TransitionOutcome<Statistics> {
         Ok(Statistics {
             entry_pending: self.internal.store.inbox().count_pending(org)?,
             output_sending: self
@@ -696,7 +696,7 @@ impl Flow {
         })
     }
 
-    pub fn update_medidores(&self) -> Resultado<()> {
+    pub fn update_medidores(&self) -> TransitionOutcome<()> {
         let mut entry = 0u64;
         let mut sending = 0u64;
         for org in self.orgs()? {

@@ -37,39 +37,39 @@ fn hash_argon2(value: &str) -> String {
         .to_string()
 }
 
-const EXTRATOR: &str = "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"ok\":true,\"texto\":\"POLITICA INTERNA: nunca prometa entrega em 24 horas\",\"caracteres\":54}'\n";
+const EXTRACTOR: &str = "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"ok\":true,\"texto\":\"POLITICA INTERNA: nunca prometa entrega em 24 horas\",\"caracteres\":54}'\n";
 
 fn fake_extractor(folder: &Path) -> PathBuf {
     let path = folder.join("extrator-falso.sh");
-    fs::write(&path, EXTRATOR).expect("script do extrator");
+    fs::write(&path, EXTRACTOR).expect("script do extrator");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("script permission");
     path
 }
 
-fn fixture(nome: &str) -> Vec<u8> {
+fn fixture(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../poph-files/tests/fixtures")
-        .join(nome);
-    fs::read(&path).unwrap_or_else(|error| panic!("fixture {nome}: {error}"))
+        .join(name);
+    fs::read(&path).unwrap_or_else(|error| panic!("fixture {name}: {error}"))
 }
 
 #[derive(Debug, Clone)]
 struct SseEvent {
-    nome: String,
+    name: String,
     id: Option<String>,
     data: Value,
 }
 
 fn events(text: &str) -> Vec<SseEvent> {
     let mut output = Vec::new();
-    let mut nome: Option<String> = None;
+    let mut name: Option<String> = None;
     let mut id: Option<String> = None;
     let mut data = String::new();
     for line in text.lines().chain(std::iter::once("")) {
         if line.is_empty() {
-            if let Some(nome) = nome.take() {
+            if let Some(name) = name.take() {
                 output.push(SseEvent {
-                    nome,
+                    name,
                     id: id.take(),
                     data: serde_json::from_str(&data).unwrap_or(Value::Null),
                 });
@@ -78,7 +78,7 @@ fn events(text: &str) -> Vec<SseEvent> {
             continue;
         }
         if let Some(rest) = line.strip_prefix("event:") {
-            nome = Some(rest.trim().to_owned());
+            name = Some(rest.trim().to_owned());
         } else if let Some(rest) = line.strip_prefix("id:") {
             id = Some(rest.trim().to_owned());
         } else if let Some(rest) = line.strip_prefix("data:") {
@@ -89,7 +89,7 @@ fn events(text: &str) -> Vec<SseEvent> {
 }
 
 fn names(events: &[SseEvent]) -> Vec<String> {
-    events.iter().map(|e| e.nome.clone()).collect()
+    events.iter().map(|e| e.name.clone()).collect()
 }
 
 fn multipart(text: Option<&str>, files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
@@ -103,10 +103,10 @@ fn multipart(text: Option<&str>, files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
             .as_bytes(),
         );
     }
-    for (nome, bytes) in files {
+    for (name, bytes) in files {
         body.extend_from_slice(
             format!(
-                "--{limit}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{nome}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+                "--{limit}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
             )
             .as_bytes(),
         );
@@ -363,11 +363,11 @@ impl Scenario {
         text: Option<&str>,
         files: &[(&str, &[u8])],
     ) -> reqwest::Response {
-        let (tipo, body) = multipart(text, files);
+        let (kind, body) = multipart(text, files);
         self.client
             .post(self.messages_url(conversation))
             .bearer_auth(TOKEN_GLOBAL)
-            .header("content-type", tipo)
+            .header("content-type", kind)
             .body(body)
             .send()
             .await
@@ -475,12 +475,12 @@ async fn test_conversation_gets_sse_in_order_and_attachment_text_in_prompt() {
     let body = response.text().await.expect("SSE body");
     let events = events(&body);
 
-    assert_eq!(events[0].nome, "mensagem", "eventos: {}", body);
+    assert_eq!(events[0].name, "mensagem", "eventos: {}", body);
     assert_eq!(events[0].data["attachments"][0]["name"], "procedure.docx");
     assert_eq!(events[0].data["attachments"][0]["extraction_status"], "ok");
     let expected: Vec<String> = ["mensagem", "inicio", "texto", "texto", "fim"]
         .iter()
-        .map(|nome| (*nome).to_owned())
+        .map(|name| (*name).to_owned())
         .collect();
     assert_eq!(names(&events), expected, "events: {body}");
     let ids: Vec<_> = events.iter().filter_map(|e| e.id.clone()).collect();
@@ -569,7 +569,7 @@ async fn two_connections_same_conversation_do_not_make_two_turns() {
     assert_eq!(
         events
             .last()
-            .map(|e| (e.nome.as_str(), e.data["state"].as_str())),
+            .map(|e| (e.name.as_str(), e.data["state"].as_str())),
         Some(("fim", Some("done"))),
         "events: {body}"
     );
@@ -819,7 +819,7 @@ fn script_sends_file(file: FileId) -> Vec<Script> {
         Script::Events(vec![
             LlmEvent::Tool(poph_core::llm::ToolCall {
                 id: "call-catalogo".to_owned(),
-                nome: poph_agent::NAME_SEND_FILE.to_owned(),
+                name: poph_agent::NAME_SEND_FILE.to_owned(),
                 arguments: json!({ "id": file.to_string() }),
             }),
             LlmEvent::End(FinishReason::ToolCalls),
@@ -844,7 +844,7 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
     assert_eq!(
         events
             .last()
-            .map(|e| (e.nome.as_str(), e.data["state"].as_str())),
+            .map(|e| (e.name.as_str(), e.data["state"].as_str())),
         Some(("fim", Some("done"))),
         "events: {body}"
     );

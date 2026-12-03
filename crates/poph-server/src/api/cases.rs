@@ -721,7 +721,7 @@ fn revision_ir(e: &ServerState, revision: &FlowRevision) -> Result<Arc<Ir>, ApiE
         .load(
             &key,
             &stored,
-            &revision.fonte,
+            &revision.source,
             &Limits::from_config(&e.config.flows),
         )
         .map_err(|error| {
@@ -739,7 +739,7 @@ fn revision_evaluator(
         return Ok(RuleEvaluator::without_functions());
     }
     RuleEvaluator::new_with(
-        &revision.fonte,
+        &revision.source,
         &Limits::from_config(&e.config.flows),
         RuleLimits::default(),
     )

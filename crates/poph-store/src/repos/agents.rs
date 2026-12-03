@@ -5,20 +5,20 @@ use poph_types::{AgentId, OrgId, ProductCategoryId};
 use rusqlite::{OptionalExtension, Row, named_params, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{AgentChange, Agent, NewAgent, Page, Status};
 use crate::repos::{
     belongs, column_id, column_status, column_u32, column_u64, conflict_or_missing, id_optional,
 };
 
-pub fn agents_by_provider_at(path: &Path) -> Resultado<Vec<(String, u64)>> {
+pub fn agents_by_provider_at(path: &Path) -> TransitionOutcome<Vec<(String, u64)>> {
     let conn = crate::connection::open_for_read(path)?;
     let mut statement =
         conn.prepare("SELECT provider, COUNT(*) FROM agents GROUP BY provider ORDER BY provider")?;
     let rows = statement.query_map([], |row| {
-        let nome: String = row.get(0)?;
+        let name: String = row.get(0)?;
         let total: i64 = row.get(1)?;
-        Ok((nome, total.max(0) as u64))
+        Ok((name, total.max(0) as u64))
     })?;
     let mut count = Vec::new();
     for row in rows {
@@ -55,7 +55,7 @@ const COLUMNS: &str = "id, org_id, name, slug, description, status, agent_type, 
 pub struct Agents<'a>(pub(crate) &'a Store);
 
 impl Agents<'_> {
-    pub fn create(&self, org: OrgId, new: NewAgent) -> Resultado<Agent> {
+    pub fn create(&self, org: OrgId, new: NewAgent) -> TransitionOutcome<Agent> {
         let id = AgentId::generate();
         let now = self.0.now();
         let text_id = id.to_string();
@@ -114,7 +114,7 @@ impl Agents<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: AgentId) -> Resultado<Agent> {
+    pub fn get(&self, org: OrgId, id: AgentId) -> TransitionOutcome<Agent> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -129,7 +129,7 @@ impl Agents<'_> {
         super::require(located, "agent", &id.to_string())
     }
 
-    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Agent> {
+    pub fn by_slug(&self, org: OrgId, slug: &str) -> TransitionOutcome<Agent> {
         let text_org = org.to_string();
         let procurado = slug.to_owned();
         let label = slug.to_owned();
@@ -145,7 +145,7 @@ impl Agents<'_> {
         super::require(located, "agent", &format!("slug `{label}`"))
     }
 
-    pub fn version(&self, org: OrgId, id: AgentId) -> Resultado<u64> {
+    pub fn version(&self, org: OrgId, id: AgentId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let found = self.0.read(move |conn| {
@@ -160,7 +160,7 @@ impl Agents<'_> {
         super::require(found, "agent", &id.to_string())
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Agent>> {
+    pub fn list(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<Agent>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -183,7 +183,7 @@ impl Agents<'_> {
         &self,
         org: OrgId,
         ids: &[AgentId],
-    ) -> Resultado<std::collections::HashMap<AgentId, String>> {
+    ) -> TransitionOutcome<std::collections::HashMap<AgentId, String>> {
         if ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
@@ -200,14 +200,14 @@ impl Agents<'_> {
             })?;
             let mut names = std::collections::HashMap::new();
             for row in rows {
-                let (id, nome) = row?;
-                names.insert(id, nome);
+                let (id, name) = row?;
+                names.insert(id, name);
             }
             Ok(names)
         })
     }
 
-    pub fn count_active_by_org(&self, orgs: &[OrgId]) -> Resultado<HashMap<OrgId, u32>> {
+    pub fn count_active_by_org(&self, orgs: &[OrgId]) -> TransitionOutcome<HashMap<OrgId, u32>> {
         if orgs.is_empty() {
             return Ok(HashMap::new());
         }
@@ -231,7 +231,7 @@ impl Agents<'_> {
         })
     }
 
-    pub fn get_for_turn(&self, org: OrgId, id: AgentId) -> Resultado<Agent> {
+    pub fn get_for_turn(&self, org: OrgId, id: AgentId) -> TransitionOutcome<Agent> {
         let agent = self.get(org, id)?;
         if !agent.can_open_turn() {
             return Err(StoreError::Domain(poph_types::DomainError::AgentInactive {
@@ -242,7 +242,7 @@ impl Agents<'_> {
         Ok(agent)
     }
 
-    pub fn list_active(&self, org: OrgId) -> Resultado<Vec<Agent>> {
+    pub fn list_active(&self, org: OrgId) -> TransitionOutcome<Vec<Agent>> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
@@ -263,7 +263,7 @@ impl Agents<'_> {
         id: AgentId,
         expected: u64,
         change: AgentChange,
-    ) -> Resultado<Agent> {
+    ) -> TransitionOutcome<Agent> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -337,7 +337,7 @@ impl Agents<'_> {
         self.get(org, id)
     }
 
-    pub fn delete(&self, org: OrgId, id: AgentId) -> Resultado<()> {
+    pub fn delete(&self, org: OrgId, id: AgentId) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let deleted = self.0.write(move |conn| {
@@ -359,7 +359,7 @@ impl Agents<'_> {
         id: AgentId,
         expected: u64,
         categories: &[ProductCategoryId],
-    ) -> Resultado<Agent> {
+    ) -> TransitionOutcome<Agent> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -405,7 +405,7 @@ impl Agents<'_> {
         self.get(org, id)
     }
 
-    pub fn categories(&self, org: OrgId, id: AgentId) -> Resultado<Vec<ProductCategoryId>> {
+    pub fn categories(&self, org: OrgId, id: AgentId) -> TransitionOutcome<Vec<ProductCategoryId>> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.read(move |conn| {

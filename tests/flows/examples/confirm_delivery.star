@@ -1,67 +1,67 @@
-# Exemplo 3 — efeitos: mensagem ao cliente, notificação para a equipe e
-# encaminhamento para outro departamento. O primeiro fim encerra o atendimento;
-# o segundo só conclui o fluxo e deixa a conversa com o departamento de destino.
+# Example 3 — effects: a message to the customer, a notification to the team and
+# forwarding to another department. The first end closes the service;
+# the second only concludes the flow and leaves the conversation with the destination department.
 flow(
-    id = "confirmar_entrega",
-    name = "Confirmar entrega",
-    description = "Confirma a entrega de um pedido e encerra o atendimento.",
-    start = "identificacao",
+    id = "confirm_delivery",
+    name = "Confirm the delivery",
+    description = "Confirms the delivery of an order and closes the service.",
+    start = "identification",
     trigger = trigger(
-        when = "O cliente pergunta onde está o pedido ou quer confirmar a entrega.",
-        not_when = "O cliente quer trocar, devolver ou comprar outro produto.",
-        examples = ["meu pedido chegou?", "quando chega a entrega do pedido 1234?"],
+        when = "The customer asks where the order is or wants to confirm the delivery.",
+        not_when = "The customer wants to exchange, return or buy another product.",
+        examples = ["did my order arrive?", "when does the delivery of order 1234 arrive?"],
     ),
 )
 
 step(
-    id = "identificacao",
-    name = "Identificar o pedido",
-    instruction = "Peça o número do pedido e confirme que é esse o atendimento.",
+    id = "identification",
+    name = "Identify the order",
+    instruction = "Ask for the order number and confirm that this is the service.",
     fields = [
-        field("pedido", "Número do pedido", kind = "texto", required = True),
+        field("order", "Order number", kind = "text", required = True),
     ],
     actions = [
-        action("localizado", "Pedido localizado", requires = ["pedido"], goes_to = "confirmacao"),
+        action("located", "Order located", requires = ["order"], goes_to = "confirmation"),
     ],
 )
 
 step(
-    id = "confirmacao",
-    name = "Confirmar a entrega",
-    instruction = "Pergunte se a entrega foi recebida. Não prometa prazo novo.",
+    id = "confirmation",
+    name = "Confirm the delivery",
+    instruction = "Ask whether the delivery was received. Do not promise a new deadline.",
     fields = [
-        field("recebido", "Entrega recebida", kind = "opcao", options = ["sim", "nao"], required = True),
+        field("received", "Delivery received", kind = "option", options = ["yes", "no"], required = True),
     ],
     on_enter = [
-        message_to_customer("Vou confirmar a entrega do pedido {identificacao.pedido} com você."),
+        message_to_customer("I will confirm the delivery of order {identification.order} with you."),
     ],
     actions = [
         action(
-            "confirmada",
-            "Entrega confirmada",
-            requires = ["recebido"],
-            goes_to = end("concluido", result = "Entrega confirmada", ends_service = True),
+            "confirmed",
+            "Delivery confirmed",
+            requires = ["received"],
+            goes_to = end("finished", result = "Delivery confirmed", ends_service = True),
             effects = [
                 notify_whatsapp(
                     to = "5521999990000",
-                    message = "Pedido {identificacao.pedido} entregue (ficha {case.id}).",
+                    message = "Order {identification.order} delivered (case {case.id}).",
                 ),
             ],
         ),
-        action("nao_recebida", "Cliente não recebeu", requires = ["recebido"], goes_to = "extravio"),
+        action("not_received", "Customer did not receive it", requires = ["received"], goes_to = "loss"),
     ],
 )
 
 step(
-    id = "extravio",
-    name = "Registrar extravio",
-    instruction = "Anote o que o cliente disse e avise que a logística vai investigar.",
+    id = "loss",
+    name = "Record the loss",
+    instruction = "Write down what the customer said and say that logistics will investigate.",
     actions = [
         action(
-            "registrado",
-            "Extravio registrado",
-            goes_to = end("extravio_registrado", result = "Extravio registrado"),
-            effects = [forward("Logística")],
+            "recorded",
+            "Loss recorded",
+            goes_to = end("loss_recorded", result = "Loss recorded"),
+            effects = [forward("Logistics")],
         ),
     ],
 )

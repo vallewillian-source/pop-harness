@@ -73,8 +73,8 @@ async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
         vec![Message::User(vec![Part::Text("quanto custa?".into())])],
     );
     first.tools = vec![Tool {
-        nome: "buscar_produto".into(),
-        descricao: "Searches a product and returns the price".into(),
+        name: "buscar_produto".into(),
+        description: "Searches a product and returns the price".into(),
         parameters: json!({"type": "object", "properties": {"termo": {"type": "string"}}}),
     }];
     let event_stream = m.client.stream(first).await.expect("abre");
@@ -84,7 +84,7 @@ async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
         vec![
             LlmEvent::Tool(ToolCall {
                 id: "call_1".into(),
-                nome: "buscar_produto".into(),
+                name: "buscar_produto".into(),
                 arguments: json!({"termo": "pest control"}),
             }),
             LlmEvent::End(FinishReason::ToolCalls),
@@ -99,11 +99,11 @@ async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
             text: String::new(),
             calls: vec![ToolCall {
                 id: "call_1".into(),
-                nome: "buscar_produto".into(),
+                name: "buscar_produto".into(),
                 arguments: json!({"termo": "pest control"}),
             }],
         },
-        Message::Resultado {
+        Message::TransitionOutcome {
             id: "call_1".into(),
             content: "R$ 350.00".into(),
         },

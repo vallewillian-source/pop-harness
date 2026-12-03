@@ -64,11 +64,11 @@ impl FileConfig {
             return Ok(path.clone());
         }
         let executavel = std::env::current_exe().map_err(|error| {
-            FileError::Extrator(format!("I do not know where I am ({})", error.kind()))
+            FileError::Extractor(format!("I do not know where I am ({})", error.kind()))
         })?;
         let folder = executavel
             .parent()
-            .ok_or_else(|| FileError::Extrator("the executable has no known folder".to_owned()))?;
+            .ok_or_else(|| FileError::Extractor("the executable has no known folder".to_owned()))?;
         Ok(folder.join("poph-extrator"))
     }
 }

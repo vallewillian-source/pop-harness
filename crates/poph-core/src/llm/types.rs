@@ -22,15 +22,15 @@ impl fmt::Debug for Part {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tool {
-    pub nome: String,
-    pub descricao: String,
+    pub name: String,
+    pub description: String,
     pub parameters: Value,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolCall {
     pub id: String,
-    pub nome: String,
+    pub name: String,
     pub arguments: Value,
 }
 
@@ -39,7 +39,7 @@ pub enum Message {
     System(String),
     User(Vec<Part>),
     Assistant { text: String, calls: Vec<ToolCall> },
-    Resultado { id: String, content: String },
+    TransitionOutcome { id: String, content: String },
 }
 
 #[derive(Debug, Clone)]

@@ -195,7 +195,7 @@ impl FlowEffects {
                 tracing::debug!(
                     target: "poph_server::fluxos_efeitos",
                     effect_id = %id,
-                    effect_type = %effect.tipo,
+                    effect_type = %effect.kind,
                     reason,
                     delay_ms = u64::try_from(delay).unwrap_or(u64::MAX),
                     "flow effect waiting: nothing to do now"
@@ -230,7 +230,7 @@ impl FlowEffects {
                         tracing::info!(
                             target: "poph_server::fluxos_efeitos",
                             effect_id = %id,
-                            effect_type = %effect.tipo,
+                            effect_type = %effect.kind,
                             attempt,
                             "flow effect delivered"
                         );
@@ -248,7 +248,7 @@ impl FlowEffects {
                         tracing::warn!(
                             target: "poph_server::fluxos_efeitos",
                             effect_id = %id,
-                            effect_type = %effect.tipo,
+                            effect_type = %effect.kind,
                             attempt,
                             reason = %reason,
                             "flow effect deferred: transient failure, new attempt later"
@@ -280,11 +280,11 @@ impl FlowEffects {
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned)
         };
-        match effect.tipo.as_str() {
-            "mensagem_ao_cliente" => {
-                let Some(text) = text("texto") else {
+        match effect.kind.as_str() {
+            "message_to_customer" => {
+                let Some(text) = text("text") else {
                     return Ok(Plan::Fail(
-                        "customer message without `texto` in the effect".to_owned(),
+                        "customer message without `text` in the effect".to_owned(),
                     ));
                 };
                 let case = self.store.cases().get(org, effect.case_id)?;
@@ -314,10 +314,10 @@ impl FlowEffects {
                     text,
                 }))
             }
-            "notificar_whatsapp" => {
-                let (Some(to), Some(message)) = (text("para"), text("mensagem")) else {
+            "notify_whatsapp" => {
+                let (Some(to), Some(message)) = (text("to"), text("message")) else {
                     return Ok(Plan::Fail(
-                        "notification without `para` or without `mensagem` in the effect"
+                        "notification without `to` or without `message` in the effect"
                             .to_owned(),
                     ));
                 };
@@ -348,10 +348,10 @@ impl FlowEffects {
                     message,
                 }))
             }
-            "encaminhar" => {
-                let Some(name) = text("departamento") else {
+            "forward" => {
+                let Some(name) = text("department") else {
                     return Ok(Plan::Fail(
-                        "handoff without `departamento` in the effect".to_owned(),
+                        "handoff without `department` in the effect".to_owned(),
                     ));
                 };
                 let case = self.store.cases().get(org, effect.case_id)?;
@@ -422,8 +422,8 @@ impl FlowEffects {
                     conversation_id,
                     turn_id: TurnId::generate(),
                     seq: 0,
-                    tipo: "text".to_owned(),
-                    content_json: serde_json::json!({ "texto": text }).to_string(),
+                    kind: "text".to_owned(),
+                    content_json: serde_json::json!({ "text": text }).to_string(),
                 };
                 self.store.outbox().enqueue(org, new).map_err(|error| {
                     DeliveryFailure::Transient(format!(
@@ -512,7 +512,7 @@ impl FlowEffects {
         tracing::warn!(
             target: "poph_server::fluxos_efeitos",
             effect_id = %effect.id,
-            effect_type = %effect.tipo,
+            effect_type = %effect.kind,
             attempts = effect.attempts,
             reason,
             "flow effect failed for good: the transition still holds"
@@ -532,14 +532,14 @@ impl FlowEffects {
         let payload = serde_json::json!({
             "effect": effect.id.to_string(),
             "key": effect.key,
-            "kind": effect.tipo,
+            "kind": effect.kind,
             "attempt": attempt,
             "detail": detail,
         })
         .to_string();
         let new = poph_store::NewRecordEvent {
             execution_id: Some(effect.execution_id),
-            tipo: kind,
+            kind: kind,
             actor_kind: EventActor::System,
             actor_ref: Some("fluxo"),
             payload_json: payload,

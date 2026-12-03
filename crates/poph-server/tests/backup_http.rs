@@ -195,13 +195,13 @@ impl Scenario {
         (status, json)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> Value {
+    async fn create_org(&self, name: &str, slug: &str) -> Value {
         let (status, body) = self
             .send(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "create org: {body}");
@@ -251,9 +251,9 @@ impl Backups {
         serde_json::from_slice(&self.bytes).expect("backup file is JSON")
     }
 
-    fn header(&self, nome: &str) -> String {
+    fn header(&self, name: &str) -> String {
         self.headers
-            .get(nome)
+            .get(name)
             .and_then(|value| value.to_str().ok())
             .unwrap_or("")
             .to_owned()

@@ -147,7 +147,7 @@ fn export(flag: Option<PathBuf>, environment: &config::Environment, args: Export
         .collect();
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "arquivo": args.out.display().to_string(),
             "tamanho_bytes": size,
             "com_conversas": args.with_conversations,
@@ -282,7 +282,7 @@ fn import(flag: Option<PathBuf>, environment: &config::Environment, args: Import
 
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "arquivo": args.file.display().to_string(),
             "org": {
                 "id": report.org.to_string(),

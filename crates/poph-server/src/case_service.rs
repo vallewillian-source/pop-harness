@@ -83,7 +83,7 @@ pub fn event_json(event: &RecordEvent) -> Value {
     json!({
         "id": event.id.to_string(),
         "seq": event.seq,
-        "kind": event.tipo,
+        "kind": event.kind,
         "actor_kind": event.actor_kind,
         "actor_ref": event.actor_ref,
         "execution_id": event.execution_id.as_ref().map(ToString::to_string),

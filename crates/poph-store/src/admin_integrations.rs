@@ -1,6 +1,6 @@
 use crate::{
     Store,
-    error::{Resultado, StoreError},
+    error::{TransitionOutcome, StoreError},
     model::Page,
 };
 use poph_types::{AgentId, DomainError, IntegrationId, OrgId};
@@ -66,7 +66,7 @@ impl Store {
         org: OrgId,
         agent: AgentId,
         page: Page,
-    ) -> Resultado<Vec<AdminIntegration>> {
+    ) -> TransitionOutcome<Vec<AdminIntegration>> {
         self.agents().get(org, agent)?;
         self.read(|conn| {
             let mut q = conn.prepare(&format!("SELECT {COLUMNS} FROM integrations WHERE org_id=?1 AND agent_id=?2 AND (?3 IS NULL OR id>?3) ORDER BY id LIMIT ?4"))?;
@@ -79,7 +79,7 @@ impl Store {
         org: OrgId,
         agent: AgentId,
         id: IntegrationId,
-    ) -> Resultado<AdminIntegration> {
+    ) -> TransitionOutcome<AdminIntegration> {
         let item = self.read(|conn| Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3"),params![org.to_string(),agent.to_string(),id.to_string()],row).optional()?))?;
         crate::readers::require(item, "integration", &id.to_string())
     }
@@ -89,7 +89,7 @@ impl Store {
         agent: AgentId,
         kind: String,
         status: String,
-    ) -> Resultado<AdminIntegration> {
+    ) -> TransitionOutcome<AdminIntegration> {
         self.create_integration_with_config(
             org,
             agent,
@@ -108,7 +108,7 @@ impl Store {
         status: String,
         configuration: Value,
         secrets: Option<Vec<u8>>,
-    ) -> Resultado<AdminIntegration> {
+    ) -> TransitionOutcome<AdminIntegration> {
         self.agents().get(org, agent)?;
         let id = IntegrationId::generate();
         let now = self.now();
@@ -122,7 +122,7 @@ impl Store {
         agent: AgentId,
         id: IntegrationId,
         change: IntegrationChange<'_>,
-    ) -> Resultado<AdminIntegration> {
+    ) -> TransitionOutcome<AdminIntegration> {
         let now = self.now();
         let IntegrationChange {
             version,
@@ -157,7 +157,7 @@ impl Store {
         org: OrgId,
         agent: AgentId,
         id: IntegrationId,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         self.write(move |conn| {
             let n = conn.execute(
                 "DELETE FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3",
@@ -179,7 +179,7 @@ impl Store {
         &self,
         org: OrgId,
         integration: IntegrationId,
-    ) -> Resultado<Option<crate::model::ChannelIntegration>> {
+    ) -> TransitionOutcome<Option<crate::model::ChannelIntegration>> {
         let org_text = org.to_string();
         let integration_text = integration.to_string();
         let found = self.read(move |conn| {
@@ -213,7 +213,7 @@ impl Store {
         org: OrgId,
         integration: IntegrationId,
         state: &str,
-    ) -> Resultado<bool> {
+    ) -> TransitionOutcome<bool> {
         let now = self.now();
         let org_text = org.to_string();
         let integration_text = integration.to_string();

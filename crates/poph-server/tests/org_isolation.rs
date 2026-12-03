@@ -688,10 +688,10 @@ enum CaseKind {
 }
 
 const OTHER_ORG_FLOW: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
     description = "Schedules a technical visit at the client address.",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule, reschedule or cancel a technical visit.",
         not_when = "They only want to know the price or deadline, without asking for a visit.",
@@ -700,14 +700,14 @@ const OTHER_ORG_FLOW: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collect data",
     instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Full address", kind = "texto", required = True),
+        field("address", "Full address", kind = "text", required = True),
     ],
     actions = [
-        action("confirmar", "Complete data", requires = ["endereco"], goes_to = end("concluida", result = "Visit scheduled")),
+        action("confirm", "Complete data", requires = ["address"], goes_to = end("completed", result = "Visit scheduled")),
     ],
 )
 "#;
@@ -1825,7 +1825,7 @@ async fn start_with_turn(
 fn tool_call(id: &str, display_name: &str, arguments: Value) -> LlmEvent {
     LlmEvent::Tool(ToolCall {
         id: id.to_owned(),
-        nome: display_name.to_owned(),
+        name: display_name.to_owned(),
         arguments,
     })
 }
@@ -1834,7 +1834,7 @@ fn results(requests: &[Request], prefix: &str) -> Vec<(String, String)> {
     let mut seen: Vec<(String, String)> = Vec::new();
     for request in requests {
         for message in &request.messages {
-            if let Message::Resultado { id, content } = message
+            if let Message::TransitionOutcome { id, content } = message
                 && id.starts_with(prefix)
                 && !seen.iter().any(|(visto, _)| visto == id)
             {
@@ -2135,7 +2135,7 @@ async fn knowledge_search_excludes_other_org_chunks() {
     )
     .await
     .expect("busca de produtos de A");
-    if products_a.iter().any(|p| p.nome.contains(MARKER_B)) {
+    if products_a.iter().any(|p| p.name.contains(MARKER_B)) {
         failures.push("catalog of A returned a product of B".to_owned());
     }
     let products_b = ProductSearcher::search(
@@ -2151,7 +2151,7 @@ async fn knowledge_search_excludes_other_org_chunks() {
     )
     .await
     .expect("busca de produtos de B");
-    if !products_b.iter().any(|p| p.nome.contains(MARKER_B)) {
+    if !products_b.iter().any(|p| p.name.contains(MARKER_B)) {
         failures.push("control: the catalog of B does not find its own product".to_owned());
     }
 

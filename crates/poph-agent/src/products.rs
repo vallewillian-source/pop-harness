@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::cart::format_brl;
 use crate::config_hot::ConfigHot;
-use crate::error::{AgentError, Resultado};
+use crate::error::{AgentError, TransitionOutcome};
 use crate::turn::{DefaultRegistry, InternalTool, ProductUsed, ToolContext, ToolFuture};
 
 pub const NAME_TOOL: &str = "buscar_produto";
@@ -19,7 +19,7 @@ const FACTOR_CANDIDATES: usize = 4;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FoundProduct {
     pub product: ProductId,
-    pub nome: String,
+    pub name: String,
     pub category: String,
     pub price_text: String,
     pub price_cents: i64,
@@ -82,13 +82,13 @@ impl ProductCatalog {
         &self.store
     }
 
-    pub async fn synchronise_agent(&self, org: OrgId, agent: AgentId) -> Resultado<IndexReport> {
+    pub async fn synchronise_agent(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<IndexReport> {
         let items = self.store.products().for_index(org, agent)?;
         let for_index: Vec<ProductRag> = items
             .into_iter()
             .map(|item| ProductRag {
                 id: item.id,
-                nome: item.name,
+                name: item.name,
                 text: item.text,
                 version: item.version,
             })
@@ -96,7 +96,7 @@ impl ProductCatalog {
         Ok(self.index.index_products(org, agent, &for_index).await?)
     }
 
-    pub async fn synchronise_org(&self, org: OrgId) -> Resultado<Vec<(AgentId, IndexReport)>> {
+    pub async fn synchronise_org(&self, org: OrgId) -> TransitionOutcome<Vec<(AgentId, IndexReport)>> {
         let mut reports = Vec::new();
         let mut page = Page::with_limit(200);
         loop {
@@ -116,7 +116,7 @@ impl ProductCatalog {
         org: OrgId,
         agent: AgentId,
         category: ProductCategoryId,
-    ) -> Resultado<bool> {
+    ) -> TransitionOutcome<bool> {
         Ok(
             match self.store.products().categories_visible(org, agent)? {
                 None => true,
@@ -125,7 +125,7 @@ impl ProductCatalog {
         )
     }
 
-    fn resolver_category(&self, org: OrgId, text: &str) -> Resultado<Option<ProductCategoryId>> {
+    fn resolver_category(&self, org: OrgId, text: &str) -> TransitionOutcome<Option<ProductCategoryId>> {
         let clean = text.trim();
         if clean.is_empty() {
             return Ok(None);
@@ -227,7 +227,7 @@ impl ProductSearcher for ProductCatalog {
 fn found(product: &Product, category: String, finding: &ProductHit) -> FoundProduct {
     FoundProduct {
         product: product.id,
-        nome: product.name.clone(),
+        name: product.name.clone(),
         category,
         price_text: price_text(product),
         price_cents: product.price_cents,
@@ -266,11 +266,11 @@ impl SearchProduct {
 }
 
 impl InternalTool for SearchProduct {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         NAME_TOOL
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "Searches products and services in the company catalog and returns the exact price, the unit \
          and the conditions. Use it before talking about price, value, price range or quote — never \
          invent a price. If more than one similar result comes back, ask the customer which one they want."
@@ -339,7 +339,7 @@ impl InternalTool for SearchProduct {
             for product in &products {
                 context.usage.register_product(ProductUsed {
                     product: product.product,
-                    nome: product.nome.clone(),
+                    name: product.name.clone(),
                     price_cents: product.price_cents,
                     price_text: product.price_text.clone(),
                     unit: product.unit.clone(),
@@ -367,7 +367,7 @@ pub fn format_products(products: &[FoundProduct]) -> String {
             "\n[{}] id: {}\nproduct: {}\ncategory: {}\nprice: {} ({} cents)\n",
             index + 1,
             product.product,
-            product.nome,
+            product.name,
             product.category,
             product.price_text,
             product.price_cents

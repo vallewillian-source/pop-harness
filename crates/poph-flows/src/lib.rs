@@ -20,7 +20,7 @@ pub use compiler::{Compiled, Limits, LoadFailure, compile, load};
 pub use diagnostics::{Code, Diagnostic, Severity};
 pub use diff::{Change, ChangeType, Impact, diff};
 pub use engine::{
-    Fields, Context, State, Event, MAX_DECISION_HOPS, ProducedEffect, Receipt, Resultado,
+    Fields, Context, State, Event, MAX_DECISION_HOPS, ProducedEffect, Receipt, TransitionOutcome,
     abandon, entry_effects, execute_action, missing_fields, required_actors, start, step_data,
 };
 pub use formatter::{FormatFailure, WIDTH, format, format_with, print};

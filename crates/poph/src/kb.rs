@@ -332,21 +332,21 @@ struct Context {
 
 impl Context {
     fn create_group(&self, args: CreateGroupArgs) -> ExitCode {
-        let nome = match validate_text("group name", &args.name, 120) {
-            Ok(nome) => nome,
+        let name = match validate_text("group name", &args.name, 120) {
+            Ok(name) => name,
             Err(error) => return failure(error),
         };
         match self.store.knowledge().create_group(
             self.org,
             NewKnowledgeGroup {
-                name: nome,
+                name: name,
                 description: args.description.trim().to_owned(),
             },
         ) {
             Ok(group) => {
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                     }));
                 } else {
@@ -369,7 +369,7 @@ impl Context {
                 if args.json {
                     let items: Vec<Value> = groups.iter().map(group_json).collect();
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "org_id": self.org.to_string(),
                         "total": items.len(),
                         "groups": items,
@@ -407,7 +407,7 @@ impl Context {
                     .unwrap_or_default();
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                         "agents": agents.iter().map(AgentId::to_string).collect::<Vec<_>>(),
                     }));
@@ -460,7 +460,7 @@ impl Context {
                 let notice = self.sync_group(id);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                         "index": notice,
                     }));
@@ -499,7 +499,7 @@ impl Context {
                 let notice = self.reindex_agents(&agents);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "deleted": id.to_string(),
                         "index": notice,
                     }));
@@ -565,7 +565,7 @@ impl Context {
                         })
                         .collect();
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group_id": group.to_string(),
                         "total": list.len(),
                         "items": list,
@@ -609,7 +609,7 @@ impl Context {
                     .unwrap_or(IndexState::Error);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "item": json_item(&item, state),
                     }));
                 } else {
@@ -691,7 +691,7 @@ impl Context {
                 let notice = group.and_then(|group| self.sync_group(group));
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "deleted": id.to_string(),
                         "index": notice,
                     }));
@@ -716,7 +716,7 @@ impl Context {
             Ok(agent) => agent,
             Err(error) => return failure(error),
         };
-        let resultado = if enable {
+        let result = if enable {
             self.store
                 .knowledge()
                 .link_agent(self.org, agent, group)
@@ -724,12 +724,12 @@ impl Context {
         } else {
             self.store.knowledge().unlink_agent(self.org, agent, group)
         };
-        match resultado {
+        match result {
             Ok(changed) => {
                 let notice = self.reindex_agents(&[agent]);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "agent": agent.to_string(),
                         "group": group.to_string(),
                         "linked": enable,
@@ -781,7 +781,7 @@ impl Context {
         }
         if args.json {
             print_json(&json!({
-                "versao_relatorio": 1,
+                "report_version": 1,
                 "agents": reports,
             }));
         } else if reports.is_empty() {
@@ -840,7 +840,7 @@ impl Context {
             Ok(chunks) => {
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "agent": agent.to_string(),
                         "query": args.query,
                         "total": chunks.len(),
@@ -908,7 +908,7 @@ impl Context {
         }
         if args.json {
             print_json(&json!({
-                "versao_relatorio": 1,
+                "report_version": 1,
                 "groups": groups.len(),
                 "items": lines,
             }));
@@ -1059,7 +1059,7 @@ impl Context {
             .unwrap_or(IndexState::Error);
         if json_output {
             print_json(&json!({
-                "versao_relatorio": 1,
+                "report_version": 1,
                 "item": json_item(item, state),
                 "index": notice,
             }));

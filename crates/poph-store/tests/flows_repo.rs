@@ -112,7 +112,7 @@ impl Scenario {
             .execute(
                 "INSERT INTO flow_executions
                     (id, org_id, case_id, flow_id, revision_id, status, current_node, started_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'start', 1)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'active', 'start', 1)",
                 rusqlite::params![
                     execution,
                     org.to_string(),
@@ -133,8 +133,8 @@ impl Drop for Scenario {
     }
 }
 
-fn domain<T: std::fmt::Debug>(resultado: Result<T, StoreError>) -> DomainError {
-    match resultado {
+fn domain<T: std::fmt::Debug>(result: Result<T, StoreError>) -> DomainError {
+    match result {
         Err(StoreError::Domain(error)) => error,
         another => panic!("expected domain error, got {another:?}"),
     }
@@ -423,7 +423,7 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
             |row| row.get(0),
         )
         .expect("reads the execution");
-    assert_eq!(situation_before, "ativa");
+    assert_eq!(situation_before, "active");
 
     let active_list = store
         .flows()
@@ -446,7 +446,7 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .expect("the execution remains in the database: it is interaction history");
-    assert_eq!(status, "abandonada");
+    assert_eq!(status, "abandoned");
     assert_eq!(reason.as_deref(), Some(REASON_EXCLUSION_FLOW));
     assert!(finalised.is_some(), "a closed execution has an end instant");
 
@@ -457,7 +457,7 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
         .expect("events");
     let abandono = events
         .iter()
-        .find(|event| event.tipo == RecordEventKind::ExecutionAbandoned)
+        .find(|event| event.kind == RecordEventKind::ExecutionAbandoned)
         .expect("the abandonment enters the case timeline");
     assert_eq!(abandono.actor_kind, EventActor::System);
     assert_eq!(

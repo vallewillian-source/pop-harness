@@ -47,8 +47,8 @@ async fn real_call_with_stream_and_tool() {
         ],
     );
     request.tools = vec![Tool {
-        nome: "buscar_produto".to_owned(),
-        descricao: "Searches a product in the catalogue and returns price and terms".to_owned(),
+        name: "buscar_produto".to_owned(),
+        description: "Searches a product in the catalogue and returns price and terms".to_owned(),
         parameters: json!({
             "type": "object",
             "properties": {"termo": {"type": "string", "description": "product name"}},
@@ -91,11 +91,11 @@ async fn real_call_with_stream_and_tool() {
         tool_calls.len(),
         tool_calls
             .iter()
-            .map(|c| c.nome.as_str())
+            .map(|c| c.name.as_str())
             .collect::<Vec<_>>()
     );
     for call in &tool_calls {
-        println!("tool arguments {}: {}", call.nome, call.arguments);
+        println!("tool arguments {}: {}", call.name, call.arguments);
     }
     println!("usage: {usage:?}");
     println!("finish reason: {finish:?}");

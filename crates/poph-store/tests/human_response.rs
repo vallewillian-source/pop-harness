@@ -103,7 +103,7 @@ fn write(
     conversation: ConversationId,
     event: &str,
     text: &str,
-) -> poph_store::error::Resultado<HumanResponse> {
+) -> poph_store::error::TransitionOutcome<HumanResponse> {
     let sent = format!("*[Ana]*:\n{text}");
     store.messages().register_response_human(
         org,
@@ -147,7 +147,7 @@ fn happy_recording_writes_message_output_passage_and_audit() {
     );
 
     assert_eq!(output.seq, 0);
-    assert_eq!(output.tipo, "text");
+    assert_eq!(output.kind, "text");
     let content: serde_json::Value =
         serde_json::from_str(&output.content_json).expect("payload is JSON");
     assert_eq!(content["texto"], "*[Ana]*:\nhi, I am Ana");
@@ -328,8 +328,8 @@ fn failure_in_audit_undoes_message_output_and_passage() {
         )
         .expect("creates the trigger");
 
-    let resultado = write(store, org.id, conversation.id, "$event-5", "will fail");
-    assert!(resultado.is_err(), "the audit failure must surface");
+    let result = write(store, org.id, conversation.id, "$event-5", "will fail");
+    assert!(result.is_err(), "the audit failure must surface");
 
     let conversation_id = conversation.id.to_string();
     assert_eq!(
@@ -504,7 +504,7 @@ fn write_file(
     org: OrgId,
     conversation: ConversationId,
     event: &str,
-) -> poph_store::error::Resultado<HumanResponse> {
+) -> poph_store::error::TransitionOutcome<HumanResponse> {
     store.messages().record_human_response_with_file(
         org,
         conversation,
@@ -531,15 +531,15 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
     let store = scenario.store();
     let (org, conversation) = org_and_conversation(store, "file");
 
-    let resultado = write_file(
+    let result = write_file(
         store,
         org.id,
         conversation.id,
         "$event-file:matrix-dev.local",
     )
     .expect("records");
-    let HumanResponse::Stored(recording) = resultado else {
-        panic!("expected stored, got {resultado:?}");
+    let HumanResponse::Stored(recording) = result else {
+        panic!("expected stored, got {result:?}");
     };
 
     assert_eq!(
@@ -569,7 +569,7 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
         serde_json::json!([attachments[0].id.to_string()]).to_string()
     );
 
-    assert_eq!(recording.output.tipo, "file");
+    assert_eq!(recording.output.kind, "file");
     let payload: serde_json::Value =
         serde_json::from_str(&recording.output.content_json).expect("payload in JSON");
     assert_eq!(payload["blob_ref"], "org/sha");
@@ -639,9 +639,9 @@ fn closed_conversation_writes_no_file_nor_attachment() {
         .close_audited(org.id, conversation.id, version, "test".to_owned())
         .expect("closes");
 
-    let resultado =
+    let result =
         write_file(store, org.id, conversation.id, "$event:matrix-dev.local").expect("responds");
-    assert_eq!(resultado, HumanResponse::ConversationClosed);
+    assert_eq!(result, HumanResponse::ConversationClosed);
     assert_eq!(count_rows(store, "SELECT count(*) FROM messages", ""), 0);
     assert_eq!(count_rows(store, "SELECT count(*) FROM attachments", ""), 0);
     assert_eq!(

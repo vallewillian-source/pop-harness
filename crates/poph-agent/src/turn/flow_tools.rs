@@ -16,8 +16,8 @@ pub const NAME_RUN_ACTION: &str = "fluxo_executar_acao";
 pub const NAME_ABANDON: &str = "fluxo_abandonar";
 pub const NAME_START: &str = flow::NAME_TOOL_START;
 
-pub fn is_flow_tool(nome: &str) -> bool {
-    matches!(nome, NAME_RUN_ACTION | NAME_ABANDON | NAME_START)
+pub fn is_flow_tool(name: &str) -> bool {
+    matches!(name, NAME_RUN_ACTION | NAME_ABANDON | NAME_START)
 }
 
 #[derive(Clone)]
@@ -56,10 +56,10 @@ pub fn register_closure(registration: DefaultRegistry, store: Arc<Store>) -> Def
 struct CloseService(Arc<Store>);
 
 impl InternalTool for CloseService {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         "atendimento_encerrar"
     }
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "Closes the service when it is complete. Write the farewell in your reply; this tool does not send a message."
     }
     fn parameters(&self) -> Value {
@@ -87,11 +87,11 @@ impl InternalTool for CloseService {
 struct RunAction(FlowTurn);
 
 impl InternalTool for RunAction {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         NAME_RUN_ACTION
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "Runs an action of the current step of the service flow in progress (the list of valid \
          actions is in the <fluxo_em_andamento> block of the prompt). Use it with the fields the step \
          collects when the customer has already given them. If the action does not exist in the step, \
@@ -158,7 +158,7 @@ impl FlowTurn {
         if let Some(peer) = case.external_peer.as_deref() {
             engine_context = engine_context.with_client(peer);
         }
-        let resultado = execute_action(
+        let result = execute_action(
             &load.ir,
             &load.state,
             &action,
@@ -175,7 +175,7 @@ impl FlowTurn {
                 context.org,
                 execution.id,
                 execution.version,
-                &transition_engine(&resultado),
+                &transition_engine(&result),
                 &key,
                 TransitionExtras {
                     actor_ref: None,
@@ -187,7 +187,7 @@ impl FlowTurn {
         Ok(response_of_action(
             &load.ir,
             &load.state,
-            &resultado,
+            &result,
             stored.repeated,
         ))
     }
@@ -245,11 +245,11 @@ impl FlowTurn {
 struct Abandon(FlowTurn);
 
 impl InternalTool for Abandon {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         NAME_ABANDON
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "Abandons the service flow in progress, with a short reason that stays in the history. \
          Use it when the customer gives up or changes the subject and the script no longer fits. It \
          sends nothing to the customer: the farewell is the text of your reply."
@@ -300,7 +300,7 @@ impl FlowTurn {
             Some(load) => load,
             None => return Err(could_not_read_the_flow()),
         };
-        let resultado = engine::abandon(&load.state, &reason, ActionActor::Agent, Some(&key))
+        let result = engine::abandon(&load.state, &reason, ActionActor::Agent, Some(&key))
             .map_err(|error| format!("error: {error}"))?;
         self.store
             .executions()
@@ -308,7 +308,7 @@ impl FlowTurn {
                 context.org,
                 execution.id,
                 execution.version,
-                &transition_engine(&resultado),
+                &transition_engine(&result),
                 &key,
                 TransitionExtras {
                     actor_ref: None,
@@ -327,11 +327,11 @@ impl FlowTurn {
 struct Start(FlowTurn);
 
 impl InternalTool for Start {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         NAME_START
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "Starts a service flow released to you, by the id that appears in the \
          <fluxos_de_atendimento> list. Use it only when the customer message clearly asks for one of \
          the flows; after starting it, follow the step that the answer indicates."
@@ -448,14 +448,14 @@ fn note_of_effect() -> String {
 fn response_of_action(
     ir: &Ir,
     previous: &StateEngine,
-    resultado: &engine::Resultado,
+    result: &engine::TransitionOutcome,
     repeated: bool,
 ) -> String {
     let mut output = String::new();
     if repeated {
         output.push_str("This action was already recorded; nothing changed.\n");
     }
-    let new = &resultado.new_state;
+    let new = &result.new_state;
     let advanced = new.current_node.id() != previous.current_node.id();
     match &new.current_node {
         Destination::Step { .. } if advanced => {
@@ -478,7 +478,7 @@ fn response_of_action(
         }
     }
     output.push_str(&describe(ir, new));
-    if !resultado.effects.is_empty() {
+    if !result.effects.is_empty() {
         output.push_str(&note_of_effect());
     }
     output
@@ -644,7 +644,7 @@ mod tests {
             flow_id: poph_types::FlowId::generate(),
             revision_id: poph_types::RevisionId::generate(),
             status: poph_types::ExecutionStatus::Active,
-            current_node: "coleta".to_owned(),
+            current_node: "collect".to_owned(),
             data_json: "{}".to_owned(),
             result: None,
             end_reason: None,
@@ -658,17 +658,17 @@ mod tests {
     fn key_derived_stable_changes_with_a_call() {
         let execution = execution();
         let fields = serde_json::json!({ "nome": "Ana Teste" });
-        let first = key_derived(&execution, "coleta", "seguir", &fields);
+        let first = key_derived(&execution, "collect", "seguir", &fields);
         assert_eq!(
             first,
-            key_derived(&execution, "coleta", "seguir", &fields),
+            key_derived(&execution, "collect", "seguir", &fields),
             "the same call has the same key"
         );
         assert_ne!(
             first,
             key_derived(
                 &execution,
-                "coleta",
+                "collect",
                 "seguir",
                 &serde_json::json!({"nome": "Bia"})
             ),
@@ -676,7 +676,7 @@ mod tests {
         );
         assert_ne!(
             first,
-            key_derived(&execution, "confirmacao", "seguir", &fields),
+            key_derived(&execution, "confirmation", "seguir", &fields),
             "the same action in another step is another call"
         );
         assert!(first.starts_with("agente:"), "{first}");

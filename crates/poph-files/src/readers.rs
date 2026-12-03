@@ -35,10 +35,10 @@ fn open_zip(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, String> {
 
 fn read_block(
     file: &mut ZipArchive<Cursor<&[u8]>>,
-    nome: &str,
+    name: &str,
     total: &mut u64,
 ) -> Result<Option<String>, String> {
-    let mut input = match file.by_name(nome) {
+    let mut input = match file.by_name(name) {
         Ok(input) => input,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(_) => return Err("the Office document is damaged".to_owned()),
@@ -74,22 +74,22 @@ fn pptx(bytes: &[u8]) -> Result<String, String> {
     let mut file = open_zip(bytes)?;
     let mut slides: Vec<(u32, String)> = file
         .file_names()
-        .filter_map(|nome| {
-            let nome = nome.ok()?;
-            let number = nome
+        .filter_map(|name| {
+            let name = name.ok()?;
+            let number = name
                 .strip_prefix("ppt/slides/slide")?
                 .strip_suffix(".xml")?
                 .parse::<u32>()
                 .ok()?;
-            Some((number, nome.into_owned()))
+            Some((number, name.into_owned()))
         })
         .collect();
     slides.sort_by_key(|(number, _)| *number);
 
     let mut total = 0;
     let mut parts = Vec::new();
-    for (number, nome) in slides {
-        if let Some(xml) = read_block(&mut file, &nome, &mut total)? {
+    for (number, name) in slides {
+        if let Some(xml) = read_block(&mut file, &name, &mut total)? {
             let text = xml_text(&xml);
             if !text.trim().is_empty() {
                 parts.push(format!("Slide {number}:\n{}", text.trim()));
@@ -164,11 +164,11 @@ fn planilha(bytes: &[u8]) -> Result<String, String> {
     })?;
     let names = planilha.sheet_names();
     let mut output = String::new();
-    for nome in names {
+    for name in names {
         let interval = planilha
-            .worksheet_range(&nome)
+            .worksheet_range(&name)
             .map_err(|_| "one of the spreadsheet sheets could not be read".to_owned())?;
-        output.push_str(&format!("Sheet: {nome}\n"));
+        output.push_str(&format!("Sheet: {name}\n"));
         for line in interval.rows() {
             let cells: Vec<String> = line
                 .iter()

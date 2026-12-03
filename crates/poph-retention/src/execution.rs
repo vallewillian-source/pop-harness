@@ -180,7 +180,7 @@ fn sweep_one(warehouse: &dyn Warehouse, org: &OrgRetention, options: &Options) -
         days: Some(days),
         cutoff_ms: Some(cutoff),
         database: Some(database),
-        orphan_files: orphans.into_iter().map(|o| o.nome).collect(),
+        orphan_files: orphans.into_iter().map(|o| o.name).collect(),
         deleted_files: deleted,
         reason: if reasons.is_empty() {
             None

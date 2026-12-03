@@ -2,7 +2,7 @@ use poph_types::{AgentId, FileId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{LibraryFile, NewLibraryFile, Page};
 use crate::repos::{belongs, column_id, require};
 
@@ -23,7 +23,7 @@ impl Library<'_> {
         agent: AgentId,
         id: FileId,
         actor: String,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let org = org.to_string();
         let agent = agent.to_string();
         let id = id.to_string();
@@ -49,10 +49,10 @@ impl Library<'_> {
         })
     }
 
-    pub fn create(&self, org: OrgId, new: NewLibraryFile) -> Resultado<LibraryFile> {
-        let nome = validate_text("name", &new.name, LIMIT_NAME_FILE)?;
-        let descricao = new.description.trim().to_owned();
-        if descricao.chars().count() > LIMIT_DESCRIPTION_FILE {
+    pub fn create(&self, org: OrgId, new: NewLibraryFile) -> TransitionOutcome<LibraryFile> {
+        let name = validate_text("name", &new.name, LIMIT_NAME_FILE)?;
+        let description = new.description.trim().to_owned();
+        if description.chars().count() > LIMIT_DESCRIPTION_FILE {
             return Err(StoreError::Domain(poph_types::DomainError::Validation {
                 field: "description",
                 reason: format!("use at most {LIMIT_DESCRIPTION_FILE} characters"),
@@ -88,7 +88,7 @@ impl Library<'_> {
                      created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
-                    text_id, text_org, text_agent, nome, descricao, mime, size, sha256, blob_path,
+                    text_id, text_org, text_agent, name, description, mime, size, sha256, blob_path,
                     now
                 ],
             )
@@ -98,7 +98,7 @@ impl Library<'_> {
         self.get(org, new.agent_id, id)
     }
 
-    pub fn get(&self, org: OrgId, agent: AgentId, id: FileId) -> Resultado<LibraryFile> {
+    pub fn get(&self, org: OrgId, agent: AgentId, id: FileId) -> TransitionOutcome<LibraryFile> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let text_id = id.to_string();
@@ -117,7 +117,7 @@ impl Library<'_> {
         require(located, ENTITY, &id.to_string())
     }
 
-    pub fn list(&self, org: OrgId, agent: AgentId, page: Page) -> Resultado<Vec<LibraryFile>> {
+    pub fn list(&self, org: OrgId, agent: AgentId, page: Page) -> TransitionOutcome<Vec<LibraryFile>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let after = page.after.map(|id| id.to_string());
@@ -137,7 +137,7 @@ impl Library<'_> {
         })
     }
 
-    pub fn count_rows(&self, org: OrgId, agent: AgentId) -> Resultado<u64> {
+    pub fn count_rows(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -150,7 +150,7 @@ impl Library<'_> {
         })
     }
 
-    pub fn delete(&self, org: OrgId, agent: AgentId, id: FileId) -> Resultado<()> {
+    pub fn delete(&self, org: OrgId, agent: AgentId, id: FileId) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let text_id = id.to_string();
@@ -186,7 +186,7 @@ fn row(row: &Row<'_>) -> rusqlite::Result<LibraryFile> {
     })
 }
 
-fn validate_text(field: &'static str, value: &str, limit: usize) -> Resultado<String> {
+fn validate_text(field: &'static str, value: &str, limit: usize) -> TransitionOutcome<String> {
     let clean_value = value.trim().to_owned();
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
@@ -203,7 +203,7 @@ fn validate_text(field: &'static str, value: &str, limit: usize) -> Resultado<St
     Ok(clean_value)
 }
 
-fn validate_sha256(value: &str) -> Resultado<String> {
+fn validate_sha256(value: &str) -> TransitionOutcome<String> {
     let text = value.trim().to_lowercase();
     let valid = text.len() == 64 && text.chars().all(|c| c.is_ascii_hexdigit());
     if !valid {

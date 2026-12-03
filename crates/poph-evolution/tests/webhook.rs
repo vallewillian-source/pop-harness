@@ -174,11 +174,11 @@ fn unsupported_attachment_becomes_history_text_without_download() {
             poph_types::UnsupportedContent::Poll,
         ),
     ];
-    for (message, tipo) in cases {
+    for (message, kind) in cases {
         let body = body("messages.upsert", envelope(message.clone()));
         match interpret(integration(), &body, &Policy::default()) {
             Decision::Inbound(inbound) => {
-                assert_eq!(inbound.event.text, tipo.history_text(), "{message}");
+                assert_eq!(inbound.event.text, kind.history_text(), "{message}");
                 assert!(
                     inbound.attachments.is_empty(),
                     "does not download media: {message}"
@@ -380,14 +380,14 @@ fn webhook_secret_is_checked() {
 fn embedded_attachment_carries_the_content_in_base64() {
     let attachment = embedded_attachment("note.pdf", "application/pdf", b"%PDF-1.4");
     let InboundAttachment::Bytes {
-        name: nome,
+        name: name,
         mime,
         data_base64: encoded_data,
     } = attachment
     else {
         panic!("expected bytes");
     };
-    assert_eq!(nome, "note.pdf");
+    assert_eq!(name, "note.pdf");
     assert_eq!(mime, "application/pdf");
     assert!(!encoded_data.is_empty());
 }
@@ -410,11 +410,11 @@ fn redelivery_of_the_same_webhook_produces_the_same_external_id() {
     assert_eq!(first.event.occurred_at, second.event.occurred_at);
 }
 
-fn message_with_name(nome: Value, from_me: bool, jid: &str) -> Value {
+fn message_with_name(name: Value, from_me: bool, jid: &str) -> Value {
     let mut data = envelope(json!({"conversation": "hi"}));
     data["key"]["remoteJid"] = json!(jid);
     data["key"]["fromMe"] = json!(from_me);
-    data["pushName"] = nome;
+    data["pushName"] = name;
     data
 }
 

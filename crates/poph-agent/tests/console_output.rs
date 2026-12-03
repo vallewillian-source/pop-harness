@@ -151,7 +151,7 @@ impl Scenario {
                     conversation_id: conversation,
                     turn_id: TurnId::generate(),
                     seq,
-                    tipo: "text".to_owned(),
+                    kind: "text".to_owned(),
                     content_json: format!("{{\"texto\":\"resposta {seq}\"}}"),
                 },
             )

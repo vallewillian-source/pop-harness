@@ -688,7 +688,7 @@ fn file_error(error: FileError) -> ApiError {
             "file",
             format!("the file read passed {time_limit_seconds} s and was interrupted"),
         ),
-        FileError::Extrator(detail) => {
+        FileError::Extractor(detail) => {
             tracing::error!(detail = %detail, "file reader unavailable");
             ApiError::internal()
         }
@@ -743,7 +743,7 @@ fn sse_event(event: TurnEvent) -> Event {
             .event("base")
             .json_data(json!({ "sources": sources }))
             .unwrap_or_else(|_| Event::default().event("base").data("{}")),
-        TurnEvent::Tool { nome: name, round } => Event::default()
+        TurnEvent::Tool { name: name, round } => Event::default()
             .event("ferramenta")
             .json_data(json!({ "name": name, "round": round }))
             .unwrap_or_else(|_| Event::default().event("ferramenta").data("{}")),

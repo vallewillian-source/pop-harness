@@ -31,7 +31,7 @@ const PREFIX: &str = "ph";
 #[derive(Default, Clone)]
 struct FakeRoom {
     name: Option<String>,
-    tipo: Option<String>,
+    kind: Option<String>,
     members: Vec<String>,
     guests: Vec<String>,
     state: BTreeMap<(String, String), Value>,
@@ -174,7 +174,7 @@ async fn attend(
                 room.clone(),
                 FakeRoom {
                     name: body["name"].as_str().map(str::to_owned),
-                    tipo: body["creation_content"]["type"].as_str().map(str::to_owned),
+                    kind: body["creation_content"]["type"].as_str().map(str::to_owned),
                     members,
                     ..FakeRoom::default()
                 },
@@ -243,14 +243,14 @@ async fn attend(
                 ),
             }
         }
-        ("PUT", [rooms, room, state, tipo, key @ ..]) if rooms == "rooms" && state == "state" => {
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
             let key = key.join("/");
-            if tipo == "m.space.child" && !body.as_object().is_none_or(|body| body.is_empty()) {
+            if kind == "m.space.child" && !body.as_object().is_none_or(|body| body.is_empty()) {
                 guard.children_written += 1;
             }
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), key), body);
+                    target.state.insert((kind.clone(), key), body);
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => respond(
@@ -265,7 +265,7 @@ async fn attend(
                     let events: Vec<Value> = target
                     .state
                     .iter()
-                    .map(|((tipo, key), body)| json!({ "type": tipo, "state_key": key, "content": body }))
+                    .map(|((kind, key), body)| json!({ "type": kind, "state_key": key, "content": body }))
                     .collect();
                     respond(200, Value::Array(events))
                 }
@@ -275,10 +275,10 @@ async fn attend(
                 ),
             }
         }
-        ("GET", [rooms, room, state, tipo, key @ ..]) if rooms == "rooms" && state == "state" => {
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
             let key = key.join("/");
             match guard.rooms.get(room) {
-                Some(target) => match target.state.get(&(tipo.clone(), key)) {
+                Some(target) => match target.state.get(&(kind.clone(), key)) {
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
@@ -291,7 +291,7 @@ async fn attend(
                 ),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             if guard.fail_send {
                 return respond(
                     503,
@@ -301,7 +301,7 @@ async fn attend(
             match guard.rooms.get_mut(room) {
                 Some(target) => {
                     if !target.messages.iter().any(|(already, _, _)| already == txn) {
-                        target.messages.push((txn.clone(), tipo.clone(), body));
+                        target.messages.push((txn.clone(), kind.clone(), body));
                     }
                     respond(200, json!({ "event_id": format!("$msg_{txn}") }))
                 }
@@ -359,7 +359,7 @@ impl Synapse {
             .collect()
     }
 
-    fn room_state(&self, room: &str, tipo: &str, key: &str) -> Option<Value> {
+    fn room_state(&self, room: &str, kind: &str, key: &str) -> Option<Value> {
         self.state
             .lock()
             .expect("lock")
@@ -367,7 +367,7 @@ impl Synapse {
             .get(room)
             .and_then(|room| {
                 room.state
-                    .get(&(tipo.to_owned(), key.to_owned()))
+                    .get(&(kind.to_owned(), key.to_owned()))
                     .cloned()
             })
     }
@@ -594,7 +594,7 @@ impl Drop for Scenario {
     }
 }
 
-async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
+async fn wait_until(description: &str, mut condition: impl FnMut() -> bool) {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(20) {
         if condition() {
@@ -602,7 +602,7 @@ async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("timed out waiting: {descricao}");
+    panic!("timed out waiting: {description}");
 }
 
 async fn serve(state: ServerState) -> (String, tokio::sync::oneshot::Sender<()>) {
@@ -800,7 +800,7 @@ async fn room_created_uses_customer_name_and_mirrors_message() {
         "the room is born with the customer name, not with the phone"
     );
     assert_eq!(
-        fake.tipo.as_deref(),
+        fake.kind.as_deref(),
         Some(poph_matrix::rooms::ROOM_KIND),
         "the room is born with the interaction type Element recognizes"
     );

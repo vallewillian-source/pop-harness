@@ -26,9 +26,9 @@ impl Pause for NoWait {
 }
 
 const SCRIPT: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule a technical visit.",
         not_when = "The client is only asking about the price.",
@@ -37,7 +37,7 @@ const SCRIPT: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collection",
     instruction = "Ask for the name and the address.",
     fields = [field("nome", "Name", required = True)],
@@ -118,8 +118,8 @@ impl Scenario {
             .create(
                 self.org,
                 NewFlow {
-                    slug: "agendar_visita".to_owned(),
-                    name: "Agendar visita".to_owned(),
+                    slug: "schedule_visit".to_owned(),
+                    name: "Schedule a visit".to_owned(),
                     description: "Technical visit".to_owned(),
                     draft_source: SCRIPT.to_owned(),
                 },
@@ -132,7 +132,7 @@ impl Scenario {
             .expect("libera o fluxo");
         FlowTest {
             id: flow.id,
-            slug: "agendar_visita".to_owned(),
+            slug: "schedule_visit".to_owned(),
         }
     }
 
@@ -151,9 +151,9 @@ impl Scenario {
                 flow,
                 RevisionPublication {
                     expected: current.version,
-                    fonte: SCRIPT.to_owned(),
+                    source: SCRIPT.to_owned(),
                     definition_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_version),
+                    schema_version: Some(ir.schema_version),
                     resolutions_json: "{}".to_owned(),
                     actor_kind: "system".to_owned(),
                     actor_id: None,
@@ -378,7 +378,7 @@ async fn beginning_happens_before_call_model() {
 
     let active = scenario.active(conversation).expect("the execution was opened");
     assert_eq!(active.flow_id, flow.id);
-    assert_eq!(active.current_node, "coleta");
+    assert_eq!(active.current_node, "collect");
 
     let requests = provider.received();
     assert_eq!(requests.len(), 1, "one call to the model");
@@ -391,13 +391,13 @@ async fn beginning_happens_before_call_model() {
     let events = scenario.events(conversation);
     let started = events
         .iter()
-        .find(|event| event.tipo == poph_types::RecordEventKind::FlowStarted)
+        .find(|event| event.kind == poph_types::RecordEventKind::FlowStarted)
         .expect("there is the fluxo_iniciado event");
     let detail: serde_json::Value =
         serde_json::from_str(&started.payload_json).expect("payload is JSON");
-    assert_eq!(detail["fluxo"], "agendar_visita");
+    assert_eq!(detail["fluxo"], "schedule_visit");
     assert_eq!(detail["ator"], "jev");
-    assert_eq!(detail["jev"]["escolha"], "agendar_visita");
+    assert_eq!(detail["jev"]["escolha"], "schedule_visit");
 }
 
 #[tokio::test]
@@ -488,7 +488,7 @@ async fn none_threshold_low_not_start_not_offer_catalog() {
         replies.insert(
             "g9_iniciar_fluxo".to_owned(),
             poph_jev::JevResponse {
-                choice: Some("agendar_visita".to_owned()),
+                choice: Some("schedule_visit".to_owned()),
                 confidence: 0.3,
                 ..poph_jev::JevResponse::default()
             },
@@ -602,7 +602,7 @@ async fn flow_inactive_not_enters_options_nor_starts() {
         "an inactive flow does not start a new execution (PRD §6.2)"
     );
     let requests = provider.received();
-    assert!(!request(&requests[0], "agendar_visita"));
+    assert!(!request(&requests[0], "schedule_visit"));
     assert!(!request(&requests[0], "<fluxos_de_atendimento>"));
 }
 
@@ -642,7 +642,7 @@ async fn flow_not_released_not_enters_options_nor_starts() {
         "without the permission, the flow is neither offered nor started"
     );
     let requests = provider.received();
-    assert!(!request(&requests[0], "agendar_visita"));
+    assert!(!request(&requests[0], "schedule_visit"));
 }
 
 #[tokio::test]
@@ -677,8 +677,8 @@ async fn flow_other_org_never_starts() {
         .create(
             other_org,
             NewFlow {
-                slug: "agendar_visita".to_owned(),
-                name: "Agendar visita (vizinha)".to_owned(),
+                slug: "schedule_visit".to_owned(),
+                name: "Schedule a visit (vizinha)".to_owned(),
                 description: String::new(),
                 draft_source: SCRIPT.to_owned(),
             },
@@ -699,9 +699,9 @@ async fn flow_other_org_never_starts() {
             flow_neighbor.id,
             RevisionPublication {
                 expected: current.version,
-                fonte: SCRIPT.to_owned(),
+                source: SCRIPT.to_owned(),
                 definition_json: serde_json::to_string(ir).expect("IR em JSON"),
-                schema_versao: Some(ir.schema_version),
+                schema_version: Some(ir.schema_version),
                 resolutions_json: "{}".to_owned(),
                 actor_kind: "system".to_owned(),
                 actor_id: None,
@@ -717,7 +717,7 @@ async fn flow_other_org_never_starts() {
     let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        "agendar_visita",
+        "schedule_visit",
     )])));
     let (engine, provider) = scenario.engine(
         scenario.agent,
@@ -732,7 +732,7 @@ async fn flow_other_org_never_starts() {
         "a flow from another org does not exist for this organisation"
     );
     let requests = provider.received();
-    assert!(!request(&requests[0], "agendar_visita"));
+    assert!(!request(&requests[0], "schedule_visit"));
     assert!(
         scenario
             .store
@@ -870,10 +870,10 @@ async fn panel_by_shows_decision() {
     let turn = scenario.last_turn(conversation);
     let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g9");
-    assert_eq!(stored["decisoes"][0]["escolha"], "agendar_visita");
+    assert_eq!(stored["decisoes"][0]["escolha"], "schedule_visit");
     assert_eq!(stored["fluxo"]["result"], "iniciou");
-    assert_eq!(stored["fluxo"]["flow"], "agendar_visita");
-    assert_eq!(stored["fluxo"]["etapa"], "coleta");
+    assert_eq!(stored["fluxo"]["flow"], "schedule_visit");
+    assert_eq!(stored["fluxo"]["etapa"], "collect");
     assert!(stored["fluxo"]["execucao"].as_str().is_some());
     assert_eq!(g9.start.value(), 1);
 }
@@ -930,8 +930,8 @@ async fn state_g9_takes_flows_released() {
     let request = &jev.requests()[0];
     assert!(request.questions.contains_key("g9_iniciar_fluxo"));
     let released = &request.state["fluxos"]["liberados"];
-    assert_eq!(released[0]["id"], "agendar_visita");
-    assert_eq!(released[0]["nome"], "Agendar visita");
+    assert_eq!(released[0]["id"], "schedule_visit");
+    assert_eq!(released[0]["nome"], "Schedule a visit");
     assert_eq!(
         released[0]["quando"],
         "The client wants to schedule a technical visit."

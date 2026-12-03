@@ -32,16 +32,16 @@ enum Behavior {
 }
 
 struct FakeTool {
-    nome: &'static str,
+    name: &'static str,
     behaviour: Behavior,
 }
 
 impl InternalTool for FakeTool {
-    fn nome(&self) -> &'static str {
-        self.nome
+    fn name(&self) -> &'static str {
+        self.name
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "ferramenta de teste"
     }
 
@@ -112,8 +112,8 @@ impl Scenario {
         let structured = StructuredInstructions {
             tools: enabled
                 .iter()
-                .map(|nome| ToolConfig {
-                    name: (*nome).to_owned(),
+                .map(|name| ToolConfig {
+                    name: (*name).to_owned(),
                     enabled: true,
                     when_to_use: String::new(),
                 })
@@ -237,11 +237,11 @@ fn response(text: &str) -> Script {
     ])
 }
 
-fn call(nome: &str, arguments: serde_json::Value) -> Script {
+fn call(name: &str, arguments: serde_json::Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "c1".to_owned(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             arguments,
         }),
         LlmEvent::End(FinishReason::ToolCalls),
@@ -250,7 +250,7 @@ fn call(nome: &str, arguments: serde_json::Value) -> Script {
 
 fn record_query_base(behaviour: Behavior) -> DefaultRegistry {
     DefaultRegistry::new().with(Arc::new(FakeTool {
-        nome: "consultar_base",
+        name: "consultar_base",
         behaviour,
     }))
 }
@@ -258,11 +258,11 @@ fn record_query_base(behaviour: Behavior) -> DefaultRegistry {
 fn record_query_base_cart() -> DefaultRegistry {
     DefaultRegistry::new()
         .with(Arc::new(FakeTool {
-            nome: "consultar_base",
+            name: "consultar_base",
             behaviour: Behavior::Text("ok".to_owned()),
         }))
         .with(Arc::new(FakeTool {
-            nome: "cart_add_item",
+            name: "cart_add_item",
             behaviour: Behavior::Text("ok".to_owned()),
         }))
 }
@@ -335,7 +335,7 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
         .messages
         .iter()
         .find_map(|message| match message {
-            Message::Resultado { content, .. } => Some(content.clone()),
+            Message::TransitionOutcome { content, .. } => Some(content.clone()),
             _ => None,
         })
         .expect("the call result goes to the model");
@@ -407,15 +407,15 @@ async fn arguments_result_respect_cap_size() {
     let registration = scenario.execute(&engine, "consulta grande").await;
     let calls = registration["chamadas"].as_array().expect("list of calls");
     let arguments = calls[0]["argumentos"].as_str().expect("argumentos");
-    let resultado = calls[0]["resultado"].as_str().expect("resultado");
+    let result = calls[0]["resultado"].as_str().expect("resultado");
     assert!(arguments.ends_with(MARK_OF_CUTOFF), "argumentos cortados");
-    assert!(resultado.ends_with(MARK_OF_CUTOFF), "resultado cortado");
+    assert!(result.ends_with(MARK_OF_CUTOFF), "resultado cortado");
     assert_eq!(
         arguments.chars().count(),
         CAP_SUMMARY_TOOL + MARK_OF_CUTOFF.chars().count()
     );
     assert_eq!(
-        resultado.chars().count(),
+        result.chars().count(),
         CAP_SUMMARY_TOOL + MARK_OF_CUTOFF.chars().count()
     );
     assert!(!registration.to_string().contains(&"consulta".repeat(500)));

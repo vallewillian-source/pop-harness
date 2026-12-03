@@ -256,7 +256,7 @@ fn no_repository_reads_record_of_other_org() {
                 conversation_id: conversation.id,
                 turn_id: turn.id,
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{}".to_owned(),
             },
         )
@@ -281,7 +281,7 @@ fn no_repository_reads_record_of_other_org() {
         )
         .expect("audit");
 
-    let not_found = |resultado: Result<(), poph_store::StoreError>| match resultado {
+    let not_found = |result: Result<(), poph_store::StoreError>| match result {
         Err(poph_store::StoreError::Domain(DomainError::NotFound { .. })) => true,
         another => panic!("expected not found, got {another:?}"),
     };
@@ -482,9 +482,9 @@ fn no_repository_reads_record_of_other_org() {
         .version;
     let publication = |expected: u64| RevisionPublication {
         expected,
-        fonte: "flow(id = \"schedule_visit\")".to_owned(),
+        source: "flow(id = \"schedule_visit\")".to_owned(),
         definition_json: "{}".to_owned(),
-        schema_versao: Some(1),
+        schema_version: Some(1),
         resolutions_json: "{}".to_owned(),
         actor_kind: "cli".to_owned(),
         actor_id: None,
@@ -564,7 +564,7 @@ fn no_repository_reads_record_of_other_org() {
                 case.id,
                 NewRecordEvent {
                     execution_id: None,
-                    tipo: RecordEventKind::RecordOpened,
+                    kind: RecordEventKind::RecordOpened,
                     actor_kind: EventActor::System,
                     actor_ref: None,
                     payload_json: "{}".to_owned(),
@@ -598,7 +598,7 @@ fn no_repository_reads_record_of_other_org() {
         initial_state: state_initial(),
         inbound_effects: vec![TransitionEffect {
             key: "inbox/0".to_owned(),
-            tipo: "mensagem_ao_cliente".to_owned(),
+            kind: "message_to_customer".to_owned(),
             payload_json: "{\"texto\":\"hello\"}".to_owned(),
         }],
         idempotency_key: None,
@@ -766,7 +766,7 @@ fn version_conflict_returns_typed_error_in_all_editable_entities() {
         .save(org.id, agent.id, 0, "{}", "# v1", true)
         .expect("instructions");
 
-    let checks_conflict = |resultado: Result<(), poph_store::StoreError>| match resultado {
+    let checks_conflict = |result: Result<(), poph_store::StoreError>| match result {
         Err(error) if error.is_version_conflict() => {}
         another => panic!("expected version conflict, got {another:?}"),
     };
@@ -937,7 +937,7 @@ fn entry_and_output_are_idempotent_by_prd_key() {
         conversation_id: conversation.id,
         turn_id: turn.id,
         seq: 0,
-        tipo: "text".to_owned(),
+        kind: "text".to_owned(),
         content_json: "{\"texto\":\"hello\"}".to_owned(),
     };
     let (new, output_item) = store.outbox().enqueue(org.id, output()).expect("outbox");
@@ -1588,7 +1588,7 @@ fn response_and_output_item_enter_same_write() {
                 conversation_id: conversation.id,
                 turn_id: turn.id,
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{\"texto\":\"agent reply\"}".to_owned(),
             },
         )
@@ -1633,7 +1633,7 @@ fn response_and_output_item_enter_same_write() {
                 conversation_id: conversation.id,
                 turn_id: turn.id,
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{\"texto\":\"agent reply\"}".to_owned(),
             },
         )

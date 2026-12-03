@@ -3,7 +3,7 @@ use std::sync::Arc;
 use poph_store::{Message, Store};
 use poph_types::{AgentId, ConversationId, OrgId};
 
-use crate::error::Resultado;
+use crate::error::TransitionOutcome;
 
 const CAP_OF_READ: u32 = 200;
 
@@ -76,7 +76,7 @@ pub fn database(
     org: OrgId,
     conversation: ConversationId,
     agent: AgentId,
-) -> Resultado<Window> {
+) -> TransitionOutcome<Window> {
     let registration = store.agents().get_for_turn(org, agent)?;
     let limit = registration.max_context_messages.clamp(1, CAP_OF_READ);
     let messages = store.messages().last_set(org, conversation, limit)?;

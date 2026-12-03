@@ -126,7 +126,7 @@ fn asset(conversation: &Conversation, event: &str, sent_at: i64) -> NewAsset {
         room: "!room:matrix-dev.local".to_owned(),
         event: event.to_owned(),
         mxc: format!("mxc://matrix-dev.local/{event}"),
-        nome: "laudo.pdf".to_owned(),
+        name: "laudo.pdf".to_owned(),
         mime: "application/pdf".to_owned(),
         category: CategoryAsset::Document,
         size_bytes: 2_048,

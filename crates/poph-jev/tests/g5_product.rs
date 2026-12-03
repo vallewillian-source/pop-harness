@@ -7,10 +7,10 @@ use poph_jev::{
 };
 use poph_types::JevGates;
 
-fn candidate(id: &str, nome: &str, detail: &str) -> ProductCandidate {
+fn candidate(id: &str, name: &str, detail: &str) -> ProductCandidate {
     ProductCandidate {
         id: id.to_owned(),
-        nome: nome.to_owned(),
+        name: name.to_owned(),
         detail: detail.to_owned(),
     }
 }
@@ -59,7 +59,7 @@ fn question_has_one_option_per_candidate_and_none() {
         "how much does it cost to kill cockroaches?",
         candidates(),
     ));
-    assert_eq!(question.tipo, poph_jev::QuestionType::Choice);
+    assert_eq!(question.kind, poph_jev::QuestionType::Choice);
     assert!(!question.instructions.is_empty());
     let options: Vec<&String> = question.rubric.keys().collect();
     assert_eq!(
@@ -159,7 +159,7 @@ async fn g5_is_asked_outside_batch_only_with_candidates() {
     assert!(jev.requests().is_empty(), "no request to the Jev");
 
     let candidate_state = state("I want pest control for cockroaches", candidates());
-    let resultado = evaluator
+    let result = evaluator
         .evaluate(candidate_state, Some(gate_override(IdGate::G5)))
         .await;
     let requests = jev.requests();
@@ -172,7 +172,7 @@ async fn g5_is_asked_outside_batch_only_with_candidates() {
             .collect::<Vec<String>>(),
         vec!["g5_produto".to_owned()]
     );
-    assert_eq!(resultado.reliable_choice(IdGate::G5), Some("p-cockroaches"));
+    assert_eq!(result.reliable_choice(IdGate::G5), Some("p-cockroaches"));
 }
 
 #[test]

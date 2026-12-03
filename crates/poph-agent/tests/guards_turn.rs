@@ -241,11 +241,11 @@ fn text_script(text: &str) -> Script {
     ])
 }
 
-fn tool_script(id: &str, nome: &str) -> Script {
+fn tool_script(id: &str, name: &str) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: id.to_owned(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             arguments: serde_json::json!({}),
         }),
         LlmEvent::End(FinishReason::ToolCalls),
@@ -307,11 +307,11 @@ struct FixedTool {
 }
 
 impl InternalTool for FixedTool {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         self.name
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "ferramenta de teste"
     }
 
@@ -328,8 +328,8 @@ impl InternalTool for FixedTool {
 struct OrderTools;
 
 impl ToolRegistry for OrderTools {
-    fn tool(&self, nome: &str) -> Option<Arc<dyn InternalTool>> {
-        match nome {
+    fn tool(&self, name: &str) -> Option<Arc<dyn InternalTool>> {
+        match name {
             "consultar_pedido" => Some(Arc::new(FixedTool {
                 name: "consultar_pedido",
                 result: ORDER_JSON,
@@ -352,7 +352,7 @@ fn results_of(provider: &FakeProvider, request_index: usize) -> Vec<String> {
         .messages
         .iter()
         .filter_map(|message| match message {
-            poph_core::llm::Message::Resultado { content, .. } => Some(content.clone()),
+            poph_core::llm::Message::TransitionOutcome { content, .. } => Some(content.clone()),
             _ => None,
         })
         .collect()

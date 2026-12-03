@@ -87,7 +87,7 @@ impl Scenario {
         let structured = json!({
             "tools": tools
                 .iter()
-                .map(|nome| json!({ "name": nome, "enabled": true }))
+                .map(|name| json!({ "name": name, "enabled": true }))
                 .collect::<Vec<_>>()
         })
         .to_string();
@@ -112,7 +112,7 @@ impl Scenario {
     fn create_flow(
         &self,
         slug: &str,
-        nome: &str,
+        name: &str,
         script: &str,
         release: bool,
     ) -> poph_types::FlowId {
@@ -123,7 +123,7 @@ impl Scenario {
                 self.org,
                 NewFlow {
                     slug: slug.to_owned(),
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
                     draft_source: script.to_owned(),
                 },
@@ -138,9 +138,9 @@ impl Scenario {
                 flow.id,
                 RevisionPublication {
                     expected: flow.version,
-                    fonte: script.to_owned(),
+                    source: script.to_owned(),
                     definition_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_version),
+                    schema_version: Some(ir.schema_version),
                     resolutions_json: "{}".to_owned(),
                     actor_kind: "system".to_owned(),
                     actor_id: None,
@@ -289,11 +289,11 @@ fn text(content: &str) -> Script {
     ])
 }
 
-fn call(nome: &str, arguments: Value) -> Script {
+fn call(name: &str, arguments: Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "chamada-1".to_owned(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             arguments,
         }),
         LlmEvent::End(FinishReason::Completed),
@@ -378,36 +378,36 @@ async fn run(
 #[tokio::test]
 async fn example_visit_with_jev_fields_and_http_history() {
     let c = Scenario::fresh("fx35-visita");
-    c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
+    c.create_flow("schedule_visit", "Schedule visit", VISIT, true);
     let conversation = c.conversation();
     let provider = run(
         &c,
         conversation,
-        "agendar_visita",
+        "schedule_visit",
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmar","campos":{"endereco":"Rua Exemplo 1","periodo":"tarde"}}),
+                json!({"acao":"confirm","campos":{"address":"Example Street 1","period":"afternoon"}}),
             ),
             call("fluxo_executar_acao", json!({"acao":"ok","campos":{}})),
-            text("Visita combinada."),
+            text("Visit agreed."),
         ],
     )
     .await;
     let requests = provider.received();
-    assert!(format!("{:?}", requests[0].messages).contains("Coletar dados"));
+    assert!(format!("{:?}", requests[0].messages).contains("Collect the details"));
     let base = api(&c).await;
     let case = c.case(conversation);
     let body = get_api(&base, &c, &case.id.to_string()).await;
     assert_eq!(body["status"], "open");
     let run = &body["executions"][0];
-    assert_eq!(run["status"], "concluida", "{body}");
-    assert_eq!(run["result"], "Visita agendada");
-    assert_eq!(run["steps"][0]["no_id"], "coleta");
-    assert_eq!(run["steps"][0]["data"]["endereco"], "Rua Exemplo 1");
-    assert_eq!(run["steps"][0]["data"]["periodo"], "tarde");
+    assert_eq!(run["status"], "completed", "{body}");
+    assert_eq!(run["result"], "Visit scheduled");
+    assert_eq!(run["steps"][0]["no_id"], "collect");
+    assert_eq!(run["steps"][0]["data"]["address"], "Example Street 1");
+    assert_eq!(run["steps"][0]["data"]["period"], "afternoon");
     assert_eq!(run["steps"][0]["actors_that_acted"], json!(["agente"]));
-    assert_eq!(run["steps"][1]["no_id"], "confirmacao");
+    assert_eq!(run["steps"][1]["no_id"], "confirmation");
     let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
     assert!(events["items"].as_array().unwrap().len() >= 3, "{events}");
 }
@@ -480,7 +480,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
         .create(
             c.org,
             poph_store::NewDepartment {
-                name: "Logística".into(),
+                name: "Logistics".into(),
                 description: String::new(),
             },
         )
@@ -624,27 +624,27 @@ async fn example_single_notification_and_transfer_with_open_case() {
 async fn old_revision_human_action_and_two_flows_in_same_case() {
     let c = Scenario::fresh("fx35-sequencia");
     let human_visit = VISIT.replace(
-        "name = \"Confirmar visita\",",
-        "name = \"Confirmar visita\",\n    actors = [\"agente\", \"atendente\"],",
+        "name = \"Confirm the visit\",",
+        "name = \"Confirm the visit\",\n    actors = [\"agent\", \"attendant\"],",
     );
-    let flow = c.create_flow("agendar_visita", "Schedule visit", &human_visit, true);
+    let flow = c.create_flow("schedule_visit", "Schedule visit", &human_visit, true);
     c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, true);
     let conversation = c.conversation();
     run(
         &c,
         conversation,
-        "agendar_visita",
+        "schedule_visit",
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmar","campos":{"endereco":"Rua Teste","periodo":"tarde"}}),
+                json!({"acao":"confirm","campos":{"address":"Test Street","period":"afternoon"}}),
             ),
             text("Confirme."),
         ],
     )
     .await;
     let previous = c.execution(conversation);
-    let fresh_source = human_visit.replace("Visita agendada", "Result of the new version");
+    let fresh_source = human_visit.replace("Visit scheduled", "Result of the new version");
     let compiled = compile(&fresh_source, &Limits::default());
     let ir = compiled.ir().unwrap();
     let version = c.store.flows().get(c.org, flow).unwrap().version;
@@ -656,9 +656,9 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
             flow,
             RevisionPublication {
                 expected: version,
-                fonte: fresh_source,
+                source: fresh_source,
                 definition_json: ir.to_json(),
-                schema_versao: Some(ir.schema_version),
+                schema_version: Some(ir.schema_version),
                 resolutions_json: "{}".into(),
                 actor_kind: "system".into(),
                 actor_id: None,
@@ -683,7 +683,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
     let status = reply.status();
     let body: Value = reply.json().await.unwrap();
     assert_eq!(status, reqwest::StatusCode::OK, "{body}");
-    assert_eq!(body["result"], "Visita agendada");
+    assert_eq!(body["result"], "Visit scheduled");
     run(
         &c,
         conversation,
@@ -709,7 +709,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
         .find(|r| r["id"] == previous.id.to_string())
         .unwrap();
     assert_eq!(visit["revision_id"], previous.revision_id.to_string());
-    assert_eq!(visit["result"], "Visita agendada");
+    assert_eq!(visit["result"], "Visit scheduled");
     assert_eq!(visit["steps"][1]["actors_that_acted"], json!(["atendente"]));
     assert!(runs.iter().any(|r| r["result"] == "Normal"));
     let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
@@ -719,7 +719,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
 #[tokio::test]
 async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
     let c = Scenario::fresh("fx35-reserva");
-    let allowed = c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
+    let allowed = c.create_flow("schedule_visit", "Schedule visit", VISIT, true);
     c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, false);
     let conversation = c.conversation();
     let jev = Arc::new(FakeJev::failing(poph_jev::JevError::Network(
@@ -728,7 +728,7 @@ async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
     let (engine, provider) = c.engine(
         vec![
             call("fluxo_iniciar", json!({"fluxo_id":"triagem_suporte"})),
-            call("fluxo_iniciar", json!({"fluxo_id":"agendar_visita"})),
+            call("fluxo_iniciar", json!({"fluxo_id":"schedule_visit"})),
             text("Certo."),
         ],
         Some(jev_engine(jev)),
@@ -737,10 +737,10 @@ async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
     let message = c.speak(conversation, "Quero agendar");
     c.turn(&engine, conversation, message).await;
     let requests = provider.received();
-    assert!(requests[0].tools.iter().any(|f| f.nome == "fluxo_iniciar"));
+    assert!(requests[0].tools.iter().any(|f| f.name == "fluxo_iniciar"));
     assert!(!format!("{:?}", requests[0].messages).contains("triagem_suporte"));
     assert!(format!("{:?}", requests[1].messages).contains("is not among the ones released"));
-    assert_eq!(c.execution(conversation).current_node, "coleta");
+    assert_eq!(c.execution(conversation).current_node, "collect");
     let runs = c
         .store
         .executions()
@@ -814,19 +814,19 @@ async fn turn_counters_count_one_open_and_one_completion() {
     c.store
         .publish_execution_metrics(metrics.execution_metrics());
 
-    c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
+    c.create_flow("schedule_visit", "Schedule visit", VISIT, true);
     let conversation = c.conversation();
     run(
         &c,
         conversation,
-        "agendar_visita",
+        "schedule_visit",
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmar","campos":{"endereco":"Rua Exemplo 1","periodo":"tarde"}}),
+                json!({"acao":"confirm","campos":{"address":"Example Street 1","period":"afternoon"}}),
             ),
             call("fluxo_executar_acao", json!({"acao":"ok","campos":{}})),
-            text("Visita combinada."),
+            text("Visit agreed."),
         ],
     )
     .await;

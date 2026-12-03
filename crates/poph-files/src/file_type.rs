@@ -1,7 +1,7 @@
 use crate::error::FileError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tipo {
+pub enum Kind {
     Jpeg,
     Png,
     Webp,
@@ -22,34 +22,34 @@ enum Family {
     Pptx,
 }
 
-impl Tipo {
+impl Kind {
     pub fn mime(self) -> &'static str {
         match self {
-            Tipo::Jpeg => "image/jpeg",
-            Tipo::Png => "image/png",
-            Tipo::Webp => "image/webp",
-            Tipo::Gif => "image/gif",
-            Tipo::Pdf => "application/pdf",
-            Tipo::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            Tipo::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            Tipo::Pptx => {
+            Kind::Jpeg => "image/jpeg",
+            Kind::Png => "image/png",
+            Kind::Webp => "image/webp",
+            Kind::Gif => "image/gif",
+            Kind::Pdf => "application/pdf",
+            Kind::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Kind::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Kind::Pptx => {
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             }
-            Tipo::Xls => "application/vnd.ms-excel",
+            Kind::Xls => "application/vnd.ms-excel",
         }
     }
 
-    pub fn nome(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Tipo::Jpeg => "a JPEG image",
-            Tipo::Png => "a PNG image",
-            Tipo::Webp => "a WebP image",
-            Tipo::Gif => "a GIF image",
-            Tipo::Pdf => "a PDF",
-            Tipo::Docx => "a Word document (.docx)",
-            Tipo::Xlsx => "an Excel spreadsheet (.xlsx)",
-            Tipo::Pptx => "a PowerPoint presentation (.pptx)",
-            Tipo::Xls => "a legacy Excel spreadsheet (.xls)",
+            Kind::Jpeg => "a JPEG image",
+            Kind::Png => "a PNG image",
+            Kind::Webp => "a WebP image",
+            Kind::Gif => "a GIF image",
+            Kind::Pdf => "a PDF",
+            Kind::Docx => "a Word document (.docx)",
+            Kind::Xlsx => "an Excel spreadsheet (.xlsx)",
+            Kind::Pptx => "a PowerPoint presentation (.pptx)",
+            Kind::Xls => "a legacy Excel spreadsheet (.xls)",
         }
     }
 
@@ -59,22 +59,22 @@ impl Tipo {
 
     pub fn reader_format(self) -> Option<&'static str> {
         match self {
-            Tipo::Pdf => Some("pdf"),
-            Tipo::Docx => Some("docx"),
-            Tipo::Xlsx => Some("xlsx"),
-            Tipo::Pptx => Some("pptx"),
-            Tipo::Xls => Some("xls"),
-            Tipo::Jpeg | Tipo::Png | Tipo::Webp | Tipo::Gif => None,
+            Kind::Pdf => Some("pdf"),
+            Kind::Docx => Some("docx"),
+            Kind::Xlsx => Some("xlsx"),
+            Kind::Pptx => Some("pptx"),
+            Kind::Xls => Some("xls"),
+            Kind::Jpeg | Kind::Png | Kind::Webp | Kind::Gif => None,
         }
     }
 
     fn family(self) -> Family {
         match self {
-            Tipo::Jpeg | Tipo::Png | Tipo::Webp | Tipo::Gif => Family::Image,
-            Tipo::Pdf => Family::Pdf,
-            Tipo::Docx => Family::Docx,
-            Tipo::Xlsx | Tipo::Xls => Family::Planilha,
-            Tipo::Pptx => Family::Pptx,
+            Kind::Jpeg | Kind::Png | Kind::Webp | Kind::Gif => Family::Image,
+            Kind::Pdf => Family::Pdf,
+            Kind::Docx => Family::Docx,
+            Kind::Xlsx | Kind::Xls => Family::Planilha,
+            Kind::Pptx => Family::Pptx,
         }
     }
 }
@@ -93,7 +93,7 @@ enum Refusal {
 }
 
 impl Refusal {
-    fn descricao(&self) -> String {
+    fn description(&self) -> String {
         match self {
             Refusal::Executavel => "an executable program".to_owned(),
             Refusal::Script => "a script".to_owned(),
@@ -115,11 +115,11 @@ impl Refusal {
             }
             Refusal::Audio | Refusal::Video => format!(
                 "{} is not accepted in this version. Send {accepted_list}.",
-                capitalizar(&self.descricao())
+                capitalizar(&self.description())
             ),
             _ => format!(
                 "{} is not accepted. Send {accepted_list}.",
-                capitalizar(&self.descricao())
+                capitalizar(&self.description())
             ),
         }
     }
@@ -130,19 +130,19 @@ pub(crate) const BLOCKED_EXTENSIONS: &[&str] = &[
     "sh", "bash", "py", "pl", "rb", "php", "jar", "apk", "app", "deb", "rpm", "dmg", "elf",
 ];
 
-pub fn classify(bytes: &[u8], nome: &str) -> Result<Tipo, FileError> {
-    let extension = lowercase_extension(nome);
+pub fn classify(bytes: &[u8], name: &str) -> Result<Kind, FileError> {
+    let extension = lowercase_extension(name);
     let real = detectar(bytes);
 
     if let Some(ext) = extension.as_deref()
         && BLOCKED_EXTENSIONS.contains(&ext)
     {
-        let descricao = match &real {
-            Ok(tipo) => tipo.nome().to_owned(),
-            Err(refusal) => refusal.descricao(),
+        let description = match &real {
+            Ok(kind) => kind.name().to_owned(),
+            Err(refusal) => refusal.description(),
         };
         return Err(FileError::UnsupportedType(format!(
-            "the name ends in .{ext}, which is a program or script extension, and the content is {descricao}"
+            "the name ends in .{ext}, which is a program or script extension, and the content is {description}"
         )));
     }
 
@@ -153,48 +153,48 @@ pub fn classify(bytes: &[u8], nome: &str) -> Result<Tipo, FileError> {
             {
                 return Err(FileError::MisleadingExtension {
                     declared: ext.to_owned(),
-                    real: refusal.descricao(),
+                    real: refusal.description(),
                 });
             }
             Err(FileError::UnsupportedType(refusal.message()))
         }
-        Ok(tipo) => {
+        Ok(kind) => {
             if let Some(ext) = extension.as_deref()
                 && let Some(family) = family_of_extension(ext)
-                && family != tipo.family()
+                && family != kind.family()
             {
                 return Err(FileError::MisleadingExtension {
                     declared: ext.to_owned(),
-                    real: tipo.nome().to_owned(),
+                    real: kind.name().to_owned(),
                 });
             }
-            Ok(tipo)
+            Ok(kind)
         }
     }
 }
 
-fn detectar(bytes: &[u8]) -> Result<Tipo, Refusal> {
-    if let Some(tipo) = infer::get(bytes) {
-        let mime = tipo.mime_type();
+fn detectar(bytes: &[u8]) -> Result<Kind, Refusal> {
+    if let Some(kind) = infer::get(bytes) {
+        let mime = kind.mime_type();
         if mime == "application/zip"
             && let Some(office) = office_by_package(bytes)
         {
             return Ok(office);
         }
         return match mime {
-            "image/jpeg" => Ok(Tipo::Jpeg),
-            "image/png" => Ok(Tipo::Png),
-            "image/webp" => Ok(Tipo::Webp),
-            "image/gif" => Ok(Tipo::Gif),
-            "application/pdf" => Ok(Tipo::Pdf),
+            "image/jpeg" => Ok(Kind::Jpeg),
+            "image/png" => Ok(Kind::Png),
+            "image/webp" => Ok(Kind::Webp),
+            "image/gif" => Ok(Kind::Gif),
+            "application/pdf" => Ok(Kind::Pdf),
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
-                Ok(Tipo::Docx)
+                Ok(Kind::Docx)
             }
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => Ok(Tipo::Xlsx),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => Ok(Kind::Xlsx),
             "application/vnd.openxmlformats-officedocument.presentationml.presentation" => {
-                Ok(Tipo::Pptx)
+                Ok(Kind::Pptx)
             }
-            "application/vnd.ms-excel" => Ok(Tipo::Xls),
+            "application/vnd.ms-excel" => Ok(Kind::Xls),
             "application/msword" | "application/vnd.ms-powerpoint" => Err(Refusal::LegacyOffice),
             m if m.starts_with("audio/") => Err(Refusal::Audio),
             m if m.starts_with("video/") => Err(Refusal::Video),
@@ -234,14 +234,14 @@ fn detectar(bytes: &[u8]) -> Result<Tipo, Refusal> {
     }
 }
 
-pub(crate) fn office_by_package(bytes: &[u8]) -> Option<Tipo> {
-    let contains = |nome: &[u8]| bytes.windows(nome.len()).any(|window| window == nome);
+pub(crate) fn office_by_package(bytes: &[u8]) -> Option<Kind> {
+    let contains = |name: &[u8]| bytes.windows(name.len()).any(|window| window == name);
     if contains(b"word/document.xml") {
-        Some(Tipo::Docx)
+        Some(Kind::Docx)
     } else if contains(b"xl/workbook.xml") || contains(b"xl/worksheets/") {
-        Some(Tipo::Xlsx)
+        Some(Kind::Xlsx)
     } else if contains(b"ppt/presentation.xml") || contains(b"ppt/slides/") {
-        Some(Tipo::Pptx)
+        Some(Kind::Pptx)
     } else {
         None
     }
@@ -269,8 +269,8 @@ fn family_of_extension(ext: &str) -> Option<Family> {
     }
 }
 
-pub(crate) fn lowercase_extension(nome: &str) -> Option<String> {
-    let clean_name = nome.rsplit(['/', '\\']).next().unwrap_or(nome);
+pub(crate) fn lowercase_extension(name: &str) -> Option<String> {
+    let clean_name = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let (_, ext) = clean_name.rsplit_once('.')?;
     if ext.is_empty() || ext.len() > 16 {
         return None;
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn pdf_signature_with_pdf_name_accepted() {
         let pdf = b"%PDF-1.4\n%fake\n";
-        assert_eq!(classify(pdf, "contract.pdf").unwrap(), Tipo::Pdf);
+        assert_eq!(classify(pdf, "contract.pdf").unwrap(), Kind::Pdf);
     }
 
     #[test]
@@ -329,7 +329,7 @@ mod tests {
         zip.extend_from_slice(&[0u8; 26]);
         zip.extend_from_slice(b"word/document.xml");
         zip.extend_from_slice(&[0u8; 32]);
-        assert_eq!(classify(&zip, "a.docx").unwrap(), Tipo::Docx);
+        assert_eq!(classify(&zip, "a.docx").unwrap(), Kind::Docx);
     }
 
     #[test]

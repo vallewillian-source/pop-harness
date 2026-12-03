@@ -37,7 +37,7 @@ fn procurar(path: &str) -> Option<(&'static str, &'static [u8])> {
     let target = path.trim_start_matches('/');
     embedded::FILES
         .iter()
-        .find(|(nome, _, _)| *nome == target)
+        .find(|(name, _, _)| *name == target)
         .map(|(_, mime, bytes)| (*mime, *bytes))
 }
 

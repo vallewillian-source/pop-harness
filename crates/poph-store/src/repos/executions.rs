@@ -10,20 +10,20 @@ use super::cases::{
 };
 use super::{column_id, column_u32, column_u64, conflict_or_missing};
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{
     Execution, ExecutionStart, ExecutionState, ExecutionStep, FlowEffect, FlowTransition,
     NewRecordEvent, StoredExecution, TransitionEffect, TransitionEvent, TransitionExtras,
 };
 
 const COLUMNS: &str = "id, org_id, case_id, flow_id, revision_id, status, current_node, data_json,
-    resultado, end_reason, started_at, completed_at, version";
+    result, end_reason, started_at, completed_at, version";
 
 const COLUMNS_STEP: &str = "id, org_id, execution_id, no_id, [order], status, data_json,
     actors_that_acted_json, entered_at, finished_at";
 
 pub(crate) const COLUMNS_EFFECT: &str =
-    "id, org_id, case_id, execution_id, key, tipo, payload_json, state,
+    "id, org_id, case_id, execution_id, key, kind, payload_json, state,
     attempts, last_error, next_attempt_at, sent_at, created_at";
 
 pub const LIMIT_EXECUTIONS: u32 = 50;
@@ -35,7 +35,7 @@ impl Executions<'_> {
         &self,
         org: OrgId,
         beginning: ExecutionStart<'_>,
-    ) -> Resultado<StoredExecution> {
+    ) -> TransitionOutcome<StoredExecution> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_case = beginning.case.to_string();
@@ -151,7 +151,7 @@ impl Executions<'_> {
             let active: Option<String> = conn
                 .query_row(
                     "SELECT id FROM flow_executions
-                      WHERE org_id = ?1 AND case_id = ?2 AND status = 'ativa'",
+                      WHERE org_id = ?1 AND case_id = ?2 AND status = 'active'",
                     params![text_org, text_case],
                     |row| row.get(0),
                 )
@@ -187,8 +187,8 @@ impl Executions<'_> {
             conn.execute(
                 "INSERT INTO flow_executions
                     (id, org_id, case_id, flow_id, revision_id, status, current_node, data_json,
-                     resultado, end_reason, started_at, completed_at, version)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', ?6, ?7, NULL, NULL, ?8, NULL, 1)",
+                     result, end_reason, started_at, completed_at, version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, ?7, NULL, NULL, ?8, NULL, 1)",
                 params![
                     execution,
                     text_org,
@@ -206,7 +206,7 @@ impl Executions<'_> {
                 "INSERT INTO flow_execution_steps
                     (id, org_id, execution_id, no_id, [order], status, data_json,
                      actors_that_acted_json, entered_at, finished_at)
-                 VALUES (?1, ?2, ?3, ?4, 1, 'pendente', ?5, '[]', ?6, NULL)",
+                 VALUES (?1, ?2, ?3, ?4, 1, 'pending', ?5, '[]', ?6, NULL)",
                 params![
                     uuid::Uuid::now_v7().to_string(),
                     text_org,
@@ -250,7 +250,7 @@ impl Executions<'_> {
                             .parse()
                             .map_err(|error: DomainError| StoreError::Domain(error))?,
                     ),
-                    tipo: RecordEventKind::FlowStarted,
+                    kind: RecordEventKind::FlowStarted,
                     actor_kind: actor,
                     actor_ref: actor_ref.as_deref(),
                     payload_json: Json::Object(detail).to_string(),
@@ -285,7 +285,7 @@ impl Executions<'_> {
         org: OrgId,
         execution: ExecutionId,
         idempotency_key: &str,
-    ) -> Resultado<bool> {
+    ) -> TransitionOutcome<bool> {
         let key = idempotency_key.trim();
         if key.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
@@ -314,7 +314,7 @@ impl Executions<'_> {
         case: RecordId,
         flow: FlowId,
         idempotency_key: &str,
-    ) -> Resultado<Option<Execution>> {
+    ) -> TransitionOutcome<Option<Execution>> {
         let key = idempotency_key.trim();
         if key.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
@@ -361,7 +361,7 @@ impl Executions<'_> {
         transition: &FlowTransition,
         idempotency_key: &str,
         extras: TransitionExtras<'_>,
-    ) -> Resultado<StoredExecution> {
+    ) -> TransitionOutcome<StoredExecution> {
         let key = idempotency_key.trim();
         if key.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
@@ -472,7 +472,7 @@ impl Executions<'_> {
             let changed = conn
                 .execute(
                     "UPDATE flow_executions
-                        SET status = ?3, current_node = ?4, data_json = ?5, resultado = ?6,
+                        SET status = ?3, current_node = ?4, data_json = ?5, result = ?6,
                             end_reason = ?7, completed_at = ?8, version = version + 1
                       WHERE org_id = ?1 AND id = ?2 AND version = ?9",
                     params![
@@ -516,7 +516,7 @@ impl Executions<'_> {
                     &text_case,
                     &NewRecordEvent {
                         execution_id: Some(execution),
-                        tipo: event.tipo,
+                        kind: event.kind,
                         actor_kind: event.actor_kind,
                         actor_ref: actor_ref.as_deref(),
                         payload_json: event.payload_json.clone(),
@@ -581,7 +581,7 @@ impl Executions<'_> {
         Ok(stored)
     }
 
-    pub fn get(&self, org: OrgId, id: ExecutionId) -> Resultado<Execution> {
+    pub fn get(&self, org: OrgId, id: ExecutionId) -> TransitionOutcome<Execution> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let found = self
@@ -593,14 +593,14 @@ impl Executions<'_> {
         }
     }
 
-    pub fn active_of_case(&self, org: OrgId, case: RecordId) -> Resultado<Option<Execution>> {
+    pub fn active_of_case(&self, org: OrgId, case: RecordId) -> TransitionOutcome<Option<Execution>> {
         let text_org = org.to_string();
         let text_case = case.to_string();
         self.0.read(move |conn| {
             conn.query_row(
                 &format!(
                     "SELECT {COLUMNS} FROM flow_executions
-                      WHERE org_id = ?1 AND case_id = ?2 AND status = 'ativa'"
+                      WHERE org_id = ?1 AND case_id = ?2 AND status = 'active'"
                 ),
                 params![text_org, text_case],
                 execution_row,
@@ -610,7 +610,7 @@ impl Executions<'_> {
         })
     }
 
-    pub fn from_case(&self, org: OrgId, case: RecordId, limit: u32) -> Resultado<Vec<Execution>> {
+    pub fn from_case(&self, org: OrgId, case: RecordId, limit: u32) -> TransitionOutcome<Vec<Execution>> {
         let text_org = org.to_string();
         let text_case = case.to_string();
         let limit = i64::from(limit.clamp(1, 500));
@@ -637,14 +637,14 @@ impl Executions<'_> {
         &self,
         org: OrgId,
         flow: FlowId,
-    ) -> Resultado<Vec<(RevisionId, u64)>> {
+    ) -> TransitionOutcome<Vec<(RevisionId, u64)>> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
         self.0.read(move |conn| {
             let mut statement = conn
                 .prepare(
                     "SELECT revision_id, COUNT(*) FROM flow_executions
-                      WHERE org_id = ?1 AND flow_id = ?2 AND status = 'ativa'
+                      WHERE org_id = ?1 AND flow_id = ?2 AND status = 'active'
                       GROUP BY revision_id ORDER BY revision_id",
                 )
                 .map_err(StoreError::from)?;
@@ -661,7 +661,7 @@ impl Executions<'_> {
         })
     }
 
-    pub fn stages(&self, org: OrgId, execution: ExecutionId) -> Resultado<Vec<ExecutionStep>> {
+    pub fn stages(&self, org: OrgId, execution: ExecutionId) -> TransitionOutcome<Vec<ExecutionStep>> {
         self.get(org, execution)?;
         let text_org = org.to_string();
         let text_execution = execution.to_string();
@@ -683,7 +683,7 @@ impl Executions<'_> {
         })
     }
 
-    pub fn effects(&self, org: OrgId, execution: ExecutionId) -> Resultado<Vec<FlowEffect>> {
+    pub fn effects(&self, org: OrgId, execution: ExecutionId) -> TransitionOutcome<Vec<FlowEffect>> {
         self.get(org, execution)?;
         let text_org = org.to_string();
         let text_execution = execution.to_string();
@@ -724,9 +724,9 @@ fn write_steps(
     new: &ExecutionState,
     events: &[TransitionEvent],
     now: i64,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     for event in events {
-        match event.tipo {
+        match event.kind {
             RecordEventKind::StepCompleted => {
                 let Some(step) = step_from_payload(&event.payload_json) else {
                     continue;
@@ -735,7 +735,7 @@ fn write_steps(
                     .query_row(
                         "SELECT actors_that_acted_json FROM flow_execution_steps
                       WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3
-                        AND status <> 'concluida' ORDER BY [order] DESC LIMIT 1",
+                        AND status <> 'completed' ORDER BY [order] DESC LIMIT 1",
                         params![org, execution, step],
                         |row| row.get(0),
                     )
@@ -746,7 +746,7 @@ fn write_steps(
                     .and_then(|json| serde_json::from_str(json).ok())
                     .unwrap_or_default();
                 if let Some(action) = events.iter().find(|action| {
-                    action.tipo == RecordEventKind::ActionExecuted
+                    action.kind == RecordEventKind::ActionExecuted
                         && step_from_payload(&action.payload_json).as_deref() == Some(&step)
                 }) {
                     let actor = action.actor_kind.as_text();
@@ -760,9 +760,9 @@ fn write_steps(
                 let actors = serde_json::to_string(&actors).unwrap_or_else(|_| "[]".to_owned());
                 conn.execute(
                     "UPDATE flow_execution_steps
-                        SET status = 'concluida', finished_at = ?4, data_json = ?5, actors_that_acted_json = ?6
+                        SET status = 'completed', finished_at = ?4, data_json = ?5, actors_that_acted_json = ?6
                       WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3
-                        AND status <> 'concluida'
+                        AND status <> 'completed'
                         AND [order] = (SELECT MAX([order]) FROM flow_execution_steps
                                       WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3)",
                     params![org, execution, step, now, data_of_step(&new.data_json, &step), actors],
@@ -785,7 +785,7 @@ fn write_steps(
                     "INSERT INTO flow_execution_steps
                         (id, org_id, execution_id, no_id, [order], status, data_json,
                          actors_that_acted_json, entered_at, finished_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, 'pendente', ?6, '[]', ?7, NULL)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, '[]', ?7, NULL)",
                     params![
                         uuid::Uuid::now_v7().to_string(),
                         org,
@@ -815,7 +815,7 @@ fn write_steps(
     conn.execute(
         "UPDATE flow_execution_steps
             SET data_json = ?3, actors_that_acted_json = ?4, status = ?5
-          WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?6 AND status <> 'concluida'
+          WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?6 AND status <> 'completed'
             AND [order] = (SELECT MAX([order]) FROM flow_execution_steps
                           WHERE org_id = ?1 AND execution_id = ?2)",
         params![
@@ -838,7 +838,7 @@ fn write_effects(
     execution: &str,
     effects: &[TransitionEffect],
     now: i64,
-) -> Resultado<Vec<FlowEffect>> {
+) -> TransitionOutcome<Vec<FlowEffect>> {
     let case_id: RecordId = case.parse().map_err(StoreError::Domain)?;
     let execution_id: ExecutionId = execution.parse().map_err(StoreError::Domain)?;
     let org_id: OrgId = org.parse().map_err(StoreError::Domain)?;
@@ -848,9 +848,9 @@ fn write_effects(
         let inserted = conn
             .execute(
                 "INSERT INTO flow_effects
-                    (id, org_id, case_id, execution_id, key, tipo, payload_json, state,
+                    (id, org_id, case_id, execution_id, key, kind, payload_json, state,
                      attempts, last_error, next_attempt_at, sent_at, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pendente', 0, NULL, NULL, NULL, ?8)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', 0, NULL, NULL, NULL, ?8)
                  ON CONFLICT (org_id, execution_id, key) DO NOTHING",
                 params![
                     id.to_string(),
@@ -858,7 +858,7 @@ fn write_effects(
                     case,
                     execution,
                     effect.key,
-                    effect.tipo,
+                    effect.kind,
                     effect.payload_json,
                     now
                 ],
@@ -871,7 +871,7 @@ fn write_effects(
                 case_id,
                 execution_id,
                 key: effect.key.clone(),
-                tipo: effect.tipo.clone(),
+                kind: effect.kind.clone(),
                 payload_json: effect.payload_json.clone(),
                 state: EffectState::Pending,
                 attempts: 0,
@@ -885,7 +885,7 @@ fn write_effects(
     Ok(stored_rows)
 }
 
-fn read_execution(conn: &Connection, org: &str, execution: &str) -> Resultado<Option<Execution>> {
+fn read_execution(conn: &Connection, org: &str, execution: &str) -> TransitionOutcome<Option<Execution>> {
     conn.query_row(
         &format!("SELECT {COLUMNS} FROM flow_executions WHERE org_id = ?1 AND id = ?2"),
         params![org, execution],
@@ -958,7 +958,7 @@ pub(crate) fn effect_row(row: &Row<'_>) -> rusqlite::Result<FlowEffect> {
         case_id: column_id(row, 2)?,
         execution_id: column_id(row, 3)?,
         key: row.get(4)?,
-        tipo: row.get(5)?,
+        kind: row.get(5)?,
         payload_json: row.get(6)?,
         state: EffectState::from_text(&row.get::<_, String>(7)?)
             .map_err(|error| conversao(7, error))?,

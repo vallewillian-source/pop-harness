@@ -41,7 +41,7 @@ pub fn register(base: DefaultRegistry, store: Arc<Store>) -> DefaultRegistry {
 }
 
 impl InternalTool for ToolCart {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         match self.action {
             Action::Add => NAME_ADD,
             Action::Remove => NAME_REMOVE,
@@ -50,7 +50,7 @@ impl InternalTool for ToolCart {
         }
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         match self.action {
             Action::Add => {
                 "Adds a product to the quote cart of this conversation. Give the product id \
@@ -138,7 +138,7 @@ fn run_action(
             let cabeca = match line_product(&summary, product) {
                 Some(line) => format!(
                     "Added to the cart: {}. There are now {} units of this product, at {} each.",
-                    clean(&line.nome),
+                    clean(&line.name),
                     line.quantity,
                     format_brl(line.price_unit_cents)
                 ),
@@ -157,7 +157,7 @@ fn run_action(
                 Some(line) => format!(
                     "Removed from the cart. There are now {} units of {}.",
                     line.quantity,
-                    clean(&line.nome)
+                    clean(&line.name)
                 ),
                 None => "Product removed from the cart entirely.".to_owned(),
             };
@@ -285,7 +285,7 @@ fn format_summary(cabeca: &str, summary: &CartSummary) -> String {
             .unwrap_or_else(|| "no id (product removed from the catalog)".to_owned());
         text.push_str(&format!(
             "- {} · id: {} · {} units × {} = {}\n",
-            clean(&item.nome),
+            clean(&item.name),
             id,
             item.quantity,
             format_brl(item.price_unit_cents),

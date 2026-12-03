@@ -7,10 +7,10 @@ use poph_types::{AgentId, FlowId, OrgId};
 use serde_json::Value;
 
 const SCRIPT_V1: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
     description = "Schedules a technical visit at the client address.",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule, reschedule or cancel a technical visit.",
         not_when = "They only want to know the price or deadline, without asking for a visit.",
@@ -19,34 +19,34 @@ const SCRIPT_V1: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collect data",
     instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Full address", kind = "texto", required = True),
-        field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True),
+        field("address", "Full address", kind = "text", required = True),
+        field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up")),
+        action("confirm", "Complete data", requires = ["address", "period"], goes_to = "confirmation"),
+        action("withdraw", "Client gave up", goes_to = end("withdrawal", result = "Client gave up")),
     ],
 )
 
 step(
-    id = "confirmacao",
+    id = "confirmation",
     name = "Confirm visit",
     instruction = "Repeat the agreed address and period and ask the client to confirm.",
     actions = [
-        action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled")),
+        action("ok", "Visit arranged", goes_to = end("completed", result = "Visit scheduled")),
     ],
 )
 "#;
 
-const SCRIPT_V2: &str = r#"flow(id = "agendar_visita", name = "Schedule visit", description = "Schedules a technical visit at the client address.", start = "coleta", trigger = trigger(when = "The client wants to schedule, reschedule or cancel a technical visit.", not_when = "They only want to know the price or deadline, without asking for a visit.", examples = ["I wanted to schedule a visit", "can you come here tomorrow?"]))
+const SCRIPT_V2: &str = r#"flow(id = "schedule_visit", name = "Schedule visit", description = "Schedules a technical visit at the client address.", start = "collect", trigger = trigger(when = "The client wants to schedule, reschedule or cancel a technical visit.", not_when = "They only want to know the price or deadline, without asking for a visit.", examples = ["I wanted to schedule a visit", "can you come here tomorrow?"]))
 
-step(id = "coleta", name = "Collect data", instruction = "Ask for the address and the preferred period. One question at a time.", fields = [field("endereco", "Full address", kind = "texto", required = True), field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True)], actions = [action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up"))])
+step(id = "collect", name = "Collect data", instruction = "Ask for the address and the preferred period. One question at a time.", fields = [field("address", "Full address", kind = "text", required = True), field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True)], actions = [action("confirm", "Complete data", requires = ["address", "period"], goes_to = "confirmation"), action("withdraw", "Client gave up", goes_to = end("withdrawal", result = "Client gave up"))])
 
-step(id = "confirmacao", name = "Confirm visit", instruction = "Confirm the time and address with the client before closing.", actions = [action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled"))])
+step(id = "confirmation", name = "Confirm visit", instruction = "Confirm the time and address with the client before closing.", actions = [action("ok", "Visit arranged", goes_to = end("completed", result = "Visit scheduled"))])
 "#;
 
 const BROKEN_SCRIPT: &str = "flow(\n    id = \"quebrado\",\n    name = ,\n)\n";
@@ -78,8 +78,8 @@ impl Scenario {
             .expect("executa o poph")
     }
 
-    fn write_file(&self, nome: &str, content: &str) -> PathBuf {
-        let path = self.dir.join(nome);
+    fn write_file(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.dir.join(name);
         fs::write(&path, content).expect("grava o arquivo do teste");
         path
     }
@@ -102,8 +102,8 @@ impl Scenario {
             .to_owned()
     }
 
-    fn create_agent(&self, org: &str, nome: &str) -> String {
-        let output = self.poph(&["--org", org, "agent", "create", "--name", nome, "--json"]);
+    fn create_agent(&self, org: &str, name: &str) -> String {
+        let output = self.poph(&["--org", org, "agent", "create", "--name", name, "--json"]);
         assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
         json(&output)["agent"]["id"]
             .as_str()
@@ -154,8 +154,8 @@ fn org_id(org_text: &str) -> OrgId {
     org_text.parse().expect("id de org")
 }
 
-fn publish_ok(scenario: &Scenario, org: &str, nome: &str, script: &str) {
-    let file = scenario.write_file(nome, script);
+fn publish_ok(scenario: &Scenario, org: &str, name: &str, script: &str) {
+    let file = scenario.write_file(name, script);
     let output = scenario.poph(&[
         "--org",
         org,
@@ -178,7 +178,7 @@ fn validate_good_script_exits_zero_and_json_has_stable_shape() {
     assert_eq!(exit_code(&first), 0, "{}", text(&first.stderr));
     let value = json(&first);
     assert_eq!(value["valid"], true);
-    assert_eq!(value["versao_relatorio"], 1);
+    assert_eq!(value["report_version"], 1);
     assert!(value["ir"].is_object(), "a IR sai no JSON");
     assert_eq!(value["diagnostics"].as_array().expect("lista").len(), 0);
     assert_eq!(
@@ -186,9 +186,9 @@ fn validate_good_script_exits_zero_and_json_has_stable_shape() {
         [
             "diagnostics",
             "ir",
+            "report_version",
             "resolutions",
-            "valid",
-            "versao_relatorio"
+            "valid"
         ]
     );
     assert_eq!(keys(&json(&first)), keys(&json(&second)));
@@ -226,10 +226,10 @@ fn publish_lists_and_shows_the_flow() {
     assert_eq!(exit_code(&listing), 0, "{}", text(&listing.stderr));
     let items = json(&listing)["items"].as_array().expect("itens").clone();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["slug"], "agendar_visita");
+    assert_eq!(items[0]["slug"], "schedule_visit");
     assert_eq!(items[0]["current_revision"], 1);
 
-    let shown = scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]);
+    let shown = scenario.poph(&["--org", &org, "flow", "show", "schedule_visit", "--json"]);
     assert_eq!(exit_code(&shown), 0, "{}", text(&shown.stderr));
     let value = json(&shown);
     assert_eq!(value["revision"]["number"], 1);
@@ -241,7 +241,7 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
     let scenario = Scenario::new("revisao-2");
     let org = scenario.create_org("clinica-norte");
     publish_ok(&scenario, &org, "v1.fluxo", SCRIPT_V1);
-    let shown = scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]);
+    let shown = scenario.poph(&["--org", &org, "flow", "show", "schedule_visit", "--json"]);
     let version = json(&shown)["version"].as_u64().expect("flow version");
     let v2_file = scenario.write_file("v2.fluxo", SCRIPT_V2);
     let v2_path = v2_file.to_str().expect("caminho");
@@ -286,7 +286,7 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
         text(&right.stdout)
     );
 
-    let afterwards = scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]);
+    let afterwards = scenario.poph(&["--org", &org, "flow", "show", "schedule_visit", "--json"]);
     assert_eq!(json(&afterwards)["draft_source"], SCRIPT_V2);
 
     let store = scenario.store();
@@ -295,12 +295,12 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
         .revisions()
         .get(org_id(&org), flow, 1)
         .expect("revision 1");
-    assert_eq!(revision_1.fonte, SCRIPT_V1);
+    assert_eq!(revision_1.source, SCRIPT_V1);
     let revision_2 = store
         .revisions()
         .get(org_id(&org), flow, 2)
         .expect("revision 2");
-    assert_eq!(revision_2.fonte, SCRIPT_V2);
+    assert_eq!(revision_2.source, SCRIPT_V2);
 }
 
 #[test]
@@ -380,7 +380,7 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
     let scenario = Scenario::new("diff");
     let org = scenario.create_org("clinica-leste");
     publish_ok(&scenario, &org, "v1.fluxo", SCRIPT_V1);
-    let version = json(&scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]))
+    let version = json(&scenario.poph(&["--org", &org, "flow", "show", "schedule_visit", "--json"]))
         ["version"]
         .as_u64()
         .expect("version");
@@ -396,7 +396,7 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
     ]);
     assert_eq!(exit_code(&published), 0, "{}", text(&published.stderr));
 
-    let output = scenario.poph(&["--org", &org, "flow", "diff", "agendar_visita", "--json"]);
+    let output = scenario.poph(&["--org", &org, "flow", "diff", "schedule_visit", "--json"]);
     assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
     let value = json(&output);
     assert_eq!(value["from"]["revision"], 1);
@@ -406,7 +406,7 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
     let changes = value["changes"].as_array().expect("changes");
     assert!(!changes.is_empty(), "the instruction changed");
 
-    let text_mode = scenario.poph(&["--org", &org, "flow", "diff", "agendar_visita"]);
+    let text_mode = scenario.poph(&["--org", &org, "flow", "diff", "schedule_visit"]);
     assert!(text(&text_mode.stdout).contains("revision 1 → revision 2"));
 }
 
@@ -424,7 +424,7 @@ fn release_and_withdraw_change_agent_permission() {
         "release",
         &agent,
         "--flow",
-        "agendar_visita",
+        "schedule_visit",
     ]);
     assert_eq!(exit_code(&release), 0, "{}", text(&release.stderr));
     let released = scenario
@@ -441,7 +441,7 @@ fn release_and_withdraw_change_agent_permission() {
         "withdraw",
         &agent,
         "--flow",
-        "agendar_visita",
+        "schedule_visit",
     ]);
     assert_eq!(exit_code(&withdraw), 0, "{}", text(&withdraw.stderr));
     let afterwards = scenario
@@ -458,7 +458,7 @@ fn release_and_withdraw_change_agent_permission() {
         "release",
         "agent-that-does-not-exist",
         "--flow",
-        "agendar_visita",
+        "schedule_visit",
     ]);
     assert_eq!(exit_code(&missing), 1);
     assert!(text(&missing.stderr).contains("no agent"));
@@ -492,7 +492,7 @@ fn list_empty_cases_and_show_missing_case() {
     assert_eq!(exit_code(&listing), 0, "{}", text(&listing.stderr));
     let value = json(&listing);
     assert_eq!(value["items"].as_array().expect("itens").len(), 0);
-    assert_eq!(value["versao_relatorio"], 1);
+    assert_eq!(value["report_version"], 1);
 
     let missing = scenario.poph(&[
         "--org",
@@ -559,7 +559,7 @@ fn flow_id(scenario: &Scenario, org: &str) -> FlowId {
     let flow = scenario
         .store()
         .flows()
-        .by_slug(org_id(org), "agendar_visita")
+        .by_slug(org_id(org), "schedule_visit")
         .expect("consulta o fluxo")
         .expect("o fluxo existe");
     flow.id

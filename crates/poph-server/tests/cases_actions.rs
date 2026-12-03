@@ -28,7 +28,7 @@ const TOKEN_GLOBAL: &str = "pophg_teste-global-fx30";
 const SCRIPT: &str = r#"flow(
     id = "agendar",
     name = "Schedule visit",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule a visit.",
         not_when = "The client does not want to schedule.",
@@ -37,22 +37,22 @@ const SCRIPT: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collection",
-    actors = ["agente", "atendente"],
+    actors = ["agent", "attendant"],
     fields = [field("nome", "Name", required = True)],
     actions = [
-        action("registrar", "Record", actor = "agente", requires = ["nome"], goes_to = "revisao"),
-        action("confirmar", "Confirm", actor = "atendente", goes_to = "revisao"),
+        action("registrar", "Record", actor = "agent", requires = ["nome"], goes_to = "revisao"),
+        action("confirm", "Confirm", actor = "attendant", goes_to = "revisao"),
     ],
 )
 
 step(
     id = "revisao",
     name = "Revision",
-    actors = ["atendente"],
+    actors = ["attendant"],
     actions = [
-        action("concluir", "Finish", actor = "atendente", goes_to = end("concluido", result = "Scheduled")),
+        action("concluir", "Finish", actor = "attendant", goes_to = end("concluido", result = "Scheduled")),
     ],
 )
 "#;
@@ -256,9 +256,9 @@ impl Scenario {
                 flow.id,
                 RevisionPublication {
                     expected: flow.version,
-                    fonte: SCRIPT.to_owned(),
+                    source: SCRIPT.to_owned(),
                     definition_json: ir.to_json(),
-                    schema_versao: Some(ir.schema_version),
+                    schema_version: Some(ir.schema_version),
                     resolutions_json: "{}".to_owned(),
                     actor_kind: "admin_token".to_owned(),
                     actor_id: None,
@@ -378,7 +378,7 @@ impl Scenario {
             .with_case(&case_text)
             .with_client("cliente-ficticio");
         let fields = fields.as_object().cloned().unwrap_or_default();
-        let resultado = execute_action(
+        let result = execute_action(
             &ir,
             &state,
             action,
@@ -394,7 +394,7 @@ impl Scenario {
                 org_id,
                 run_id,
                 execution.version,
-                &transition_engine(&resultado),
+                &transition_engine(&result),
                 key,
                 TransitionExtras {
                     actor_ref: Some("agente-de-teste"),
@@ -654,14 +654,14 @@ async fn attendant_confirms_agent_completes_and_attendant_concludes() {
             case,
             &run,
             Some(c.execution(&b.org, &run).version),
-            "confirmar",
+            "confirm",
             json!({}),
             "atendente-confirma",
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{partial}");
-    assert_eq!(partial["current_node"], json!("coleta"), "{partial}");
-    assert_eq!(partial["steps"][0]["status"], json!("parcial"), "{partial}");
+    assert_eq!(partial["current_node"], json!("collect"), "{partial}");
+    assert_eq!(partial["steps"][0]["status"], json!("partial"), "{partial}");
 
     c.agent_acts(
         &b.org,
@@ -685,7 +685,7 @@ async fn attendant_confirms_agent_completes_and_attendant_concludes() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{completed}");
-    assert_eq!(completed["status"], json!("concluida"), "{completed}");
+    assert_eq!(completed["status"], json!("completed"), "{completed}");
     assert_eq!(completed["result"], json!("Scheduled"));
 }
 
@@ -717,7 +717,7 @@ async fn attendant_agent_race_returns_412_and_writes_nothing() {
             case,
             &run,
             Some(read_version),
-            "confirmar",
+            "confirm",
             json!({}),
             "atendente-atrasado",
         )
@@ -729,7 +729,7 @@ async fn attendant_agent_race_returns_412_and_writes_nothing() {
         events,
         "the refusal did not write an event"
     );
-    assert_eq!(c.execution(&b.org, &run).current_node, "coleta");
+    assert_eq!(c.execution(&b.org, &run).current_node, "collect");
 }
 
 #[tokio::test]
@@ -751,7 +751,7 @@ async fn repeating_action_key_returns_same_without_new_event() {
             case,
             &run,
             Some(read_version),
-            "confirmar",
+            "confirm",
             json!({}),
             "confirms-once",
         )
@@ -767,7 +767,7 @@ async fn repeating_action_key_returns_same_without_new_event() {
             case,
             &run,
             Some(read_version),
-            "confirmar",
+            "confirm",
             json!({}),
             "confirms-once",
         )
@@ -890,7 +890,7 @@ async fn abandon_stores_reason_and_repeating_key_does_not_repeat_event() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["status"], json!("abandonada"));
+    assert_eq!(body["status"], json!("abandoned"));
     assert_eq!(body["end_reason"], json!("cliente desistiu"));
     let events = c.count_events(&b.org, case);
 
@@ -927,7 +927,7 @@ async fn close_closes_conversation_case_and_abandons_execution() {
 
     let (status, body) = c.close(&org, &token, case, Some(version + 3)).await;
     assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{body}");
-    assert_eq!(c.execution(&org, &run).status.as_text(), "ativa");
+    assert_eq!(c.execution(&org, &run).status.as_text(), "active");
 
     let (status, body) = c.close(&org, &token, case, Some(version)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -940,7 +940,7 @@ async fn close_closes_conversation_case_and_abandons_execution() {
         .expect("reads the conversation");
     assert_eq!(conversation_after.status.as_text(), "closed");
     let execution = c.execution(&org, &run);
-    assert_eq!(execution.status.as_text(), "abandonada");
+    assert_eq!(execution.status.as_text(), "abandoned");
     assert_eq!(
         execution.end_reason.as_deref(),
         Some("atendimento_encerrado")
@@ -1005,7 +1005,7 @@ async fn action_routes_isolated_by_org_and_case() {
             case_a,
             &run_a,
             Some(run_version),
-            "confirmar",
+            "confirm",
             json!({}),
             "other-org-action",
         )
@@ -1044,7 +1044,7 @@ async fn action_routes_isolated_by_org_and_case() {
             case_a2,
             &run_a,
             Some(run_version),
-            "confirmar",
+            "confirm",
             json!({}),
             "other-case",
         )

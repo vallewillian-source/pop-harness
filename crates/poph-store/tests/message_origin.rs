@@ -135,7 +135,7 @@ fn turn_message_remains_agent_without_author() {
                 conversation_id: conversation.id,
                 turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{}".to_owned(),
             },
         )

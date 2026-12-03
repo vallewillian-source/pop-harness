@@ -1092,10 +1092,10 @@ async fn cluster_listing_counts_active_agents_per_instance() {
 }
 
 const TEST_FLOW: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
     description = "Schedules a technical visit at the client address.",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule, reschedule or cancel a technical visit.",
         not_when = "They only want to know the price or deadline, without asking for a visit.",
@@ -1104,14 +1104,14 @@ const TEST_FLOW: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collect data",
     instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Full address", kind = "texto", required = True),
+        field("address", "Full address", kind = "text", required = True),
     ],
     actions = [
-        action("confirmar", "Complete data", requires = ["endereco"], goes_to = end("concluida", result = "Visit scheduled")),
+        action("confirm", "Complete data", requires = ["address"], goes_to = end("completed", result = "Visit scheduled")),
     ],
 )
 "#;
@@ -1171,11 +1171,11 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
     )
     .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
-    assert_eq!(created.body["slug"], json!("agendar_visita"));
+    assert_eq!(created.body["slug"], json!("schedule_visit"));
     assert!(
         b.store
             .flows()
-            .by_slug(org, "agendar_visita")
+            .by_slug(org, "schedule_visit")
             .expect("consulta em b")
             .is_some(),
         "the flow created by `a` must exist in `b`"
@@ -1183,7 +1183,7 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
     assert!(
         a.store
             .flows()
-            .by_slug(org, "agendar_visita")
+            .by_slug(org, "schedule_visit")
             .expect("consulta em a")
             .is_none(),
         "`a` writes nothing: the org does not even exist in its database"

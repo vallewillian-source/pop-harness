@@ -8,7 +8,7 @@ use poph_jev::{
 fn state(departments: &[&str], text: &str) -> JevState {
     JevState::new("whatsapp")
         .with_messages(vec![JevMessage::from_customer(text)])
-        .with_departments(departments.iter().map(|nome| (*nome).to_owned()).collect())
+        .with_departments(departments.iter().map(|name| (*name).to_owned()).collect())
 }
 
 fn response(choice: &str, confidence_value: f64) -> JevResponse {
@@ -25,7 +25,7 @@ fn response(choice: &str, confidence_value: f64) -> JevResponse {
 fn candidates() -> Vec<String> {
     ["Sales", "Support", "Finance"]
         .iter()
-        .map(|nome| (*nome).to_owned())
+        .map(|name| (*name).to_owned())
         .collect()
 }
 
@@ -35,7 +35,7 @@ fn question_has_one_option_per_department() {
         &["Sales", "Support", "Finance"],
         "it arrived broken",
     ));
-    assert_eq!(question.tipo, poph_jev::QuestionType::Choice);
+    assert_eq!(question.kind, poph_jev::QuestionType::Choice);
     assert!(!question.instructions.is_empty());
     let options: Vec<&String> = question.rubric.keys().collect();
     assert_eq!(options, vec!["Finance", "Sales", "Support"]);
@@ -160,18 +160,18 @@ async fn batch_g4_and_fallback_keep_raw_choice() {
         })
     }));
     let engine = JevEngine::new(jev, poph_types::JevGates::default(), "jev-latest");
-    let resultado = engine
+    let result = engine
         .evaluate(
             state(&["Sales", "Support", "Finance"], "I want the product price"),
             Some(gate_override(IdGate::G4)),
         )
         .await;
 
-    let decision = resultado.decision(IdGate::G4).expect("G4 ran");
+    let decision = result.decision(IdGate::G4).expect("G4 ran");
     assert_eq!(decision.choice, None);
     assert_eq!(decision.origin, DecisionOrigin::Fallback);
     assert_eq!(
-        resultado
+        result
             .response(IdGate::G4)
             .and_then(|raw| raw.choice.as_deref()),
         Some("Marketing")
@@ -185,11 +185,11 @@ async fn disabled_gate_decides_nothing() {
         "Support".to_owned(),
     )])));
     let engine = JevEngine::new(jev, poph_types::JevGates::default(), "jev-latest");
-    let resultado = engine
+    let result = engine
         .evaluate(
             state(&["Sales", "Support"], "it arrived broken"),
             Some(poph_jev::GateOverrides::default()),
         )
         .await;
-    assert!(resultado.decision(IdGate::G4).is_none());
+    assert!(result.decision(IdGate::G4).is_none());
 }

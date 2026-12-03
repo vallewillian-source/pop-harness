@@ -50,7 +50,7 @@ async fn three_gates_on_make_one_request_and_distribute_answers() {
     ])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, true, true, false));
 
-    let resultado = evaluator.evaluate(state(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
     assert_eq!(jev.calls(), 1, "the batch is a single request");
     let request = &jev.requests()[0];
@@ -60,19 +60,19 @@ async fn three_gates_on_make_one_request_and_distribute_answers() {
         "three questions in the same request"
     );
     assert_eq!(request.model, "jev-latest");
-    assert_eq!(resultado.call.questions, 3);
-    assert_eq!(resultado.call.tokens, 12);
-    assert!(!resultado.failed());
+    assert_eq!(result.call.questions, 3);
+    assert_eq!(result.call.tokens, 12);
+    assert!(!result.failed());
 
-    assert_eq!(resultado.choice(IdGate::G1), Some(G1_CONTINUE));
-    assert_eq!(resultado.choice(IdGate::G2), Some(G2_PROCESS));
-    assert_eq!(resultado.choice(IdGate::G3), Some(G3_BASE));
+    assert_eq!(result.choice(IdGate::G1), Some(G1_CONTINUE));
+    assert_eq!(result.choice(IdGate::G2), Some(G2_PROCESS));
+    assert_eq!(result.choice(IdGate::G3), Some(G3_BASE));
     assert!(
-        resultado.decision(IdGate::G4).is_none(),
+        result.decision(IdGate::G4).is_none(),
         "G4 disabled does not ask"
     );
     assert!(
-        resultado
+        result
             .decisions
             .iter()
             .all(|decision| decision.origin == DecisionOrigin::Jev)
@@ -103,11 +103,11 @@ async fn no_gate_on_sends_no_question() {
     let jev = Arc::new(FakeJev::with_choices(BTreeMap::new()));
     let evaluator = build_engine(Arc::clone(&jev), JevGates::default());
 
-    let resultado = evaluator.evaluate(state(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
     assert_eq!(jev.calls(), 0);
-    assert!(resultado.decisions.is_empty());
-    assert!(!resultado.failed());
+    assert!(result.decisions.is_empty());
+    assert!(!result.failed());
 }
 
 #[tokio::test]
@@ -154,22 +154,22 @@ async fn jev_failure_sends_all_gates_to_fallback() {
     }));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, true, false, false));
 
-    let resultado = evaluator.evaluate(state(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
-    assert!(resultado.failed());
+    assert!(result.failed());
     assert_eq!(
-        resultado.call.failure.as_deref(),
+        result.call.failure.as_deref(),
         Some("the Jev answered 503 (Service Unavailable)")
     );
-    assert_eq!(resultado.decisions.len(), 2);
+    assert_eq!(result.decisions.len(), 2);
     assert!(
-        resultado
+        result
             .decisions
             .iter()
             .all(|decision| decision.origin == DecisionOrigin::Fallback)
     );
-    assert_eq!(resultado.choice(IdGate::G1), Some(G1_CONTINUE));
-    assert!(resultado.reliable_choice(IdGate::G1).is_none());
+    assert_eq!(result.choice(IdGate::G1), Some(G1_CONTINUE));
+    assert!(result.reliable_choice(IdGate::G1).is_none());
 }
 
 #[tokio::test]
@@ -190,11 +190,11 @@ async fn expired_batch_deadline_falls_back() {
         }),
     );
 
-    let resultado = evaluator.evaluate(state(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
-    assert!(resultado.failed());
+    assert!(result.failed());
     assert!(
-        resultado
+        result
             .call
             .failure
             .as_deref()
@@ -202,7 +202,7 @@ async fn expired_batch_deadline_falls_back() {
             .contains("did not answer")
     );
     assert_eq!(
-        resultado.decision(IdGate::G1).unwrap().origin,
+        result.decision(IdGate::G1).unwrap().origin,
         DecisionOrigin::Fallback
     );
 }
@@ -229,8 +229,8 @@ async fn ambiguous_answer_falls_back_with_reason() {
     }));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
 
-    let resultado = evaluator.evaluate(state(), None).await;
-    let decision = resultado.decision(IdGate::G1).expect("G1 decision");
+    let result = evaluator.evaluate(state(), None).await;
+    let decision = result.decision(IdGate::G1).expect("G1 decision");
 
     assert_eq!(decision.origin, DecisionOrigin::Fallback);
     assert!(
@@ -270,8 +270,8 @@ async fn confidence_below_threshold_is_abstention() {
     }));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
 
-    let resultado = evaluator.evaluate(state(), None).await;
-    let decision = resultado.decision(IdGate::G1).unwrap();
+    let result = evaluator.evaluate(state(), None).await;
+    let decision = result.decision(IdGate::G1).unwrap();
 
     assert_eq!(decision.origin, DecisionOrigin::Fallback);
     assert!(
@@ -281,7 +281,7 @@ async fn confidence_below_threshold_is_abstention() {
             .unwrap_or_default()
             .contains("confidence 0.55")
     );
-    assert_eq!(resultado.choice(IdGate::G1), Some(G1_CONTINUE));
+    assert_eq!(result.choice(IdGate::G1), Some(G1_CONTINUE));
 }
 
 #[tokio::test]
@@ -293,10 +293,10 @@ async fn gate_that_does_not_apply_is_not_asked() {
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
     let without_handoff = state().with_handoff(Vec::new(), false);
 
-    let resultado = evaluator.evaluate(without_handoff, None).await;
+    let result = evaluator.evaluate(without_handoff, None).await;
 
     assert_eq!(jev.calls(), 0);
-    assert!(resultado.decisions.is_empty());
+    assert!(result.decisions.is_empty());
 }
 
 #[tokio::test]
@@ -327,9 +327,9 @@ async fn two_gates_in_same_request_is_one_call() {
     ])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, true, false));
 
-    let resultado = evaluator.evaluate(state(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
     assert_eq!(jev.calls(), 1);
     assert_eq!(jev.requests()[0].questions.len(), 2);
-    assert_eq!(resultado.choice(IdGate::G3), Some(G3_NOTHING));
+    assert_eq!(result.choice(IdGate::G3), Some(G3_NOTHING));
 }

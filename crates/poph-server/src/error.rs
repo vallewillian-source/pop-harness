@@ -98,11 +98,11 @@ impl ApiError {
         .with_details(json!({ "expected_version": expected, "current_version": current }))
     }
 
-    pub fn if_match_required(descricao: &str) -> Self {
+    pub fn if_match_required(description: &str) -> Self {
         Self::new(
             StatusCode::PRECONDITION_REQUIRED,
             "precondition_required",
-            format!("send the `If-Match` header with the version of {descricao}"),
+            format!("send the `If-Match` header with the version of {description}"),
         )
     }
 

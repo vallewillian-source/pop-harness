@@ -79,7 +79,7 @@ fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
 #[derive(Clone, Debug)]
 struct Write {
     room: String,
-    tipo: String,
+    kind: String,
     txn: String,
     as_user: Option<String>,
     body: Value,
@@ -94,7 +94,7 @@ struct FakeSynapse {
 
 async fn fake_send(
     State(fake): State<FakeSynapse>,
-    Path((room, tipo, txn)): Path<(String, String, String)>,
+    Path((room, kind, txn)): Path<(String, String, String)>,
     Query(query): Query<HashMap<String, String>>,
     _headers: HeaderMap,
     Json(body): Json<Value>,
@@ -112,7 +112,7 @@ async fn fake_send(
     let mut writes = fake.writes.lock().unwrap();
     writes.push(Write {
         room,
-        tipo,
+        kind,
         txn,
         as_user: query.get("user_id").cloned(),
         body,
@@ -339,7 +339,7 @@ impl Scenario {
                     conversation_id: conversation,
                     turn_id: TurnId::generate(),
                     seq: 0,
-                    tipo: "text".to_owned(),
+                    kind: "text".to_owned(),
                     content_json: json!({ "texto": "resposta do agente" }).to_string(),
                 },
             )
@@ -464,7 +464,7 @@ async fn final_human_response_failure_notices_room_once() {
         notice.room, ROOM,
         "the notice goes to the conversation room"
     );
-    assert_eq!(notice.tipo, "m.room.message");
+    assert_eq!(notice.kind, "m.room.message");
     assert_eq!(
         notice.body["msgtype"], "m.notice",
         "the notice is m.notice, so it does not come back as a reply"
@@ -755,7 +755,7 @@ fn notice_outcome_is_idempotent_and_isolated_per_org() {
                 conversation_id: conversation,
                 turn_id: TurnId::generate(),
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{}".to_owned(),
             },
         )

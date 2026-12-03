@@ -28,7 +28,7 @@ pub use entry_output::{
     Backoff, DispatchReport, FlowOptions, Flow, InputEvent, Loop, OutputTransport,
     ReceivedMessage, ResumeReport, SendFailure, SendFuture, SendReport, Statistics,
 };
-pub use error::{AgentError, Resultado};
+pub use error::{AgentError, TransitionOutcome};
 pub use library::{NAME_TOOL as NAME_SEND_FILE, SendFile, attach_library};
 pub use limits::{LimitOptions, Limiter, ProviderSlot, Slot};
 pub use metrics::MetricsG9;

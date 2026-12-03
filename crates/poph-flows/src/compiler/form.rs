@@ -461,7 +461,7 @@ impl<'a> Form<'a> {
                     Ok(actor) => acting_actors.push(actor),
                     Err(_) => self.error(
                         Code::InvalidRuleOrActor,
-                        format!("Step `{id}` has actor `{actor}`; use `agente` or `atendente` (the customer is not an actor)."),
+                        format!("Step `{id}` has actor `{actor}`; use `agent` or `attendant` (the customer is not an actor)."),
                         actors_pos,
                     ),
                 }
@@ -618,7 +618,7 @@ impl<'a> Form<'a> {
                             self.error(
                                 Code::UnknownType,
                                 format!(
-                                    "Field `{step}.{id}` has kind `{raw}`; use `texto`, `numero`, `data`, `booleano`, `opcao` or `anexo`."
+                                    "Field `{step}.{id}` has kind `{raw}`; use `text`, `number`, `data`, `boolean`, `option` or `attachment`."
                                 ),
                                 kind_pos,
                             );
@@ -651,7 +651,7 @@ impl<'a> Form<'a> {
             if kind == FieldKind::Option && options.len() < 2 {
                 self.error(
                     Code::InvalidOptions,
-                    format!("Field `{step}.{id}` is `opcao` and needs at least two `options`."),
+                    format!("Field `{step}.{id}` is `option` and needs at least two `options`."),
                     if options_expr.is_some() {
                         options_pos
                     } else {
@@ -663,7 +663,7 @@ impl<'a> Form<'a> {
                 self.error(
                     Code::InvalidOptions,
                     format!(
-                        "Field `{step}.{id}` has `options`, but the kind is `{}`: `options` only applies with `kind = \"opcao\"`.",
+                        "Field `{step}.{id}` has `options`, but the kind is `{}`: `options` only applies with `kind = \"option\"`.",
                         kind.as_text()
                     ),
                     options_pos,
@@ -781,7 +781,7 @@ impl<'a> Form<'a> {
                         Err(_) => {
                             self.error(
                                 Code::InvalidRuleOrActor,
-                                format!("Action `{step}.{id}` has `actor = \"{raw}\"`; use `agente` or `atendente` (or leave it empty)."),
+                                format!("Action `{step}.{id}` has `actor = \"{raw}\"`; use `agent` or `attendant` (or leave it empty)."),
                                 actor_pos,
                             );
                             None
@@ -1144,7 +1144,7 @@ impl<'a> Form<'a> {
             None => {
                 self.error(
                     Code::MissingArgument,
-                    format!("Decision `{id}` did not receive `condition`: write the rule, for example `condition = equal(\"coleta.periodo\", \"morning\")`."),
+                    format!("Decision `{id}` did not receive `condition`: write the rule, for example `condition = equal(\"collect.period\", \"morning\")`."),
                     pos_condition,
                 );
                 RawRule::Invalid
@@ -1422,7 +1422,7 @@ impl<'a> Form<'a> {
                 .first()
                 .map(|parametro| matches!(parametro.node, Parameter::Normal(..)))
                 .unwrap_or(false)
-            && params == vec!["dados".to_owned()];
+            && params == vec!["data".to_owned()];
         if !only_data {
             let written = params.join(", ");
             self.error(
@@ -1736,7 +1736,7 @@ impl<'a> Form<'a> {
             self.error(
                 Code::MalformedCombinator,
                 format!(
-                    "{location} compares `{field}`; use `step.field`, for example `coleta.endereco`."
+                    "{location} compares `{field}`; use `step.field`, for example `collect.address`."
                 ),
                 pos,
             );
@@ -1745,7 +1745,7 @@ impl<'a> Form<'a> {
         if !valid_id(step) || !valid_id(name) {
             self.error(
                 Code::MalformedCombinator,
-                format!("{location} compares `{field}`; use `step.field`, with lowercase ids (for example `coleta.endereco`)."),
+                format!("{location} compares `{field}`; use `step.field`, with lowercase ids (for example `collect.address`)."),
                 pos,
             );
             return;
@@ -1795,7 +1795,7 @@ impl<'a> Form<'a> {
                 self.warning(
                     Code::TextComparison,
                     format!(
-                        "{location} uses `greater`/`less` with `{field}`, but the field is `{}`: change the kind to `numero` or use `equal`.",
+                        "{location} uses `greater`/`less` with `{field}`, but the field is `{}`: change the kind to `number` or use `equal`.",
                         field_info.kind.as_text()
                     ),
                     pos,
@@ -2056,20 +2056,20 @@ impl<'a> Form<'a> {
             );
         }
         let mut pending: Vec<(String, String, Pos, String, bool)> = Vec::new();
-        for coletado in &self.effects {
-            let what = match &coletado.effect {
+        for collectdo in &self.effects {
+            let what = match &collectdo.effect {
                 Effect::MessageToCustomer { .. } => "message to the customer",
                 Effect::NotifyWhatsApp { .. } => "notification to the team",
                 Effect::SyncCalendar { .. } => "calendar sync",
                 Effect::Forward { .. } => continue,
             };
-            for (text, text_pos) in &coletado.texts {
+            for (text, text_pos) in &collectdo.texts {
                 pending.push((
                     text.clone(),
                     what.to_owned(),
                     *text_pos,
-                    coletado.step.clone(),
-                    coletado.on_enter,
+                    collectdo.step.clone(),
+                    collectdo.on_enter,
                 ));
             }
         }

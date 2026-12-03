@@ -425,12 +425,12 @@ impl Scenario {
                     flow.id,
                     RevisionPublication {
                         expected,
-                        fonte: script.clone(),
+                        source: script.clone(),
                         definition_json: compile(&script, &Limits::default())
                             .ir()
                             .expect("valid flow script")
                             .to_json(),
-                        schema_versao: Some(ir.schema_version),
+                        schema_version: Some(ir.schema_version),
                         resolutions_json: String::new(),
                         actor_kind: "cli".to_owned(),
                         actor_id: Some("contracts".to_owned()),

@@ -26,11 +26,11 @@ fn hash_argon2(value: &str) -> String {
         .to_string()
 }
 
-fn fixture(nome: &str) -> Vec<u8> {
+fn fixture(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../poph-files/tests/fixtures")
-        .join(nome);
-    fs::read(&path).unwrap_or_else(|error| panic!("fixture {nome}: {error}"))
+        .join(name);
+    fs::read(&path).unwrap_or_else(|error| panic!("fixture {name}: {error}"))
 }
 
 fn test_dir(label: &str) -> PathBuf {
@@ -336,12 +336,12 @@ impl Scenario {
     }
 
     async fn send(&self, conversation: &str) -> String {
-        let (tipo, body) = multipart("please send the price list");
+        let (kind, body) = multipart("please send the price list");
         let response = self
             .client
             .post(format!("{}/{conversation}/messages", self.root()))
             .bearer_auth(TOKEN_GLOBAL)
-            .header("content-type", tipo)
+            .header("content-type", kind)
             .body(body)
             .send()
             .await
@@ -558,11 +558,11 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         .await
         .expect("json da conversa");
     let conversation = conversation["id"].as_str().expect("id").to_owned();
-    let (tipo, body) = multipart("hello");
+    let (kind, body) = multipart("hello");
     let response = client
         .post(format!("{root}/{conversation}/messages"))
         .bearer_auth(TOKEN_GLOBAL)
-        .header("content-type", tipo)
+        .header("content-type", kind)
         .body(body)
         .send()
         .await

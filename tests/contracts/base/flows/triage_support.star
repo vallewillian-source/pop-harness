@@ -18,8 +18,8 @@ step(
     name = "Ouvir o relato",
     instruction = "Peça o que aconteceu e se o trabalho está parado agora. Uma pergunta por vez.",
     fields = [
-        field("resumo", "O que aconteceu", kind = "texto", required = True),
-        field("afeta_agora", "Está parado agora?", kind = "opcao", options = ["sim", "nao"], required = True),
+        field("resumo", "O que aconteceu", kind = "text", required = True),
+        field("afeta_agora", "Está parado agora?", kind = "option", options = ["sim", "nao"], required = True),
     ],
     actions = [
         action("registrado", "Relato registrado", requires = ["resumo", "afeta_agora"], goes_to = "classificar"),
@@ -55,10 +55,10 @@ step(
     ],
 )
 
-def problema_grave(dados):
+def problema_grave(data):
     # Regra avançada: recebe os dados do fluxo e devolve True ou False.
     # Só lê o que está na ficha; não tem relógio, rede, arquivo nem aleatório.
-    resumo = dados.get("relato", {}).get("resumo", "").lower()
+    resumo = data.get("relato", {}).get("resumo", "").lower()
     for palavra in ["parado", "não abre", "nao abre", "perdi", "urgente"]:
         if palavra in resumo:
             return True

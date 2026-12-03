@@ -158,8 +158,8 @@ fn http(
         .expect("tempo limite de leitura");
     let mut request =
         format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
-    for (nome, value) in headers {
-        request.push_str(&format!("{nome}: {value}\r\n"));
+    for (name, value) in headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
     }
     request.push_str(&format!(
         "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",

@@ -164,7 +164,7 @@ pub(crate) fn prepare(
 fn flow_jev(flow: &Flow, ir: &Ir) -> JevFlow {
     JevFlow {
         id: flow.slug.clone(),
-        nome: flow.name.clone(),
+        name: flow.name.clone(),
         when: ir.trigger.when.clone(),
         not_when: ir.trigger.not_when.clone().unwrap_or_default(),
         examples: ir.trigger.examples.clone(),
@@ -211,7 +211,7 @@ fn load_ir(
     );
     match adjustments
         .cache
-        .load(&key, &stored, &revision.fonte, &adjustments.limits)
+        .load(&key, &stored, &revision.source, &adjustments.limits)
     {
         Ok(ir) => Some(ir),
         Err(failure) => {
@@ -356,7 +356,7 @@ fn evaluator_of_revision(
     if ir.defs.is_empty() {
         return Some(RuleEvaluator::without_functions());
     }
-    match RuleEvaluator::new_with(&revision.fonte, limits, RuleLimits::default()) {
+    match RuleEvaluator::new_with(&revision.source, limits, RuleLimits::default()) {
         Ok(evaluator) => Some(evaluator),
         Err(error) => {
             tracing::error!(
@@ -514,12 +514,12 @@ pub(crate) fn block_catalog(flows: &[JevFlow], tool: bool) -> Option<String> {
     for flow in flows {
         let when = flow.when.trim();
         if when.is_empty() {
-            block.push_str(&format!("- {}: {}\n", flow.id, flow.nome));
+            block.push_str(&format!("- {}: {}\n", flow.id, flow.name));
         } else {
             block.push_str(&format!(
                 "- {}: {} — when: {}\n",
                 flow.id,
-                flow.nome,
+                flow.name,
                 a_line(when)
             ));
         }
@@ -551,8 +551,8 @@ pub(crate) fn reason_without_beginning(jev: Option<&JevResult>, g9_linked: bool)
     }
 }
 
-fn outcome_record(resultado: &str) -> Value {
-    json!({ "result": resultado })
+fn outcome_record(result: &str) -> Value {
+    json!({ "result": result })
 }
 
 fn record_started(execution: &Execution, ir: &Ir) -> Value {
@@ -603,9 +603,9 @@ pub(crate) fn decide(
         return FlowOutcome::without_flow();
     }
 
-    if let Some(slug) = jev.and_then(|resultado| resultado.reliable_choice(IdGate::G9)) {
+    if let Some(slug) = jev.and_then(|result| result.reliable_choice(IdGate::G9)) {
         let confidence = jev
-            .and_then(|resultado| resultado.decision(IdGate::G9))
+            .and_then(|result| result.decision(IdGate::G9))
             .map(|decision| decision.confidence);
         let decision = JevDecision {
             choice: slug,
@@ -741,14 +741,14 @@ mod tests {
     use super::{AdjustmentsFlow, Beginning, Initiator, start};
 
     const SCRIPT: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(when = "O cliente quer marcar visita."),
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collection",
     actions = [action("seguir", "Follow", goes_to = end("pronto"))],
 )
@@ -825,8 +825,8 @@ step(
                 .create(
                     org,
                     NewFlow {
-                        slug: "agendar_visita".to_owned(),
-                        name: "Agendar visita".to_owned(),
+                        slug: "schedule_visit".to_owned(),
+                        name: "Schedule a visit".to_owned(),
                         description: String::new(),
                         draft_source: SCRIPT.to_owned(),
                     },
@@ -841,9 +841,9 @@ step(
                     flow.id,
                     RevisionPublication {
                         expected: flow.version,
-                        fonte: SCRIPT.to_owned(),
+                        source: SCRIPT.to_owned(),
                         definition_json: serde_json::to_string(ir).expect("IR as JSON"),
-                        schema_versao: Some(ir.schema_version),
+                        schema_version: Some(ir.schema_version),
                         resolutions_json: "{}".to_owned(),
                         actor_kind: "system".to_owned(),
                         actor_id: None,
@@ -895,15 +895,15 @@ step(
             &scenario.store,
             scenario.org,
             &scenario.case,
-            "agendar_visita",
-            Initiator::Jev(decision("agendar_visita")),
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
         let Beginning::Open { execution, .. } = beginning else {
             panic!("the execution had to open");
         };
-        assert_eq!(execution.current_node, "coleta");
+        assert_eq!(execution.current_node, "collect");
         let events = scenario
             .store
             .cases()
@@ -911,13 +911,13 @@ step(
             .expect("reads the events");
         let started = events
             .iter()
-            .find(|event| event.tipo == poph_types::RecordEventKind::FlowStarted)
+            .find(|event| event.kind == poph_types::RecordEventKind::FlowStarted)
             .expect("flow started event");
         assert_eq!(started.actor_kind, EventActor::Jev);
         assert!(
             started
                 .payload_json
-                .contains("\"escolha\":\"agendar_visita\"")
+                .contains("\"escolha\":\"schedule_visit\"")
         );
     }
 
@@ -949,8 +949,8 @@ step(
             &scenario.store,
             scenario.org,
             &scenario.case,
-            "agendar_visita",
-            Initiator::Jev(decision("agendar_visita")),
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
@@ -980,8 +980,8 @@ step(
             &scenario.store,
             scenario.org,
             &scenario.case,
-            "agendar_visita",
-            Initiator::Jev(decision("agendar_visita")),
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
@@ -1069,8 +1069,8 @@ step(
             &scenario.store,
             scenario.org,
             &scenario.case,
-            "agendar_visita",
-            Initiator::Jev(decision("agendar_visita")),
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
@@ -1080,8 +1080,8 @@ step(
             &scenario.store,
             scenario.org,
             &scenario.case,
-            "agendar_visita",
-            Initiator::Jev(decision("agendar_visita")),
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");

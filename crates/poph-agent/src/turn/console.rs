@@ -39,7 +39,7 @@ impl TransportConsole {
 impl OutputTransport for TransportConsole {
     fn send(&self, item: OutboxItem) -> SendFuture {
         if self.print
-            && item.tipo == "text"
+            && item.kind == "text"
             && let Some(text) = text_item(&item.content_json)
         {
             let mut output = self
@@ -57,7 +57,7 @@ impl OutputTransport for TransportConsole {
 
 pub fn text_item(content_json: &str) -> Option<String> {
     let value: Value = serde_json::from_str(content_json).ok()?;
-    if let Some(text) = value.get("texto").and_then(Value::as_str) {
+    if let Some(text) = value.get("text").and_then(Value::as_str) {
         return Some(text.to_owned());
     }
     value.get("text").and_then(Value::as_str).map(str::to_owned)
@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn le_o_text_us_two_format() {
-        assert_eq!(text_item(r#"{"texto":"oi"}"#).as_deref(), Some("oi"));
+        assert_eq!(text_item(r#"{"text":"oi"}"#).as_deref(), Some("oi"));
         assert_eq!(text_item(r#"{"text":"hi"}"#).as_deref(), Some("hi"));
         assert_eq!(text_item(r#"{"other":1}"#), None);
         assert_eq!(text_item("not json"), None);

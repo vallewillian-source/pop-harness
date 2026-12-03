@@ -42,7 +42,7 @@ struct Case {
 }
 
 fn field(id: &str) -> Value {
-    json!({"id": id, "label": "Extra", "kind": "texto", "required": false, "options": [], "help": null})
+    json!({"id": id, "label": "Extra", "kind": "text", "required": false, "options": [], "help": null})
 }
 
 fn cases() -> Vec<Case> {
@@ -51,7 +51,7 @@ fn cases() -> Vec<Case> {
             name: "duas steps com o mesmo id",
             base: "confirm_delivery",
             code: Code::DuplicateId,
-            mutation: |v| v["steps"][1]["id"] = json!("identificacao"),
+            mutation: |v| v["steps"][1]["id"] = json!("identification"),
             passage: "steps[1]",
         },
         Case {
@@ -133,7 +133,7 @@ fn cases() -> Vec<Case> {
             name: "ação de actor que a step não permite",
             base: "confirm_delivery",
             code: Code::InvalidRuleOrActor,
-            mutation: |v| v["steps"][0]["actions"][0]["actor"] = json!("atendente"),
+            mutation: |v| v["steps"][0]["actions"][0]["actor"] = json!("attendant"),
             passage: "> actor",
         },
         Case {
@@ -141,7 +141,7 @@ fn cases() -> Vec<Case> {
             base: "triage_support",
             code: Code::InvalidRuleOrActor,
             mutation: |v| v["decisions"][0]["condition"]["args"][1]["name"] = json!("nao_existe"),
-            passage: "decisions[0] (id \"classificar\") > condition",
+            passage: "decisions[0] (id \"classify\") > condition",
         },
         Case {
             name: "regra que compara field sem step",
@@ -149,7 +149,7 @@ fn cases() -> Vec<Case> {
             code: Code::MalformedCombinator,
             mutation: |v| {
                 v["decisions"][0]["condition"] =
-                    json!({"kind": "equal", "field": "sem_ponto", "value": "sim"})
+                    json!({"kind": "equal", "field": "sem_ponto", "value": "yes"})
             },
             passage: " > condition",
         },
@@ -159,7 +159,7 @@ fn cases() -> Vec<Case> {
             code: Code::UnknownField,
             mutation: |v| {
                 v["decisions"][0]["condition"] =
-                    json!({"kind": "equal", "field": "relato.inexistente", "value": "sim"})
+                    json!({"kind": "equal", "field": "report.inexistente", "value": "yes"})
             },
             passage: " > condition",
         },
@@ -168,9 +168,9 @@ fn cases() -> Vec<Case> {
             base: "triage_support",
             code: Code::DecisionCycle,
             mutation: |v| {
-                v["decisions"][0]["otherwise"] = json!({"kind": "decision", "id": "classificar"})
+                v["decisions"][0]["otherwise"] = json!({"kind": "decision", "id": "classify"})
             },
-            passage: "decisions[0] (id \"classificar\")",
+            passage: "decisions[0] (id \"classify\")",
         },
         Case {
             name: "flow acima do teto de nós",
@@ -203,7 +203,7 @@ fn cases() -> Vec<Case> {
                 new_stage["id"] = json!("solta");
                 new_stage["name"] = json!("Solta");
                 new_stage["actions"][0]["id"] = json!("sair");
-                new_stage["actions"][0]["goes_to"] = json!({"kind": "end", "id": "concluido", "result": "Entrega confirmada", "ends_service": true});
+                new_stage["actions"][0]["goes_to"] = json!({"kind": "end", "id": "concluido", "result": "Delivery confirmed", "ends_service": true});
                 v["steps"].as_array_mut().expect("lista").push(new_stage);
             },
             passage: "steps[3]",
@@ -221,7 +221,7 @@ fn cases() -> Vec<Case> {
             code: Code::OutsideOptions,
             mutation: |v| {
                 v["decisions"][0]["condition"] =
-                    json!({"kind": "equal", "field": "relato.afeta_agora", "value": "talvez"})
+                    json!({"kind": "equal", "field": "report.affects_now", "value": "talvez"})
             },
             passage: " > condition",
         },
@@ -233,8 +233,8 @@ fn cases() -> Vec<Case> {
                 v["decisions"][0]["condition"] = json!({
                     "kind": "all_of",
                     "args": [
-                        {"kind": "equal", "field": "relato.afeta_agora", "value": "sim"},
-                        {"kind": "different", "field": "relato.afeta_agora", "value": "sim"}
+                        {"kind": "equal", "field": "report.affects_now", "value": "yes"},
+                        {"kind": "different", "field": "report.affects_now", "value": "yes"}
                     ]
                 })
             },
@@ -246,7 +246,7 @@ fn cases() -> Vec<Case> {
             code: Code::TextComparison,
             mutation: |v| {
                 v["decisions"][0]["condition"] =
-                    json!({"kind": "greater", "field": "relato.resumo", "value": "10"})
+                    json!({"kind": "greater", "field": "report.summary", "value": "10"})
             },
             passage: " > condition",
         },
@@ -256,16 +256,16 @@ fn cases() -> Vec<Case> {
             code: Code::UnusedDef,
             mutation: |v| {
                 v["decisions"][0]["condition"] =
-                    json!({"kind": "equal", "field": "relato.afeta_agora", "value": "sim"})
+                    json!({"kind": "equal", "field": "report.affects_now", "value": "yes"})
             },
-            passage: "defs[0] (name \"problema_grave\")",
+            passage: "defs[0] (name \"serious_problem\")",
         },
         Case {
             name: "message com variável de formato inválido",
             base: "confirm_delivery",
             code: Code::InvalidVariable,
             mutation: |v| v["steps"][1]["on_enter"][0]["text"] = json!("Olá {client.name}"),
-            passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
+            passage: "steps[1] (id \"confirmation\") > on_enter[0] > text",
         },
         Case {
             name: "message com variável de field inexistente",
@@ -273,9 +273,9 @@ fn cases() -> Vec<Case> {
             code: Code::VariableWithoutField,
             mutation: |v| {
                 v["steps"][1]["on_enter"][0]["text"] =
-                    json!("Vou confirmar o pedido {identificacao.numero_pedido}.")
+                    json!("I will confirm order {identification.missing}.")
             },
-            passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
+            passage: "steps[1] (id \"confirmation\") > on_enter[0] > text",
         },
         Case {
             name: "on_enter com variável do próprio passo",
@@ -283,9 +283,9 @@ fn cases() -> Vec<Case> {
             code: Code::VariableFromOwnStep,
             mutation: |v| {
                 v["steps"][1]["on_enter"][0]["text"] =
-                    json!("A entrega foi recebida? {confirmacao.recebido}")
+                    json!("A entrega foi recebida? {confirmation.received}")
             },
-            passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
+            passage: "steps[1] (id \"confirmation\") > on_enter[0] > text",
         },
         Case {
             name: "combinador `nao` com duas condições",
@@ -295,12 +295,12 @@ fn cases() -> Vec<Case> {
                 v["decisions"][0]["condition"] = json!({
                     "kind": "not_",
                     "args": [
-                        {"kind": "equal", "field": "relato.afeta_agora", "value": "sim"},
-                        {"kind": "equal", "field": "relato.resumo", "value": "x"}
+                        {"kind": "equal", "field": "report.affects_now", "value": "yes"},
+                        {"kind": "equal", "field": "report.resumo", "value": "x"}
                     ]
                 })
             },
-            passage: "decisions[0] (id \"classificar\") > condition",
+            passage: "decisions[0] (id \"classify\") > condition",
         },
     ]
 }
@@ -373,8 +373,8 @@ fn each_code_semantic_catches_ir_outside() {
 #[test]
 fn diagnostics_and_nodes_order_does_not_change_between_calls() {
     let mut value = golden("confirm_delivery");
-    value["steps"][0]["actions"][0]["requires"] = json!(["pedido", "cep"]);
-    value["steps"][1]["fields"][0]["options"] = json!(["sim"]);
+    value["steps"][0]["actions"][0]["requires"] = json!(["order", "zip"]);
+    value["steps"][1]["fields"][0]["options"] = json!(["yes"]);
     value["steps"][2]["actions"] = json!([]);
 
     let first_pass = validate(&ir(&value));
@@ -416,11 +416,11 @@ fn validator_agrees_with_compiler_notices() {
             Code::OutsideOptions,
             [
                 script(
-                    "field(\"periodo\", \"Período\", kind = \"opcao\", options = [\"manhã\", \"tarde\"])",
+                    "field(\"period\", \"Period\", kind = \"option\", options = [\"morning\", \"tarde\"])",
                     "[action(\"seguir\", \"Seguir\", goes_to = end(\"pronto\"))]",
                     "",
                 ),
-                decision("equal(\"entrada.periodo\", \"noite\")"),
+                decision("equal(\"entrada.period\", \"noite\")"),
             ]
             .concat(),
         ),
@@ -428,12 +428,12 @@ fn validator_agrees_with_compiler_notices() {
             Code::ContradictoryCondition,
             [
                 script(
-                    "field(\"periodo\", \"Período\", kind = \"opcao\", options = [\"manhã\", \"tarde\"])",
+                    "field(\"period\", \"Period\", kind = \"option\", options = [\"morning\", \"tarde\"])",
                     "[action(\"seguir\", \"Seguir\", goes_to = end(\"pronto\"))]",
                     "",
                 ),
                 decision(
-                    "all_of(equal(\"entrada.periodo\", \"manhã\"), different(\"entrada.periodo\", \"manhã\"))",
+                    "all_of(equal(\"entrada.period\", \"morning\"), different(\"entrada.period\", \"morning\"))",
                 ),
             ]
             .concat(),
@@ -453,7 +453,7 @@ fn validator_agrees_with_compiler_notices() {
         (
             Code::UnusedDef,
             format!(
-                "{}def problema_grave(dados):\n    return True\n",
+                "{}def serious_problem(data):\n    return True\n",
                 script(
                     "field(\"name\", \"Nome\")",
                     "[action(\"seguir\", \"Seguir\", requires = [\"name\"], goes_to = end(\"pronto\"))]",
@@ -465,8 +465,8 @@ fn validator_agrees_with_compiler_notices() {
             Code::ActorWithoutAction,
             script(
                 "field(\"name\", \"Nome\")",
-                "[action(\"seguir\", \"Seguir\", requires = [\"name\"], actor = \"agente\", goes_to = end(\"pronto\"))]",
-                "actors = [\"agente\", \"atendente\"],",
+                "[action(\"seguir\", \"Seguir\", requires = [\"name\"], actor = \"agent\", goes_to = end(\"pronto\"))]",
+                "actors = [\"agent\", \"attendant\"],",
             ),
         ),
         (
@@ -559,14 +559,14 @@ fn maps_mentioned_department_to_org_id() {
     let flow = ir(&golden("confirm_delivery"));
     let departments = vec![Department {
         id: "dep_logistica".to_owned(),
-        name: "Logística".to_owned(),
+        name: "Logistics".to_owned(),
     }];
     let (resolutions, diagnostics) = resolve_departments(&flow, &departments);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert_eq!(
         resolutions,
         vec![poph_flows::Resolution {
-            name: "Logística".to_owned(),
+            name: "Logistics".to_owned(),
             department_id: Some("dep_logistica".to_owned()),
         }]
     );
@@ -583,19 +583,19 @@ fn department_org_lacks_becomes_flx65_notice_without_id() {
         }],
     );
     assert_eq!(resolutions.len(), 1);
-    assert_eq!(resolutions[0].name, "Logística");
+    assert_eq!(resolutions[0].name, "Logistics");
     assert_eq!(resolutions[0].department_id, None);
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].code, Code::UnknownDepartment);
     assert!(!diagnostics[0].is_error(), "FLX65 é aviso, não erro");
     assert!(
         diagnostics[0].path().is_some_and(
-            |path| path.contains("steps[2] (id \"extravio\") > actions[0] > effects[0]")
+            |path| path.contains("steps[2] (id \"loss\") > actions[0] > effects[0]")
         ),
         "{:?}",
         diagnostics[0].path()
     );
-    assert!(diagnostics[0].message.contains("Logística"));
+    assert!(diagnostics[0].message.contains("Logistics"));
 }
 
 #[test]
@@ -604,11 +604,11 @@ fn repeated_name_in_org_becomes_notice_and_does_not_resolve() {
     let departments = vec![
         Department {
             id: "dep_1".to_owned(),
-            name: "Logística".to_owned(),
+            name: "Logistics".to_owned(),
         },
         Department {
             id: "dep_2".to_owned(),
-            name: " logística".to_owned(),
+            name: " logistics".to_owned(),
         },
     ];
     let (resolutions, diagnostics) = resolve_departments(&flow, &departments);
@@ -623,22 +623,22 @@ fn repeated_name_in_org_becomes_notice_and_does_not_resolve() {
 
 #[test]
 fn matching_ignores_case_and_spaces_but_not_accent() {
-    let flow = forwards_for_department("  LOGÍSTICA ");
+    let flow = forwards_for_department("  LOGISTICS ");
     let (resolutions, diagnostics) = resolve_departments(
         &flow,
         &[Department {
             id: "dep_1".to_owned(),
-            name: "Logística".to_owned(),
+            name: "Logistics".to_owned(),
         }],
     );
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert_eq!(resolutions[0].department_id.as_deref(), Some("dep_1"));
-    let flow = forwards_for_department("Logistica");
+    let flow = forwards_for_department("Logística");
     let (resolutions, diagnostics) = resolve_departments(
         &flow,
         &[Department {
             id: "dep_1".to_owned(),
-            name: "Logística".to_owned(),
+            name: "Logistics".to_owned(),
         }],
     );
     assert_eq!(resolutions[0].department_id, None);
@@ -656,9 +656,9 @@ fn flow_without_forwarding_has_no_effect_and_does_not_warn() {
 fn valid_variable_does_not_become_notice() {
     let mut value = golden("confirm_delivery");
     value["steps"][1]["on_enter"][0]["text"] =
-        json!("Pedido {identificacao.pedido} do client {client.peer} (case {case.id}).");
+        json!("Order {identification.order} from the client {client.peer} (case {case.id}).");
     value["steps"][1]["actions"][0]["effects"][0]["message"] =
-        json!("Pedido {identificacao.pedido} entregue to {client.peer}.");
+        json!("Order {identification.order} delivered to {client.peer}.");
     let diagnostic = validate(&ir(&value));
     assert!(diagnostic.is_empty(), "{diagnostic:?}");
 }
@@ -666,13 +666,13 @@ fn valid_variable_does_not_become_notice() {
 #[test]
 fn name_mentioned_twice_appears_once() {
     let mut value = golden("confirm_delivery");
-    value["steps"][0]["on_enter"] = json!([{"kind": "forward", "department": "Logística"}]);
+    value["steps"][0]["on_enter"] = json!([{"kind": "forward", "department": "Logistics"}]);
     let flow = ir(&value);
     let (resolutions, diagnostics) = resolve_departments(
         &flow,
         &[Department {
             id: "dep_1".to_owned(),
-            name: "Logística".to_owned(),
+            name: "Logistics".to_owned(),
         }],
     );
     assert_eq!(resolutions.len(), 1, "{resolutions:?}");
@@ -715,19 +715,19 @@ step(
     fields = [
         field("data", "Data", required = True),
         field("end", "Fim"),
-        field("endereco", "Endereço"),
+        field("address", "Endereço"),
         field("executor", "Executor"),
     ],
     actions = [action(
         "seguir",
         "Seguir",
-        requires = ["data", "end", "endereco", "executor"],
+        requires = ["data", "end", "address", "executor"],
         effects = [sync_calendar(
             "create",
             start = "{entrada.data}",
             end = "{entrada.end}",
             title = "Visita {case.id}",
-            location = "{entrada.endereco}",
+            location = "{entrada.address}",
             executor = "{entrada.executor}",
         )],
         goes_to = "remarcar",

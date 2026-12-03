@@ -76,7 +76,7 @@ pub struct Event {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resultado {
+pub struct TransitionOutcome {
     pub new_state: State,
     pub events: Vec<Event>,
     pub effects: Vec<ProducedEffect>,
@@ -126,7 +126,7 @@ pub fn execute_action(
     actor: ActionActor,
     idempotency_key: Option<&str>,
     context: &Context<'_>,
-) -> DomainResult<Resultado> {
+) -> DomainResult<TransitionOutcome> {
     if state.status != ExecutionStatus::Active {
         return Err(rejection(
             action,
@@ -140,7 +140,7 @@ pub fn execute_action(
     if let Some(key) = idempotency_key
         && let Some(receipt) = state.keys.get(key)
     {
-        return Ok(Resultado {
+        return Ok(TransitionOutcome {
             new_state: state.clone(),
             events: Vec::new(),
             effects: Vec::new(),
@@ -287,7 +287,7 @@ pub fn execute_action(
     let mut ends_service = false;
     let mut rule_error = false;
     let result_waiting = if advances {
-        let action_node = format!("acao:{}.{action}", step.id);
+        let action_node = format!("action:{}.{action}", step.id);
         for effect in declared_effects(&action_def.effects, action_node, &new_state.data, context) {
             events.push(effect_event(&effect));
             effects.push(effect);
@@ -324,7 +324,7 @@ pub fn execute_action(
         );
     }
 
-    Ok(Resultado {
+    Ok(TransitionOutcome {
         new_state,
         events,
         effects,
@@ -340,7 +340,7 @@ pub fn abandon(
     reason: &str,
     actor: ActionActor,
     idempotency_key: Option<&str>,
-) -> DomainResult<Resultado> {
+) -> DomainResult<TransitionOutcome> {
     let reason = reason.trim();
     if reason.is_empty() {
         return Err(DomainError::Validation {
@@ -361,7 +361,7 @@ pub fn abandon(
     if let Some(key) = idempotency_key
         && let Some(receipt) = state.keys.get(key)
     {
-        return Ok(Resultado {
+        return Ok(TransitionOutcome {
             new_state: state.clone(),
             events: Vec::new(),
             effects: Vec::new(),
@@ -394,7 +394,7 @@ pub fn abandon(
         );
     }
 
-    Ok(Resultado {
+    Ok(TransitionOutcome {
         new_state,
         events,
         effects: Vec::new(),
@@ -564,8 +564,8 @@ fn halted_result(
     events: Vec<Event>,
     effects: Vec<ProducedEffect>,
     rule_error: bool,
-) -> Resultado {
-    Resultado {
+) -> TransitionOutcome {
+    TransitionOutcome {
         new_state: state,
         events,
         effects,
@@ -635,21 +635,11 @@ fn declared_effects(
         .collect()
 }
 
-fn database_kind(kind: &str) -> &'static str {
-    match kind {
-        "message_to_customer" => "mensagem_ao_cliente",
-        "notify_whatsapp" => "notificar_whatsapp",
-        "forward" => "encaminhar",
-        "sync_calendar" => "sincronizar_agenda",
-        _ => "mensagem_ao_cliente",
-    }
-}
-
 fn effect_event(effect: &ProducedEffect) -> Event {
     Event {
         kind: RecordEventKind::EffectCreated,
         actor: EventActor::System,
-        payload: json!({ "chave": effect.key, "tipo": database_kind(effect.kind()), "no": effect.no }),
+        payload: json!({ "key": effect.key, "kind": effect.kind(), "node": effect.no }),
     }
 }
 
@@ -1254,10 +1244,10 @@ mod tests {
     #[test]
     fn step_data_ignores_non_objects() {
         let mut data = Data::new();
-        data.insert("coleta".to_owned(), json!({ "cep": "20000-000" }));
+        data.insert("collect".to_owned(), json!({ "cep": "20000-000" }));
         data.insert("quebrada".to_owned(), json!("not a map"));
         assert_eq!(
-            step_data(&data, "coleta").get("cep"),
+            step_data(&data, "collect").get("cep"),
             Some(&json!("20000-000"))
         );
         assert!(step_data(&data, "quebrada").is_empty());

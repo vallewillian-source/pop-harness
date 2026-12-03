@@ -8,10 +8,10 @@ use std::time::Duration;
 use poph_types::{ConversationId, InboxId, MessageId, OrgId};
 use tokio::sync::mpsc;
 
-use crate::error::{AgentError, Resultado};
+use crate::error::{AgentError, TransitionOutcome};
 use crate::metrics::MetricsMemory;
 
-pub type BoxFuture = Pin<Box<dyn Future<Output = Resultado<()>> + Send + 'static>>;
+pub type BoxFuture = Pin<Box<dyn Future<Output = TransitionOutcome<()>> + Send + 'static>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Task {
@@ -112,7 +112,7 @@ impl Actors {
         }
     }
 
-    pub fn send(&self, task: Task) -> Resultado<()> {
+    pub fn send(&self, task: Task) -> TransitionOutcome<()> {
         self.internal.send(task)
     }
 
@@ -159,7 +159,7 @@ impl Internal {
             .sum()
     }
 
-    fn send(self: &Arc<Self>, task: Task) -> Resultado<()> {
+    fn send(self: &Arc<Self>, task: Task) -> TransitionOutcome<()> {
         if tokio::runtime::Handle::try_current().is_err() {
             return Err(AgentError::Internal(
                 "conversation actor needs an active tokio runtime".to_owned(),
@@ -197,7 +197,7 @@ impl Internal {
         map: &mut HashMap<Key, Entry>,
         key: Key,
         task: Task,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         if self.options.max_actors > 0 && map.len() >= self.options.max_actors {
             let despejou = map
                 .iter()

@@ -1517,7 +1517,7 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
         {
             let text = format!(
                 "{} {} {}",
-                item.tipo,
+                item.kind,
                 item.content_json,
                 item.last_error.as_deref().unwrap_or("")
             );

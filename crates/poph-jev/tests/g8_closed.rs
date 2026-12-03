@@ -132,11 +132,11 @@ fn engine_asks_g8_only_with_flag_on() {
         },
         "jev-latest",
     );
-    let resultado = futures_block(enabled.evaluate(with_agent(), None));
+    let result = futures_block(enabled.evaluate(with_agent(), None));
     assert_eq!(jev.calls(), 1);
     let request = jev.requests().pop().expect("one request");
     assert!(request.questions.contains_key("g8_encerrada"));
-    assert_eq!(resultado.choice(IdGate::G8), Some(G8_ENDED));
+    assert_eq!(result.choice(IdGate::G8), Some(G8_ENDED));
 }
 
 #[test]

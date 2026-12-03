@@ -14,7 +14,7 @@ fn flow(index: usize) -> JevFlow {
     let filler = "a".repeat(MAX_TRIGGER_CHARS);
     JevFlow {
         id: format!("fluxo_{index}"),
-        nome: format!("Flow {index}"),
+        name: format!("Flow {index}"),
         when: format!("The customer wants flow {index}. {filler}"),
         not_when: format!("Only talking about something else. {filler}"),
         examples: vec![
@@ -94,9 +94,9 @@ async fn measure(
     for round in 0..rounds {
         let state = state(round, flows);
         let started = Instant::now();
-        let resultado = engine.evaluate(state, overrides).await;
+        let result = engine.evaluate(state, overrides).await;
         samples.push(started.elapsed().as_micros());
-        assert!(!resultado.failed(), "the {label} batch failed");
+        assert!(!result.failed(), "the {label} batch failed");
     }
     let requests = fake.requests();
     let last_request = requests.last().expect("the batch called the Jev");

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use poph_types::{AgentId, LimitsConfig, LlmConfig, OrgId};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::error::{AgentError, Resultado};
+use crate::error::{AgentError, TransitionOutcome};
 use crate::metrics::MetricsMemory;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,7 +109,7 @@ impl Limiter {
         org: OrgId,
         agent: AgentId,
         wait: Duration,
-    ) -> Resultado<Slot> {
+    ) -> TransitionOutcome<Slot> {
         let beginning = Instant::now();
         let global = self.acquire(&self.global, "instance", wait).await?;
         let org_semaphore = self.semaphore_of_org(org);
@@ -134,7 +134,7 @@ impl Limiter {
         &self,
         provider: &str,
         wait: Duration,
-    ) -> Resultado<ProviderSlot> {
+    ) -> TransitionOutcome<ProviderSlot> {
         let semaphore = self.semaphore_provider(provider);
         let permit = match tokio::time::timeout(wait, semaphore.acquire_owned()).await {
             Ok(Ok(permit)) => permit,
@@ -153,7 +153,7 @@ impl Limiter {
         Ok(ProviderSlot { _permit: permit })
     }
 
-    pub fn consumir_cota(&self, org: OrgId) -> Resultado<()> {
+    pub fn consumir_cota(&self, org: OrgId) -> TransitionOutcome<()> {
         let limit = self.options.rate_per_org_per_minute;
         if limit == 0 {
             return Ok(());
@@ -184,7 +184,7 @@ impl Limiter {
         semaphore: &Arc<Semaphore>,
         scope: &str,
         wait: Duration,
-    ) -> Resultado<OwnedSemaphorePermit> {
+    ) -> TransitionOutcome<OwnedSemaphorePermit> {
         match tokio::time::timeout(wait, Arc::clone(semaphore).acquire_owned()).await {
             Ok(Ok(permit)) => Ok(permit),
             Ok(Err(_)) => Err(AgentError::Internal(format!(

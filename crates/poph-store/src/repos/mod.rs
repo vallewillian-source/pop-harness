@@ -117,7 +117,7 @@ pub(crate) fn belongs(
     entity: &'static str,
     org_id: &str,
     id: &str,
-) -> crate::error::Resultado<()> {
+) -> crate::error::TransitionOutcome<()> {
     let exists: Option<i64> = conn
         .query_row(
             &format!("SELECT 1 FROM {table} WHERE org_id = ?1 AND id = ?2"),

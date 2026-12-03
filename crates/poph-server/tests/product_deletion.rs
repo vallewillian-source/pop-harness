@@ -125,13 +125,13 @@ impl Scenario {
         (status, json)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> String {
+    async fn create_org(&self, name: &str, slug: &str) -> String {
         let (status, body) = self
             .send_request(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "create org: {body}");
@@ -151,13 +151,13 @@ impl Scenario {
         body["value"].as_str().expect("token value").to_owned()
     }
 
-    async fn create_product(&self, org_id: &str, nome: &str, cents: i64) -> String {
+    async fn create_product(&self, org_id: &str, name: &str, cents: i64) -> String {
         let (status, category) = self
             .send_request(
                 Method::POST,
                 &format!("/admin/v1/orgs/{org_id}/categories"),
                 TOKEN_GLOBAL,
-                Some(json!({ "name": format!("Cat {nome}") })),
+                Some(json!({ "name": format!("Cat {name}") })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "criar categoria: {category}");
@@ -167,7 +167,7 @@ impl Scenario {
                 Method::POST,
                 &format!("/admin/v1/orgs/{org_id}/products"),
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "price_cents": cents, "category_id": category_id })),
+                Some(json!({ "name": name, "price_cents": cents, "category_id": category_id })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "criar produto: {body}");
@@ -240,7 +240,7 @@ impl Scenario {
             for item in summary.items {
                 rows.push((
                     item.product.map(|p| p.to_string()),
-                    item.nome,
+                    item.name,
                     item.price_unit_cents,
                 ));
             }
@@ -294,7 +294,7 @@ async fn product_in_cart_without_force_answers_409_and_keeps_it() {
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert!(
         rows.iter()
-            .all(|(product_row, nome, _)| product_row.is_some() && nome == "Pest control")
+            .all(|(product_row, name, _)| product_row.is_some() && name == "Pest control")
     );
 }
 
@@ -323,9 +323,9 @@ async fn with_force_deletes_and_item_keeps_stored_price() {
 
     let rows = c.cart_rows(&org, &agent);
     assert_eq!(rows.len(), 1, "{rows:?}");
-    let (product_row, nome, price) = &rows[0];
+    let (product_row, name, price) = &rows[0];
     assert!(product_row.is_none(), "{rows:?}");
-    assert_eq!(nome, "product removed from the catalogue");
+    assert_eq!(name, "product removed from the catalogue");
     assert_eq!(*price, 18000);
 }
 

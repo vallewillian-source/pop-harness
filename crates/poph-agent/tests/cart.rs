@@ -75,8 +75,8 @@ impl Scenario {
         let structured = StructuredInstructions {
             tools: tools
                 .iter()
-                .map(|nome| ToolConfig {
-                    name: (*nome).to_owned(),
+                .map(|name| ToolConfig {
+                    name: (*name).to_owned(),
                     enabled: true,
                     when_to_use: String::new(),
                 })
@@ -117,7 +117,7 @@ impl Scenario {
             .expect("cria a categoria")
             .id;
         let mut products = Vec::new();
-        for (nome, cents) in [
+        for (name, cents) in [
             ("Cockroach disinfestation", 32_000),
             ("Desentupimento", 9_000),
             ("Free technical visit", 0),
@@ -129,7 +129,7 @@ impl Scenario {
                     org,
                     NewProduct {
                         category_id: Some(pragas),
-                        name: nome.to_owned(),
+                        name: name.to_owned(),
                         price_text: String::new(),
                         price_cents: cents,
                         unit: "per service".to_owned(),
@@ -194,11 +194,11 @@ impl Scenario {
     async fn invoke(
         &self,
         conversation: ConversationId,
-        nome: &str,
+        name: &str,
         arguments: Value,
     ) -> Result<String, String> {
         let registration = cart::register(DefaultRegistry::new(), Arc::clone(&self.store));
-        let tool = registration.tool(nome).expect("ferramenta registrada");
+        let tool = registration.tool(name).expect("ferramenta registrada");
         tool.run(self.context(conversation), arguments).await
     }
 
@@ -269,11 +269,11 @@ fn response(text: &str) -> Script {
     ])
 }
 
-fn call(nome: &str, id: &str, arguments: Value) -> Script {
+fn call(name: &str, id: &str, arguments: Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: id.to_owned(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             arguments,
         }),
         LlmEvent::End(FinishReason::ToolCalls),
@@ -342,7 +342,7 @@ async fn ten_cases_total_match_with_server() {
     assert_eq!(cases.len(), 10);
 
     let scenario = Scenario::new("totais", &[NAME_ADD, NAME_REMOVE, NAME_SUMMARY]);
-    for (nome, operations, total_expected, lines_expected) in cases {
+    for (name, operations, total_expected, lines_expected) in cases {
         let conversation = Scenario::open_conversation(&scenario.store, scenario.org, scenario.agent);
         for operation in operations {
             let (name_tool, arguments) = match operation {
@@ -358,11 +358,11 @@ async fn ten_cases_total_match_with_server() {
             scenario
                 .invoke(conversation, name_tool, arguments)
                 .await
-                .unwrap_or_else(|error| panic!("{nome}: a ferramenta recusou: {error}"));
+                .unwrap_or_else(|error| panic!("{name}: a ferramenta recusou: {error}"));
         }
         let (total, lines) = scenario.total(conversation);
-        assert_eq!(total, total_expected, "caso: {nome} (total)");
-        assert_eq!(lines, lines_expected, "caso: {nome} (linhas)");
+        assert_eq!(total, total_expected, "caso: {name} (total)");
+        assert_eq!(lines, lines_expected, "caso: {name} (linhas)");
 
         let text = scenario
             .invoke(conversation, NAME_SUMMARY, json!({}))
@@ -370,7 +370,7 @@ async fn ten_cases_total_match_with_server() {
             .expect("resumo");
         assert!(
             text.contains(&format!("Total: {}", format_brl(total_expected))),
-            "case: {nome}: text without the right total: {text}"
+            "case: {name}: text without the right total: {text}"
         );
     }
 }
@@ -454,17 +454,17 @@ async fn llm_sends_price_turn_total_continues_catalog() {
     assert_eq!(summary.state.as_text(), "done");
 
     let requests = fake.received();
-    let resultado = requests[1]
+    let result = requests[1]
         .messages
         .iter()
         .find_map(|message| match message {
-            poph_core::llm::Message::Resultado { id, content } if id == "c1" => {
+            poph_core::llm::Message::TransitionOutcome { id, content } if id == "c1" => {
                 Some(content.clone())
             }
             _ => None,
         })
         .expect("resultado da primeira chamada");
-    assert!(resultado.contains("is not accepted"), "{resultado}");
+    assert!(result.contains("is not accepted"), "{result}");
 
     assert_eq!(scenario.total(scenario.conversation), (32_000, 1));
 }
@@ -484,7 +484,7 @@ async fn agent_without_tool_not_receives() {
     let names: Vec<String> = fake.received()[0]
         .tools
         .iter()
-        .map(|tool| tool.nome.clone())
+        .map(|tool| tool.name.clone())
         .collect();
     assert_eq!(names, vec![NAME_SUMMARY.to_owned()]);
 }
@@ -504,7 +504,7 @@ async fn agent_with_four_receives_four() {
     let mut names: Vec<String> = fake.received()[0]
         .tools
         .iter()
-        .map(|tool| tool.nome.clone())
+        .map(|tool| tool.name.clone())
         .collect();
     names.sort();
     assert_eq!(

@@ -825,9 +825,9 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
             flow.id,
             RevisionPublication {
                 expected: flow.version,
-                fonte: "flow()".to_owned(),
+                source: "flow()".to_owned(),
                 definition_json: "{}".to_owned(),
-                schema_versao: Some(1),
+                schema_version: Some(1),
                 resolutions_json: "{}".to_owned(),
                 actor_kind: "cli".to_owned(),
                 actor_id: None,
@@ -867,7 +867,7 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
                 },
                 inbound_effects: vec![TransitionEffect {
                     key: "inbound/0".to_owned(),
-                    tipo: "mensagem_ao_cliente".to_owned(),
+                    kind: "message_to_customer".to_owned(),
                     payload_json: "{\"texto\":\"hello\"}".to_owned(),
                 }],
                 idempotency_key: None,

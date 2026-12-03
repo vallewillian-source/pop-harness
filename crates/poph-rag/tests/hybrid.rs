@@ -15,25 +15,25 @@ fn model_folder() -> PathBuf {
     }
 }
 
-fn available_model(nome: &str) -> Option<PathBuf> {
+fn available_model(name: &str) -> Option<PathBuf> {
     let folder = model_folder();
     if folder.join("model_int8.onnx").is_file() && folder.join("tokenizer.json").is_file() {
         return Some(folder);
     }
-    eprintln!("SKIPPED ({nome}): model not installed; run `poph model install` first");
+    eprintln!("SKIPPED ({name}): model not installed; run `poph model install` first");
     None
 }
 
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path =
-            std::env::temp_dir().join(format!("poph-hybrid-{nome}-{}-{now}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-hybrid-{name}-{}-{now}", std::process::id()));
         fs::create_dir_all(&path).expect("create the temporary folder");
         Self(path)
     }

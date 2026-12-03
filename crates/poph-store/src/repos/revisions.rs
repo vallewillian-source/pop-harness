@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{belongs, column_id, column_u32, column_u64, conflict_or_missing, require};
 use crate::Store;
 use crate::backup_document::sha256_hex;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{FlowRevision, RevisionPublication};
 
 const COLUMNS: &str = "id, org_id, flow_id, number, fonte, source_sha256, definition_json,
@@ -24,15 +24,15 @@ impl Revisions<'_> {
         org: OrgId,
         flow: FlowId,
         publication: RevisionPublication,
-    ) -> Resultado<FlowRevision> {
-        if publication.fonte.trim().is_empty() {
+    ) -> TransitionOutcome<FlowRevision> {
+        if publication.source.trim().is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "source",
                 reason: "the published text cannot be empty: it is the source the revision keeps"
                     .to_owned(),
             }));
         }
-        let Some(schema_versao) = publication.schema_versao else {
+        let Some(schema_version) = publication.schema_version else {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "schema_version",
                 reason: "provide the IR schema version (`docs/FLOW_LANGUAGE.md` §8): a revision \
@@ -40,13 +40,13 @@ impl Revisions<'_> {
                     .to_owned(),
             }));
         };
-        if schema_versao == 0 {
+        if schema_version == 0 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "schema_version",
                 reason: "the schema version starts at 1".to_owned(),
             }));
         }
-        let definition_json = check_ir(&publication.definition_json, schema_versao)?;
+        let definition_json = check_ir(&publication.definition_json, schema_version)?;
         let resolutions_json = check_resolutions(&publication.resolutions_json)?;
         let actor_kind = check_actor(&publication.actor_kind)?;
         let actor_id = publication
@@ -54,8 +54,8 @@ impl Revisions<'_> {
             .map(|id| id.trim().to_owned())
             .filter(|id| !id.is_empty());
 
-        let fonte = publication.fonte;
-        let source_sha256 = sha256_hex(fonte.as_bytes());
+        let source = publication.source;
+        let source_sha256 = sha256_hex(source.as_bytes());
         let expected = publication.expected;
         let expected_i64 = i64::try_from(expected).unwrap_or(i64::MAX);
         let now = self.0.now();
@@ -70,7 +70,7 @@ impl Revisions<'_> {
                             draft_source = ?4,
                             version = version + 1
                       WHERE org_id = ?1 AND id = ?2 AND version = ?3",
-                    params![text_org, text_flow, expected_i64, fonte],
+                    params![text_org, text_flow, expected_i64, source],
                 )
                 .map_err(|error| StoreError::from_write("draft_source", error))?;
             if advanced == 0 {
@@ -90,7 +90,7 @@ impl Revisions<'_> {
             let detail = serde_json::json!({
                 "revisao": number,
                 "revisao_id": revision_id.to_string(),
-                "schema_versao": schema_versao,
+                "schema_versao": schema_version,
                 "fonte_sha256": source_sha256,
             });
             conn.execute(
@@ -123,10 +123,10 @@ impl Revisions<'_> {
                     text_org,
                     text_flow,
                     number,
-                    fonte,
+                    source,
                     source_sha256,
                     definition_json,
-                    i64::from(schema_versao),
+                    i64::from(schema_version),
                     now,
                     actor_kind,
                     resolutions_json
@@ -142,7 +142,7 @@ impl Revisions<'_> {
         })
     }
 
-    pub fn get(&self, org: OrgId, flow: FlowId, number: u64) -> Resultado<FlowRevision> {
+    pub fn get(&self, org: OrgId, flow: FlowId, number: u64) -> TransitionOutcome<FlowRevision> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
         let number_i64 = i64::try_from(number).unwrap_or(i64::MAX);
@@ -153,7 +153,7 @@ impl Revisions<'_> {
         require(found, "flow revision", &number.to_string())
     }
 
-    pub fn get_by_id(&self, org: OrgId, revision: RevisionId) -> Resultado<FlowRevision> {
+    pub fn get_by_id(&self, org: OrgId, revision: RevisionId) -> TransitionOutcome<FlowRevision> {
         let text_org = org.to_string();
         let text_revision = revision.to_string();
         let found = self.0.read(move |conn| {
@@ -168,7 +168,7 @@ impl Revisions<'_> {
         require(found, "flow revision", &revision.to_string())
     }
 
-    pub fn current(&self, org: OrgId, flow: FlowId) -> Resultado<Option<FlowRevision>> {
+    pub fn current(&self, org: OrgId, flow: FlowId) -> TransitionOutcome<Option<FlowRevision>> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
         self.0.read(move |conn| {
@@ -206,7 +206,7 @@ impl Revisions<'_> {
         flow: FlowId,
         after: Option<u64>,
         limit: u32,
-    ) -> Resultado<Vec<FlowRevision>> {
+    ) -> TransitionOutcome<Vec<FlowRevision>> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
         let after = after.map(|number| i64::try_from(number).unwrap_or(i64::MAX));
@@ -237,7 +237,7 @@ fn read_by_number(
     org: &str,
     flow: &str,
     number: i64,
-) -> Resultado<Option<FlowRevision>> {
+) -> TransitionOutcome<Option<FlowRevision>> {
     conn.query_row(
         &format!(
             "SELECT {COLUMNS} FROM flow_revisions
@@ -250,7 +250,7 @@ fn read_by_number(
     .map_err(StoreError::from)
 }
 
-fn check_ir(definition_json: &str, schema_versao: u32) -> Resultado<String> {
+fn check_ir(definition_json: &str, schema_version: u32) -> TransitionOutcome<String> {
     let Ok(serde_json::Value::Object(map)) = serde_json::from_str(definition_json) else {
         return Err(StoreError::Domain(DomainError::Validation {
             field: "definition_json",
@@ -259,11 +259,11 @@ fn check_ir(definition_json: &str, schema_versao: u32) -> Resultado<String> {
     };
     if let Some(declared) = map.get("schema_versao") {
         let declared = declared.as_u64();
-        if declared != Some(u64::from(schema_versao)) {
+        if declared != Some(u64::from(schema_version)) {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "schema_version",
                 reason: format!(
-                    "the IR declares {declared:?} and the publication reports {schema_versao}: both \
+                    "the IR declares {declared:?} and the publication reports {schema_version}: both \
                      must be the same version"
                 ),
             }));
@@ -272,7 +272,7 @@ fn check_ir(definition_json: &str, schema_versao: u32) -> Resultado<String> {
     Ok(definition_json.to_owned())
 }
 
-fn check_resolutions(resolutions_json: &str) -> Resultado<String> {
+fn check_resolutions(resolutions_json: &str) -> TransitionOutcome<String> {
     let text = resolutions_json.trim();
     if text.is_empty() {
         return Ok("{}".to_owned());
@@ -289,7 +289,7 @@ fn check_resolutions(resolutions_json: &str) -> Resultado<String> {
     Ok(text.to_owned())
 }
 
-fn check_actor(actor_kind: &str) -> Resultado<String> {
+fn check_actor(actor_kind: &str) -> TransitionOutcome<String> {
     let actor = actor_kind.trim();
     if ACTORS_OF_AUDIT.contains(&actor) {
         return Ok(actor.to_owned());
@@ -309,10 +309,10 @@ fn revision_row(row: &Row<'_>) -> rusqlite::Result<FlowRevision> {
         org_id: column_id(row, 1)?,
         flow_id: column_id(row, 2)?,
         number: column_u64(row, 3)?,
-        fonte: row.get(4)?,
+        source: row.get(4)?,
         source_sha256: row.get(5)?,
         definition_json: row.get(6)?,
-        schema_versao: column_u32(row, 7)?,
+        schema_version: column_u32(row, 7)?,
         published_at: row.get(8)?,
         published_by: row.get(9)?,
         resolutions_json: row.get(10)?,

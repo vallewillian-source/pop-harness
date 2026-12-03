@@ -124,13 +124,13 @@ fn create_conversation(store: &Store, org: &Org, agent: &Agent) -> Conversation 
         .expect("creates the conversation")
 }
 
-fn create_department(store: &Store, org: &Org, nome: &str) -> Department {
+fn create_department(store: &Store, org: &Org, name: &str) -> Department {
     store
         .departments()
         .create(
             org.id,
             NewDepartment {
-                name: nome.to_owned(),
+                name: name.to_owned(),
                 description: String::new(),
             },
         )

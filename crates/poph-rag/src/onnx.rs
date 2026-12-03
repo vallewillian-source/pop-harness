@@ -271,12 +271,12 @@ impl LoadedSession {
             ])
             .map_err(|failure| RagError::Inference(format!("model execution: {failure}")))?;
 
-        let nome = ["sentence_embedding", "last_hidden_state"]
+        let name = ["sentence_embedding", "last_hidden_state"]
             .into_iter()
             .find(|n| outputs.contains_key(*n))
             .ok_or_else(|| RagError::Inference("unrecognized model output".to_owned()))?;
         let output_value = outputs
-            .get(nome)
+            .get(name)
             .ok_or_else(|| RagError::Inference("missing model output".to_owned()))?;
         let (shape, data) = output_value
             .try_extract_tensor::<f32>()

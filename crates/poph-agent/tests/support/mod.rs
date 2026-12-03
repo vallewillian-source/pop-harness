@@ -32,7 +32,7 @@ pub struct Scenario {
 }
 
 pub struct Attachment {
-    pub nome: String,
+    pub name: String,
     pub mime: String,
     pub bytes: Vec<u8>,
     pub without_blob: bool,
@@ -41,9 +41,9 @@ pub struct Attachment {
 }
 
 impl Attachment {
-    pub fn image(nome: &str, bytes: &[u8]) -> Self {
+    pub fn image(name: &str, bytes: &[u8]) -> Self {
         Self {
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             mime: "image/png".to_owned(),
             bytes: bytes.to_vec(),
             without_blob: false,
@@ -52,9 +52,9 @@ impl Attachment {
         }
     }
 
-    pub fn document(nome: &str, text: &str) -> Self {
+    pub fn document(name: &str, text: &str) -> Self {
         Self {
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             mime: "application/pdf".to_owned(),
             bytes: b"%PDF-1.4 de teste".to_vec(),
             without_blob: false,
@@ -151,7 +151,7 @@ impl Scenario {
                 "ok"
             };
             lines.push(NewChannelAttachment {
-                name: attachment.nome,
+                name: attachment.name,
                 mime: attachment.mime,
                 size_bytes: attachment
                     .size_declared

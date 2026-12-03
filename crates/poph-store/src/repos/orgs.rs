@@ -2,7 +2,7 @@ use poph_types::OrgId;
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{NewOrg, Org, OrgChange, Page, Status};
 use crate::repos::{column_id, column_status, column_u64};
 
@@ -11,7 +11,7 @@ const COLUMNS: &str = "id, name, slug, status, config_json, version, created_at,
 pub struct Orgs<'a>(pub(crate) &'a Store);
 
 impl Orgs<'_> {
-    pub fn create(&self, fresh: NewOrg) -> Resultado<Org> {
+    pub fn create(&self, fresh: NewOrg) -> TransitionOutcome<Org> {
         let id = OrgId::generate();
         let now = self.0.now();
         let config_json = if fresh.config_json.trim().is_empty() {
@@ -32,7 +32,7 @@ impl Orgs<'_> {
         self.get(id)
     }
 
-    pub fn get(&self, id: OrgId) -> Resultado<Org> {
+    pub fn get(&self, id: OrgId) -> TransitionOutcome<Org> {
         let text = id.to_string();
         let found = self.0.read(move |conn| {
             conn.query_row(
@@ -46,7 +46,7 @@ impl Orgs<'_> {
         super::require(found, "org", &id.to_string())
     }
 
-    pub fn by_slug(&self, slug: &str) -> Resultado<Org> {
+    pub fn by_slug(&self, slug: &str) -> TransitionOutcome<Org> {
         let procurado = slug.to_owned();
         let filter = procurado.clone();
         let found = self.0.read(move |conn| {
@@ -61,7 +61,7 @@ impl Orgs<'_> {
         super::require(found, "org", &slug_for_id(filter))
     }
 
-    pub fn list(&self, page: Page) -> Resultado<Vec<Org>> {
+    pub fn list(&self, page: Page) -> TransitionOutcome<Vec<Org>> {
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
         self.0.read(move |conn| {
@@ -79,7 +79,7 @@ impl Orgs<'_> {
         })
     }
 
-    pub fn update(&self, id: OrgId, expected: u64, change: OrgChange) -> Resultado<Org> {
+    pub fn update(&self, id: OrgId, expected: u64, change: OrgChange) -> TransitionOutcome<Org> {
         let now = self.0.now();
         let text_id = id.to_string();
         let status = change.status.map(Status::as_text);
@@ -110,7 +110,7 @@ impl Orgs<'_> {
         self.get(id)
     }
 
-    pub fn delete(&self, id: OrgId) -> Resultado<()> {
+    pub fn delete(&self, id: OrgId) -> TransitionOutcome<()> {
         let text = id.to_string();
         let checked = text.clone();
         let deleted = self.0.write(move |conn| {
@@ -142,7 +142,7 @@ impl Orgs<'_> {
         Ok(())
     }
 
-    pub fn delete_forced(&self, id: OrgId) -> Resultado<u64> {
+    pub fn delete_forced(&self, id: OrgId) -> TransitionOutcome<u64> {
         let text = id.to_string();
         let checked = text.clone();
         let (deleted, agents) = self.0.write(move |conn| {

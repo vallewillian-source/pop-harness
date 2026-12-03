@@ -347,7 +347,7 @@ fn choices(items: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn names_tools(request: &poph_core::llm::Request) -> Vec<String> {
-    request.tools.iter().map(|tool| tool.nome.clone()).collect()
+    request.tools.iter().map(|tool| tool.name.clone()).collect()
 }
 
 fn text_prompt(request: &poph_core::llm::Request) -> String {
@@ -365,7 +365,7 @@ fn text_prompt(request: &poph_core::llm::Request) -> String {
                 .collect::<Vec<_>>()
                 .join("\n"),
             poph_core::llm::Message::Assistant { text, .. } => text.clone(),
-            poph_core::llm::Message::Resultado { content, .. } => content.clone(),
+            poph_core::llm::Message::TransitionOutcome { content, .. } => content.clone(),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -441,7 +441,7 @@ async fn g3_nothing_not_executes_tool_invented_model() {
             Script::Events(vec![
                 LlmEvent::Tool(ToolCall {
                     id: "c1".to_owned(),
-                    nome: "consultar_base".to_owned(),
+                    name: "consultar_base".to_owned(),
                     arguments: serde_json::json!({"consulta": "prazo"}),
                 }),
                 LlmEvent::End(FinishReason::ToolCalls),

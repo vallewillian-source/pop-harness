@@ -39,7 +39,7 @@ use crate::actors::{BoxFuture, Processor, Task};
 use crate::base_knowledge::{KnowledgeSearcher, RecoveredPassage, SearchParameters};
 use crate::config_hot::{ConfigHot, HotAgent};
 use crate::entry_output::{Flow, InputEvent};
-use crate::error::{AgentError, Resultado};
+use crate::error::{AgentError, TransitionOutcome};
 use crate::limits::Limiter;
 use crate::metrics::{MetricsG9, MetricsTurn};
 use crate::products::{FoundProduct, ProductParameters, ProductSearcher};
@@ -188,7 +188,7 @@ pub enum TurnEvent {
         sources: Vec<String>,
     },
     Tool {
-        nome: String,
+        name: String,
         round: u32,
     },
     Handoff {
@@ -259,7 +259,7 @@ struct PreparedTurn {
 
 impl PreparedTurn {
     fn retain_flow_tools(&self, offered: &mut Vec<poph_core::llm::Tool>) {
-        offered.retain(|tool| match tool.nome.as_str() {
+        offered.retain(|tool| match tool.name.as_str() {
             flow_tools::NAME_START => self.flow_fallback,
             flow_tools::NAME_RUN_ACTION | flow_tools::NAME_ABANDON => self.active_flow,
             _ => true,
@@ -688,7 +688,7 @@ impl TurnEngine {
         &self.options
     }
 
-    fn store_reply(&self, org: OrgId, fresh: NewMessage, delivery: TurnDelivery) -> Resultado<()> {
+    fn store_reply(&self, org: OrgId, fresh: NewMessage, delivery: TurnDelivery) -> TransitionOutcome<()> {
         if delivery == TurnDelivery::WithoutOutbox {
             self.store.messages().write(org, fresh)?;
             return Ok(());
@@ -705,8 +705,8 @@ impl TurnEngine {
                 conversation_id,
                 turn_id,
                 seq: 0,
-                tipo: "text".to_owned(),
-                content_json: json!({ "texto": text }).to_string(),
+                kind: "text".to_owned(),
+                content_json: json!({ "text": text }).to_string(),
             },
         )?;
         Ok(())
@@ -716,7 +716,7 @@ impl TurnEngine {
         &self,
         input: TurnInput,
         observer: &mut dyn TurnObserver,
-    ) -> Resultado<TurnSummary> {
+    ) -> TransitionOutcome<TurnSummary> {
         let started_at = Instant::now();
         let org = input.org;
         let conversation_id = input.conversation;
@@ -838,7 +838,7 @@ impl TurnEngine {
             }
             let decision = arrival_jev
                 .as_ref()
-                .and_then(|resultado| resultado.reliable_choice(IdGate::G2));
+                .and_then(|result| result.reliable_choice(IdGate::G2));
             let adjusted_window = window_with_g2(
                 window,
                 self.options.max_window,
@@ -982,8 +982,8 @@ impl TurnEngine {
         let main_flow = async {
             match (search_future, jev_future) {
                 (Some(search), Some(jev)) => match futures::future::select(search, jev).await {
-                    futures::future::Either::Left((resultado, pending_jev)) => {
-                        (Some(resultado), Some(pending_jev.await))
+                    futures::future::Either::Left((result, pending_jev)) => {
+                        (Some(result), Some(pending_jev.await))
                     }
                     futures::future::Either::Right((jev, pending_search)) => {
                         let skips_search = jev.reliable_choice(IdGate::G3) == Some(G3_NOTHING)
@@ -1042,7 +1042,7 @@ impl TurnEngine {
         }
         let g3_nothing = jev
             .as_ref()
-            .and_then(|resultado| resultado.reliable_choice(IdGate::G3))
+            .and_then(|result| result.reliable_choice(IdGate::G3))
             == Some(G3_NOTHING);
         let mut chunks = match search_result {
             Some(Ok(chunks)) => chunks,
@@ -1075,7 +1075,7 @@ impl TurnEngine {
 
         if jev
             .as_ref()
-            .and_then(|resultado| resultado.reliable_choice(IdGate::G1))
+            .and_then(|result| result.reliable_choice(IdGate::G1))
             == Some(G1_TRANSFER)
         {
             let jev_result = jev.expect("the transfer only exists with the Jev result");
@@ -1107,7 +1107,7 @@ impl TurnEngine {
         let g7_action = poph_jev::g7_action_from_agent(&hot_agent.agent.jev_json);
         if jev
             .as_ref()
-            .and_then(|resultado| resultado.reliable_choice(IdGate::G7))
+            .and_then(|result| result.reliable_choice(IdGate::G7))
             .is_some_and(poph_jev::g7_requests_action)
         {
             let jev_result = jev.as_ref().expect("G7 only decides with the Jev result");
@@ -1116,7 +1116,7 @@ impl TurnEngine {
                 conversation_id = %conversation_id,
                 classification = jev
                     .as_ref()
-                    .and_then(|resultado| resultado.reliable_choice(IdGate::G7))
+                    .and_then(|result| result.reliable_choice(IdGate::G7))
                     .unwrap_or("—"),
                 action = g7_action.as_text(),
                 "G7: message classified as injection or abuse"
@@ -1176,7 +1176,7 @@ impl TurnEngine {
         if can_end
             && jev
                 .as_ref()
-                .and_then(|resultado| resultado.reliable_choice(IdGate::G8))
+                .and_then(|result| result.reliable_choice(IdGate::G8))
                 == Some(G8_ENDED)
         {
             let jev_result = jev.expect("the closing only exists with the Jev result");
@@ -1271,7 +1271,7 @@ impl TurnEngine {
         if let Some(product) = &g5_product {
             usage.register_product(ProductUsed {
                 product: product.product,
-                nome: product.nome.clone(),
+                name: product.name.clone(),
                 price_cents: product.price_cents,
                 price_text: product.price_text.clone(),
                 unit: product.unit.clone(),
@@ -1484,9 +1484,9 @@ impl TurnEngine {
         };
         let mut http_calls = HttpToolCalls::default();
         if prepared.skip_knowledge_and_products {
-            offered.retain(|tool| !is_knowledge_or_product_tool(&tool.nome));
+            offered.retain(|tool| !is_knowledge_or_product_tool(&tool.name));
         } else if prepared.skip_product_search {
-            offered.retain(|tool| tool.nome != crate::products::NAME_TOOL);
+            offered.retain(|tool| tool.name != crate::products::NAME_TOOL);
         }
         prepared.retain_flow_tools(&mut offered);
         crate::library::attach_library(&mut offered, &self.store, target.org, hot_agent.agent.id);
@@ -1516,7 +1516,7 @@ impl TurnEngine {
 
             let provider_slot = self
                 .limiter
-                .acquire_provider(turn_provider.nome(), self.options.slot_wait)
+                .acquire_provider(turn_provider.name(), self.options.slot_wait)
                 .await
                 .map_err(provider_slot_error)?;
 
@@ -1551,7 +1551,7 @@ impl TurnEngine {
                 calls: calls.clone(),
             });
             for (index, call) in calls.iter().enumerate() {
-                let http_tool = self.http_tools.tool(target.org, &call.nome);
+                let http_tool = self.http_tools.tool(target.org, &call.name);
                 let audit_arguments = if http_tool.is_some() {
                     &serde_json::Value::Null
                 } else {
@@ -1563,26 +1563,26 @@ impl TurnEngine {
                          exceeded"
                     );
                     turn_calls.register(
-                        &call.nome,
+                        &call.name,
                         round,
                         Outcome::Refused(REASON_LIMIT_OF_CALLS),
                         Duration::ZERO,
                         audit_arguments,
                         &content,
                     );
-                    conversation.push(Message::Resultado {
+                    conversation.push(Message::TransitionOutcome {
                         id: call.id.clone(),
                         content,
                     });
                     continue;
                 }
                 observer.event(TurnEvent::Tool {
-                    nome: call.nome.clone(),
+                    name: call.name.clone(),
                     round,
                 });
-                reply.tools.push(call.nome.clone());
+                reply.tools.push(call.name.clone());
                 let call_started_at = Instant::now();
-                let outcome = if credit_blocked && call.nome == CREDIT_TOOL {
+                let outcome = if credit_blocked && call.name == CREDIT_TOOL {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
                         "error: liberar_credito is blocked for the rest of this turn because a \
@@ -1590,23 +1590,23 @@ impl TurnEngine {
                             .to_owned(),
                     )
                 } else if prepared.skip_knowledge_and_products
-                    && is_knowledge_or_product_tool(&call.nome)
+                    && is_knowledge_or_product_tool(&call.name)
                 {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
                         format!(
                             "error: the `{}` tool is not part of this turn (the message does not \
                              require a lookup)",
-                            call.nome
+                            call.name
                         ),
                     )
-                } else if call.nome == flow_tools::NAME_START && !prepared.flow_fallback {
+                } else if call.name == flow_tools::NAME_START && !prepared.flow_fallback {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
                         "error: starting a flow is not your decision in this turn; follow the guidance of the <fluxo_em_andamento> block"
                             .to_owned(),
                     )
-                } else if prepared.skip_product_search && call.nome == crate::products::NAME_TOOL {
+                } else if prepared.skip_product_search && call.name == crate::products::NAME_TOOL {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
                         "error: the catalog has already been queried and the customer's product is in \
@@ -1615,7 +1615,7 @@ impl TurnEngine {
                     )
                 } else if let Some(tool) = http_tool
                     && round < max_rounds
-                    && hot_agent.tool_enabled(&call.nome)
+                    && hot_agent.tool_enabled(&call.name)
                 {
                     match http_calls.execute(tool, http_context, call).await {
                         Ok(text) => ToolOutcome::Executed(text),
@@ -1628,33 +1628,33 @@ impl TurnEngine {
                     self.execute_tool(target, hot_agent, usage, call).await
                 };
                 let duration = call_started_at.elapsed();
-                observer.tool_result(&call.nome, outcome.for_record());
+                observer.tool_result(&call.name, outcome.for_record());
                 let executed = matches!(outcome, ToolOutcome::Executed(_));
                 let record = outcome.for_record();
                 let raw = outcome.text().to_owned();
                 let mut content = outcome.into_text();
                 if executed
                     && !raw.trim().is_empty()
-                    && self.check_tool_guards(guard, &call.nome, &raw, trace).await
+                    && self.check_tool_guards(guard, &call.name, &raw, trace).await
                 {
                     content = quarantine_tool_output(&raw);
                     credit_blocked = true;
                     self.metrics.guard_quarantines.increment(1);
                     tracing::warn!(
-                        tool = %call.nome,
+                        tool = %call.name,
                         "Stage 2 guard put the tool output in quarantine"
                     );
                 }
-                let http_result = http_tool.map(|tool| tool.audit_result(&call.nome, &raw));
+                let http_result = http_tool.map(|tool| tool.audit_result(&call.name, &raw));
                 turn_calls.register(
-                    &call.nome,
+                    &call.name,
                     round,
                     record,
                     duration,
                     audit_arguments,
                     http_result.as_deref().unwrap_or(&raw),
                 );
-                conversation.push(Message::Resultado {
+                conversation.push(Message::TransitionOutcome {
                     id: call.id.clone(),
                     content,
                 });
@@ -1771,23 +1771,23 @@ impl TurnEngine {
         let state = self
             .jev_state(org, hot_agent, recent_messages, conversation, gates, None)?
             .with_product_candidates(state_tools);
-        let resultado = evaluator
+        let result = evaluator
             .evaluate(state, Some(poph_jev::GateOverrides::only(IdGate::G5)))
             .await;
-        let choice = resultado.reliable_choice(IdGate::G5).map(str::to_owned);
+        let choice = result.reliable_choice(IdGate::G5).map(str::to_owned);
         match jev {
             Some(current) => {
-                current.decisions.extend(resultado.decisions);
-                current.raw.extend(resultado.raw);
-                current.call.questions += resultado.call.questions;
-                current.call.ms = current.call.ms.saturating_add(resultado.call.ms);
-                current.call.tokens = current.call.tokens.saturating_add(resultado.call.tokens);
-                current.call.usage = current.call.usage.plus(resultado.call.usage);
+                current.decisions.extend(result.decisions);
+                current.raw.extend(result.raw);
+                current.call.questions += result.call.questions;
+                current.call.ms = current.call.ms.saturating_add(result.call.ms);
+                current.call.tokens = current.call.tokens.saturating_add(result.call.tokens);
+                current.call.usage = current.call.usage.plus(result.call.usage);
                 if current.call.failure.is_none() {
-                    current.call.failure = resultado.call.failure;
+                    current.call.failure = result.call.failure;
                 }
             }
-            None => *jev = Some(resultado),
+            None => *jev = Some(result),
         }
         let choice = choice?;
         candidates
@@ -1840,7 +1840,7 @@ impl TurnEngine {
         review.choice = Some(choice.clone());
         review.confidence = jev
             .as_ref()
-            .and_then(|resultado| resultado.decision(IdGate::G6))
+            .and_then(|result| result.decision(IdGate::G6))
             .map(|decision| decision.confidence)
             .unwrap_or(0.0);
         if choice == G6_APPROVED {
@@ -1925,7 +1925,7 @@ impl TurnEngine {
             .iter()
             .map(|product| poph_jev::ProductCandidate {
                 id: product.product.to_string(),
-                nome: product.nome.clone(),
+                name: product.name.clone(),
                 detail: format!(
                     "{} {} · {}",
                     product.price_text, product.unit, product.conditions
@@ -1936,11 +1936,11 @@ impl TurnEngine {
             .jev_state(org, hot_agent, recent_messages, conversation, gates, None)?
             .with_candidate_response(text)
             .with_product_candidates(candidates);
-        let resultado = evaluator
+        let result = evaluator
             .evaluate(state, Some(GateOverrides::only(IdGate::G6)))
             .await;
-        let choice = resultado.reliable_choice(IdGate::G6).map(str::to_owned);
-        merge_jev_result(jev, resultado);
+        let choice = result.reliable_choice(IdGate::G6).map(str::to_owned);
+        merge_jev_result(jev, result);
         self.metrics.revisions_g6.increment(1);
         choice
     }
@@ -1973,7 +1973,7 @@ impl TurnEngine {
         let turn_provider = self.turn_provider(hot_agent)?;
         let _slot = self
             .limiter
-            .acquire_provider(turn_provider.nome(), self.options.slot_wait)
+            .acquire_provider(turn_provider.name(), self.options.slot_wait)
             .await
             .map_err(provider_slot_error)?;
         let mut flow = turn_provider.client().stream(request).await?;
@@ -2158,7 +2158,7 @@ impl TurnEngine {
         (queue_ms, assembly_ms): (u64, u64),
         started_at: Instant,
         observer: &mut dyn TurnObserver,
-    ) -> Resultado<TurnSummary> {
+    ) -> TransitionOutcome<TurnSummary> {
         let org = target.org;
         let conversation_id = target.conversation;
         let turn = target.turn;
@@ -2180,8 +2180,8 @@ impl TurnEngine {
                 conversation_id,
                 turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
-                content_json: json!({ "texto": text }).to_string(),
+                kind: "text".to_owned(),
+                content_json: json!({ "text": text }).to_string(),
             },
         )?;
         self.metrics.responses_stored.increment(1);
@@ -2404,7 +2404,7 @@ impl TurnEngine {
     fn active_department_names(&self, org: OrgId) -> Vec<String> {
         self.active_departments_with_id(org)
             .into_iter()
-            .map(|candidate| candidate.nome)
+            .map(|candidate| candidate.name)
             .collect()
     }
 
@@ -2446,21 +2446,21 @@ impl TurnEngine {
         usage: &Arc<UseTools>,
         call: &ToolCall,
     ) -> ToolOutcome {
-        if !hot_agent.tool_enabled(&call.nome) {
+        if !hot_agent.tool_enabled(&call.name) {
             return ToolOutcome::rejected(
                 REASON_NOT_ENABLED,
                 format!(
                     "error: the `{}` tool is not enabled for this agent",
-                    call.nome
+                    call.name
                 ),
             );
         }
-        let Some(tool) = self.tools.tool(&call.nome) else {
+        let Some(tool) = self.tools.tool(&call.name) else {
             return ToolOutcome::rejected(
                 REASON_UNKNOWN,
                 format!(
                     "error: the `{}` tool is not available in this engine",
-                    call.nome
+                    call.name
                 ),
             );
         };
@@ -2493,7 +2493,7 @@ impl TurnEngine {
         &self,
         org: OrgId,
         conversation: ConversationId,
-    ) -> Resultado<Vec<StoredMessage>> {
+    ) -> TransitionOutcome<Vec<StoredMessage>> {
         Ok(self
             .store
             .messages()
@@ -2560,7 +2560,7 @@ impl TurnEngine {
         started_at: Instant,
         delivery: TurnDelivery,
         observer: &mut dyn TurnObserver,
-    ) -> Resultado<TurnSummary> {
+    ) -> TransitionOutcome<TurnSummary> {
         let org = target.org;
         let conversation_id = target.conversation;
         let turn = target.turn;
@@ -2568,8 +2568,8 @@ impl TurnEngine {
         let risk = self
             .classify_risk(org, hot_agent, recent_messages, conversation)
             .await;
-        let tipo = self.handoff.reliable_type(&risk);
-        let text = self.handoff.compose(tipo.as_deref());
+        let kind = self.handoff.reliable_type(&risk);
+        let text = self.handoff.compose(kind.as_deref());
 
         if text.trim().is_empty() {
             tracing::warn!(
@@ -2628,8 +2628,8 @@ impl TurnEngine {
             "decisao": jev.choice(origin),
             "confianca": jev.decision(origin).map(|decision| decision.confidence),
             "g1_decisao": jev.choice(IdGate::G1),
-            "risco": tipo,
-            "orientacao": tipo.is_some(),
+            "risco": kind,
+            "orientacao": kind.is_some(),
             "departamento": department.map(|dep| dep.to_string()),
             "departamento_origem": destination.origin.as_text(),
             "departamento_escolhido_pelo_jev": g4_choice,
@@ -2679,13 +2679,13 @@ impl TurnEngine {
             conversation_id = %conversation_id,
             department_id = ?department,
             department_source = destination.origin.as_text(),
-            guidance_included = tipo.is_some(),
+            guidance_included = kind.is_some(),
             "conversation transferred to a human (G1)"
         );
         observer.event(TurnEvent::Handoff {
             department,
-            risk_kind: tipo.clone(),
-            guidance: tipo.is_some(),
+            risk_kind: kind.clone(),
+            guidance: kind.is_some(),
         });
         observer.event(TurnEvent::Text(text.clone()));
         observer.event(TurnEvent::End {
@@ -2720,7 +2720,7 @@ impl TurnEngine {
         started_at: Instant,
         delivery: TurnDelivery,
         observer: &mut dyn TurnObserver,
-    ) -> Resultado<TurnSummary> {
+    ) -> TransitionOutcome<TurnSummary> {
         let org = target.org;
         let conversation_id = target.conversation;
         let turn = target.turn;
@@ -2815,7 +2815,7 @@ impl TurnEngine {
         started_at: Instant,
         delivery: TurnDelivery,
         observer: &mut dyn TurnObserver,
-    ) -> Resultado<TurnSummary> {
+    ) -> TransitionOutcome<TurnSummary> {
         let org = target.org;
         let conversation_id = target.conversation;
         let turn = target.turn;
@@ -2925,14 +2925,14 @@ impl TurnEngine {
         else {
             return GuidanceResult::not_queried("no message to judge");
         };
-        let resultado = evaluator.orientar(state, self.handoff.timeout).await;
-        if resultado.failed() {
+        let result = evaluator.orientar(state, self.handoff.timeout).await;
+        if result.failed() {
             tracing::warn!(
-                failure = ?resultado.failure,
+                failure = ?result.failure,
                 "the transfer risk question failed; it continues with the automatic message alone"
             );
         }
-        resultado
+        result
     }
 
     fn finish_skipped(
@@ -2942,7 +2942,7 @@ impl TurnEngine {
         agent: Option<AgentId>,
         reason: String,
         started_at: Instant,
-    ) -> Resultado<TurnSummary> {
+    ) -> TransitionOutcome<TurnSummary> {
         let turn = self.store.turns().start(org, conversation, agent)?;
         let timings = TurnTimings {
             total_ms: u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
@@ -3008,7 +3008,7 @@ impl TurnEngine {
         class: FailureClass,
         calls: Option<&RecordCalls>,
         observer: &mut dyn TurnObserver,
-    ) -> Resultado<TurnSummary> {
+    ) -> TransitionOutcome<TurnSummary> {
         let timings = TurnTimings {
             queue_ms,
             assembly_ms,
@@ -3138,7 +3138,7 @@ impl Processor for TurnProcessor {
     }
 }
 
-fn log_turn_end(task: &Task, summary: &Resultado<TurnSummary>) {
+fn log_turn_end(task: &Task, summary: &TransitionOutcome<TurnSummary>) {
     match summary {
         Ok(summary) => {
             let state = summary.state.as_text();
@@ -3208,7 +3208,7 @@ fn complete_inputs(
     own: Option<poph_types::InboxId>,
     messages: &[MessageId],
     error: Option<&str>,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let pending = flow
         .store()
         .inbox()
@@ -3265,7 +3265,7 @@ fn turn_items(
     conversation: ConversationId,
     own: Option<poph_types::InboxId>,
     messages: &[MessageId],
-) -> Resultado<Vec<poph_types::InboxId>> {
+) -> TransitionOutcome<Vec<poph_types::InboxId>> {
     let open = flow
         .store()
         .inbox()
@@ -3291,7 +3291,7 @@ fn handle_model_failure(
     turn: TurnId,
     messages: &[MessageId],
     error: &str,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let org = task.org;
     let reason = log_safe_reason(error);
     let ids = turn_items(flow, org, task.conversation, task.entry, messages)?;
@@ -3464,21 +3464,21 @@ struct RegeneratedReply {
     reason: Option<FinishReason>,
 }
 
-fn merge_jev_result(jev: &mut Option<JevResult>, resultado: JevResult) {
+fn merge_jev_result(jev: &mut Option<JevResult>, result: JevResult) {
     match jev {
         Some(current) => {
-            current.decisions.extend(resultado.decisions);
-            current.raw.extend(resultado.raw);
-            current.call.questions += resultado.call.questions;
-            current.call.decided_by_cache += resultado.call.decided_by_cache;
-            current.call.ms = current.call.ms.saturating_add(resultado.call.ms);
-            current.call.tokens = current.call.tokens.saturating_add(resultado.call.tokens);
-            current.call.usage = current.call.usage.plus(resultado.call.usage);
+            current.decisions.extend(result.decisions);
+            current.raw.extend(result.raw);
+            current.call.questions += result.call.questions;
+            current.call.decided_by_cache += result.call.decided_by_cache;
+            current.call.ms = current.call.ms.saturating_add(result.call.ms);
+            current.call.tokens = current.call.tokens.saturating_add(result.call.tokens);
+            current.call.usage = current.call.usage.plus(result.call.usage);
             if current.call.failure.is_none() {
-                current.call.failure = resultado.call.failure;
+                current.call.failure = result.call.failure;
             }
         }
-        None => *jev = Some(resultado),
+        None => *jev = Some(result),
     }
 }
 
@@ -3544,19 +3544,19 @@ fn guard_answer_state(
             .iter()
             .take(10)
             .map(|call| GuardToolExecution {
-                name: call.nome.clone(),
+                name: call.name.clone(),
                 status: call.state.to_owned(),
                 reason: call.reason.map(str::to_owned),
-                result: Some(if quarantined.iter().any(|name| name == &call.nome) {
-                    quarantine_tool_output(&call.resultado)
+                result: Some(if quarantined.iter().any(|name| name == &call.name) {
+                    quarantine_tool_output(&call.result)
                 } else {
-                    call.resultado.clone()
+                    call.result.clone()
                 }),
             })
             .collect();
         let transferred = recorded
             .iter()
-            .any(|call| call.nome == "transferir" && call.state == "executada");
+            .any(|call| call.name == "transferir" && call.state == "executada");
         state.tool_executions = Some(executions);
         state.transfer_happened = Some(transferred);
     }
@@ -3755,7 +3755,7 @@ fn g5_candidate(product: &FoundProduct) -> poph_jev::ProductCandidate {
     }
     poph_jev::ProductCandidate {
         id: product.product.to_string(),
-        nome: product.nome.clone(),
+        name: product.name.clone(),
         detail: parts.join("; "),
     }
 }
@@ -3800,8 +3800,8 @@ fn retrieved_json(chunks: &[RecoveredPassage], products: &[ProductUsed]) -> Stri
     serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned())
 }
 
-fn is_knowledge_or_product_tool(nome: &str) -> bool {
-    nome == crate::base_knowledge::NAME_TOOL || nome == crate::products::NAME_TOOL
+fn is_knowledge_or_product_tool(name: &str) -> bool {
+    name == crate::base_knowledge::NAME_TOOL || name == crate::products::NAME_TOOL
 }
 
 fn timings_json(timings: &TurnTimings, model: &str, reason: Option<&FinishReason>) -> String {

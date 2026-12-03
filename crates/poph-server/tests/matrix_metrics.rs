@@ -201,14 +201,14 @@ impl MatrixTarget for Signal {
         let fake = &self.0;
         fake.sends.fetch_add(1, Ordering::SeqCst);
         let mode = *fake.mode.lock().unwrap();
-        let resultado = match mode {
+        let result = match mode {
             Mode::Normal => Ok(()),
             Mode::Outside => Err(fake.error(503, "M_UNKNOWN")),
             Mode::Limit => Err(fake.error(429, "M_LIMIT_EXCEEDED")),
             Mode::Venenoso(text) if send.body.contains(text) => Err(fake.error(403, "M_FORBIDDEN")),
             Mode::Venenoso(_) => Ok(()),
         };
-        async move { resultado }
+        async move { result }
     }
 
     async fn send_asset(

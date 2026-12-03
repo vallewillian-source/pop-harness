@@ -15,25 +15,25 @@ fn model_folder() -> PathBuf {
     }
 }
 
-fn available_model(nome: &str) -> Option<PathBuf> {
+fn available_model(name: &str) -> Option<PathBuf> {
     let folder = model_folder();
     if folder.join("model_int8.onnx").is_file() && folder.join("tokenizer.json").is_file() {
         return Some(folder);
     }
-    eprintln!("SKIPPED ({nome}): model not installed; run `poph model install` first");
+    eprintln!("SKIPPED ({name}): model not installed; run `poph model install` first");
     None
 }
 
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path =
-            std::env::temp_dir().join(format!("poph-products-{nome}-{}-{now}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-products-{name}-{}-{now}", std::process::id()));
         fs::create_dir_all(&path).expect("create the temporary folder");
         Self(path)
     }
@@ -51,9 +51,9 @@ impl Drop for TempFolder {
 
 struct Labeled {
     id: String,
-    nome: String,
+    name: String,
     aliases: Vec<String>,
-    descricao: String,
+    description: String,
     tags: Vec<String>,
 }
 
@@ -66,9 +66,9 @@ fn fixture() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
         .iter()
         .map(|product| Labeled {
             id: product["id"].as_str().expect("id").to_owned(),
-            nome: product["name"].as_str().expect("name").to_owned(),
+            name: product["name"].as_str().expect("name").to_owned(),
             aliases: string_list(&product["aliases"]),
-            descricao: product["description"]
+            description: product["description"]
                 .as_str()
                 .expect("description")
                 .to_owned(),
@@ -99,12 +99,12 @@ fn string_list(value: &Value) -> Vec<String> {
 }
 
 fn product_text(product: &Labeled) -> String {
-    let mut text = product.nome.clone();
+    let mut text = product.name.clone();
     if !product.aliases.is_empty() {
         text.push_str(&format!("\nAlso known as: {}", product.aliases.join(", ")));
     }
-    if !product.descricao.trim().is_empty() {
-        text.push_str(&format!("\nDescription: {}", product.descricao.trim()));
+    if !product.description.trim().is_empty() {
+        text.push_str(&format!("\nDescription: {}", product.description.trim()));
     }
     if !product.tags.is_empty() {
         text.push_str(&format!("\nTags: {}", product.tags.join(", ")));
@@ -144,7 +144,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
         item_ids.push((product.id.clone(), id));
         for_index.push(ProductRag {
             id,
-            nome: product.nome.clone(),
+            name: product.name.clone(),
             text: product_text(product),
             version: 1,
         });
@@ -221,7 +221,7 @@ async fn changing_price_keeps_index_hash() {
     let agent = AgentId::generate();
     let product = ProductRag {
         id: ProductId::generate(),
-        nome: "Cockroach pest control".to_owned(),
+        name: "Cockroach pest control".to_owned(),
         text: "Cockroach pest control\nAlso known as: cockroaches, cockroach".to_owned(),
         version: 1,
     };
@@ -252,13 +252,13 @@ async fn product_removed_from_list_disappears_from_index() {
     let agent = AgentId::generate();
     let roaches = ProductRag {
         id: ProductId::generate(),
-        nome: "Cockroach pest control".to_owned(),
+        name: "Cockroach pest control".to_owned(),
         text: "Cockroach pest control\nAlso known as: cockroaches".to_owned(),
         version: 1,
     };
     let termites = ProductRag {
         id: ProductId::generate(),
-        nome: "Termite pest control".to_owned(),
+        name: "Termite pest control".to_owned(),
         text: "Termite pest control\nAlso known as: termites".to_owned(),
         version: 1,
     };

@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 
 pub const BACKUP_FORMAT: &str = "poph-backup-org";
 pub const FORMAT_VERSION: u32 = 2;
@@ -272,7 +272,7 @@ impl ImportUpdates {
 }
 
 impl Store {
-    pub fn org_snapshot(&self, org: OrgId, with_conversations: bool) -> Resultado<OrgSnapshot> {
+    pub fn org_snapshot(&self, org: OrgId, with_conversations: bool) -> TransitionOutcome<OrgSnapshot> {
         let tables: Vec<&'static Table> = ALWAYS_TABLES
             .iter()
             .chain(CONVERSATION_TABLES.iter().filter(|_| with_conversations))
@@ -299,7 +299,7 @@ impl Store {
         &self,
         snapshot: OrgSnapshot,
         target: ImportTarget,
-    ) -> Resultado<ImportReport> {
+    ) -> TransitionOutcome<ImportReport> {
         self.write(move |conn| import(conn, &snapshot, target))
     }
 
@@ -308,7 +308,7 @@ impl Store {
         snapshot: OrgSnapshot,
         target: ImportTarget,
         overwrite: bool,
-    ) -> Resultado<std::result::Result<ImportReport, ImportUpdates>> {
+    ) -> TransitionOutcome<std::result::Result<ImportReport, ImportUpdates>> {
         self.write(move |conn| {
             let (org, created) = import_destination(conn, &snapshot, target)?;
             check_natural_keys(conn, &snapshot, org, created)?;
@@ -326,7 +326,7 @@ impl Store {
         &self,
         snapshot: &OrgSnapshot,
         target: ImportTarget,
-    ) -> Resultado<Vec<String>> {
+    ) -> TransitionOutcome<Vec<String>> {
         self.read(|conn| {
             let (org_id, created_org) = import_destination(conn, snapshot, target)?;
             natural_key_conflicts(conn, snapshot, org_id, created_org)
@@ -337,12 +337,12 @@ impl Store {
         &self,
         snapshot: &OrgSnapshot,
         target: ImportTarget,
-    ) -> Resultado<ImportUpdates> {
+    ) -> TransitionOutcome<ImportUpdates> {
         self.read(|conn| import_updates(conn, snapshot, target))
     }
 }
 
-fn read_org(conn: &Connection, org: OrgId) -> Resultado<Value> {
+fn read_org(conn: &Connection, org: OrgId) -> TransitionOutcome<Value> {
     let mut query = conn.prepare("SELECT * FROM orgs WHERE id = ?1")?;
     let columns = column_names(&query);
     let mut rows = query.query([org.to_string()])?;
@@ -356,7 +356,7 @@ fn read_org(conn: &Connection, org: OrgId) -> Resultado<Value> {
     }
 }
 
-fn read_table(conn: &Connection, table: &str, org: OrgId) -> Resultado<Vec<Value>> {
+fn read_table(conn: &Connection, table: &str, org: OrgId) -> TransitionOutcome<Vec<Value>> {
     let sql = if table == "integrations" {
         "SELECT *, secrets_enc IS NOT NULL AS has_secret FROM integrations \
          WHERE org_id = ?1 ORDER BY rowid"
@@ -374,7 +374,7 @@ fn read_table(conn: &Connection, table: &str, org: OrgId) -> Resultado<Vec<Value
     Ok(values)
 }
 
-fn read_encrypted_secrets(conn: &Connection, org: OrgId) -> Resultado<BTreeMap<String, Vec<u8>>> {
+fn read_encrypted_secrets(conn: &Connection, org: OrgId) -> TransitionOutcome<BTreeMap<String, Vec<u8>>> {
     let mut query = conn.prepare(
         "SELECT id, secrets_enc FROM integrations \
          WHERE org_id = ?1 AND secrets_enc IS NOT NULL",
@@ -393,7 +393,7 @@ fn column_names(query: &rusqlite::Statement<'_>) -> Vec<String> {
     query.column_names().map(str::to_owned).collect()
 }
 
-fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> Resultado<Value> {
+fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> TransitionOutcome<Value> {
     let mut object = Map::new();
     for (index, column) in columns.iter().enumerate() {
         if table == "integrations" && column == "secrets_enc" {
@@ -415,7 +415,7 @@ fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> Resulta
     Ok(Value::Object(object))
 }
 
-fn value_json(table: &str, column: &str, value: ValueRef<'_>) -> Resultado<Value> {
+fn value_json(table: &str, column: &str, value: ValueRef<'_>) -> TransitionOutcome<Value> {
     Ok(match value {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(number) => Value::from(number),
@@ -440,7 +440,7 @@ fn import(
     conn: &Connection,
     snapshot: &OrgSnapshot,
     target: ImportTarget,
-) -> Resultado<ImportReport> {
+) -> TransitionOutcome<ImportReport> {
     let (org_id, created_org) = import_destination(conn, snapshot, target)?;
 
     check_natural_keys(conn, snapshot, org_id, created_org)?;
@@ -541,7 +541,7 @@ fn import_destination(
     conn: &Connection,
     snapshot: &OrgSnapshot,
     target: ImportTarget,
-) -> Resultado<(OrgId, bool)> {
+) -> TransitionOutcome<(OrgId, bool)> {
     let from_origin = row_org(&snapshot.org)?;
     match target {
         ImportTarget::Existing(org) => {
@@ -561,7 +561,7 @@ fn import_destination(
     }
 }
 
-fn row_org(row: &Value) -> Resultado<OrgId> {
+fn row_org(row: &Value) -> TransitionOutcome<OrgId> {
     let id = row.get("id").and_then(Value::as_str).ok_or_else(|| {
         StoreError::Domain(DomainError::Validation {
             field: "org",
@@ -576,7 +576,7 @@ fn row_org(row: &Value) -> Resultado<OrgId> {
     })
 }
 
-fn org_exists(conn: &Connection, org: OrgId) -> Resultado<bool> {
+fn org_exists(conn: &Connection, org: OrgId) -> TransitionOutcome<bool> {
     let exists: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM orgs WHERE id = ?1",
@@ -591,7 +591,7 @@ fn import_updates(
     conn: &Connection,
     snapshot: &OrgSnapshot,
     target: ImportTarget,
-) -> Resultado<ImportUpdates> {
+) -> TransitionOutcome<ImportUpdates> {
     let (org_id, created_org) = import_destination(conn, snapshot, target)?;
     let mut updates = ImportUpdates::default();
     if matches!(target, ImportTarget::Origin) && !created_org {
@@ -615,7 +615,7 @@ fn row_exists_in_file(
     table: &Table,
     org_id: OrgId,
     row: &Value,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let object = row_object(table.name, row)?;
     let mut values = BTreeMap::new();
     for key in table.key {
@@ -648,7 +648,7 @@ fn natural_key_conflicts(
     snapshot: &OrgSnapshot,
     org_id: OrgId,
     created_org: bool,
-) -> Resultado<Vec<String>> {
+) -> TransitionOutcome<Vec<String>> {
     let mut conflicts: Vec<String> = Vec::new();
     'fora: for table in ALWAYS_TABLES.iter().chain(CONVERSATION_TABLES.iter()) {
         if table.key != ["id"] {
@@ -728,7 +728,7 @@ fn check_natural_keys(
     snapshot: &OrgSnapshot,
     org_id: OrgId,
     created_org: bool,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let conflicts = natural_key_conflicts(conn, snapshot, org_id, created_org)?;
     if conflicts.is_empty() {
         return Ok(());
@@ -751,7 +751,7 @@ fn check_natural_keys(
     }))
 }
 
-fn write_org(conn: &Connection, row: &Value, org_id: OrgId) -> Resultado<()> {
+fn write_org(conn: &Connection, row: &Value, org_id: OrgId) -> TransitionOutcome<()> {
     let table = Table {
         name: "orgs",
         key: &["id"],
@@ -768,7 +768,7 @@ fn write_row(
     org_id: OrgId,
     row: &Value,
     columns: &BTreeSet<String>,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let mut object = row_object(table.name, row)?;
     if table.name == "integrations" {
         object.remove("has_secret");
@@ -827,7 +827,7 @@ fn write_row(
     write_object(conn, table, &object, Some(org_id), columns)
 }
 
-fn row_object(table: &str, row: &Value) -> Resultado<Map<String, Value>> {
+fn row_object(table: &str, row: &Value) -> TransitionOutcome<Map<String, Value>> {
     row.as_object().cloned().ok_or_else(|| {
         StoreError::Domain(DomainError::Validation {
             field: "backup",
@@ -842,7 +842,7 @@ fn write_object(
     object: &Map<String, Value>,
     scope: Option<OrgId>,
     columns: &BTreeSet<String>,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let scope = match table.name {
         "orgs" => None,
         _ => Some(scope.ok_or_else(|| {
@@ -882,7 +882,7 @@ fn write_object(
     }
 }
 
-fn sql_value(table: &str, column: &str, value: &Value) -> Resultado<SqlValue> {
+fn sql_value(table: &str, column: &str, value: &Value) -> TransitionOutcome<SqlValue> {
     Ok(match value {
         Value::Null => SqlValue::Null,
         Value::Bool(boolean) => SqlValue::Integer(i64::from(*boolean)),
@@ -911,7 +911,7 @@ fn sql_value(table: &str, column: &str, value: &Value) -> Resultado<SqlValue> {
     })
 }
 
-fn table_columns(conn: &Connection, table: &str) -> Resultado<BTreeSet<String>> {
+fn table_columns(conn: &Connection, table: &str) -> TransitionOutcome<BTreeSet<String>> {
     let mut query = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let mut rows = query.query([])?;
     let mut names = BTreeSet::new();
@@ -927,7 +927,7 @@ fn row_exists(
     table: &Table,
     values: &BTreeMap<String, SqlValue>,
     scope: Option<OrgId>,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let (filter, parameters) = key_filter(table, values, scope, 0);
     let exists: Option<i64> = conn
         .query_row(
@@ -969,7 +969,7 @@ fn insert_row(
     conn: &Connection,
     table: &Table,
     values: &BTreeMap<String, SqlValue>,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let columns: Vec<String> = values.keys().map(|name| quoted(name)).collect();
     let markers: Vec<String> = (1..=columns.len()).map(|i| format!("?{i}")).collect();
     let sql = format!(
@@ -990,7 +990,7 @@ fn update_row(
     values: &BTreeMap<String, SqlValue>,
     keys: &BTreeSet<&str>,
     scope: Option<OrgId>,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let mut definitions = Vec::new();
     let mut parameters: Vec<SqlValue> = Vec::new();
     let mut position = 0;
@@ -1193,7 +1193,7 @@ mod tests {
             }
             conn.execute("INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, current_node, started_at) VALUES ('exec', ?1, ?2, 'flow-a', 'rev-a1', 'step', 1)", rusqlite::params![org, case])?;
             conn.execute("INSERT INTO flow_execution_steps (id, org_id, execution_id, no_id, [order], entered_at) VALUES ('step', ?1, 'exec', 'step', 1, 1)", [&org])?;
-            conn.execute("INSERT INTO flow_effects (id, org_id, case_id, execution_id, key, tipo, created_at) VALUES ('effect', ?1, ?2, 'exec', 'one', 'mensagem_ao_cliente', 1)", rusqlite::params![org, case])?;
+            conn.execute("INSERT INTO flow_effects (id, org_id, case_id, execution_id, key, kind, created_at) VALUES ('effect', ?1, ?2, 'exec', 'one', 'message_to_customer', 1)", rusqlite::params![org, case])?;
             Ok(())
         }).unwrap();
         let snapshot = origin.org_snapshot(org, true).unwrap();

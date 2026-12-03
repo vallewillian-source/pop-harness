@@ -326,7 +326,7 @@ impl MatrixTarget for Signal {
                 .lock()
                 .unwrap()
                 .contains(&(room.clone(), sender.clone()));
-        let resultado = match mode {
+        let result = match mode {
             _ if outside_room => Err(refused_error()),
             Mode::Down => Err(transient()),
             Mode::Venenoso(text) if body.contains(text) => Err(refused_error()),
@@ -337,7 +337,7 @@ impl MatrixTarget for Signal {
             _ => Ok(()),
         };
         let mut created_events = fake.created_events.lock().unwrap();
-        if resultado.is_ok()
+        if result.is_ok()
             && !created_events
                 .iter()
                 .any(|c| c.room == room && c.txn == txn)
@@ -350,7 +350,7 @@ impl MatrixTarget for Signal {
             });
         }
         drop(created_events);
-        async move { resultado }
+        async move { result }
     }
 
     fn send_asset(
@@ -371,7 +371,7 @@ impl MatrixTarget for Signal {
             .unwrap()
             .entry(txn.clone())
             .or_insert(0) += 1;
-        let resultado = match mode {
+        let result = match mode {
             Mode::Down => Err(transient()),
             Mode::Venenoso(text) if body.contains(text) => Err(refused_error()),
             Mode::FailureOnCall(k) if n == k => {
@@ -384,7 +384,7 @@ impl MatrixTarget for Signal {
         let new = !created_events
             .iter()
             .any(|c| c.room == room && c.txn == txn);
-        if resultado.is_ok() && new {
+        if result.is_ok() && new {
             created_events.push(Created {
                 room: room.clone(),
                 txn: txn.clone(),
@@ -397,7 +397,7 @@ impl MatrixTarget for Signal {
             event: format!("$midia-{txn}:matrix-dev.local"),
             mxc: format!("mxc://matrix-dev.local/{txn}"),
         };
-        async move { resultado.map(|()| published) }
+        async move { result.map(|()| published) }
     }
 
     fn send_notice(
@@ -917,8 +917,8 @@ async fn stop_ends_loop() {
     let task = tokio::spawn(Arc::clone(&mirror).run());
     tokio::time::sleep(Duration::from_millis(50)).await;
     mirror.request_stop();
-    let resultado = tokio::time::timeout(Duration::from_secs(5), task).await;
-    assert!(resultado.is_ok(), "the loop exits after the stop request");
+    let result = tokio::time::timeout(Duration::from_secs(5), task).await;
+    assert!(result.is_ok(), "the loop exits after the stop request");
 }
 
 #[tokio::test]

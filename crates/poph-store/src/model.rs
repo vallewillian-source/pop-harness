@@ -5,7 +5,7 @@ use poph_types::{
     RecordEventKind, RecordId, RecordStatus, RevisionId, StepStatus, TurnId,
 };
 
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -23,7 +23,7 @@ impl Status {
         }
     }
 
-    pub fn from_text(value: &str) -> Resultado<Self> {
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
         match value {
             "active" => Ok(Status::Active),
             "inactive" => Ok(Status::Inactive),
@@ -377,7 +377,7 @@ impl ConversationStatus {
         }
     }
 
-    pub fn from_text(value: &str) -> Resultado<Self> {
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
         match value {
             "open" => Ok(ConversationStatus::Open),
             "transferred" => Ok(ConversationStatus::Transferred),
@@ -449,7 +449,7 @@ impl Role {
         }
     }
 
-    pub fn from_text(value: &str) -> Resultado<Self> {
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
         match value {
             "user" => Ok(Role::User),
             "assistant" => Ok(Role::Assistant),
@@ -478,7 +478,7 @@ impl Origin {
         }
     }
 
-    pub fn from_text(value: &str) -> Resultado<Self> {
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
         match value {
             "agent" => Ok(Origin::Agent),
             "human" => Ok(Origin::Human),
@@ -593,7 +593,7 @@ pub struct RecordEvent {
     pub case_id: RecordId,
     pub execution_id: Option<ExecutionId>,
     pub seq: i64,
-    pub tipo: RecordEventKind,
+    pub kind: RecordEventKind,
     pub actor_kind: EventActor,
     pub actor_ref: Option<String>,
     pub payload_json: String,
@@ -604,7 +604,7 @@ pub struct RecordEvent {
 #[derive(Debug, Clone)]
 pub struct NewRecordEvent<'a> {
     pub execution_id: Option<ExecutionId>,
-    pub tipo: RecordEventKind,
+    pub kind: RecordEventKind,
     pub actor_kind: EventActor,
     pub actor_ref: Option<&'a str>,
     pub payload_json: String,
@@ -659,10 +659,10 @@ pub struct FlowRevision {
     pub org_id: OrgId,
     pub flow_id: FlowId,
     pub number: u64,
-    pub fonte: String,
+    pub source: String,
     pub source_sha256: String,
     pub definition_json: String,
-    pub schema_versao: u32,
+    pub schema_version: u32,
     pub published_at: i64,
     pub published_by: String,
     pub resolutions_json: String,
@@ -671,9 +671,9 @@ pub struct FlowRevision {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RevisionPublication {
     pub expected: u64,
-    pub fonte: String,
+    pub source: String,
     pub definition_json: String,
-    pub schema_versao: Option<u32>,
+    pub schema_version: Option<u32>,
     pub resolutions_json: String,
     pub actor_kind: String,
     pub actor_id: Option<String>,
@@ -717,7 +717,7 @@ pub struct FlowEffect {
     pub case_id: RecordId,
     pub execution_id: ExecutionId,
     pub key: String,
-    pub tipo: String,
+    pub kind: String,
     pub payload_json: String,
     pub state: EffectState,
     pub attempts: u32,
@@ -739,7 +739,7 @@ pub struct ExecutionState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransitionEvent {
-    pub tipo: RecordEventKind,
+    pub kind: RecordEventKind,
     pub actor_kind: EventActor,
     pub payload_json: String,
 }
@@ -747,7 +747,7 @@ pub struct TransitionEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransitionEffect {
     pub key: String,
-    pub tipo: String,
+    pub kind: String,
     pub payload_json: String,
 }
 
@@ -858,7 +858,7 @@ impl OutboxState {
         }
     }
 
-    pub fn from_text(value: &str) -> Resultado<Self> {
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
         match value {
             "pending" => Ok(OutboxState::Pending),
             "sending" => Ok(OutboxState::Sending),
@@ -878,7 +878,7 @@ pub struct OutboxItem {
     pub conversation_id: ConversationId,
     pub turn_id: TurnId,
     pub seq: u32,
-    pub tipo: String,
+    pub kind: String,
     pub content_json: String,
     pub state: OutboxState,
     pub attempts: u32,
@@ -892,7 +892,7 @@ pub struct NewOutboxItem {
     pub conversation_id: ConversationId,
     pub turn_id: TurnId,
     pub seq: u32,
-    pub tipo: String,
+    pub kind: String,
     pub content_json: String,
 }
 
@@ -914,7 +914,7 @@ impl TurnState {
         }
     }
 
-    pub fn from_text(value: &str) -> Resultado<Self> {
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
         match value {
             "running" => Ok(TurnState::Running),
             "done" => Ok(TurnState::Completed),

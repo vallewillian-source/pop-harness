@@ -84,11 +84,11 @@ impl RecordingTool {
 }
 
 impl InternalTool for RecordingTool {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         "consultar_base"
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "Consulta a base de conhecimento."
     }
 
@@ -396,7 +396,7 @@ fn answer(text: &str) -> Script {
 fn tool_call(id: &str, name: &str, arguments: Value) -> Script {
     Script::Events(vec![LlmEvent::Tool(ToolCall {
         id: id.to_owned(),
-        nome: name.to_owned(),
+        name: name.to_owned(),
         arguments,
     })])
 }
@@ -1138,8 +1138,8 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
         .release(account.org, account.agent, flow)
         .expect("release flow");
     let notify = effect_of_transition(&ProducedEffect {
-        key: "acao:boas_vindas.registrar/0".to_owned(),
-        no: "acao:boas_vindas.registrar".to_owned(),
+        key: "action:boas_vindas.registrar/0".to_owned(),
+        no: "action:boas_vindas.registrar".to_owned(),
         index: 0,
         effect: Effect::NotifyWhatsApp {
             to: TEAM_PHONE.to_owned(),
@@ -1200,7 +1200,7 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
         .expect("effects");
     assert_eq!(queued.len(), 2);
     for effect in &queued {
-        assert_eq!(effect.state, EffectState::Pending, "{}", effect.tipo);
+        assert_eq!(effect.state, EffectState::Pending, "{}", effect.kind);
         assert_eq!(effect.attempts, 0, "waiting consumes no attempt");
         assert!(effect.last_error.is_none());
         assert!(effect.next_attempt.is_some());
@@ -1208,12 +1208,12 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
     assert!(
         queued
             .iter()
-            .any(|effect| effect.tipo == "notificar_whatsapp")
+            .any(|effect| effect.kind == "notify_whatsapp")
     );
     assert!(
         queued
             .iter()
-            .any(|effect| effect.tipo == "mensagem_ao_cliente")
+            .any(|effect| effect.kind == "message_to_customer")
     );
     assert_outbox_empty(&fixture);
 }
@@ -1226,7 +1226,7 @@ async fn record_order(
     axum::Json(body): axum::Json<Value>,
 ) -> axum::Json<Value> {
     calls.send((headers, body)).expect("chamada HTTP");
-    axum::Json(json!({"pedido": {"state": "enviado"}}))
+    axum::Json(json!({"pedido": {"state": "sent"}}))
 }
 
 #[tokio::test]

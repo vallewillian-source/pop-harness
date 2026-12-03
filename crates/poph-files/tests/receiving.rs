@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use poph_files::envelope::{UNTRUSTED_CLOSE, UNTRUSTED_NOTICE, UNTRUSTED_OPEN};
-use poph_files::{Content, FileConfig, FileError, FilePart, Tipo, receive};
+use poph_files::{Content, FileConfig, FileError, FilePart, Kind, receive};
 use poph_types::OrgId;
 use tempfile::TempDir;
 
@@ -25,11 +25,11 @@ fn environment() -> Environment {
     }
 }
 
-fn fixture(nome: &str) -> Vec<u8> {
+fn fixture(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
-        .join(nome);
-    std::fs::read(&path).unwrap_or_else(|error| panic!("fixture {nome}: {error}"))
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|error| panic!("fixture {name}: {error}"))
 }
 
 fn text_of_parts(parts: &[FilePart]) -> String {
@@ -66,14 +66,14 @@ fn supported_types_become_text_or_image() {
         ("products.xlsx", "Exemplo 200 SC", "xlsx"),
         ("products.xls", "Exemplo 200 SC", "xls"),
     ];
-    for (nome, expected, _) in cases {
-        let received = receive(&amb.config, org, nome, &fixture(nome))
-            .unwrap_or_else(|error| panic!("{nome} should be accepted: {error}"));
+    for (name, expected, _) in cases {
+        let received = receive(&amb.config, org, name, &fixture(name))
+            .unwrap_or_else(|error| panic!("{name} should be accepted: {error}"));
         let parts = received.for_llm();
         let text = text_of_parts(&parts);
         assert!(
             text.contains(expected),
-            "{nome}: did not find {expected:?} in {text:?}"
+            "{name}: did not find {expected:?} in {text:?}"
         );
     }
     let procedimento = receive(
@@ -102,8 +102,8 @@ fn images_become_multimodal_parts() {
         ("anim.gif", gif, "image/gif"),
         ("photo.webp", webp, "image/webp"),
     ];
-    for (nome, bytes, expected_mime) in cases {
-        let received = receive(&amb.config, org, nome, &bytes).unwrap();
+    for (name, bytes, expected_mime) in cases {
+        let received = receive(&amb.config, org, name, &bytes).unwrap();
         assert_eq!(received.metadata.mime_real, expected_mime);
         let parts = received.for_llm();
         assert_eq!(parts.len(), 1);
@@ -112,7 +112,7 @@ fn images_become_multimodal_parts() {
                 assert_eq!(mime, expected_mime);
                 assert_eq!(sent, &bytes);
             }
-            other_part => panic!("{nome}: expected an image, got {other_part:?}"),
+            other_part => panic!("{name}: expected an image, got {other_part:?}"),
         }
     }
 }
@@ -133,8 +133,8 @@ fn spreadsheet_with_swapped_xls_xlsx_name_is_accepted() {
 fn old_doc_and_ppt_are_refused_with_polite_message() {
     let amb = environment();
     let org = OrgId::generate();
-    for nome in ["injection.doc", "presentation.ppt"] {
-        let error = receive(&amb.config, org, nome, &fixture(nome)).unwrap_err();
+    for name in ["injection.doc", "presentation.ppt"] {
+        let error = receive(&amb.config, org, name, &fixture(name)).unwrap_err();
         match error {
             FileError::UnsupportedType(message) => {
                 assert!(
@@ -142,7 +142,7 @@ fn old_doc_and_ppt_are_refused_with_polite_message() {
                     "{message}"
                 );
             }
-            other => panic!("{nome}: expected a refusal, got {other:?}"),
+            other => panic!("{name}: expected a refusal, got {other:?}"),
         }
     }
 }
@@ -460,7 +460,7 @@ fn missing_reader_returns_clear_error() {
     amb.config.extractor_path = Some(amb.blobs.join("does-not-exist"));
     let org = OrgId::generate();
     let error = receive(&amb.config, org, "a.pdf", &fixture("text.pdf")).unwrap_err();
-    assert!(matches!(error, FileError::Extrator(_)), "{error:?}");
+    assert!(matches!(error, FileError::Extractor(_)), "{error:?}");
     assert!(!amb.blobs.exists());
 }
 
@@ -468,6 +468,6 @@ fn missing_reader_returns_clear_error() {
 fn real_type_is_what_the_content_says() {
     assert_eq!(
         poph_files::classify(&fixture("text.pdf"), "any.bin").unwrap(),
-        Tipo::Pdf
+        Kind::Pdf
     );
 }

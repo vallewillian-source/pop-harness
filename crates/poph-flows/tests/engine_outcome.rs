@@ -58,7 +58,7 @@ fn decision_always(id: &str, then: Destination, r#else: Destination) -> Decision
     decision(
         id,
         Rule::Empty {
-            field: "coleta.nada".to_owned(),
+            field: "collect.nada".to_owned(),
         },
         then,
         r#else,
@@ -121,7 +121,7 @@ fn without_fields() -> Fields {
     Fields::new()
 }
 
-fn kinds(result: &poph_flows::engine::Resultado) -> Vec<RecordEventKind> {
+fn kinds(result: &poph_flows::engine::TransitionOutcome) -> Vec<RecordEventKind> {
     result.events.iter().map(|event| event.kind).collect()
 }
 
@@ -133,7 +133,7 @@ fn flow_with_decision(then: Destination, r#else: Destination) -> Ir {
     flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 vec![field("marca", FieldKind::Text, false)],
                 vec![action_for(
                     "ir",
@@ -149,7 +149,7 @@ fn flow_with_decision(then: Destination, r#else: Destination) -> Ir {
         vec![decision(
             "escolher",
             Rule::Equal {
-                field: "coleta.marca".to_owned(),
+                field: "collect.marca".to_owned(),
                 value: "urgente".to_owned(),
             },
             then,
@@ -227,7 +227,7 @@ fn two_chained_decisions_arrive_at_step_in_one_pass() {
     let ir = flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 Vec::new(),
                 vec![action_for(
                     "ir",
@@ -282,7 +282,7 @@ fn two_chained_decisions_arrive_at_step_in_one_pass() {
 fn decision_cycle_puts_execution_in_failure() {
     let ir = flow(
         vec![step(
-            "coleta",
+            "collect",
             Vec::new(),
             vec![action_for("ir", None, goes_for_decision("a"), Vec::new())],
             Vec::new(),
@@ -353,7 +353,7 @@ fn ten_jumps_pass_and_eleven_crash_execution() {
         flow(
             vec![
                 step(
-                    "coleta",
+                    "collect",
                     Vec::new(),
                     vec![action_for("ir", None, goes_for_decision("d0"), Vec::new())],
                     Vec::new(),
@@ -414,7 +414,7 @@ fn jump_cap_comes_from_context() {
     let ir = flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 Vec::new(),
                 vec![action_for("ir", None, goes_for_decision("d0"), Vec::new())],
                 Vec::new(),
@@ -485,7 +485,7 @@ fn rule_that_does_not_evaluate_puts_execution_in_failure() {
     let ir = flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 Vec::new(),
                 vec![action_for(
                     "ir",
@@ -538,7 +538,7 @@ fn rule_that_does_not_evaluate_puts_execution_in_failure() {
 fn end_without_closing_service_concludes_execution() {
     let ir = flow(
         vec![step(
-            "coleta",
+            "collect",
             Vec::new(),
             vec![action_for(
                 "concluir",
@@ -595,7 +595,7 @@ fn end_without_closing_service_concludes_execution() {
 fn end_with_ends_service_asks_for_closure() {
     let ir = flow(
         vec![step(
-            "coleta",
+            "collect",
             Vec::new(),
             vec![action_for(
                 "concluir",
@@ -667,34 +667,34 @@ fn flow_with_effects() -> Ir {
     flow(
         vec![
             step(
-                "coleta",
-                vec![field("endereco", FieldKind::Text, true)],
+                "collect",
+                vec![field("address", FieldKind::Text, true)],
                 vec![action_for(
-                    "confirmar",
+                    "confirm",
                     None,
-                    goes_for("confirmacao"),
+                    goes_for("confirmation"),
                     vec![
                         Effect::MessageToCustomer {
-                            text: "Pedido to {coleta.endereco}, do contato {client.peer}"
+                            text: "Order for {collect.address}, from contact {client.peer}"
                                 .to_owned(),
                         },
                         Effect::NotifyWhatsApp {
                             to: "5521999990000".to_owned(),
-                            message: "Ficha {case.id}: {coleta.endereco}".to_owned(),
+                            message: "Case {case.id}: {collect.address}".to_owned(),
                         },
                         Effect::Forward {
-                            department: "Logística".to_owned(),
+                            department: "Logistics".to_owned(),
                         },
                     ],
                 )],
                 Vec::new(),
             ),
             step(
-                "confirmacao",
+                "confirmation",
                 Vec::new(),
                 Vec::new(),
                 vec![Effect::MessageToCustomer {
-                    text: "Confirmando o pedido.".to_owned(),
+                    text: "Confirming the order.".to_owned(),
                 }],
             ),
         ],
@@ -714,8 +714,8 @@ fn effects_come_in_ir_order_with_resolved_text() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua das Flores, 10" })),
+        "confirm",
+        &fields(json!({ "address": "10 Flowers Street" })),
         ActionActor::Agent,
         None,
         &context,
@@ -730,30 +730,30 @@ fn effects_come_in_ir_order_with_resolved_text() {
             .map(|effect| effect.key.as_str())
             .collect::<Vec<_>>(),
         vec![
-            "acao:coleta.confirmar/0",
-            "acao:coleta.confirmar/1",
-            "acao:coleta.confirmar/2",
-            "step:confirmacao/0",
+            "action:collect.confirm/0",
+            "action:collect.confirm/1",
+            "action:collect.confirm/2",
+            "step:confirmation/0",
         ],
         "a ordem é a declarada, e a chave diz o nó e a posição"
     );
     assert_eq!(
         result.effects[0].effect,
         Effect::MessageToCustomer {
-            text: "Pedido to Rua das Flores, 10, do contato 5521900000000".to_owned()
+            text: "Order for 10 Flowers Street, from contact 5521900000000".to_owned()
         }
     );
     assert_eq!(
         result.effects[1].effect,
         Effect::NotifyWhatsApp {
             to: "5521999990000".to_owned(),
-            message: "Ficha case-1: Rua das Flores, 10".to_owned()
+            message: "Case case-1: 10 Flowers Street".to_owned()
         }
     );
     assert_eq!(
         result.effects[2].effect,
         Effect::Forward {
-            department: "Logística".to_owned()
+            department: "Logistics".to_owned()
         }
     );
     assert_eq!(result.effects[3].kind(), "message_to_customer");
@@ -774,12 +774,12 @@ fn effect_key_stable_for_same_input() {
     let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator).with_case("case-1");
-    let entry = fields(json!({ "endereco": "Rua A" }));
+    let entry = fields(json!({ "address": "A Street" }));
 
     let first_result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         None,
@@ -789,7 +789,7 @@ fn effect_key_stable_for_same_input() {
     let second_result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         None,
@@ -807,14 +807,14 @@ fn effect_key_stable_for_same_input() {
 fn effect_variable_that_does_not_exist_becomes_empty_text() {
     let ir = flow(
         vec![step(
-            "coleta",
+            "collect",
             Vec::new(),
             vec![action_for(
-                "confirmar",
+                "confirm",
                 None,
                 end("concluido", false),
                 vec![Effect::MessageToCustomer {
-                    text: "Pedido to {coleta.endereco}.".to_owned(),
+                    text: "Order for {collect.address}.".to_owned(),
                 }],
             )],
             Vec::new(),
@@ -827,7 +827,7 @@ fn effect_variable_that_does_not_exist_becomes_empty_text() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &without_fields(),
         ActionActor::Agent,
         None,
@@ -838,7 +838,7 @@ fn effect_variable_that_does_not_exist_becomes_empty_text() {
     assert_eq!(
         result.effects[0].effect,
         Effect::MessageToCustomer {
-            text: "Pedido to .".to_owned()
+            text: "Order for .".to_owned()
         },
         "variável inexistente sai vazia (FLX59 avisa na publicação)"
     );
@@ -848,14 +848,14 @@ fn effect_variable_that_does_not_exist_becomes_empty_text() {
 fn customer_data_enters_as_value_in_effect_text() {
     let ir = flow(
         vec![step(
-            "coleta",
-            vec![field("endereco", FieldKind::Text, true)],
+            "collect",
+            vec![field("address", FieldKind::Text, true)],
             vec![action_for(
-                "confirmar",
+                "confirm",
                 None,
                 end("concluido", false),
                 vec![Effect::MessageToCustomer {
-                    text: "Pedido: {coleta.endereco}".to_owned(),
+                    text: "Order: {collect.address}".to_owned(),
                 }],
             )],
             Vec::new(),
@@ -868,8 +868,8 @@ fn customer_data_enters_as_value_in_effect_text() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "  Rua A  " })),
+        "confirm",
+        &fields(json!({ "address": "  A Street  " })),
         ActionActor::Agent,
         None,
         &Context::new(&evaluator),
@@ -879,7 +879,7 @@ fn customer_data_enters_as_value_in_effect_text() {
     assert_eq!(
         result.effects[0].effect,
         Effect::MessageToCustomer {
-            text: "Pedido: Rua A".to_owned()
+            text: "Order: A Street".to_owned()
         },
         "o text canônico do field entra como value"
     );
@@ -931,18 +931,18 @@ fn step_with_entry_effect_becomes_effect_on_advance() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua B" })),
+        "confirm",
+        &fields(json!({ "address": "B Street" })),
         ActionActor::Agent,
         None,
         &Context::new(&evaluator),
     )
     .expect("a ação é válida");
 
-    assert_eq!(result.new_state.current_node, goes_for("confirmacao"));
+    assert_eq!(result.new_state.current_node, goes_for("confirmation"));
     assert_eq!(
         result.effects.last().expect("efeito").key,
-        "step:confirmacao/0"
+        "step:confirmation/0"
     );
     assert_eq!(
         result.events.last().expect("evento").kind,
@@ -976,7 +976,7 @@ fn abandonment_marks_execution_and_produces_no_effect() {
     assert_eq!(kinds(&result), vec![RecordEventKind::ExecutionAbandoned]);
     assert_eq!(
         result.events[0].payload,
-        json!({ "motivo": "o client pediu to parar", "no": "coleta" })
+        json!({ "motivo": "o client pediu to parar", "no": "collect" })
     );
 }
 
@@ -1002,12 +1002,12 @@ fn repeating_key_duplicates_neither_event_nor_effect() {
     let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator).with_case("case-1");
-    let entry = fields(json!({ "endereco": "Rua C" }));
+    let entry = fields(json!({ "address": "C Street" }));
 
     let first_result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave-1"),
@@ -1018,7 +1018,7 @@ fn repeating_key_duplicates_neither_event_nor_effect() {
     let second_result = execute_action(
         &ir,
         &first_result.new_state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave-1"),
@@ -1048,12 +1048,12 @@ fn same_input_with_decision_and_effect_gives_same_result() {
     let context = Context::new(&evaluator)
         .with_case("case-1")
         .with_client("5521900000000");
-    let entry = fields(json!({ "endereco": "Rua D" }));
+    let entry = fields(json!({ "address": "D Street" }));
 
     let first_result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave"),
@@ -1063,7 +1063,7 @@ fn same_input_with_decision_and_effect_gives_same_result() {
     let second_result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave"),
@@ -1079,24 +1079,24 @@ fn flow_with_calendar_effects() -> Ir {
     flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 vec![
                     field("data", FieldKind::Text, true),
                     field("end", FieldKind::Text, false),
-                    field("endereco", FieldKind::Text, false),
+                    field("address", FieldKind::Text, false),
                     field("executor", FieldKind::Text, false),
                 ],
                 vec![action_for(
-                    "confirmar",
+                    "confirm",
                     None,
                     goes_for("end_visita"),
                     vec![Effect::SyncCalendar {
                         operation: "create".to_owned(),
-                        start: Some("{coleta.data}".to_owned()),
-                        end: Some("{coleta.end}".to_owned()),
+                        start: Some("{collect.data}".to_owned()),
+                        end: Some("{collect.end}".to_owned()),
                         title: Some("Visita {case.id}".to_owned()),
-                        location: Some("{coleta.endereco}".to_owned()),
-                        executor: Some("{coleta.executor}".to_owned()),
+                        location: Some("{collect.address}".to_owned()),
+                        executor: Some("{collect.executor}".to_owned()),
                     }],
                 )],
                 Vec::new(),
@@ -1107,7 +1107,7 @@ fn flow_with_calendar_effects() -> Ir {
                 Vec::new(),
                 vec![Effect::SyncCalendar {
                     operation: "update".to_owned(),
-                    start: Some("{coleta.data}".to_owned()),
+                    start: Some("{collect.data}".to_owned()),
                     end: None,
                     title: None,
                     location: None,
@@ -1131,11 +1131,11 @@ fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
     let result = execute_action(
         &ir,
         &state,
-        "confirmar",
+        "confirm",
         &fields(json!({
             "data": "2027-01-10T18:00:00-03:00",
             "end": "2027-01-10T19:00:00-03:00",
-            "endereco": "Rua das Flores, 10",
+            "address": "10 Flowers Street",
             "executor": "0199a11d-2000-7000-8000-000000000001",
         })),
         ActionActor::Agent,
@@ -1151,7 +1151,7 @@ fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
             .map(|effect| (effect.key.as_str(), effect.kind()))
             .collect::<Vec<_>>(),
         vec![
-            ("acao:coleta.confirmar/0", "sync_calendar"),
+            ("action:collect.confirm/0", "sync_calendar"),
             ("step:end_visita/0", "sync_calendar"),
         ]
     );
@@ -1162,7 +1162,7 @@ fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
             start: Some("2027-01-10T18:00:00-03:00".to_owned()),
             end: Some("2027-01-10T19:00:00-03:00".to_owned()),
             title: Some("Visita case-42".to_owned()),
-            location: Some("Rua das Flores, 10".to_owned()),
+            location: Some("10 Flowers Street".to_owned()),
             executor: Some("0199a11d-2000-7000-8000-000000000001".to_owned()),
         }
     );

@@ -543,15 +543,15 @@ async fn window_grouping_joins_two_separates_after_cap() {
 }
 
 struct ToolTest {
-    nome: &'static str,
+    name: &'static str,
 }
 
 impl poph_agent::turn::InternalTool for ToolTest {
-    fn nome(&self) -> &'static str {
-        self.nome
+    fn name(&self) -> &'static str {
+        self.name
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "ferramenta de teste"
     }
 
@@ -571,13 +571,13 @@ impl poph_agent::turn::InternalTool for ToolTest {
 struct TwoRecords;
 
 impl ToolRegistry for TwoRecords {
-    fn tool(&self, nome: &str) -> Option<Arc<dyn poph_agent::turn::InternalTool>> {
-        match nome {
+    fn tool(&self, name: &str) -> Option<Arc<dyn poph_agent::turn::InternalTool>> {
+        match name {
             "consultar_base" => Some(Arc::new(ToolTest {
-                nome: "consultar_base",
+                name: "consultar_base",
             })),
             "buscar_produto" => Some(Arc::new(ToolTest {
-                nome: "buscar_produto",
+                name: "buscar_produto",
             })),
             _ => None,
         }
@@ -637,12 +637,12 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
     let two_calls = Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "c1".to_owned(),
-            nome: "buscar_produto".to_owned(),
+            name: "buscar_produto".to_owned(),
             arguments: serde_json::json!({}),
         }),
         LlmEvent::Tool(ToolCall {
             id: "c2".to_owned(),
-            nome: "consultar_base".to_owned(),
+            name: "consultar_base".to_owned(),
             arguments: serde_json::json!({}),
         }),
         LlmEvent::End(FinishReason::ToolCalls),
@@ -671,7 +671,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
     let names: Vec<String> = requests[0]
         .tools
         .iter()
-        .map(|tool| tool.nome.clone())
+        .map(|tool| tool.name.clone())
         .collect();
     assert_eq!(names, vec!["consultar_base".to_owned()]);
 
@@ -679,7 +679,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
         .messages
         .iter()
         .filter_map(|message| match message {
-            poph_core::llm::Message::Resultado { content, .. } => Some(content.clone()),
+            poph_core::llm::Message::TransitionOutcome { content, .. } => Some(content.clone()),
             _ => None,
         })
         .collect();

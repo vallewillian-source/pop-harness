@@ -326,13 +326,13 @@ impl MatrixTarget for Signal {
             .unwrap()
             .entry(txn.clone())
             .or_insert(0) += 1;
-        let resultado = fake.decide_media();
+        let result = fake.decide_media();
         let sender = send.sender.user_id().to_owned();
         let mxc = format!("mxc://matrix-dev.local/{}", txn);
         let content = asset::event_content(&mxc, &send.asset);
         let mut media_items = fake.media_items.lock().unwrap();
         let new = !media_items.iter().any(|m| m.room == room && m.txn == txn);
-        if resultado.is_ok() && new {
+        if result.is_ok() && new {
             fake.order.lock().unwrap().push(format!("midia:{txn}"));
             media_items.push(MediaDelivered {
                 room: room.clone(),
@@ -348,7 +348,7 @@ impl MatrixTarget for Signal {
             event: format!("$midia-{txn}:matrix-dev.local"),
             mxc,
         };
-        async move { resultado.map(|()| published) }
+        async move { result.map(|()| published) }
     }
 
     fn send_notice(
@@ -504,7 +504,7 @@ async fn customer_image_and_pdf_reach_room_after_caption() {
         );
         assert_eq!(registered.mxc, asset.mxc);
         assert_eq!(
-            registered.nome,
+            registered.name,
             asset.content["body"].as_str().unwrap_or_default()
         );
         assert_eq!(registered.agent, agent.to_string());

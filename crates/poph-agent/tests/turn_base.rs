@@ -441,7 +441,7 @@ async fn event_base_notifies_sources() {
     assert!(
         sources
             .iter()
-            .any(|fonte| fonte.contains("Scheduling deadline")),
+            .any(|source| source.contains("Scheduling deadline")),
         "o evento Base leva a fonte: {sources:?}"
     );
 }

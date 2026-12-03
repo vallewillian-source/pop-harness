@@ -4,7 +4,7 @@ use poph_types::OrgId;
 use rusqlite::{Connection, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 
 const SAVEPOINT: &str = "poph_retention";
 
@@ -28,23 +28,23 @@ impl Retention<'_> {
         org: OrgId,
         cutoff_ms: i64,
         simulate: bool,
-    ) -> Resultado<ScanRetention> {
+    ) -> TransitionOutcome<ScanRetention> {
         let text = org.to_string();
         self.0.write(move |conn| {
             conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
-            let resultado = scan_in_transaction(conn, &text, cutoff_ms);
-            let closing = if resultado.is_ok() && !simulate {
+            let result = scan_in_transaction(conn, &text, cutoff_ms);
+            let closing = if result.is_ok() && !simulate {
                 format!("RELEASE {SAVEPOINT}")
             } else {
                 format!("ROLLBACK TO {SAVEPOINT}; RELEASE {SAVEPOINT}")
             };
             conn.execute_batch(&closing).map_err(StoreError::from)?;
-            resultado
+            result
         })
     }
 }
 
-fn scan_in_transaction(conn: &Connection, org: &str, cutoff: i64) -> Resultado<ScanRetention> {
+fn scan_in_transaction(conn: &Connection, org: &str, cutoff: i64) -> TransitionOutcome<ScanRetention> {
     let mut scan = ScanRetention::default();
     let mut conversations: BTreeSet<String> = BTreeSet::new();
 

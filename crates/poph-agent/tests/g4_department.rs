@@ -106,13 +106,13 @@ impl Scenario {
         }
     }
 
-    fn department(&self, nome: &str) -> DepartmentId {
+    fn department(&self, name: &str) -> DepartmentId {
         self.store
             .departments()
             .create(
                 self.org,
                 NewDepartment {
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
                 },
             )
@@ -120,13 +120,13 @@ impl Scenario {
             .id
     }
 
-    fn department_in(&self, org: OrgId, nome: &str) -> DepartmentId {
+    fn department_in(&self, org: OrgId, name: &str) -> DepartmentId {
         self.store
             .departments()
             .create(
                 org,
                 NewDepartment {
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
                 },
             )
@@ -337,11 +337,11 @@ fn jev(department: Option<(&'static str, f64)>, veio_o_g4: bool) -> Arc<FakeJev>
         }
         if veio_o_g4
             && request.questions.contains_key(IdGate::G4.question_id())
-            && let Some((nome, confidence)) = department
+            && let Some((name, confidence)) = department
         {
             replies.insert(
                 IdGate::G4.question_id().to_owned(),
-                response(nome, confidence),
+                response(name, confidence),
             );
         }
         Ok(BatchResponse {

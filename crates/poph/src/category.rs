@@ -117,12 +117,12 @@ pub fn run(
 }
 
 fn create(store: &Store, org: OrgId, args: CreateCategory) -> ExitCode {
-    let nome = match validate_text("name", &args.name, 120) {
-        Ok(nome) => nome,
+    let name = match validate_text("name", &args.name, 120) {
+        Ok(name) => name,
         Err(error) => return failure(error),
     };
     let new_category = NewCategory {
-        name: nome,
+        name: name,
         description: args.description.trim().to_owned(),
     };
     match store.categories().create(org, new_category) {
@@ -141,7 +141,7 @@ fn list(store: &Store, org: OrgId, args: ListCategories) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = categories.iter().map(category_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "categories": items,
@@ -178,26 +178,26 @@ fn update(store: &Store, org: OrgId, args: UpdateCategory) -> ExitCode {
         Ok(id) => id,
         Err(error) => return failure(error),
     };
-    let nome = match args
+    let name = match args
         .name
         .as_deref()
-        .map(|nome| validate_text("name", nome, 120))
+        .map(|name| validate_text("name", name, 120))
         .transpose()
     {
-        Ok(nome) => nome,
+        Ok(name) => name,
         Err(error) => return failure(error),
     };
     let status = match args.status.as_deref().map(parse_status).transpose() {
         Ok(status) => status,
         Err(error) => return failure(error),
     };
-    let descricao = args.description.map(|text| text.trim().to_owned());
-    if nome.is_none() && descricao.is_none() && status.is_none() {
+    let description = args.description.map(|text| text.trim().to_owned());
+    if name.is_none() && description.is_none() && status.is_none() {
         return failure("nothing to change: pass --name, --description or --status");
     }
     let change = CategoryChange {
-        name: nome,
-        description: descricao,
+        name: name,
+        description: description,
         status,
     };
     match store.categories().update(org, id, args.if_match, change) {
@@ -224,7 +224,7 @@ fn delete(store: &Store, org: OrgId, args: DeleteCategory) -> ExitCode {
         Ok(()) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "removida": true,
                     "category_id": id.to_string(),
@@ -257,7 +257,7 @@ fn absence_message(error: poph_store::StoreError, text: &str) -> String {
 fn output(category: &ProductCategory, json: bool, message: &str) -> ExitCode {
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": category.org_id.to_string(),
             "category": category_json(category),
         }));

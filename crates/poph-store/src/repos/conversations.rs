@@ -2,7 +2,7 @@ use poph_types::{AgentId, ConversationId, DepartmentId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{Conversation, ConversationStatus, NewConversation, Page};
 use crate::repos::{belongs, column_id, column_u64, conflict_or_missing, id_optional};
 
@@ -52,10 +52,10 @@ pub(crate) fn write_name_client(
     conn: &rusqlite::Connection,
     text_org: &str,
     text_id: &str,
-    nome: &str,
+    name: &str,
     now: i64,
-) -> Resultado<bool> {
-    let Some(nome) = normalise_name_client(nome) else {
+) -> TransitionOutcome<bool> {
+    let Some(name) = normalise_name_client(name) else {
         return Ok(false);
     };
     let changed = conn
@@ -63,7 +63,7 @@ pub(crate) fn write_name_client(
             "UPDATE conversations
                 SET client_name = ?3, updated_at = ?4
               WHERE org_id = ?1 AND id = ?2 AND client_name IS NOT ?3",
-            params![text_org, text_id, nome, now],
+            params![text_org, text_id, name, now],
         )
         .map_err(StoreError::from)?;
     Ok(changed > 0)
@@ -153,7 +153,7 @@ impl Conversations<'_> {
         id: ConversationId,
         expected: u64,
         actor: String,
-    ) -> Resultado<Conversation> {
+    ) -> TransitionOutcome<Conversation> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let now = self.0.now();
@@ -203,7 +203,7 @@ impl Conversations<'_> {
         id: ConversationId,
         expected: u64,
         actor: String,
-    ) -> Resultado<Conversation> {
+    ) -> TransitionOutcome<Conversation> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let now = self.0.now();
@@ -286,7 +286,7 @@ impl Conversations<'_> {
         id: ConversationId,
         agent: AgentId,
         reason: String,
-    ) -> Resultado<bool> {
+    ) -> TransitionOutcome<bool> {
         if reason.trim().is_empty() {
             return Err(StoreError::Domain(poph_types::DomainError::Validation {
                 field: "reason",
@@ -332,7 +332,7 @@ impl Conversations<'_> {
         department_target: Option<DepartmentId>,
         actor_id: Option<String>,
         detail_json: String,
-    ) -> Resultado<Conversation> {
+    ) -> TransitionOutcome<Conversation> {
         self.transfer_internal(org, id, department_target, actor_id, detail_json, false)
     }
 
@@ -343,7 +343,7 @@ impl Conversations<'_> {
         department_target: Option<DepartmentId>,
         actor_id: Option<String>,
         detail_json: String,
-    ) -> Resultado<Conversation> {
+    ) -> TransitionOutcome<Conversation> {
         self.transfer_internal(org, id, department_target, actor_id, detail_json, true)
     }
 
@@ -355,7 +355,7 @@ impl Conversations<'_> {
         actor_id: Option<String>,
         detail_json: String,
         refuse_closed: bool,
-    ) -> Resultado<Conversation> {
+    ) -> TransitionOutcome<Conversation> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -426,7 +426,7 @@ impl Conversations<'_> {
         self.get(org, id)
     }
 
-    pub fn create(&self, org: OrgId, fresh: NewConversation) -> Resultado<Conversation> {
+    pub fn create(&self, org: OrgId, fresh: NewConversation) -> TransitionOutcome<Conversation> {
         let id = ConversationId::generate();
         let now = self.0.now();
         let text_id = id.to_string();
@@ -479,7 +479,7 @@ impl Conversations<'_> {
         &self,
         after: Option<(i64, ConversationId)>,
         limit: u32,
-    ) -> Resultado<Vec<Conversation>> {
+    ) -> TransitionOutcome<Vec<Conversation>> {
         let (instant, id) = match after {
             Some((instant, id)) => (instant, id.to_string()),
             None => (i64::MIN, String::new()),
@@ -501,7 +501,7 @@ impl Conversations<'_> {
         })
     }
 
-    pub fn get(&self, org: OrgId, id: ConversationId) -> Resultado<Conversation> {
+    pub fn get(&self, org: OrgId, id: ConversationId) -> TransitionOutcome<Conversation> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let found = self.0.read(move |conn| {
@@ -521,7 +521,7 @@ impl Conversations<'_> {
         org: OrgId,
         status: Option<ConversationStatus>,
         page: Page,
-    ) -> Resultado<Vec<Conversation>> {
+    ) -> TransitionOutcome<Vec<Conversation>> {
         let text_org = org.to_string();
         let status = status.map(ConversationStatus::as_text);
         let after = page.after.map(|id| id.to_string());
@@ -548,7 +548,7 @@ impl Conversations<'_> {
         org: OrgId,
         filter: &FilterConversations,
         page: Page,
-    ) -> Resultado<Vec<Conversation>> {
+    ) -> TransitionOutcome<Vec<Conversation>> {
         let after = page.after.map(|id| id.to_string());
         let (sql, values) = build_listing(
             org.to_string(),
@@ -565,7 +565,7 @@ impl Conversations<'_> {
         org: OrgId,
         filter: &FilterConversations,
         limit: u32,
-    ) -> Resultado<Vec<Conversation>> {
+    ) -> TransitionOutcome<Vec<Conversation>> {
         let (sql, values) = build_listing(
             org.to_string(),
             filter,
@@ -581,7 +581,7 @@ impl Conversations<'_> {
         org: OrgId,
         filter: &FilterConversations,
         order: OrderConversations,
-    ) -> Resultado<Vec<String>> {
+    ) -> TransitionOutcome<Vec<String>> {
         let (sql, values) = build_listing(org.to_string(), filter, order, None, 50);
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -596,7 +596,7 @@ impl Conversations<'_> {
         })
     }
 
-    fn query(&self, sql: String, values: Vec<ValueSql>) -> Resultado<Vec<Conversation>> {
+    fn query(&self, sql: String, values: Vec<ValueSql>) -> TransitionOutcome<Vec<Conversation>> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&sql)?;
             let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), row)?;
@@ -615,7 +615,7 @@ impl Conversations<'_> {
         channel: &str,
         after: Option<ConversationId>,
         limit: u32,
-    ) -> Resultado<Vec<Conversation>> {
+    ) -> TransitionOutcome<Vec<Conversation>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let channel = channel.to_owned();
@@ -645,7 +645,7 @@ impl Conversations<'_> {
         expected: u64,
         status: ConversationStatus,
         department_target: Option<DepartmentId>,
-    ) -> Resultado<Conversation> {
+    ) -> TransitionOutcome<Conversation> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -721,7 +721,7 @@ impl Conversations<'_> {
         self.get(org, id)
     }
 
-    pub fn touch(&self, org: OrgId, id: ConversationId, when: i64) -> Resultado<()> {
+    pub fn touch(&self, org: OrgId, id: ConversationId, when: i64) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.write(move |conn| {
@@ -736,7 +736,7 @@ impl Conversations<'_> {
         })
     }
 
-    pub fn define_summary(&self, org: OrgId, id: ConversationId, summary: &str) -> Resultado<()> {
+    pub fn define_summary(&self, org: OrgId, id: ConversationId, summary: &str) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let summary = summary.to_owned();
@@ -750,16 +750,16 @@ impl Conversations<'_> {
         })
     }
 
-    pub fn set_customer_name(&self, org: OrgId, id: ConversationId, nome: &str) -> Resultado<bool> {
-        let nome = nome.to_owned();
+    pub fn set_customer_name(&self, org: OrgId, id: ConversationId, name: &str) -> TransitionOutcome<bool> {
+        let name = name.to_owned();
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0
-            .write(move |conn| write_name_client(conn, &text_org, &text_id, &nome, now))
+            .write(move |conn| write_name_client(conn, &text_org, &text_id, &name, now))
     }
 
-    pub fn agent(&self, org: OrgId, id: ConversationId) -> Resultado<AgentId> {
+    pub fn agent(&self, org: OrgId, id: ConversationId) -> TransitionOutcome<AgentId> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let agent = self.0.read(move |conn| {

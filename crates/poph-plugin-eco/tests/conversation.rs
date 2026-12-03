@@ -96,7 +96,7 @@ async fn library_file_becomes_a_send_command() {
                 conversation_id: scenario.conversation_id(),
                 turn_id: turn,
                 seq: 4,
-                tipo: "file".to_owned(),
+                kind: "file".to_owned(),
                 content_json: serde_json::json!({
                     "blob_ref": format!("{}/{sha256}", scenario.org),
                     "arquivo_id": "01a1f6a5-cd9b-7000-8000-000000000000",
@@ -218,7 +218,7 @@ async fn transport_rejects_item_of_unknown_type_without_calling_the_plugin() {
                 conversation_id: scenario.conversation_id(),
                 turn_id: TurnId::generate(),
                 seq: 1,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: serde_json::json!({"other": 1}).to_string(),
             },
         )

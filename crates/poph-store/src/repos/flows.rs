@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::cases::register_event_conn;
 use super::{belongs, column_id, column_status, column_u64, conflict_or_missing};
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{FlowChange, FlowFilter, Flow, NewFlow, NewRecordEvent, Page, Status};
 
 pub const CAP_FLOWS_BY_AGENT: u32 = 20;
@@ -19,7 +19,7 @@ const COLUMNS: &str = "id, org_id, slug, nome, descricao, status, draft_source, 
 pub struct Flows<'a>(pub(crate) &'a Store);
 
 impl Flows<'_> {
-    pub fn create(&self, org: OrgId, new: NewFlow) -> Resultado<Flow> {
+    pub fn create(&self, org: OrgId, new: NewFlow) -> TransitionOutcome<Flow> {
         validate_slug(&new.slug)?;
         validate_name(&new.name)?;
         let id = FlowId::generate();
@@ -51,7 +51,7 @@ impl Flows<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: FlowId) -> Resultado<Flow> {
+    pub fn get(&self, org: OrgId, id: FlowId) -> TransitionOutcome<Flow> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -66,7 +66,7 @@ impl Flows<'_> {
         super::require(located, "flow", &id.to_string())
     }
 
-    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Option<Flow>> {
+    pub fn by_slug(&self, org: OrgId, slug: &str) -> TransitionOutcome<Option<Flow>> {
         let text_org = org.to_string();
         let text_slug = slug.to_owned();
         self.0.read(move |conn| {
@@ -80,7 +80,7 @@ impl Flows<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, filter: &FlowFilter, page: Page) -> Resultado<Vec<Flow>> {
+    pub fn list(&self, org: OrgId, filter: &FlowFilter, page: Page) -> TransitionOutcome<Vec<Flow>> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(org.to_string())];
@@ -109,7 +109,7 @@ impl Flows<'_> {
         })
     }
 
-    pub fn count_rows(&self, org: OrgId) -> Resultado<u64> {
+    pub fn count_rows(&self, org: OrgId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
@@ -127,15 +127,15 @@ impl Flows<'_> {
         id: FlowId,
         expected: u64,
         change: FlowChange,
-    ) -> Resultado<Flow> {
+    ) -> TransitionOutcome<Flow> {
         if change.status == Some(Status::Archived) {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "status",
                 reason: "the flow is either `active` or `inactive`".to_owned(),
             }));
         }
-        if let Some(nome) = &change.name {
-            validate_name(nome)?;
+        if let Some(name) = &change.name {
+            validate_name(name)?;
         }
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -168,7 +168,7 @@ impl Flows<'_> {
         self.get(org, id)
     }
 
-    pub fn delete(&self, org: OrgId, id: FlowId, force: bool) -> Resultado<u64> {
+    pub fn delete(&self, org: OrgId, id: FlowId, force: bool) -> TransitionOutcome<u64> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -203,7 +203,7 @@ impl Flows<'_> {
             for (execution, case) in &active_list {
                 conn.execute(
                     "UPDATE flow_executions
-                        SET status = 'abandonada', end_reason = ?3, completed_at = ?4,
+                        SET status = 'abandoned', end_reason = ?3, completed_at = ?4,
                             version = version + 1
                       WHERE org_id = ?1 AND id = ?2",
                     params![text_org, execution, REASON_EXCLUSION_FLOW, now],
@@ -215,7 +215,7 @@ impl Flows<'_> {
                     case,
                     &NewRecordEvent {
                         execution_id: execution.parse::<ExecutionId>().ok(),
-                        tipo: RecordEventKind::ExecutionAbandoned,
+                        kind: RecordEventKind::ExecutionAbandoned,
                         actor_kind: EventActor::System,
                         actor_ref: None,
                         payload_json: format!("{{\"motivo\":\"{REASON_EXCLUSION_FLOW}\"}}"),
@@ -237,7 +237,7 @@ impl Flows<'_> {
         })
     }
 
-    pub fn release(&self, org: OrgId, agent: AgentId, flow: FlowId) -> Resultado<()> {
+    pub fn release(&self, org: OrgId, agent: AgentId, flow: FlowId) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_agent = agent.to_string();
@@ -262,7 +262,7 @@ impl Flows<'_> {
         })
     }
 
-    pub fn revoke(&self, org: OrgId, agent: AgentId, flow: FlowId) -> Resultado<()> {
+    pub fn revoke(&self, org: OrgId, agent: AgentId, flow: FlowId) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_agent = agent.to_string();
@@ -282,7 +282,7 @@ impl Flows<'_> {
         })
     }
 
-    pub fn list_from_agent(&self, org: OrgId, agent: AgentId) -> Resultado<Vec<Flow>> {
+    pub fn list_from_agent(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Vec<Flow>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -302,7 +302,7 @@ impl Flows<'_> {
         })
     }
 
-    pub fn list_agents_of_flow(&self, org: OrgId, flow: FlowId) -> Resultado<Vec<AgentId>> {
+    pub fn list_agents_of_flow(&self, org: OrgId, flow: FlowId) -> TransitionOutcome<Vec<AgentId>> {
         self.get(org, flow)?;
         let text_org = org.to_string();
         let text_flow = flow.to_string();
@@ -329,7 +329,7 @@ impl Flows<'_> {
         agent: AgentId,
         expected: u64,
         flows: &[FlowId],
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let mut unique: Vec<FlowId> = Vec::new();
         for flow in flows {
             if !unique.contains(flow) {
@@ -398,7 +398,7 @@ impl Flows<'_> {
     }
 }
 
-fn validate_slug(slug: &str) -> Resultado<()> {
+fn validate_slug(slug: &str) -> TransitionOutcome<()> {
     let size = slug.chars().count();
     let mut characters = slug.chars();
     let valid = (2..=64).contains(&size)
@@ -419,8 +419,8 @@ fn validate_slug(slug: &str) -> Resultado<()> {
     }
 }
 
-fn validate_name(nome: &str) -> Resultado<()> {
-    if nome.trim().is_empty() {
+fn validate_name(name: &str) -> TransitionOutcome<()> {
+    if name.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
             field: "name",
             reason: "cannot be empty".to_owned(),
@@ -437,7 +437,7 @@ fn cap_error(agent: AgentId, requests: u32) -> StoreError {
     })
 }
 
-fn permission_exists(conn: &Connection, org: &str, agent: &str, flow: &str) -> Resultado<bool> {
+fn permission_exists(conn: &Connection, org: &str, agent: &str, flow: &str) -> TransitionOutcome<bool> {
     let exists: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2 AND flow_id = ?3",
@@ -449,7 +449,7 @@ fn permission_exists(conn: &Connection, org: &str, agent: &str, flow: &str) -> R
     Ok(exists.is_some())
 }
 
-fn count_permissions(conn: &Connection, org: &str, agent: &str) -> Resultado<u32> {
+fn count_permissions(conn: &Connection, org: &str, agent: &str) -> TransitionOutcome<u32> {
     let total: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2",
@@ -464,11 +464,11 @@ fn active_executions_of_flow(
     conn: &Connection,
     org: &str,
     flow: &str,
-) -> Resultado<Vec<(String, String)>> {
+) -> TransitionOutcome<Vec<(String, String)>> {
     let mut statement = conn
         .prepare(
             "SELECT id, case_id FROM flow_executions
-              WHERE org_id = ?1 AND flow_id = ?2 AND status = 'ativa'
+              WHERE org_id = ?1 AND flow_id = ?2 AND status = 'active'
               ORDER BY started_at",
         )
         .map_err(StoreError::from)?;
@@ -484,7 +484,7 @@ fn active_executions_of_flow(
     Ok(active_list)
 }
 
-fn agent_version_advances(conn: &Connection, org: &str, agent: &str, now: i64) -> Resultado<()> {
+fn agent_version_advances(conn: &Connection, org: &str, agent: &str, now: i64) -> TransitionOutcome<()> {
     conn.execute(
         "UPDATE agents SET version = version + 1, updated_at = ?3
           WHERE org_id = ?1 AND id = ?2",

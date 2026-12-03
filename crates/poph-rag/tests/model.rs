@@ -7,13 +7,13 @@ use poph_rag::{ModelConfig, OrtEmbedder, RagError};
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path =
-            std::env::temp_dir().join(format!("poph-rag-test-{nome}-{}-{now}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-rag-test-{name}-{}-{now}", std::process::id()));
         fs::create_dir_all(&path).expect("create the temporary folder");
         Self(path)
     }

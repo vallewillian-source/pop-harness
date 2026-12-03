@@ -1,7 +1,7 @@
 use poph_types::DomainError;
 use thiserror::Error;
 
-pub type Resultado<T> = Result<T, AgentError>;
+pub type TransitionOutcome<T> = Result<T, AgentError>;
 
 #[derive(Debug, Error)]
 #[non_exhaustive]

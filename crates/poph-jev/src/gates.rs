@@ -415,7 +415,7 @@ impl Gate for G5 {
     fn question(&self, state: &JevState) -> Question {
         let mut options = BTreeMap::new();
         for candidate in &state.product_candidates {
-            let mut option_text = format!("The customer wants the product \"{}\"", candidate.nome);
+            let mut option_text = format!("The customer wants the product \"{}\"", candidate.name);
             let detail = candidate.detail.trim();
             if !detail.is_empty() {
                 option_text.push_str(&format!(" ({detail})"));
@@ -845,7 +845,7 @@ pub fn flow_policy(flow: &JevFlow) -> String {
     if parts.is_empty() {
         parts.push(format!(
             "The customer wants what the flow \"{}\" does.",
-            flow.nome
+            flow.name
         ));
     }
     parts.join("\n")
@@ -855,8 +855,8 @@ fn none_policy(flows: &[JevFlow]) -> String {
     let names: Vec<String> = flows
         .iter()
         .take(MAX_RELEASED_FLOWS)
-        .map(|flow| format!("\"{}\"", flow.nome.trim()))
-        .filter(|nome| nome != "\"\"")
+        .map(|flow| format!("\"{}\"", flow.name.trim()))
+        .filter(|name| name != "\"\"")
         .collect();
     let list = if names.is_empty() {
         "the released flows".to_owned()

@@ -2,7 +2,7 @@ use poph_types::{AdminTokenId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::model::{Page, TokenAdmin};
 use crate::repos::{column_id, id_optional};
 
@@ -11,7 +11,7 @@ const COLUMNS: &str = "id, org_id, label, token_hash, created_at, revoked_at";
 pub struct Tokens<'a>(pub(crate) &'a Store);
 
 impl Tokens<'_> {
-    pub fn create(&self, org: Option<OrgId>, label: &str, hash: &str) -> Resultado<TokenAdmin> {
+    pub fn create(&self, org: Option<OrgId>, label: &str, hash: &str) -> TransitionOutcome<TokenAdmin> {
         let id = AdminTokenId::generate();
         let now = self.0.now();
         let text_id = id.to_string();
@@ -39,7 +39,7 @@ impl Tokens<'_> {
         })
     }
 
-    pub fn get(&self, org: OrgId, id: AdminTokenId) -> Resultado<TokenAdmin> {
+    pub fn get(&self, org: OrgId, id: AdminTokenId) -> TransitionOutcome<TokenAdmin> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -54,7 +54,7 @@ impl Tokens<'_> {
         super::require(located, "admin token", &id.to_string())
     }
 
-    pub fn by_hash(&self, hash: &str) -> Resultado<Option<TokenAdmin>> {
+    pub fn by_hash(&self, hash: &str) -> TransitionOutcome<Option<TokenAdmin>> {
         let hash = hash.to_owned();
         self.0.read(move |conn| {
             conn.query_row(
@@ -70,7 +70,7 @@ impl Tokens<'_> {
         })
     }
 
-    pub fn by_id(&self, id: AdminTokenId) -> Resultado<Option<TokenAdmin>> {
+    pub fn by_id(&self, id: AdminTokenId) -> TransitionOutcome<Option<TokenAdmin>> {
         let text_id = id.to_string();
         self.0.read(move |conn| {
             conn.query_row(
@@ -83,7 +83,7 @@ impl Tokens<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<TokenAdmin>> {
+    pub fn list(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<TokenAdmin>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -102,7 +102,7 @@ impl Tokens<'_> {
         })
     }
 
-    pub fn revoke(&self, org: OrgId, id: AdminTokenId) -> Resultado<()> {
+    pub fn revoke(&self, org: OrgId, id: AdminTokenId) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();

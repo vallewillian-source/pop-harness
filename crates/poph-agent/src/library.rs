@@ -29,12 +29,12 @@ pub fn register(base: DefaultRegistry, store: Arc<Store>) -> DefaultRegistry {
 }
 
 pub fn attach_library(offered: &mut [Tool], store: &Store, org: OrgId, agent: AgentId) {
-    let Some(position) = offered.iter().position(|tool| tool.nome == NAME_TOOL) else {
+    let Some(position) = offered.iter().position(|tool| tool.name == NAME_TOOL) else {
         return;
     };
     let total = store.library().count_rows(org, agent).unwrap_or(0);
     if total == 0 {
-        offered[position].descricao.push_str(
+        offered[position].description.push_str(
             "\n\nYour file library is empty: there is no file to send in this conversation.",
         );
         return;
@@ -47,7 +47,7 @@ pub fn attach_library(offered: &mut [Tool], store: &Store, org: OrgId, agent: Ag
         Err(_) => return,
     };
     offered[position]
-        .descricao
+        .description
         .push_str(&listing(&files, total));
 }
 
@@ -64,9 +64,9 @@ fn listing(files: &[LibraryFile], total: u64) -> String {
             clean(&file.mime),
             size_readable(file.size_bytes)
         ));
-        let descricao = clean(file.description.trim());
-        if !descricao.is_empty() {
-            text.push_str(&format!(": {descricao}"));
+        let description = clean(file.description.trim());
+        if !description.is_empty() {
+            text.push_str(&format!(": {description}"));
         }
         text.push('\n');
     }
@@ -81,11 +81,11 @@ fn listing(files: &[LibraryFile], total: u64) -> String {
 }
 
 impl InternalTool for SendFile {
-    fn nome(&self) -> &'static str {
+    fn name(&self) -> &'static str {
         NAME_TOOL
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "Sends the customer a file from this agent library. Give only the file `id`, exactly as it \
          appears in the list below. Use it when the customer asks for a document, a table, a folder \
          or a photo that is in the list. You do not choose the path or the content: the file goes out \
@@ -161,7 +161,7 @@ fn enqueue(
                 conversation_id: context.conversation,
                 turn_id: context.turn,
                 seq,
-                tipo: "file".to_owned(),
+                kind: "file".to_owned(),
                 content_json: payload.to_owned(),
             },
         )?;

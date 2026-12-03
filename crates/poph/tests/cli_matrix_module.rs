@@ -18,7 +18,7 @@ const SERVER: &str = "matrix-dev.local";
 
 #[derive(Default, Clone)]
 struct FakeRoom {
-    tipo: Option<String>,
+    kind: Option<String>,
     members: Vec<String>,
     guests: Vec<String>,
     state: BTreeMap<(String, String), Value>,
@@ -157,7 +157,7 @@ async fn handle(
             guard.rooms.insert(
                 room.clone(),
                 FakeRoom {
-                    tipo: body["creation_content"]["type"].as_str().map(str::to_owned),
+                    kind: body["creation_content"]["type"].as_str().map(str::to_owned),
                     members,
                     ..FakeRoom::default()
                 },
@@ -226,11 +226,11 @@ async fn handle(
                 ),
             }
         }
-        ("PUT", [rooms, room, state, tipo, key @ ..]) if rooms == "rooms" && state == "state" => {
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
             let key = key.join("/");
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), key), body);
+                    target.state.insert((kind.clone(), key), body);
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => respond(
@@ -239,10 +239,10 @@ async fn handle(
                 ),
             }
         }
-        ("GET", [rooms, room, state, tipo, key @ ..]) if rooms == "rooms" && state == "state" => {
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
             let key = key.join("/");
             match guard.rooms.get(room) {
-                Some(target) => match target.state.get(&(tipo.clone(), key)) {
+                Some(target) => match target.state.get(&(kind.clone(), key)) {
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
@@ -255,11 +255,11 @@ async fn handle(
                 ),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             match guard.rooms.get_mut(room) {
                 Some(target) => {
                     if !target.messages.iter().any(|(already, _, _)| already == txn) {
-                        target.messages.push((txn.clone(), tipo.clone(), body));
+                        target.messages.push((txn.clone(), kind.clone(), body));
                     }
                     respond(200, json!({ "event_id": format!("$msg_{txn}") }))
                 }
@@ -399,7 +399,7 @@ fn spaces_in_synapse(synapse: &Synapse) -> usize {
         .expect("trava do Synapse falso")
         .rooms
         .values()
-        .filter(|room| room.tipo.as_deref() == Some("m.space"))
+        .filter(|room| room.kind.as_deref() == Some("m.space"))
         .count()
 }
 
@@ -422,7 +422,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
     assert_eq!(code(&before), 0, "{}", text(&before.stderr));
     without_tokens(&before);
     let before = json_output(&before);
-    assert_eq!(before["versao_relatorio"], 1);
+    assert_eq!(before["report_version"], 1);
     assert_eq!(before["ligado"], false);
     assert!(before["corte_do_backfill_ms"].is_null());
     assert!(

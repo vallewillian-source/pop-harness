@@ -391,11 +391,11 @@ mod tests {
 
     #[test]
     fn new_key_loads_the_hash_of_the_text() {
-        let key = RevisionKey::new("agendar_visita", 3, "abc");
-        assert_eq!(key.flow_id(), "agendar_visita");
+        let key = RevisionKey::new("schedule_visit", 3, "abc");
+        assert_eq!(key.flow_id(), "schedule_visit");
         assert_eq!(key.number(), 3);
         assert_eq!(key.hash(), sha256_of_source("abc"));
-        assert_ne!(key, RevisionKey::new("agendar_visita", 3, "abd"));
+        assert_ne!(key, RevisionKey::new("schedule_visit", 3, "abd"));
     }
 
     #[test]

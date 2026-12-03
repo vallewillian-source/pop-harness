@@ -2,7 +2,7 @@ use poph_types::{AttachmentId, ConversationId, DomainError, OrgId};
 use rusqlite::{OptionalExtension, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{TransitionOutcome, StoreError};
 use crate::repos::{column_id, column_u32, column_u64};
 
 pub const LIMIT_ERROR_ASSET: usize = 64;
@@ -46,7 +46,7 @@ pub struct NewAsset {
     pub room: String,
     pub event: String,
     pub mxc: String,
-    pub nome: String,
+    pub name: String,
     pub mime: String,
     pub category: CategoryAsset,
     pub size_bytes: u64,
@@ -62,7 +62,7 @@ pub struct RoomAsset {
     pub room: String,
     pub event: String,
     pub mxc: String,
-    pub nome: String,
+    pub name: String,
     pub mime: String,
     pub category: CategoryAsset,
     pub size_bytes: u64,
@@ -87,7 +87,7 @@ impl RoomAsset {
 pub struct MatrixAsset<'a>(pub(crate) &'a Store);
 
 impl MatrixAsset<'_> {
-    pub fn register(&self, org: OrgId, asset: &NewAsset) -> Resultado<bool> {
+    pub fn register(&self, org: OrgId, asset: &NewAsset) -> TransitionOutcome<bool> {
         require_text("room media", "room", &asset.room, 255)?;
         require_text("room media", "event", &asset.event, 255)?;
         require_text("room media", "agent", &asset.agent, 64)?;
@@ -100,7 +100,7 @@ impl MatrixAsset<'_> {
         let room = asset.room.clone();
         let event = asset.event.clone();
         let mxc = asset.mxc.clone();
-        let nome = asset.nome.clone();
+        let name = asset.name.clone();
         let mime = asset.mime.clone();
         let category = asset.category.as_text();
         let size = i64::try_from(asset.size_bytes).unwrap_or(i64::MAX);
@@ -121,7 +121,7 @@ impl MatrixAsset<'_> {
                         room,
                         event,
                         mxc,
-                        nome,
+                        name,
                         mime,
                         category,
                         size,
@@ -140,7 +140,7 @@ impl MatrixAsset<'_> {
         cutoff: i64,
         now: i64,
         limit: u32,
-    ) -> Resultado<Vec<RoomAsset>> {
+    ) -> TransitionOutcome<Vec<RoomAsset>> {
         let limit = limit.clamp(1, LIMIT_PENDING) as i64;
         let text_org = org.to_string();
         self.0.read(move |conn| {
@@ -165,7 +165,7 @@ impl MatrixAsset<'_> {
         })
     }
 
-    pub fn mark_draft(&self, org: OrgId, id: AttachmentId, now: i64) -> Resultado<()> {
+    pub fn mark_draft(&self, org: OrgId, id: AttachmentId, now: i64) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.write(move |conn| {
@@ -184,7 +184,7 @@ impl MatrixAsset<'_> {
         })
     }
 
-    pub fn mark_deleted(&self, org: OrgId, id: AttachmentId, now: i64) -> Resultado<()> {
+    pub fn mark_deleted(&self, org: OrgId, id: AttachmentId, now: i64) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.write(move |conn| {
@@ -210,7 +210,7 @@ impl MatrixAsset<'_> {
         next_attempt_at: i64,
         code: &str,
         now: i64,
-    ) -> Resultado<u32> {
+    ) -> TransitionOutcome<u32> {
         let code: String = code.chars().take(LIMIT_ERROR_ASSET).collect();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -238,7 +238,7 @@ impl MatrixAsset<'_> {
         })
     }
 
-    pub fn org_pending(&self, org: OrgId) -> Resultado<u32> {
+    pub fn org_pending(&self, org: OrgId) -> TransitionOutcome<u32> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             let total: i64 = conn
@@ -263,7 +263,7 @@ fn asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RoomAsset> {
         room: row.get(4)?,
         event: row.get(5)?,
         mxc: row.get(6)?,
-        nome: row.get(7)?,
+        name: row.get(7)?,
         mime: row.get(8)?,
         category: CategoryAsset::from_text(&row.get::<_, String>(9)?)?,
         size_bytes: column_u64(row, 10)?,
@@ -281,7 +281,7 @@ fn require_text(
     field: &'static str,
     value: &str,
     cap: usize,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     if value.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
             field: field,
