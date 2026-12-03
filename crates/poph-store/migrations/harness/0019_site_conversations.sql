@@ -50,8 +50,8 @@ CREATE TRIGGER site_no_transfer BEFORE UPDATE OF status ON conversations
         SELECT RAISE(ABORT, 'conversa do site não permite transferência');
     END;
 
-CREATE TRIGGER site_no_case BEFORE INSERT ON fichas
-    WHEN NEW.canal = 'site' OR EXISTS (
+CREATE TRIGGER site_no_case BEFORE INSERT ON cases
+    WHEN NEW.channel = 'site' OR EXISTS (
         SELECT 1 FROM conversations WHERE id = NEW.conversation_id AND channel = 'site'
     )
     BEGIN

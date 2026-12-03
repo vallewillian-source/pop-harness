@@ -181,8 +181,8 @@ impl Scenario {
         let id = uuid::Uuid::now_v7().to_string();
         self.connection()
             .execute(
-                "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, peer_externo,
-                                     status, aberta_em, fechada_em, fechada_por, fechada_motivo,
+                "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, external_peer,
+                                     status, opened_at, closed_at, closed_by, closed_reason,
                                      version)
                  VALUES (?1, ?2, NULL, ?3, 'whatsapp', 'cliente-ficticio', 'open', ?4, NULL, NULL,
                          NULL, 1)",
@@ -196,8 +196,8 @@ impl Scenario {
         let id = uuid::Uuid::now_v7().to_string();
         self.connection()
             .execute(
-                "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, peer_externo,
-                                     status, aberta_em, fechada_em, fechada_por, fechada_motivo,
+                "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, external_peer,
+                                     status, opened_at, closed_at, closed_by, closed_reason,
                                      version)
                  VALUES (?1, ?2, NULL, ?3, 'whatsapp', 'cliente-ficticio', 'closed', ?4, ?5,
                          'cliente', 'atendimento encerrado', 1)",
@@ -234,9 +234,9 @@ impl Scenario {
         let finished = (situation != "ativa").then_some(started + 1000);
         self.connection()
             .execute(
-                "INSERT INTO fluxo_execucoes (id, org_id, ficha_id, fluxo_id, revisao_id, status,
-                                              no_atual, dados_json, resultado, motivo_fim,
-                                              iniciada_em, finalizada_em, version)
+                "INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, status,
+                                              current_node, data_json, resultado, end_reason,
+                                              started_at, completed_at, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '{}', NULL, NULL, ?8, ?9, 1)",
                 rusqlite::params![
                     id,

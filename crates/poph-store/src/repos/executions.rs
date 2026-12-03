@@ -16,15 +16,15 @@ use crate::model::{
     NewRecordEvent, StoredExecution, TransitionEffect, TransitionEvent, TransitionExtras,
 };
 
-const COLUMNS: &str = "id, org_id, ficha_id, fluxo_id, revisao_id, status, no_atual, dados_json,
-    resultado, motivo_fim, iniciada_em, finalizada_em, version";
+const COLUMNS: &str = "id, org_id, case_id, flow_id, revision_id, status, current_node, data_json,
+    resultado, end_reason, started_at, completed_at, version";
 
-const COLUMNS_STEP: &str = "id, org_id, execucao_id, no_id, ordem, status, dados_json,
-    atores_que_agiram_json, entrou_em, concluiu_em";
+const COLUMNS_STEP: &str = "id, org_id, execution_id, no_id, [order], status, data_json,
+    actors_that_acted_json, entered_at, finished_at";
 
 pub(crate) const COLUMNS_EFFECT: &str =
-    "id, org_id, ficha_id, execucao_id, chave, tipo, payload_json, estado,
-    tentativas, ultimo_erro, proxima_tentativa, enviado_em, created_at";
+    "id, org_id, case_id, execution_id, key, tipo, payload_json, state,
+    attempts, last_error, next_attempt_at, sent_at, created_at";
 
 pub const LIMIT_EXECUTIONS: u32 = 50;
 
@@ -94,7 +94,7 @@ impl Executions<'_> {
 
             let case_row: Option<(String, String)> = conn
                 .query_row(
-                    "SELECT status, agent_id FROM fichas WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, agent_id FROM cases WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_case],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
@@ -113,7 +113,7 @@ impl Executions<'_> {
 
             let flow_row: Option<(String, String)> = conn
                 .query_row(
-                    "SELECT status, slug FROM fluxos WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, slug FROM flows WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_flow],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
@@ -132,8 +132,8 @@ impl Executions<'_> {
 
             let released: Option<i64> = conn
                 .query_row(
-                    "SELECT 1 FROM agente_fluxos
-                      WHERE org_id = ?1 AND agent_id = ?2 AND fluxo_id = ?3",
+                    "SELECT 1 FROM agent_flows
+                      WHERE org_id = ?1 AND agent_id = ?2 AND flow_id = ?3",
                     params![text_org, agent_id, text_flow],
                     |row| row.get(0),
                 )
@@ -148,8 +148,8 @@ impl Executions<'_> {
 
             let active: Option<String> = conn
                 .query_row(
-                    "SELECT id FROM fluxo_execucoes
-                      WHERE org_id = ?1 AND ficha_id = ?2 AND status = 'ativa'",
+                    "SELECT id FROM flow_executions
+                      WHERE org_id = ?1 AND case_id = ?2 AND status = 'ativa'",
                     params![text_org, text_case],
                     |row| row.get(0),
                 )
@@ -164,7 +164,7 @@ impl Executions<'_> {
 
             let revision_from_flow: Option<i64> = conn
                 .query_row(
-                    "SELECT 1 FROM fluxo_revisoes WHERE org_id = ?1 AND id = ?2 AND fluxo_id = ?3",
+                    "SELECT 1 FROM flow_revisions WHERE org_id = ?1 AND id = ?2 AND flow_id = ?3",
                     params![text_org, text_revision, text_flow],
                     |row| row.get(0),
                 )
@@ -183,9 +183,9 @@ impl Executions<'_> {
 
             let execution = ExecutionId::generate().to_string();
             conn.execute(
-                "INSERT INTO fluxo_execucoes
-                    (id, org_id, ficha_id, fluxo_id, revisao_id, status, no_atual, dados_json,
-                     resultado, motivo_fim, iniciada_em, finalizada_em, version)
+                "INSERT INTO flow_executions
+                    (id, org_id, case_id, flow_id, revision_id, status, current_node, data_json,
+                     resultado, end_reason, started_at, completed_at, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', ?6, ?7, NULL, NULL, ?8, NULL, 1)",
                 params![
                     execution,
@@ -198,12 +198,12 @@ impl Executions<'_> {
                     now
                 ],
             )
-            .map_err(|error| StoreError::from_write("fluxo_execucoes", error))?;
+            .map_err(|error| StoreError::from_write("flow_executions", error))?;
 
             conn.execute(
-                "INSERT INTO fluxo_execucao_etapas
-                    (id, org_id, execucao_id, no_id, ordem, status, dados_json,
-                     atores_que_agiram_json, entrou_em, concluiu_em)
+                "INSERT INTO flow_execution_steps
+                    (id, org_id, execution_id, no_id, [order], status, data_json,
+                     actors_that_acted_json, entered_at, finished_at)
                  VALUES (?1, ?2, ?3, ?4, 1, 'pendente', ?5, '[]', ?6, NULL)",
                 params![
                     uuid::Uuid::now_v7().to_string(),
@@ -214,7 +214,7 @@ impl Executions<'_> {
                     now
                 ],
             )
-            .map_err(|error| StoreError::from_write("fluxo_execucao_etapas", error))?;
+            .map_err(|error| StoreError::from_write("flow_execution_steps", error))?;
 
             let mut detail = Map::new();
             detail.insert("fluxo".to_owned(), Json::String(slug));
@@ -296,7 +296,7 @@ impl Executions<'_> {
         self.0.read(move |conn| {
             let finding: Option<i64> = conn
                 .query_row(
-                    "SELECT 1 FROM ficha_eventos WHERE org_id = ?1 AND chave_idempotencia = ?2",
+                    "SELECT 1 FROM case_events WHERE org_id = ?1 AND idempotency_key = ?2",
                     params![text_org, marker],
                     |row| row.get(0),
                 )
@@ -399,8 +399,8 @@ impl Executions<'_> {
             let marker = event_key(&text_execution, &chave, 0);
             let applied: Option<i64> = conn
                 .query_row(
-                    "SELECT 1 FROM ficha_eventos
-                      WHERE org_id = ?1 AND ficha_id = ?2 AND chave_idempotencia = ?3",
+                    "SELECT 1 FROM case_events
+                      WHERE org_id = ?1 AND case_id = ?2 AND idempotency_key = ?3",
                     params![text_org, text_case, marker],
                     |row| row.get(0),
                 )
@@ -435,7 +435,7 @@ impl Executions<'_> {
 
             let case_row: Option<(String, Option<String>)> = conn
                 .query_row(
-                    "SELECT status, conversation_id FROM fichas WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, conversation_id FROM cases WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_case],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
@@ -465,9 +465,9 @@ impl Executions<'_> {
             };
             let changed = conn
                 .execute(
-                    "UPDATE fluxo_execucoes
-                        SET status = ?3, no_atual = ?4, dados_json = ?5, resultado = ?6,
-                            motivo_fim = ?7, finalizada_em = ?8, version = version + 1
+                    "UPDATE flow_executions
+                        SET status = ?3, current_node = ?4, data_json = ?5, resultado = ?6,
+                            end_reason = ?7, completed_at = ?8, version = version + 1
                       WHERE org_id = ?1 AND id = ?2 AND version = ?9",
                     params![
                         text_org,
@@ -485,7 +485,7 @@ impl Executions<'_> {
             if changed == 0 {
                 return Err(conflict_or_missing(
                     conn,
-                    "fluxo_execucoes",
+                    "flow_executions",
                     "execução de fluxo",
                     &text_execution,
                     &text_org,
@@ -593,8 +593,8 @@ impl Executions<'_> {
         self.0.read(move |conn| {
             conn.query_row(
                 &format!(
-                    "SELECT {COLUMNS} FROM fluxo_execucoes
-                      WHERE org_id = ?1 AND ficha_id = ?2 AND status = 'ativa'"
+                    "SELECT {COLUMNS} FROM flow_executions
+                      WHERE org_id = ?1 AND case_id = ?2 AND status = 'ativa'"
                 ),
                 params![text_org, text_case],
                 execution_row,
@@ -611,9 +611,9 @@ impl Executions<'_> {
         self.0.read(move |conn| {
             let mut statement = conn
                 .prepare(&format!(
-                    "SELECT {COLUMNS} FROM fluxo_execucoes
-                      WHERE org_id = ?1 AND ficha_id = ?2
-                      ORDER BY iniciada_em, id LIMIT ?3"
+                    "SELECT {COLUMNS} FROM flow_executions
+                      WHERE org_id = ?1 AND case_id = ?2
+                      ORDER BY started_at, id LIMIT ?3"
                 ))
                 .map_err(StoreError::from)?;
             let rows = statement
@@ -637,9 +637,9 @@ impl Executions<'_> {
         self.0.read(move |conn| {
             let mut statement = conn
                 .prepare(
-                    "SELECT revisao_id, COUNT(*) FROM fluxo_execucoes
-                      WHERE org_id = ?1 AND fluxo_id = ?2 AND status = 'ativa'
-                      GROUP BY revisao_id ORDER BY revisao_id",
+                    "SELECT revision_id, COUNT(*) FROM flow_executions
+                      WHERE org_id = ?1 AND flow_id = ?2 AND status = 'ativa'
+                      GROUP BY revision_id ORDER BY revision_id",
                 )
                 .map_err(StoreError::from)?;
             let rows = statement
@@ -662,8 +662,8 @@ impl Executions<'_> {
         self.0.read(move |conn| {
             let mut statement = conn
                 .prepare(&format!(
-                    "SELECT {COLUMNS_STEP} FROM fluxo_execucao_etapas
-                      WHERE org_id = ?1 AND execucao_id = ?2 ORDER BY ordem"
+                    "SELECT {COLUMNS_STEP} FROM flow_execution_steps
+                      WHERE org_id = ?1 AND execution_id = ?2 ORDER BY [order]"
                 ))
                 .map_err(StoreError::from)?;
             let rows = statement
@@ -684,8 +684,8 @@ impl Executions<'_> {
         self.0.read(move |conn| {
             let mut statement = conn
                 .prepare(&format!(
-                    "SELECT {COLUMNS_EFFECT} FROM fluxo_efeitos
-                      WHERE org_id = ?1 AND execucao_id = ?2 ORDER BY created_at, id"
+                    "SELECT {COLUMNS_EFFECT} FROM flow_effects
+                      WHERE org_id = ?1 AND execution_id = ?2 ORDER BY created_at, id"
                 ))
                 .map_err(StoreError::from)?;
             let rows = statement
@@ -727,9 +727,9 @@ fn write_steps(
                 };
                 let actors_json: Option<String> = conn
                     .query_row(
-                        "SELECT atores_que_agiram_json FROM fluxo_execucao_etapas
-                      WHERE org_id = ?1 AND execucao_id = ?2 AND no_id = ?3
-                        AND status <> 'concluida' ORDER BY ordem DESC LIMIT 1",
+                        "SELECT actors_that_acted_json FROM flow_execution_steps
+                      WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3
+                        AND status <> 'concluida' ORDER BY [order] DESC LIMIT 1",
                         params![org, execution, etapa],
                         |row| row.get(0),
                     )
@@ -753,12 +753,12 @@ fn write_steps(
                 }
                 let actors = serde_json::to_string(&actors).unwrap_or_else(|_| "[]".to_owned());
                 conn.execute(
-                    "UPDATE fluxo_execucao_etapas
-                        SET status = 'concluida', concluiu_em = ?4, dados_json = ?5, atores_que_agiram_json = ?6
-                      WHERE org_id = ?1 AND execucao_id = ?2 AND no_id = ?3
+                    "UPDATE flow_execution_steps
+                        SET status = 'concluida', finished_at = ?4, data_json = ?5, actors_that_acted_json = ?6
+                      WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3
                         AND status <> 'concluida'
-                        AND ordem = (SELECT MAX(ordem) FROM fluxo_execucao_etapas
-                                      WHERE org_id = ?1 AND execucao_id = ?2 AND no_id = ?3)",
+                        AND [order] = (SELECT MAX([order]) FROM flow_execution_steps
+                                      WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3)",
                     params![org, execution, etapa, now, data_of_step(&new.dados_json, &etapa), actors],
                 )
                 .map_err(StoreError::from)?;
@@ -769,16 +769,16 @@ fn write_steps(
                 };
                 let ordem: i64 = conn
                     .query_row(
-                        "SELECT COALESCE(MAX(ordem), 0) + 1 FROM fluxo_execucao_etapas
-                          WHERE org_id = ?1 AND execucao_id = ?2",
+                        "SELECT COALESCE(MAX([order]), 0) + 1 FROM flow_execution_steps
+                          WHERE org_id = ?1 AND execution_id = ?2",
                         params![org, execution],
                         |row| row.get(0),
                     )
                     .map_err(StoreError::from)?;
                 conn.execute(
-                    "INSERT INTO fluxo_execucao_etapas
-                        (id, org_id, execucao_id, no_id, ordem, status, dados_json,
-                         atores_que_agiram_json, entrou_em, concluiu_em)
+                    "INSERT INTO flow_execution_steps
+                        (id, org_id, execution_id, no_id, [order], status, data_json,
+                         actors_that_acted_json, entered_at, finished_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, 'pendente', ?6, '[]', ?7, NULL)",
                     params![
                         uuid::Uuid::now_v7().to_string(),
@@ -790,7 +790,7 @@ fn write_steps(
                         now
                     ],
                 )
-                .map_err(|error| StoreError::from_write("fluxo_execucao_etapas", error))?;
+                .map_err(|error| StoreError::from_write("flow_execution_steps", error))?;
             }
             _ => {}
         }
@@ -807,11 +807,11 @@ fn write_steps(
         StepStatus::Partial
     };
     conn.execute(
-        "UPDATE fluxo_execucao_etapas
-            SET dados_json = ?3, atores_que_agiram_json = ?4, status = ?5
-          WHERE org_id = ?1 AND execucao_id = ?2 AND no_id = ?6 AND status <> 'concluida'
-            AND ordem = (SELECT MAX(ordem) FROM fluxo_execucao_etapas
-                          WHERE org_id = ?1 AND execucao_id = ?2)",
+        "UPDATE flow_execution_steps
+            SET data_json = ?3, actors_that_acted_json = ?4, status = ?5
+          WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?6 AND status <> 'concluida'
+            AND [order] = (SELECT MAX([order]) FROM flow_execution_steps
+                          WHERE org_id = ?1 AND execution_id = ?2)",
         params![
             org,
             execution,
@@ -841,11 +841,11 @@ fn write_effects(
         let id = EffectId::generate();
         let inserted = conn
             .execute(
-                "INSERT INTO fluxo_efeitos
-                    (id, org_id, ficha_id, execucao_id, chave, tipo, payload_json, estado,
-                     tentativas, ultimo_erro, proxima_tentativa, enviado_em, created_at)
+                "INSERT INTO flow_effects
+                    (id, org_id, case_id, execution_id, key, tipo, payload_json, state,
+                     attempts, last_error, next_attempt_at, sent_at, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pendente', 0, NULL, NULL, NULL, ?8)
-                 ON CONFLICT (org_id, execucao_id, chave) DO NOTHING",
+                 ON CONFLICT (org_id, execution_id, key) DO NOTHING",
                 params![
                     id.to_string(),
                     org,
@@ -857,7 +857,7 @@ fn write_effects(
                     now
                 ],
             )
-            .map_err(|error| StoreError::from_write("fluxo_efeitos", error))?;
+            .map_err(|error| StoreError::from_write("flow_effects", error))?;
         if inserted == 1 {
             stored_rows.push(FlowEffect {
                 id,
@@ -881,7 +881,7 @@ fn write_effects(
 
 fn read_execution(conn: &Connection, org: &str, execution: &str) -> Resultado<Option<Execution>> {
     conn.query_row(
-        &format!("SELECT {COLUMNS} FROM fluxo_execucoes WHERE org_id = ?1 AND id = ?2"),
+        &format!("SELECT {COLUMNS} FROM flow_executions WHERE org_id = ?1 AND id = ?2"),
         params![org, execution],
         execution_row,
     )

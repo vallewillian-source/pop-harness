@@ -103,24 +103,24 @@ impl Scenario {
         let revision = uuid::Uuid::now_v7().to_string();
         let execution = uuid::Uuid::now_v7().to_string();
         conn.execute(
-            "INSERT INTO fluxos (id, org_id, slug, nome, descricao, status, rascunho_fonte,
-                                 revisao_atual, version)
+            "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
+                                 current_revision, version)
              VALUES (?1, ?2, 'agendar_visita', 'Agendar visita', '', 'active', '', 1, 1)",
             rusqlite::params![flow, org.id.to_string()],
         )
         .expect("fluxo");
         conn.execute(
-            "INSERT INTO fluxo_revisoes (id, org_id, fluxo_id, numero, fonte, fonte_sha256,
-                                        definicao_json, schema_versao, publicada_em, publicada_por,
-                                        resolucoes_json)
+            "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
+                                        definition_json, schema_versao, published_at, published_by,
+                                        resolutions_json)
              VALUES (?1, ?2, ?3, 1, '', 'sha', '{}', 1, ?4, 'admin_token', '{}')",
             rusqlite::params![revision, org.id.to_string(), flow, now],
         )
         .expect("revisão");
         conn.execute(
-            "INSERT INTO fluxo_execucoes (id, org_id, ficha_id, fluxo_id, revisao_id, status,
-                                         no_atual, dados_json, resultado, motivo_fim, iniciada_em,
-                                         finalizada_em, version)
+            "INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, status,
+                                         current_node, data_json, resultado, end_reason, started_at,
+                                         completed_at, version)
              VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'pedir_endereco', '{}', NULL, NULL, ?6, NULL, 1)",
             rusqlite::params![
                 execution,
@@ -388,7 +388,7 @@ fn closing_with_active_execution_abandons_execution_in_same_write() {
     let conn = scenario.connection();
     let (status, motivo, finalised): (String, Option<String>, Option<i64>) = conn
         .query_row(
-            "SELECT status, motivo_fim, finalizada_em FROM fluxo_execucoes WHERE id = ?1",
+            "SELECT status, end_reason, completed_at FROM flow_executions WHERE id = ?1",
             rusqlite::params![execution],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -437,7 +437,7 @@ fn failure_midway_through_closing_leaves_no_closed_conversation_with_open_case()
     {
         let conn = scenario.connection();
         conn.execute_batch(
-            "CREATE TRIGGER falha_injetada BEFORE INSERT ON ficha_eventos
+            "CREATE TRIGGER falha_injetada BEFORE INSERT ON case_events
              WHEN NEW.tipo = 'ficha_fechada'
              BEGIN SELECT RAISE(ABORT, 'falha injetada no teste'); END;",
         )
@@ -1197,7 +1197,7 @@ fn conversation_without_case_that_is_closed_gains_closed_case() {
     scenario
         .connection()
         .execute(
-            "DELETE FROM fichas WHERE org_id = ?1 AND id = ?2",
+            "DELETE FROM cases WHERE org_id = ?1 AND id = ?2",
             rusqlite::params![org.id.to_string(), case_original.id.to_string()],
         )
         .expect("remove a Ficha");
@@ -1261,7 +1261,7 @@ fn closing_by_agent_is_atomic_with_audit() {
     );
     let status: String = conn
         .query_row(
-            "SELECT status FROM fluxo_execucoes WHERE id=?1",
+            "SELECT status FROM flow_executions WHERE id=?1",
             [&execution],
             |r| r.get(0),
         )

@@ -237,7 +237,7 @@ async fn aggregate_filter_and_isolate() {
     {
         conn.execute("INSERT INTO messages (id,org_id,conversation_id,direction,role,created_at) VALUES (?1,?2,?3,'in','user',?4)", rusqlite::params![id,org,conversation,created]).expect("message");
     }
-    conn.execute("INSERT INTO fichas(id,org_id,conversation_id,agent_id,canal,status,aberta_em) VALUES ('f',?1,'a',?2,'whatsapp','open',0)",rusqlite::params![org,agent]).expect("ficha");
+    conn.execute("INSERT INTO cases(id,org_id,conversation_id,agent_id,channel,status,opened_at) VALUES ('f',?1,'a',?2,'whatsapp','open',0)",rusqlite::params![org,agent]).expect("ficha");
     let (_, body) = scenario
         .get(
             &format!("{base}?from=0&to=86400000&tz_offset_minutes=-180"),

@@ -195,14 +195,14 @@ fn show_json_with_invalid_org_exits_one() {
 }
 
 const MODULE_TABLES: &[&str] = &[
-    "fluxos",
-    "fluxo_revisoes",
-    "agente_fluxos",
-    "fluxo_execucoes",
-    "fluxo_execucao_etapas",
-    "ficha_eventos",
-    "fluxo_efeitos",
-    "fichas",
+    "flows",
+    "flow_revisions",
+    "agent_flows",
+    "flow_executions",
+    "flow_execution_steps",
+    "case_events",
+    "flow_effects",
+    "cases",
 ];
 
 const DAY_MS: i64 = 86_400_000;
@@ -254,7 +254,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
     };
     use poph_types::{EventActor, ExecutionStatus};
 
-    let scenario = Scenario::new("fichas");
+    let scenario = Scenario::new("cases");
     let slug = "clinica-fichas";
     scenario.create_org(slug);
     let dados = scenario.dados();
@@ -392,7 +392,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
             .expect("conta conversas");
         assert_eq!(conversas, 0, "a conversa vazia e antiga sai");
         let (situacao, conversa): (String, Option<String>) = connection
-            .query_row("SELECT status, conversation_id FROM fichas", [], |row| {
+            .query_row("SELECT status, conversation_id FROM cases", [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })
             .expect("Ficha depois da varredura");
@@ -400,13 +400,13 @@ fn run_keeps_case_execution_step_event_and_effect() {
         assert_eq!(conversa, None, "a Ficha sobrevive sem o vínculo");
         let without_link: Vec<(String, Vec<String>)> = snapshot(&connection, MODULE_TABLES)
             .into_iter()
-            .filter(|(table, _)| table != "fichas")
+            .filter(|(table, _)| table != "cases")
             .collect();
         assert_eq!(
             without_link,
             before
                 .into_iter()
-                .filter(|(table, _)| table != "fichas")
+                .filter(|(table, _)| table != "cases")
                 .collect::<Vec<_>>(),
             "Ficha, execução, etapa, evento e efeito não podem perder linha"
         );

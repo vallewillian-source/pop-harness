@@ -14,9 +14,9 @@ impl Effects<'_> {
         self.0.read(move |conn| {
             let mut statement = conn
                 .prepare(
-                    "SELECT DISTINCT org_id FROM fluxo_efeitos
-                      WHERE estado IN ('pendente', 'enviando')
-                        AND (proxima_tentativa IS NULL OR proxima_tentativa <= ?1)
+                    "SELECT DISTINCT org_id FROM flow_effects
+                      WHERE state IN ('pendente', 'enviando')
+                        AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)
                       ORDER BY org_id",
                 )
                 .map_err(StoreError::from)?;
@@ -39,9 +39,9 @@ impl Effects<'_> {
         self.0.read(move |conn| {
             let mut statement = conn
                 .prepare(&format!(
-                    "SELECT {COLUMNS_EFFECT} FROM fluxo_efeitos
-                      WHERE org_id = ?1 AND estado IN ('pendente', 'enviando')
-                        AND (proxima_tentativa IS NULL OR proxima_tentativa <= ?2)
+                    "SELECT {COLUMNS_EFFECT} FROM flow_effects
+                      WHERE org_id = ?1 AND state IN ('pendente', 'enviando')
+                        AND (next_attempt_at IS NULL OR next_attempt_at <= ?2)
                       ORDER BY created_at, id LIMIT ?3"
                 ))
                 .map_err(StoreError::from)?;
@@ -61,9 +61,7 @@ impl Effects<'_> {
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
             conn.query_row(
-                &format!(
-                    "SELECT {COLUMNS_EFFECT} FROM fluxo_efeitos WHERE org_id = ?1 AND id = ?2"
-                ),
+                &format!("SELECT {COLUMNS_EFFECT} FROM flow_effects WHERE org_id = ?1 AND id = ?2"),
                 params![text_org, text_id],
                 effect_row,
             )
@@ -79,10 +77,10 @@ impl Effects<'_> {
         self.0.write(move |conn| {
             let attempts = conn
                 .query_row(
-                    "UPDATE fluxo_efeitos
-                        SET estado = 'enviando', tentativas = tentativas + 1, ultimo_erro = NULL
-                      WHERE org_id = ?1 AND id = ?2 AND estado IN ('pendente', 'enviando')
-                      RETURNING tentativas",
+                    "UPDATE flow_effects
+                        SET state = 'enviando', attempts = attempts + 1, last_error = NULL
+                      WHERE org_id = ?1 AND id = ?2 AND state IN ('pendente', 'enviando')
+                      RETURNING attempts",
                     params![text_org, text_id],
                     |row| row.get::<_, i64>(0),
                 )
@@ -103,8 +101,8 @@ impl Effects<'_> {
         let text_id = id.to_string();
         self.0.write(move |conn| {
             conn.execute(
-                "UPDATE fluxo_efeitos
-                    SET estado = 'enviado', enviado_em = ?3, proxima_tentativa = NULL
+                "UPDATE flow_effects
+                    SET state = 'enviado', sent_at = ?3, next_attempt_at = NULL
                   WHERE org_id = ?1 AND id = ?2",
                 params![text_org, text_id, now],
             )
@@ -132,8 +130,8 @@ impl Effects<'_> {
         let motivo = motivo.to_owned();
         self.0.write(move |conn| {
             conn.execute(
-                "UPDATE fluxo_efeitos
-                    SET estado = ?3, ultimo_erro = ?4, proxima_tentativa = ?5, enviado_em = NULL
+                "UPDATE flow_effects
+                    SET state = ?3, last_error = ?4, next_attempt_at = ?5, sent_at = NULL
                   WHERE org_id = ?1 AND id = ?2",
                 params![text_org, text_id, state.as_text(), motivo, next],
             )
@@ -147,9 +145,9 @@ impl Effects<'_> {
         let text_id = id.to_string();
         self.0.write(move |conn| {
             conn.execute(
-                "UPDATE fluxo_efeitos
-                    SET proxima_tentativa = ?3
-                  WHERE org_id = ?1 AND id = ?2 AND estado = 'pendente'",
+                "UPDATE flow_effects
+                    SET next_attempt_at = ?3
+                  WHERE org_id = ?1 AND id = ?2 AND state = 'pendente'",
                 params![text_org, text_id, proxima_tentativa],
             )
             .map(|_| ())

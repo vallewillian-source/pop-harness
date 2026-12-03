@@ -18,6 +18,10 @@ The paths come from the configuration (`dados.diretorio`, `dados.harness_db`, `d
 `docs/CONFIGURATION.md`. `Store::abrir` creates the folder and migrates both; `poph migrate` does the same from
 the terminal, with the server stopped.
 
+> **Schema break.** The database objects are now named in English. There is no compatibility view, alias table or
+> legacy column: a database created before this change is not migrated. Reset the database and let `poph migrate`
+> create the English schema; the break is intentional.
+
 ### Pragmas (every connection)
 
 | Pragma | Value | Why |
@@ -259,7 +263,7 @@ way, only digits) would not match the identifier already trimmed.
 ### Cases and the service timeline (FX-05)
 
 The Case is the record of the service, not of the flow: it is born together with the conversation and only closes
-when the service closes. Migration `0012_fichas_e_eventos`, additive (it does not change `conversations`,
+when the service closes. Migration `0012_cases_and_events`, additive (it does not change `conversations`,
 `messages` nor `audit_log`).
 
 | Table | Own columns |
@@ -343,7 +347,7 @@ repository: the only effect of the closing on an execution is the abandonment de
 ### Flows, revisions, executions and effects (FX-06)
 
 The flow belongs to the **organisation**, not to the agent: the agent receives an explicit permission to use each
-flow. Migration `0013_fluxos_revisoes_execucoes_e_efeitos`, additive — it changes no existing table; the only
+flow. Migration `0013_flows_revisions_executions_and_effects`, additive — it changes no existing table; the only
 addition outside the six tables is the index `ix_fichas_org_agente` in `fichas` (the `?agente=` filter of the Cases
 list, which was missing in 0012).
 
@@ -626,7 +630,7 @@ re-embeds nothing and appears in the next answer (see `docs/PRODUCTS.md` §1).
 
 ## 11. Matrix module (MX-08)
 
-Migration `0005_tabelas_matrix`, with the five tables of section 8 of the module PRD. Repository in `poph-store`
+Migration `0005_tables_matrix`, with the five tables of section 8 of the module PRD. Repository in `poph-store`
 (`store.matrix()`, `crates/poph-store/src/repos/matrix.rs`) and **not** in `poph-matrix`: the database and the rows
 belong to this crate, `poph-matrix` is an HTTP client and keeps depending only on `poph-types`, and `poph-server`
 (which imports both) connects one to the other. The dependency table of `AGENTS.md` gains no new edge.

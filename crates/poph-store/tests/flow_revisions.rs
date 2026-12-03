@@ -121,7 +121,7 @@ impl Scenario {
     fn revisions(&self, conn: &Connection, org: &Org, flow: &Fluxo) -> i64 {
         self.count_rows(
             conn,
-            "SELECT COUNT(*) FROM fluxo_revisoes WHERE org_id = ?1 AND fluxo_id = ?2",
+            "SELECT COUNT(*) FROM flow_revisions WHERE org_id = ?1 AND flow_id = ?2",
             org.id,
             flow.id,
         )
@@ -180,8 +180,8 @@ fn publishing_writes_revision_one_and_updates_flow() {
     let conn = scenario.connection();
     let (id, fonte, sha, ir): (String, String, String, String) = conn
         .query_row(
-            "SELECT id, fonte, fonte_sha256, definicao_json FROM fluxo_revisoes
-              WHERE org_id = ?1 AND fluxo_id = ?2 AND numero = 1",
+            "SELECT id, fonte, source_sha256, definition_json FROM flow_revisions
+              WHERE org_id = ?1 AND flow_id = ?2 AND number = 1",
             rusqlite::params![org.id.to_string(), flow.id.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
@@ -375,8 +375,8 @@ fn revision_one_stays_identical_after_two() {
     let conn = scenario.connection();
     let (fonte, sha, ir): (String, String, String) = conn
         .query_row(
-            "SELECT fonte, fonte_sha256, definicao_json FROM fluxo_revisoes
-              WHERE org_id = ?1 AND fluxo_id = ?2 AND numero = 1",
+            "SELECT fonte, source_sha256, definition_json FROM flow_revisions
+              WHERE org_id = ?1 AND flow_id = ?2 AND number = 1",
             rusqlite::params![org.id.to_string(), flow.id.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -403,24 +403,24 @@ fn changing_or_deleting_published_revision_is_refused_by_database() {
 
     let error = conn
         .execute(
-            "UPDATE fluxo_revisoes SET fonte = 'outra coisa' WHERE id = ?1",
+            "UPDATE flow_revisions SET fonte = 'outra coisa' WHERE id = ?1",
             rusqlite::params![text_id],
         )
         .expect_err("o gatilho recusa alterar revisão publicada");
     assert!(
-        format!("{error}").contains("tr_fluxo_revisoes_sem_update")
+        format!("{error}").contains("tr_flow_revisions_without_update")
             || format!("{error}").contains("imutável"),
         "o erro vem do gatilho de imutabilidade: {error}"
     );
 
     let error = conn
         .execute(
-            "DELETE FROM fluxo_revisoes WHERE id = ?1",
+            "DELETE FROM flow_revisions WHERE id = ?1",
             rusqlite::params![text_id],
         )
         .expect_err("o gatilho recusa apagar revisão publicada");
     assert!(
-        format!("{error}").contains("tr_fluxo_revisoes_sem_delete")
+        format!("{error}").contains("tr_flow_revisions_without_delete")
             || format!("{error}").contains("imutável"),
         "o erro vem do gatilho de imutabilidade: {error}"
     );
@@ -433,13 +433,13 @@ fn changing_or_deleting_published_revision_is_refused_by_database() {
     assert_eq!(relida, revision);
 
     conn.execute_batch(
-        "DROP TRIGGER tr_fluxo_revisoes_sem_update;
-         DROP TRIGGER tr_fluxo_revisoes_sem_delete;",
+        "DROP TRIGGER tr_flow_revisions_without_update;
+         DROP TRIGGER tr_flow_revisions_without_delete;",
     )
     .expect("derruba os gatilhos");
     let changed = conn
         .execute(
-            "UPDATE fluxo_revisoes SET fonte = 'outra coisa' WHERE id = ?1",
+            "UPDATE flow_revisions SET fonte = 'outra coisa' WHERE id = ?1",
             rusqlite::params![revision.id.to_string()],
         )
         .expect("sem o gatilho, a alteração passa");
@@ -455,7 +455,7 @@ fn failure_after_audit_leaves_no_revision_nor_audit() {
     {
         let conn = scenario.connection();
         conn.execute_batch(
-            "CREATE TRIGGER falha_injetada BEFORE INSERT ON fluxo_revisoes
+            "CREATE TRIGGER falha_injetada BEFORE INSERT ON flow_revisions
              BEGIN SELECT RAISE(ABORT, 'falha injetada no teste'); END;",
         )
         .expect("cria o gatilho da falha");

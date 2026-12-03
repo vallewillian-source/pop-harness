@@ -16,7 +16,7 @@ const QUERY_CONVERSATIONS: &str = "SELECT id, org_id, agent_id, integration_id, 
     ORDER BY updated_at, id LIMIT ?3";
 
 const INDEX_CONVERSATIONS: &str =
-    "CREATE INDEX ix_conversations_atualizada ON conversations (updated_at, id)";
+    "CREATE INDEX ix_conversations_updated ON conversations (updated_at, id)";
 
 fn env_usize(nome: &str, default: usize) -> usize {
     std::env::var(nome)
@@ -246,7 +246,7 @@ fn incremental_read_measurement_and_index_cost() {
 
     let ddl = Connection::open(&path).expect("conexão de DDL");
     for cycle in 1..=3 {
-        ddl.execute_batch("DROP INDEX IF EXISTS ix_conversations_atualizada;")
+        ddl.execute_batch("DROP INDEX IF EXISTS ix_conversations_updated;")
             .expect("sem índice");
         round(&format!("sem o índice ({cycle}ª)"));
         ddl.execute_batch(INDEX_CONVERSATIONS).expect("com índice");

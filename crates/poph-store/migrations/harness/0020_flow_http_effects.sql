@@ -2,36 +2,36 @@
 CREATE TABLE flow_effects_new (
     id                TEXT    PRIMARY KEY NOT NULL,
     org_id            TEXT    NOT NULL REFERENCES orgs (id) ON DELETE CASCADE,
-    ficha_id          TEXT    NOT NULL,
-    execucao_id       TEXT    NOT NULL,
-    chave             TEXT    NOT NULL,
+    case_id          TEXT    NOT NULL,
+    execution_id       TEXT    NOT NULL,
+    key             TEXT    NOT NULL,
     tipo              TEXT    NOT NULL
                       CHECK (tipo IN ('mensagem_ao_cliente', 'notificar_whatsapp',
                                       'encaminhar', 'sincronizar_agenda',
                                       'agendar_transicao')),
     payload_json      TEXT    NOT NULL DEFAULT '{}',
-    estado            TEXT    NOT NULL DEFAULT 'pendente'
-                      CHECK (estado IN ('pendente', 'enviando', 'enviado', 'falhou')),
-    tentativas        INTEGER NOT NULL DEFAULT 0 CHECK (tentativas >= 0),
-    ultimo_erro       TEXT,
-    proxima_tentativa INTEGER,
-    enviado_em        INTEGER,
+    state            TEXT    NOT NULL DEFAULT 'pendente'
+                      CHECK (state IN ('pendente', 'enviando', 'enviado', 'falhou')),
+    attempts        INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    last_error       TEXT,
+    next_attempt_at INTEGER,
+    sent_at        INTEGER,
     created_at        INTEGER NOT NULL,
-    CHECK ((estado = 'enviado') = (enviado_em IS NOT NULL)),
-    FOREIGN KEY (org_id, ficha_id) REFERENCES fichas (org_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (org_id, execucao_id) REFERENCES fluxo_execucoes (org_id, id) ON DELETE CASCADE
+    CHECK ((state = 'enviado') = (sent_at IS NOT NULL)),
+    FOREIGN KEY (org_id, case_id) REFERENCES cases (org_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (org_id, execution_id) REFERENCES flow_executions (org_id, id) ON DELETE CASCADE
 ) STRICT;
 
 INSERT INTO flow_effects_new
-    (id, org_id, ficha_id, execucao_id, chave, tipo, payload_json, estado, tentativas,
-     ultimo_erro, proxima_tentativa, enviado_em, created_at)
-SELECT id, org_id, ficha_id, execucao_id, chave, tipo, payload_json, estado, tentativas,
-       ultimo_erro, proxima_tentativa, enviado_em, created_at
-  FROM fluxo_efeitos;
+    (id, org_id, case_id, execution_id, key, tipo, payload_json, state, attempts,
+     last_error, next_attempt_at, sent_at, created_at)
+SELECT id, org_id, case_id, execution_id, key, tipo, payload_json, state, attempts,
+       last_error, next_attempt_at, sent_at, created_at
+  FROM flow_effects;
 
-DROP TABLE fluxo_efeitos;
-ALTER TABLE flow_effects_new RENAME TO fluxo_efeitos;
+DROP TABLE flow_effects;
+ALTER TABLE flow_effects_new RENAME TO flow_effects;
 
-CREATE UNIQUE INDEX ux_fluxo_efeitos_chave ON fluxo_efeitos (org_id, execucao_id, chave);
-CREATE INDEX ix_fluxo_efeitos_fila ON fluxo_efeitos (estado, proxima_tentativa, created_at);
-CREATE INDEX ix_fluxo_efeitos_org ON fluxo_efeitos (org_id, estado, enviado_em);
+CREATE UNIQUE INDEX ux_flow_effects_key ON flow_effects (org_id, execution_id, key);
+CREATE INDEX ix_flow_effects_queue ON flow_effects (state, next_attempt_at, created_at);
+CREATE INDEX ix_flow_effects_org ON flow_effects (org_id, state, sent_at);

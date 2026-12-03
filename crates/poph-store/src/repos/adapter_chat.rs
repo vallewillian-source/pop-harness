@@ -378,7 +378,7 @@ fn load(conn: &Connection, org: OrgId, id: ConversationId) -> Resultado<AdapterC
                     c.status, c.version, c.created_at, c.updated_at, c.last_message_at, f.id
                FROM adapter_conversations a
                JOIN conversations c ON c.org_id = a.org_id AND c.id = a.id
-               LEFT JOIN fichas f ON f.org_id = c.org_id AND f.conversation_id = c.id
+               LEFT JOIN cases f ON f.org_id = c.org_id AND f.conversation_id = c.id
               WHERE a.org_id = ?1 AND a.id = ?2",
             params![org.to_string(), id.to_string()],
             |row| {

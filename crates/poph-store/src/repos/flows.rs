@@ -13,7 +13,7 @@ pub const CAP_FLOWS_BY_AGENT: u32 = 20;
 
 pub const REASON_EXCLUSION_FLOW: &str = "fluxo_excluido";
 
-const COLUMNS: &str = "id, org_id, slug, nome, descricao, status, rascunho_fonte, revisao_atual,
+const COLUMNS: &str = "id, org_id, slug, nome, descricao, status, draft_source, current_revision,
     version";
 
 pub struct Fluxos<'a>(pub(crate) &'a Store);
@@ -27,8 +27,8 @@ impl Fluxos<'_> {
         let text_org = org.to_string();
         self.0.write(move |conn| {
             conn.execute(
-                "INSERT INTO fluxos
-                    (id, org_id, slug, nome, descricao, status, rascunho_fonte, revisao_atual, version)
+                "INSERT INTO flows
+                    (id, org_id, slug, nome, descricao, status, draft_source, current_revision, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, NULL, 1)",
                 params![
                     text_id,
@@ -56,7 +56,7 @@ impl Fluxos<'_> {
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
             conn.query_row(
-                &format!("SELECT {COLUMNS} FROM fluxos WHERE org_id = ?1 AND id = ?2"),
+                &format!("SELECT {COLUMNS} FROM flows WHERE org_id = ?1 AND id = ?2"),
                 params![text_org, text_id],
                 row,
             )
@@ -71,7 +71,7 @@ impl Fluxos<'_> {
         let text_slug = slug.to_owned();
         self.0.read(move |conn| {
             conn.query_row(
-                &format!("SELECT {COLUMNS} FROM fluxos WHERE org_id = ?1 AND slug = ?2"),
+                &format!("SELECT {COLUMNS} FROM flows WHERE org_id = ?1 AND slug = ?2"),
                 params![text_org, text_slug],
                 row,
             )
@@ -94,7 +94,7 @@ impl Fluxos<'_> {
         }
         values.push(rusqlite::types::Value::Integer(i64::from(page.limit)));
         let sql = format!(
-            "SELECT {COLUMNS} FROM fluxos WHERE {} ORDER BY id LIMIT ?{}",
+            "SELECT {COLUMNS} FROM flows WHERE {} ORDER BY id LIMIT ?{}",
             conditions.join(" AND "),
             values.len()
         );
@@ -113,7 +113,7 @@ impl Fluxos<'_> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
-                "SELECT COUNT(*) FROM fluxos WHERE org_id = ?1",
+                "SELECT COUNT(*) FROM flows WHERE org_id = ?1",
                 params![text_org],
                 |row| column_u64(row, 0),
             )
@@ -143,11 +143,11 @@ impl Fluxos<'_> {
         let expected_i64 = expected as i64;
         let changed = self.0.write(move |conn| {
             conn.execute(
-                "UPDATE fluxos
+                "UPDATE flows
                     SET nome = COALESCE(?3, nome),
                         descricao = COALESCE(?4, descricao),
                         status = COALESCE(?5, status),
-                        rascunho_fonte = COALESCE(?6, rascunho_fonte),
+                        draft_source = COALESCE(?6, draft_source),
                         version = version + 1
                   WHERE org_id = ?1 AND id = ?2 AND version = ?7",
                 params![
@@ -176,7 +176,7 @@ impl Fluxos<'_> {
         self.0.write(move |conn| {
             let exists: Option<i64> = conn
                 .query_row(
-                    "SELECT 1 FROM fluxos WHERE org_id = ?1 AND id = ?2",
+                    "SELECT 1 FROM flows WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
                     |row| row.get(0),
                 )
@@ -202,8 +202,8 @@ impl Fluxos<'_> {
             }
             for (execution, case) in &active_list {
                 conn.execute(
-                    "UPDATE fluxo_execucoes
-                        SET status = 'abandonada', motivo_fim = ?3, finalizada_em = ?4,
+                    "UPDATE flow_executions
+                        SET status = 'abandonada', end_reason = ?3, completed_at = ?4,
                             version = version + 1
                       WHERE org_id = ?1 AND id = ?2",
                     params![text_org, execution, REASON_EXCLUSION_FLOW, now],
@@ -229,7 +229,7 @@ impl Fluxos<'_> {
             }
 
             conn.execute(
-                "DELETE FROM fluxos WHERE org_id = ?1 AND id = ?2",
+                "DELETE FROM flows WHERE org_id = ?1 AND id = ?2",
                 params![text_org, text_id],
             )
             .map_err(StoreError::from)?;
@@ -243,7 +243,7 @@ impl Fluxos<'_> {
         let text_agent = agent.to_string();
         let text_flow = flow.to_string();
         self.0.write(move |conn| {
-            belongs(conn, "fluxos", "fluxo", &text_org, &text_flow)?;
+            belongs(conn, "flows", "fluxo", &text_org, &text_flow)?;
             belongs(conn, "agents", "agente", &text_org, &text_agent)?;
             if permission_exists(conn, &text_org, &text_agent, &text_flow)? {
                 return Ok(());
@@ -253,7 +253,7 @@ impl Fluxos<'_> {
                 return Err(cap_error(agent, current_rows.saturating_add(1)));
             }
             conn.execute(
-                "INSERT INTO agente_fluxos (org_id, agent_id, fluxo_id, liberado_em)
+                "INSERT INTO agent_flows (org_id, agent_id, flow_id, released_at)
                  VALUES (?1, ?2, ?3, ?4)",
                 params![text_org, text_agent, text_flow, now],
             )
@@ -270,8 +270,8 @@ impl Fluxos<'_> {
         self.0.write(move |conn| {
             let deleted_rows = conn
                 .execute(
-                    "DELETE FROM agente_fluxos
-                      WHERE org_id = ?1 AND agent_id = ?2 AND fluxo_id = ?3",
+                    "DELETE FROM agent_flows
+                      WHERE org_id = ?1 AND agent_id = ?2 AND flow_id = ?3",
                     params![text_org, text_agent, text_flow],
                 )
                 .map_err(StoreError::from)?;
@@ -287,9 +287,9 @@ impl Fluxos<'_> {
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
-                "SELECT {COLUMNS} FROM fluxos
+                "SELECT {COLUMNS} FROM flows
                   WHERE org_id = ?1
-                    AND id IN (SELECT fluxo_id FROM agente_fluxos
+                    AND id IN (SELECT flow_id FROM agent_flows
                                 WHERE org_id = ?1 AND agent_id = ?2)
                   ORDER BY slug"
             ))?;
@@ -308,8 +308,8 @@ impl Fluxos<'_> {
         let text_flow = flow.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
-                "SELECT agent_id FROM agente_fluxos
-                  WHERE org_id = ?1 AND fluxo_id = ?2
+                "SELECT agent_id FROM agent_flows
+                  WHERE org_id = ?1 AND flow_id = ?2
                   ORDER BY agent_id",
             )?;
             let rows = statement.query_map(params![text_org, text_flow], |row| {
@@ -366,16 +366,16 @@ impl Fluxos<'_> {
                 ));
             }
             for text_flow in &texts {
-                belongs(conn, "fluxos", "fluxo", &text_org, text_flow)?;
+                belongs(conn, "flows", "fluxo", &text_org, text_flow)?;
             }
             conn.execute(
-                "DELETE FROM agente_fluxos WHERE org_id = ?1 AND agent_id = ?2",
+                "DELETE FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2",
                 params![text_org, text_agent],
             )
             .map_err(StoreError::from)?;
             for text_flow in &texts {
                 conn.execute(
-                    "INSERT INTO agente_fluxos (org_id, agent_id, fluxo_id, liberado_em)
+                    "INSERT INTO agent_flows (org_id, agent_id, flow_id, released_at)
                      VALUES (?1, ?2, ?3, ?4)",
                     params![text_org, text_agent, text_flow, now],
                 )
@@ -391,7 +391,7 @@ impl Fluxos<'_> {
         self.0
             .read(move |conn| {
                 Ok(conflict_or_missing(
-                    conn, "fluxos", "fluxo", &text_id, &text_org, expected,
+                    conn, "flows", "fluxo", &text_id, &text_org, expected,
                 ))
             })
             .unwrap_or_else(|error| error)
@@ -440,7 +440,7 @@ fn cap_error(agent: AgentId, requests: u32) -> StoreError {
 fn permission_exists(conn: &Connection, org: &str, agent: &str, flow: &str) -> Resultado<bool> {
     let exists: Option<i64> = conn
         .query_row(
-            "SELECT 1 FROM agente_fluxos WHERE org_id = ?1 AND agent_id = ?2 AND fluxo_id = ?3",
+            "SELECT 1 FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2 AND flow_id = ?3",
             params![org, agent, flow],
             |row| row.get(0),
         )
@@ -452,7 +452,7 @@ fn permission_exists(conn: &Connection, org: &str, agent: &str, flow: &str) -> R
 fn count_permissions(conn: &Connection, org: &str, agent: &str) -> Resultado<u32> {
     let total: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM agente_fluxos WHERE org_id = ?1 AND agent_id = ?2",
+            "SELECT COUNT(*) FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2",
             params![org, agent],
             |row| row.get(0),
         )
@@ -467,9 +467,9 @@ fn active_executions_of_flow(
 ) -> Resultado<Vec<(String, String)>> {
     let mut statement = conn
         .prepare(
-            "SELECT id, ficha_id FROM fluxo_execucoes
-              WHERE org_id = ?1 AND fluxo_id = ?2 AND status = 'ativa'
-              ORDER BY iniciada_em",
+            "SELECT id, case_id FROM flow_executions
+              WHERE org_id = ?1 AND flow_id = ?2 AND status = 'ativa'
+              ORDER BY started_at",
         )
         .map_err(StoreError::from)?;
     let rows = statement

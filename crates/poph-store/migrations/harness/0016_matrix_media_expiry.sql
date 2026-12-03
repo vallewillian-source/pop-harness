@@ -1,5 +1,5 @@
 
-CREATE TABLE matrix_midia (
+CREATE TABLE matrix_media (
     id              TEXT    PRIMARY KEY NOT NULL,
     org_id          TEXT    NOT NULL REFERENCES orgs (id) ON DELETE CASCADE,
     conversation_id TEXT    NOT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE matrix_midia (
     updated_at      INTEGER NOT NULL
 ) STRICT;
 
-CREATE UNIQUE INDEX ux_matrix_midia_evento ON matrix_midia (org_id, event_id);
+CREATE UNIQUE INDEX ux_matrix_media_event ON matrix_media (org_id, event_id);
 
-CREATE INDEX ix_matrix_midia_pendentes ON matrix_midia (org_id, sent_at)
+CREATE INDEX ix_matrix_media_pending ON matrix_media (org_id, sent_at)
     WHERE redacted_at IS NULL OR deleted_at IS NULL;

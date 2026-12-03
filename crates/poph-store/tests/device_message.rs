@@ -173,7 +173,7 @@ fn writes_device_message_and_pauses_agent() {
     assert_eq!(audit[2].as_deref(), Some("conversation"));
 
     assert_eq!(
-        count_rows(store, "SELECT COUNT(*) FROM fichas"),
+        count_rows(store, "SELECT COUNT(*) FROM cases"),
         1,
         "ficha da conversa nova"
     );
