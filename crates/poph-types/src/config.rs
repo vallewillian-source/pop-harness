@@ -38,6 +38,8 @@ pub struct HarnessConfig {
     #[serde(default, skip_serializing_if = "PluginsConfig::empty")]
     pub plugins: PluginsConfig,
     pub admin: AdminConfig,
+    #[serde(default, skip_serializing_if = "AuthConfig::is_default")]
+    pub auth: AuthConfig,
     pub site_chat: SiteChatConfig,
     pub adapter_chat: AdapterChatConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -148,6 +150,84 @@ pub struct AdminConfig {
 pub struct GlobalTokenConfig {
     pub label: String,
     pub hash: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+pub struct AuthConfig {
+    pub mode: AuthMode,
+    pub external: ExternalAuthConfig,
+}
+
+impl AuthConfig {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AuthMode {
+    #[default]
+    #[serde(rename = "token")]
+    Token,
+    #[serde(rename = "external")]
+    External,
+    #[serde(rename = "token+external")]
+    TokenAndExternal,
+}
+
+impl AuthMode {
+    pub fn uses_tokens(self) -> bool {
+        matches!(self, Self::Token | Self::TokenAndExternal)
+    }
+
+    pub fn uses_external(self) -> bool {
+        matches!(self, Self::External | Self::TokenAndExternal)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ExternalAuthConfig {
+    pub issuer: String,
+    pub audience: String,
+    pub jwks_url: Option<String>,
+    pub jwks_file: Option<PathBuf>,
+    pub org_claim: String,
+    pub roles_claim: String,
+    pub scope_claim: String,
+    pub platform_scopes: BTreeSet<String>,
+    pub clock_skew_seconds: u64,
+    pub levels: BTreeMap<String, AuthLevel>,
+}
+
+impl Default for ExternalAuthConfig {
+    fn default() -> Self {
+        Self {
+            issuer: String::new(),
+            audience: String::new(),
+            jwks_url: None,
+            jwks_file: None,
+            org_claim: "org_id".to_owned(),
+            roles_claim: "roles".to_owned(),
+            scope_claim: "scope".to_owned(),
+            platform_scopes: BTreeSet::new(),
+            clock_skew_seconds: 60,
+            levels: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AuthLevel {
+    #[serde(rename = "read")]
+    Read,
+    #[serde(rename = "write")]
+    Write,
+    #[serde(rename = "admin")]
+    Admin,
+    #[serde(rename = "platform")]
+    Platform,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -618,6 +698,7 @@ impl HarnessConfig {
         validate_handoff(&self.handoff)?;
         validate_turn(&self.turn)?;
         validate_admin(&self.admin)?;
+        validate_auth(&self.auth, &self.admin)?;
         if !(1..=256 * 1024).contains(&self.site_chat.max_text_bytes) {
             return Err(DomainError::Validation {
                 field: "site_chat.max_text_bytes",
@@ -1001,6 +1082,89 @@ fn validate_admin(admin: &AdminConfig) -> DomainResult<()> {
         }
     }
     Ok(())
+}
+
+fn validate_auth(auth: &AuthConfig, admin: &AdminConfig) -> DomainResult<()> {
+    if !auth.mode.uses_external() {
+        return Ok(());
+    }
+    if auth.mode == AuthMode::External && !admin.tokens_globais.is_empty() {
+        return Err(invalid(
+            "auth.mode",
+            "o modo `external` conflita com [admin].tokens_globais: remova os tokens globais ou \
+             use o modo `token+external`",
+        ));
+    }
+    let external = &auth.external;
+    validate_url("auth.external.issuer", &external.issuer)?;
+    if external.audience.trim().is_empty() {
+        return Err(invalid("auth.external.audience", "a audiência está vazia"));
+    }
+    match (&external.jwks_url, &external.jwks_file) {
+        (Some(url), None) => validate_url("auth.external.jwks_url", url)?,
+        (None, Some(file)) if file.as_os_str().is_empty() => {
+            return Err(invalid(
+                "auth.external.jwks_file",
+                "o caminho de jwks_file está vazio",
+            ));
+        }
+        (None, Some(_)) => {}
+        (Some(_), Some(_)) => {
+            return Err(invalid(
+                "auth.external.jwks_url",
+                "informe apenas um entre jwks_url e jwks_file",
+            ));
+        }
+        (None, None) => {
+            return Err(invalid(
+                "auth.external.jwks_url",
+                "informe jwks_url ou jwks_file",
+            ));
+        }
+    }
+    for (field, claim) in [
+        ("auth.external.org_claim", external.org_claim.as_str()),
+        ("auth.external.roles_claim", external.roles_claim.as_str()),
+        ("auth.external.scope_claim", external.scope_claim.as_str()),
+    ] {
+        if !valid_claim_name(claim) {
+            return Err(invalid(
+                field,
+                "use um nome de claim com letras, números, `.`, `_` ou `-`",
+            ));
+        }
+    }
+    if external
+        .platform_scopes
+        .iter()
+        .any(|scope| scope.trim().is_empty())
+    {
+        return Err(invalid(
+            "auth.external.platform_scopes",
+            "a lista contém um escopo vazio",
+        ));
+    }
+    if external.clock_skew_seconds > 300 {
+        return Err(invalid(
+            "auth.external.clock_skew_seconds",
+            "deve estar entre 0 e 300 segundos",
+        ));
+    }
+    if external.levels.keys().any(|role| role.trim().is_empty()) {
+        return Err(invalid(
+            "auth.external.levels",
+            "o mapa contém um papel vazio",
+        ));
+    }
+    Ok(())
+}
+
+fn valid_claim_name(claim: &str) -> bool {
+    !claim.is_empty()
+        && claim.len() <= 64
+        && claim
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> DomainResult<()> {
@@ -1835,6 +1999,182 @@ mod tests {
             hash: "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA".to_owned(),
         });
         assert_eq!(cfg.validar(), Ok(()));
+    }
+
+    fn valid_external_auth() -> AuthConfig {
+        AuthConfig {
+            mode: AuthMode::External,
+            external: ExternalAuthConfig {
+                issuer: "https://auth.exemplo.com".to_owned(),
+                audience: "pop-harness".to_owned(),
+                jwks_url: Some("https://auth.exemplo.com/.well-known/jwks.json".to_owned()),
+                platform_scopes: ["poph:platform".to_owned()].into_iter().collect(),
+                levels: [
+                    ("viewer".to_owned(), AuthLevel::Read),
+                    ("operator".to_owned(), AuthLevel::Write),
+                    ("admin".to_owned(), AuthLevel::Admin),
+                ]
+                .into_iter()
+                .collect(),
+                ..ExternalAuthConfig::default()
+            },
+        }
+    }
+
+    fn external_config() -> HarnessConfig {
+        HarnessConfig {
+            auth: valid_external_auth(),
+            ..HarnessConfig::default()
+        }
+    }
+
+    fn argon2_global_token() -> GlobalTokenConfig {
+        GlobalTokenConfig {
+            label: "console".to_owned(),
+            hash: "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA".to_owned(),
+        }
+    }
+
+    #[test]
+    fn auth_defaults_to_token_mode() {
+        let cfg = HarnessConfig::default();
+        assert_eq!(cfg.auth.mode, AuthMode::Token);
+        assert!(cfg.auth.is_default());
+        assert_eq!(cfg.validar(), Ok(()));
+        let json = serde_json::to_string(&cfg).expect("serializa");
+        assert!(!json.contains("\"auth\""), "json: {json}");
+    }
+
+    #[test]
+    fn auth_token_mode_ignores_external_section() {
+        let mut cfg = HarnessConfig::default();
+        cfg.auth.external.issuer = "not-a-url".to_owned();
+        cfg.admin.tokens_globais.push(argon2_global_token());
+        assert_eq!(cfg.validar(), Ok(()));
+    }
+
+    #[test]
+    fn auth_external_accepts_a_valid_section_without_global_tokens() {
+        let cfg = external_config();
+        assert_eq!(cfg.validar(), Ok(()));
+    }
+
+    #[test]
+    fn auth_external_refuses_global_tokens_and_names_the_conflict() {
+        let mut cfg = external_config();
+        cfg.admin.tokens_globais.push(argon2_global_token());
+        match cfg.validar() {
+            Err(DomainError::Validation { field, reason }) => {
+                assert_eq!(field, "auth.mode");
+                assert!(reason.contains("external"), "{reason}");
+                assert!(reason.contains("tokens_globais"), "{reason}");
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn auth_token_and_external_accepts_global_tokens() {
+        let mut cfg = external_config();
+        cfg.auth.mode = AuthMode::TokenAndExternal;
+        cfg.admin.tokens_globais.push(argon2_global_token());
+        assert_eq!(cfg.validar(), Ok(()));
+    }
+
+    #[test]
+    fn auth_external_reads_every_published_key() {
+        let cfg: HarnessConfig = serde_json::from_str(
+            r#"{
+                "auth": {
+                    "mode": "external",
+                    "external": {
+                        "issuer": "https://auth.exemplo.com",
+                        "audience": "pop-harness",
+                        "jwks_file": "/etc/poph/jwks.json",
+                        "org_claim": "org_id",
+                        "roles_claim": "roles",
+                        "scope_claim": "scope",
+                        "platform_scopes": ["poph:platform"],
+                        "clock_skew_seconds": 30,
+                        "levels": {
+                            "viewer": "read",
+                            "operator": "write",
+                            "manager": "write",
+                            "admin": "admin",
+                            "owner": "admin",
+                            "service": "write"
+                        }
+                    }
+                }
+            }"#,
+        )
+        .expect("auth configuration");
+        assert_eq!(cfg.auth.mode, AuthMode::External);
+        assert!(cfg.auth.mode.uses_external());
+        assert!(!cfg.auth.mode.uses_tokens());
+        assert_eq!(cfg.auth.external.issuer, "https://auth.exemplo.com");
+        assert_eq!(cfg.auth.external.audience, "pop-harness");
+        assert_eq!(cfg.auth.external.jwks_url, None);
+        assert_eq!(
+            cfg.auth.external.jwks_file,
+            Some(PathBuf::from("/etc/poph/jwks.json"))
+        );
+        assert_eq!(cfg.auth.external.org_claim, "org_id");
+        assert_eq!(cfg.auth.external.roles_claim, "roles");
+        assert_eq!(cfg.auth.external.scope_claim, "scope");
+        assert_eq!(
+            cfg.auth.external.platform_scopes,
+            ["poph:platform".to_owned()].into_iter().collect()
+        );
+        assert_eq!(cfg.auth.external.clock_skew_seconds, 30);
+        assert_eq!(
+            cfg.auth.external.levels.get("owner"),
+            Some(&AuthLevel::Admin)
+        );
+        assert_eq!(cfg.auth.external.levels.len(), 6);
+        assert_eq!(cfg.validar(), Ok(()));
+    }
+
+    #[test]
+    fn auth_external_requires_issuer_audience_and_one_jwks_source() {
+        let mut cfg = external_config();
+        cfg.auth.external.issuer = String::new();
+        assert_auth_field(cfg, "auth.external.issuer");
+
+        let mut cfg = external_config();
+        cfg.auth.external.audience = String::new();
+        assert_auth_field(cfg, "auth.external.audience");
+
+        let mut cfg = external_config();
+        cfg.auth.external.jwks_url = None;
+        assert_auth_field(cfg, "auth.external.jwks_url");
+
+        let mut cfg = external_config();
+        cfg.auth.external.clock_skew_seconds = 301;
+        assert_auth_field(cfg, "auth.external.clock_skew_seconds");
+
+        let mut cfg = external_config();
+        cfg.auth.external.org_claim = String::new();
+        assert_auth_field(cfg, "auth.external.org_claim");
+    }
+
+    fn assert_auth_field(cfg: HarnessConfig, field: &str) {
+        match cfg.validar() {
+            Err(DomainError::Validation { field: got, .. }) => assert_eq!(got, field),
+            other => panic!("expected a validation error for {field}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn auth_external_refuses_two_jwks_sources() {
+        let mut cfg = external_config();
+        cfg.auth.external.jwks_file = Some(PathBuf::from("/etc/poph/jwks.json"));
+        match cfg.validar() {
+            Err(DomainError::Validation { field, .. }) => {
+                assert_eq!(field, "auth.external.jwks_url")
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
     }
 }
 
