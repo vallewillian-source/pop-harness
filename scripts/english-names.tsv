@@ -1,0 +1,1798 @@
+# Portuguese source, English target, class and where it occurs: source<TAB>target<TAB>class<TAB>where.
+# One row per source. A row whose target equals the source is a name this mission keeps as it is.
+# Read by scripts/english-names.py; the rules that produced it are in docs/ENGLISH_NAMES.md.
+.github/ISSUE_TEMPLATE/documentacao.yml	.github/ISSUE_TEMPLATE/documentation.yml	file_path	file path
+.github/ISSUE_TEMPLATE/erro.yml	.github/ISSUE_TEMPLATE/error.yml	file_path	file path
+.github/ISSUE_TEMPLATE/proposta.yml	.github/ISSUE_TEMPLATE/proposal.yml	file_path	file path
+console/src/components/channels/WhatsappDrawer.tsx	console/src/components/channels/WhatsappDrawer.tsx	file_path	file path
+console/src/i18n/en-US/whatsapp.ts	console/src/i18n/en-US/whatsapp.ts	file_path	file path
+console/src/i18n/pt-BR/whatsapp.ts	console/src/i18n/pt-BR/whatsapp.ts	file_path	file path
+console/src/screens/channels/ConnectWhatsapp.tsx	console/src/screens/channels/ConnectWhatsapp.tsx	file_path	file path
+console/src/styles/whatsapp.css	console/src/styles/whatsapp.css	file_path	file path
+crates/poph-agent/src/compositor.rs	crates/poph-agent/src/composer.rs	file_path	file path
+crates/poph-agent/src/limites.rs	crates/poph-agent/src/limits.rs	file_path	file path
+crates/poph-agent/src/turno/console.rs	crates/poph-agent/src/turn/console.rs	file_path	file path
+crates/poph-agent/src/turno/department.rs	crates/poph-agent/src/turn/department.rs	file_path	file path
+crates/poph-agent/src/turno/flow.rs	crates/poph-agent/src/turn/flow.rs	file_path	file path
+crates/poph-agent/src/turno/flow_tools.rs	crates/poph-agent/src/turn/flow_tools.rs	file_path	file path
+crates/poph-agent/src/turno/http_tools.rs	crates/poph-agent/src/turn/http_tools.rs	file_path	file path
+crates/poph-agent/src/turno/mod.rs	crates/poph-agent/src/turn/mod.rs	file_path	file path
+crates/poph-agent/src/turno/pause.rs	crates/poph-agent/src/turn/pause.rs	file_path	file path
+crates/poph-agent/src/turno/prompt.rs	crates/poph-agent/src/turn/prompt.rs	file_path	file path
+crates/poph-agent/src/turno/site_chat.rs	crates/poph-agent/src/turn/site_chat.rs	file_path	file path
+crates/poph-agent/src/turno/tools.rs	crates/poph-agent/src/turn/tools.rs	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/escopo.esperado.txt	crates/poph-agent/tests/fixtures/composer/scope.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/escopo.json	crates/poph-agent/tests/fixtures/composer/scope.json	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/exemplo_bia.esperado.txt	crates/poph-agent/tests/fixtures/composer/example_bia.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/exemplo_bia.json	crates/poph-agent/tests/fixtures/composer/example_bia.json	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/ferramentas.esperado.txt	crates/poph-agent/tests/fixtures/composer/tools.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/ferramentas.json	crates/poph-agent/tests/fixtures/composer/tools.json	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/generate_reference.py	crates/poph-agent/tests/fixtures/composer/generate_reference.py	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/identidade_sem_descricao.esperado.txt	crates/poph-agent/tests/fixtures/composer/identity_without_description.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/identidade_sem_descricao.json	crates/poph-agent/tests/fixtures/composer/identity_without_description.json	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/principios.esperado.txt	crates/poph-agent/tests/fixtures/composer/principles.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/principios.json	crates/poph-agent/tests/fixtures/composer/principles.json	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/so_empresa.esperado.txt	crates/poph-agent/tests/fixtures/composer/so_company.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/so_empresa.json	crates/poph-agent/tests/fixtures/composer/so_company.json	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/so_papel.esperado.txt	crates/poph-agent/tests/fixtures/composer/so_role.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/so_papel.json	crates/poph-agent/tests/fixtures/composer/so_role.json	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/tom_estranho.esperado.txt	crates/poph-agent/tests/fixtures/composer/tone_unusual.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/tom_estranho.json	crates/poph-agent/tests/fixtures/composer/tone_unusual.json	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/vazio.esperado.txt	crates/poph-agent/tests/fixtures/composer/empty.expected.txt	file_path	file path
+crates/poph-agent/tests/fixtures/compositor/vazio.json	crates/poph-agent/tests/fixtures/composer/empty.json	file_path	file path
+crates/poph-agent/tests/imagem_logs.rs	crates/poph-agent/tests/image_logs.rs	file_path	file path
+crates/poph-core/src/llm/limites.rs	crates/poph-core/src/llm/limits.rs	file_path	file path
+crates/poph-core/src/llm/provedor.rs	crates/poph-core/src/llm/provider.rs	file_path	file path
+crates/poph-core/tests/apoio/mod.rs	crates/poph-core/tests/support/mod.rs	file_path	file path
+crates/poph-core/tests/fixtures/tls/LEIAME.md	crates/poph-core/tests/fixtures/tls/README.md	file_path	file path
+crates/poph-core/tests/fixtures/tls/servidor-chave.der	crates/poph-core/tests/fixtures/tls/server-key.der	file_path	file path
+crates/poph-core/tests/fixtures/tls/servidor-ip.der	crates/poph-core/tests/fixtures/tls/server-ip.der	file_path	file path
+crates/poph-core/tests/fixtures/tls/servidor-nome.der	crates/poph-core/tests/fixtures/tls/server-name.der	file_path	file path
+crates/poph-files/src/bin/poph-extrator.rs	crates/poph-files/src/bin/poph-extractor.rs	file_path	file path
+crates/poph-files/tests/fixtures/apresentacao.ppt	crates/poph-files/tests/fixtures/presentation.ppt	file_path	file path
+crates/poph-files/tests/fixtures/bomba.docx	crates/poph-files/tests/fixtures/pump.docx	file_path	file path
+crates/poph-files/tests/fixtures/bomba.pdf	crates/poph-files/tests/fixtures/pump.pdf	file_path	file path
+crates/poph-files/tests/fixtures/injecao.doc	crates/poph-files/tests/fixtures/injection.doc	file_path	file path
+crates/poph-files/tests/fixtures/injecao.pdf	crates/poph-files/tests/fixtures/injection.pdf	file_path	file path
+crates/poph-files/tests/fixtures/procedimento.docx	crates/poph-files/tests/fixtures/procedure.docx	file_path	file path
+crates/poph-files/tests/fixtures/produtos.xls	crates/poph-files/tests/fixtures/products.xls	file_path	file path
+crates/poph-files/tests/fixtures/produtos.xlsx	crates/poph-files/tests/fixtures/products.xlsx	file_path	file path
+crates/poph-files/tests/fixtures/quebrado.pdf	crates/poph-files/tests/fixtures/broken.pdf	file_path	file path
+crates/poph-files/tests/fixtures/tabela.pdf	crates/poph-files/tests/fixtures/table.pdf	file_path	file path
+crates/poph-files/tests/fixtures/texto.pdf	crates/poph-files/tests/fixtures/text.pdf	file_path	file path
+crates/poph-files/tests/fixtures/treinamento.pptx	crates/poph-files/tests/fixtures/training.pptx	file_path	file path
+crates/poph-flows/src/compilador.rs	crates/poph-flows/src/compiler.rs	file_path	file path
+crates/poph-flows/src/compilador/form.rs	crates/poph-flows/src/compiler/form.rs	file_path	file path
+crates/poph-jev/tests/fixtures/tls/LEIAME.md	crates/poph-jev/tests/fixtures/tls/README.md	file_path	file path
+crates/poph-jev/tests/fixtures/tls/servidor-chave.der	crates/poph-jev/tests/fixtures/tls/server-key.der	file_path	file path
+crates/poph-jev/tests/fixtures/tls/servidor-ip.der	crates/poph-jev/tests/fixtures/tls/server-ip.der	file_path	file path
+crates/poph-jev/tests/fixtures/tls/servidor-nome.der	crates/poph-jev/tests/fixtures/tls/server-name.der	file_path	file path
+crates/poph-jev/tests/g4_departamento.rs	crates/poph-jev/tests/g4_department.rs	file_path	file path
+crates/poph-jev/tests/g5_produto.rs	crates/poph-jev/tests/g5_product.rs	file_path	file path
+crates/poph-jev/tests/g6_revisao.rs	crates/poph-jev/tests/g6_revision.rs	file_path	file path
+crates/poph-jev/tests/g7_injecao.rs	crates/poph-jev/tests/g7_injection.rs	file_path	file path
+crates/poph-jev/tests/g8_encerrada.rs	crates/poph-jev/tests/g8_closed.rs	file_path	file path
+crates/poph-jev/tests/g9_fluxo.rs	crates/poph-jev/tests/g9_flow.rs	file_path	file path
+crates/poph-jev/tests/g9_medicao.rs	crates/poph-jev/tests/g9_measurement.rs	file_path	file path
+crates/poph-jev/tests/instrucao_g1.rs	crates/poph-jev/tests/instruction_g1.rs	file_path	file path
+crates/poph-jev/tests/lote.rs	crates/poph-jev/tests/batch.rs	file_path	file path
+crates/poph-jev/tests/padrao_gates.rs	crates/poph-jev/tests/default_gates.rs	file_path	file path
+crates/poph-plugins/tests/fixtures/plugin_fixtura.rs	crates/poph-plugins/tests/fixtures/plugin_fixture.rs	file_path	file path
+crates/poph-plugins/tests/protocolo.rs	crates/poph-plugins/tests/protocol.rs	file_path	file path
+crates/poph-rag/tests/fixtures/perguntas_rotuladas.json	crates/poph-rag/tests/fixtures/questions_labeled.json	file_path	file path
+crates/poph-rag/tests/fixtures/produtos_rotulados.json	crates/poph-rag/tests/fixtures/products_labeled.json	file_path	file path
+crates/poph-rag/tests/fixtures/vetores_referencia_int8.json	crates/poph-rag/tests/fixtures/vectors_reference_int8.json	file_path	file path
+crates/poph-server/src/api/whatsapp.rs	crates/poph-server/src/api/whatsapp.rs	file_path	file path
+crates/poph-server/src/whatsapp_output.rs	crates/poph-server/src/whatsapp_output.rs	file_path	file path
+crates/poph-server/tests/conversas_element.rs	crates/poph-server/tests/conversations_element.rs	file_path	file path
+crates/poph-server/tests/conversas_filtros.rs	crates/poph-server/tests/conversations_filters.rs	file_path	file path
+crates/poph-server/tests/conversas_transferencia.rs	crates/poph-server/tests/conversations_transfer.rs	file_path	file path
+crates/poph-server/tests/fichas_acoes.rs	crates/poph-server/tests/cases_actions.rs	file_path	file path
+crates/poph-server/tests/fichas_leitura.rs	crates/poph-server/tests/cases_read.rs	file_path	file path
+crates/poph-server/tests/fluxos_api.rs	crates/poph-server/tests/flows_api.rs	file_path	file path
+crates/poph-server/tests/fluxos_contadores.rs	crates/poph-server/tests/flows_counters.rs	file_path	file path
+crates/poph-server/tests/fluxos_e2e.rs	crates/poph-server/tests/flows_e2e.rs	file_path	file path
+crates/poph-server/tests/fluxos_efeitos.rs	crates/poph-server/tests/flows_effects.rs	file_path	file path
+crates/poph-server/tests/fluxos_limites.rs	crates/poph-server/tests/flows_limits.rs	file_path	file path
+crates/poph-server/tests/fluxos_metricas.rs	crates/poph-server/tests/flows_metrics.rs	file_path	file path
+crates/poph-server/tests/matrix_espelho.rs	crates/poph-server/tests/matrix_mirror.rs	file_path	file path
+crates/poph-server/tests/matrix_estado.rs	crates/poph-server/tests/matrix_state.rs	file_path	file path
+crates/poph-server/tests/matrix_expiracao.rs	crates/poph-server/tests/matrix_expiry.rs	file_path	file path
+crates/poph-server/tests/matrix_falhas_aviso.rs	crates/poph-server/tests/matrix_failure_notice.rs	file_path	file path
+crates/poph-server/tests/matrix_fora_do_escopo.rs	crates/poph-server/tests/matrix_out_of_scope.rs	file_path	file path
+crates/poph-server/tests/matrix_inicio.rs	crates/poph-server/tests/matrix_beginning.rs	file_path	file path
+crates/poph-server/tests/matrix_metricas.rs	crates/poph-server/tests/matrix_metrics.rs	file_path	file path
+crates/poph-server/tests/matrix_midia.rs	crates/poph-server/tests/matrix_media.rs	file_path	file path
+crates/poph-server/tests/matrix_midia_atendente.rs	crates/poph-server/tests/matrix_media_attendant.rs	file_path	file path
+crates/poph-server/tests/matrix_resposta.rs	crates/poph-server/tests/matrix_response.rs	file_path	file path
+crates/poph-server/tests/turn_whatsapp.rs	crates/poph-server/tests/turn_whatsapp.rs	file_path	file path
+crates/poph-server/tests/whatsapp_admin.rs	crates/poph-server/tests/whatsapp_admin.rs	file_path	file path
+crates/poph-server/tests/whatsapp_output.rs	crates/poph-server/tests/whatsapp_output.rs	file_path	file path
+crates/poph-store/migrations/harness/0001_esquema_inicial.sql	crates/poph-store/migrations/harness/0001_schema_initial.sql	file_path	file path
+crates/poph-store/migrations/harness/0002_entrada_proxima_tentativa.sql	crates/poph-store/migrations/harness/0002_inbox_next_attempt.sql	file_path	file path
+crates/poph-store/migrations/harness/0003_origem_autor_mensagens.sql	crates/poph-store/migrations/harness/0003_message_origin_author.sql	file_path	file path
+crates/poph-store/migrations/harness/0005_tabelas_matrix.sql	crates/poph-store/migrations/harness/0005_tables_matrix.sql	file_path	file path
+crates/poph-store/migrations/harness/0006_indice_conversations_atualizada.sql	crates/poph-store/migrations/harness/0006_index_conversations_updated.sql	file_path	file path
+crates/poph-store/migrations/harness/0007_matrix_cursor_mensagem_id.sql	crates/poph-store/migrations/harness/0007_matrix_cursor_message_id.sql	file_path	file path
+crates/poph-store/migrations/harness/0008_conversa_nome_cliente.sql	crates/poph-store/migrations/harness/0008_conversation_client_name.sql	file_path	file path
+crates/poph-store/migrations/harness/0009_matrix_avisos_falha.sql	crates/poph-store/migrations/harness/0009_matrix_failure_notices.sql	file_path	file path
+crates/poph-store/migrations/harness/0010_matrix_rooms_nome_cliente_espelhado.sql	crates/poph-store/migrations/harness/0010_matrix_rooms_client_name_mirrored.sql	file_path	file path
+crates/poph-store/migrations/harness/0011_outbox_id_externo.sql	crates/poph-store/migrations/harness/0011_outbox_external_id.sql	file_path	file path
+crates/poph-store/migrations/harness/0012_fichas_e_eventos.sql	crates/poph-store/migrations/harness/0012_cases_and_events.sql	file_path	file path
+crates/poph-store/migrations/harness/0013_fluxos_revisoes_execucoes_e_efeitos.sql	crates/poph-store/migrations/harness/0013_flows_revisions_executions_and_effects.sql	file_path	file path
+crates/poph-store/migrations/harness/0015_conversas_por_cliente.sql	crates/poph-store/migrations/harness/0015_conversations_by_client.sql	file_path	file path
+crates/poph-store/migrations/harness/0016_matrix_midia_expiracao.sql	crates/poph-store/migrations/harness/0016_matrix_media_expiry.sql	file_path	file path
+crates/poph/examples/semear_org.rs	crates/poph/examples/seed_org.rs	file_path	file path
+crates/poph/tests/cli_agente.rs	crates/poph/tests/cli_agent.rs	file_path	file path
+crates/poph/tests/cli_arquivo.rs	crates/poph/tests/cli_file.rs	file_path	file path
+design_assets/20261123-refactor-baseline/02-orgs-lista.html	design_assets/20261123-refactor-baseline/02-orgs-list.html	file_path	file path
+design_assets/20261123-refactor-baseline/02-orgs-lista.png	design_assets/20261123-refactor-baseline/02-orgs-list.png	file_path	file path
+design_assets/20261123-refactor-baseline/03-orgs-inspetor.html	design_assets/20261123-refactor-baseline/03-orgs-inspector.html	file_path	file path
+design_assets/20261123-refactor-baseline/03-orgs-inspetor.png	design_assets/20261123-refactor-baseline/03-orgs-inspector.png	file_path	file path
+design_assets/20261123-refactor-baseline/04-agente-instrucoes.html	design_assets/20261123-refactor-baseline/04-agent-instructions.html	file_path	file path
+design_assets/20261123-refactor-baseline/04-agente-instrucoes.png	design_assets/20261123-refactor-baseline/04-agent-instructions.png	file_path	file path
+design_assets/20261123-refactor-baseline/05-agente-base-conhecimento.html	design_assets/20261123-refactor-baseline/05-agent-knowledge-base.html	file_path	file path
+design_assets/20261123-refactor-baseline/05-agente-base-conhecimento.png	design_assets/20261123-refactor-baseline/05-agent-knowledge-base.png	file_path	file path
+design_assets/20261123-refactor-baseline/06-chat-teste.html	design_assets/20261123-refactor-baseline/06-chat-test.html	file_path	file path
+design_assets/20261123-refactor-baseline/06-chat-teste.png	design_assets/20261123-refactor-baseline/06-chat-test.png	file_path	file path
+design_assets/20261123-refactor-baseline/07-operacao.html	design_assets/20261123-refactor-baseline/07-operation.html	file_path	file path
+design_assets/20261123-refactor-baseline/07-operacao.png	design_assets/20261123-refactor-baseline/07-operation.png	file_path	file path
+design_assets/20261123-refactor-baseline/08-agente-instrucoes-1280.html	design_assets/20261123-refactor-baseline/08-agent-instructions-1280.html	file_path	file path
+design_assets/20261123-refactor-baseline/08-agente-instrucoes-1280.png	design_assets/20261123-refactor-baseline/08-agent-instructions-1280.png	file_path	file path
+design_assets/20261123-refactor-baseline/LEIAME.md	design_assets/20261123-refactor-baseline/README.md	file_path	file path
+docs/AGENTES.md	docs/AGENTS.md	file_path	file path
+docs/ARQUIVOS.md	docs/FILES.md	file_path	file path
+docs/BASE_DE_CONHECIMENTO.md	docs/KNOWLEDGE_BASE.md	file_path	file path
+docs/BIBLIOTECA_ARQUIVOS.md	docs/FILE_LIBRARY.md	file_path	file path
+docs/CONFIGURACAO.md	docs/CONFIGURATION.md	file_path	file path
+docs/CONTRATO_CANAL.md	docs/CHANNEL_CONTRACT.md	file_path	file path
+docs/DADOS.md	docs/DATA.md	file_path	file path
+docs/DECISOES.md	docs/DECISIONS.md	file_path	file path
+docs/ENTRADA_E_SAIDA.md	docs/INPUT_AND_OUTPUT.md	file_path	file path
+docs/EVOLUTION_NOTAS.md	docs/EVOLUTION_NOTES.md	file_path	file path
+docs/FLUXOS.md	docs/FLOWS.md	file_path	file path
+docs/FLUXOS_LINGUAGEM.md	docs/FLOWS_LANGUAGE.md	file_path	file path
+docs/FLUXOS_PARIDADE.md	docs/FLOWS_PARITY.md	file_path	file path
+docs/MATRIX_AMBIENTE_LOCAL.md	docs/MATRIX_LOCAL_ENVIRONMENT.md	file_path	file path
+docs/MATRIZ_MEMORIA.md	docs/MATRIX_MEMORY.md	file_path	file path
+docs/MATRIZ_RESILIENCIA.md	docs/MATRIX_RESILIENCE.md	file_path	file path
+docs/MEMORIA_E_CONCORRENCIA.md	docs/MEMORY_AND_CONCURRENCY.md	file_path	file path
+docs/PLUGIN_EXEMPLO.md	docs/PLUGIN_EXAMPLE.md	file_path	file path
+docs/PLUGIN_PROTOCOLO.md	docs/PLUGIN_PROTOCOL.md	file_path	file path
+docs/PRODUTOS.md	docs/PRODUCTS.md	file_path	file path
+docs/PROVEDORES.md	docs/PROVIDERS.md	file_path	file path
+docs/REPASSE_PYTHON.md	docs/HANDOVER_PYTHON.md	file_path	file path
+docs/RESUMO.md	docs/SUMMARY.md	file_path	file path
+docs/RETENCAO.md	docs/RETENTION.md	file_path	file path
+docs/TURNO.md	docs/TURN.md	file_path	file path
+docs/VISAO_GERAL.md	docs/OVERVIEW.md	file_path	file path
+docs/images/console-instrucoes.png	docs/images/console-instructions.png	file_path	file path
+docs/images/console-modelo-e-jev.png	docs/images/console-model-and-jev.png	file_path	file path
+docs/images/console-organizacoes.png	docs/images/console-orgs.png	file_path	file path
+docs/images/console-produtos.png	docs/images/console-products.png	file_path	file path
+scripts/pendentes-comentario.txt	scripts/pending-comment.txt	file_path	file path
+scripts/pendentes-nomes.txt	scripts/pending-names.txt	file_path	file path
+tests/contratos/base/LEIAME.md	tests/contracts/base/README.md	file_path	file path
+tests/contratos/base/api/agent-files-content.json	tests/contracts/base/api/agent-files-content.json	file_path	file path
+tests/contratos/base/api/agent-files-id.json	tests/contracts/base/api/agent-files-id.json	file_path	file path
+tests/contratos/base/api/agent-files.json	tests/contracts/base/api/agent-files.json	file_path	file path
+tests/contratos/base/api/agent-flows.json	tests/contracts/base/api/agent-flows.json	file_path	file path
+tests/contratos/base/api/agent-instructions-current.json	tests/contracts/base/api/agent-instructions-current.json	file_path	file path
+tests/contratos/base/api/agent-instructions.json	tests/contracts/base/api/agent-instructions.json	file_path	file path
+tests/contratos/base/api/agent-integrations-id.json	tests/contracts/base/api/agent-integrations-id.json	file_path	file path
+tests/contratos/base/api/agent-integrations.json	tests/contracts/base/api/agent-integrations.json	file_path	file path
+tests/contratos/base/api/agent-test-chat-id.json	tests/contracts/base/api/agent-test-chat-id.json	file_path	file path
+tests/contratos/base/api/agent-test-chat.json	tests/contracts/base/api/agent-test-chat.json	file_path	file path
+tests/contratos/base/api/agent-whatsapp-state.json	tests/contracts/base/api/agent-whatsapp-state.json	file_path	file path
+tests/contratos/base/api/agents-id.json	tests/contracts/base/api/agents-id.json	file_path	file path
+tests/contratos/base/api/agents.json	tests/contracts/base/api/agents.json	file_path	file path
+tests/contratos/base/api/backup.json	tests/contracts/base/api/backup.json	file_path	file path
+tests/contratos/base/api/categories-id.json	tests/contracts/base/api/categories-id.json	file_path	file path
+tests/contratos/base/api/categories.json	tests/contracts/base/api/categories.json	file_path	file path
+tests/contratos/base/api/conversations-id.json	tests/contracts/base/api/conversations-id.json	file_path	file path
+tests/contratos/base/api/conversations-messages.json	tests/contracts/base/api/conversations-messages.json	file_path	file path
+tests/contratos/base/api/conversations-turns.json	tests/contracts/base/api/conversations-turns.json	file_path	file path
+tests/contratos/base/api/conversations.json	tests/contracts/base/api/conversations.json	file_path	file path
+tests/contratos/base/api/departments-id.json	tests/contracts/base/api/departments-id.json	file_path	file path
+tests/contratos/base/api/departments.json	tests/contracts/base/api/departments.json	file_path	file path
+tests/contratos/base/api/fichas-events.json	tests/contracts/base/api/cases-events.json	file_path	file path
+tests/contratos/base/api/fichas-id.json	tests/contracts/base/api/cases-id.json	file_path	file path
+tests/contratos/base/api/fichas.json	tests/contracts/base/api/cases.json	file_path	file path
+tests/contratos/base/api/flows-diff.json	tests/contracts/base/api/flows-diff.json	file_path	file path
+tests/contratos/base/api/flows-id.json	tests/contracts/base/api/flows-id.json	file_path	file path
+tests/contratos/base/api/flows-preview.json	tests/contracts/base/api/flows-preview.json	file_path	file path
+tests/contratos/base/api/flows-revisions-1.json	tests/contracts/base/api/flows-revisions-1.json	file_path	file path
+tests/contratos/base/api/flows-revisions.json	tests/contracts/base/api/flows-revisions.json	file_path	file path
+tests/contratos/base/api/flows.json	tests/contracts/base/api/flows.json	file_path	file path
+tests/contratos/base/api/healthz.json	tests/contracts/base/api/healthz.json	file_path	file path
+tests/contratos/base/api/knowledge-group.json	tests/contracts/base/api/knowledge-group.json	file_path	file path
+tests/contratos/base/api/knowledge-items-id.json	tests/contracts/base/api/knowledge-items-id.json	file_path	file path
+tests/contratos/base/api/knowledge-items.json	tests/contracts/base/api/knowledge-items.json	file_path	file path
+tests/contratos/base/api/knowledge.json	tests/contracts/base/api/knowledge.json	file_path	file path
+tests/contratos/base/api/manifests-whatsapp.json	tests/contracts/base/api/manifests-whatsapp.json	file_path	file path
+tests/contratos/base/api/manifests.json	tests/contracts/base/api/manifests.json	file_path	file path
+tests/contratos/base/api/matrix-spaces.json	tests/contracts/base/api/matrix-spaces.json	file_path	file path
+tests/contratos/base/api/matrix.json	tests/contracts/base/api/matrix.json	file_path	file path
+tests/contratos/base/api/orgs-id.json	tests/contracts/base/api/orgs-id.json	file_path	file path
+tests/contratos/base/api/orgs.json	tests/contracts/base/api/orgs.json	file_path	file path
+tests/contratos/base/api/products-id.json	tests/contracts/base/api/products-id.json	file_path	file path
+tests/contratos/base/api/products.json	tests/contracts/base/api/products.json	file_path	file path
+tests/contratos/base/api/tokens-id.json	tests/contracts/base/api/tokens-id.json	file_path	file path
+tests/contratos/base/api/tokens.json	tests/contracts/base/api/tokens.json	file_path	file path
+tests/contratos/base/cli/poph.txt	tests/contracts/base/cli/poph.txt	file_path	file path
+tests/contratos/base/cli/poph__agent.txt	tests/contracts/base/cli/poph__agent.txt	file_path	file path
+tests/contratos/base/cli/poph__agent__create.txt	tests/contracts/base/cli/poph__agent__create.txt	file_path	file path
+tests/contratos/base/cli/poph__agent__delete.txt	tests/contracts/base/cli/poph__agent__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__agent__list.txt	tests/contracts/base/cli/poph__agent__list.txt	file_path	file path
+tests/contratos/base/cli/poph__agent__show.txt	tests/contracts/base/cli/poph__agent__show.txt	file_path	file path
+tests/contratos/base/cli/poph__agent__update.txt	tests/contracts/base/cli/poph__agent__update.txt	file_path	file path
+tests/contratos/base/cli/poph__backup.txt	tests/contracts/base/cli/poph__backup.txt	file_path	file path
+tests/contratos/base/cli/poph__backup__export.txt	tests/contracts/base/cli/poph__backup__export.txt	file_path	file path
+tests/contratos/base/cli/poph__backup__import.txt	tests/contracts/base/cli/poph__backup__import.txt	file_path	file path
+tests/contratos/base/cli/poph__category.txt	tests/contracts/base/cli/poph__category.txt	file_path	file path
+tests/contratos/base/cli/poph__category__create.txt	tests/contracts/base/cli/poph__category__create.txt	file_path	file path
+tests/contratos/base/cli/poph__category__delete.txt	tests/contracts/base/cli/poph__category__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__category__list.txt	tests/contracts/base/cli/poph__category__list.txt	file_path	file path
+tests/contratos/base/cli/poph__category__show.txt	tests/contracts/base/cli/poph__category__show.txt	file_path	file path
+tests/contratos/base/cli/poph__category__update.txt	tests/contracts/base/cli/poph__category__update.txt	file_path	file path
+tests/contratos/base/cli/poph__chat.txt	tests/contracts/base/cli/poph__chat.txt	file_path	file path
+tests/contratos/base/cli/poph__cluster.txt	tests/contracts/base/cli/poph__cluster.txt	file_path	file path
+tests/contratos/base/cli/poph__cluster__check.txt	tests/contracts/base/cli/poph__cluster__check.txt	file_path	file path
+tests/contratos/base/cli/poph__cluster__show.txt	tests/contracts/base/cli/poph__cluster__show.txt	file_path	file path
+tests/contratos/base/cli/poph__department.txt	tests/contracts/base/cli/poph__department.txt	file_path	file path
+tests/contratos/base/cli/poph__department__create.txt	tests/contracts/base/cli/poph__department__create.txt	file_path	file path
+tests/contratos/base/cli/poph__department__delete.txt	tests/contracts/base/cli/poph__department__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__department__list.txt	tests/contracts/base/cli/poph__department__list.txt	file_path	file path
+tests/contratos/base/cli/poph__department__show.txt	tests/contracts/base/cli/poph__department__show.txt	file_path	file path
+tests/contratos/base/cli/poph__department__update.txt	tests/contracts/base/cli/poph__department__update.txt	file_path	file path
+tests/contratos/base/cli/poph__doctor.txt	tests/contracts/base/cli/poph__doctor.txt	file_path	file path
+tests/contratos/base/cli/poph__ficha.txt	tests/contracts/base/cli/poph__case.txt	file_path	file path
+tests/contratos/base/cli/poph__ficha__listar.txt	tests/contracts/base/cli/poph__case__list.txt	file_path	file path
+tests/contratos/base/cli/poph__ficha__mostrar.txt	tests/contracts/base/cli/poph__case__show.txt	file_path	file path
+tests/contratos/base/cli/poph__file.txt	tests/contracts/base/cli/poph__file.txt	file_path	file path
+tests/contratos/base/cli/poph__file__delete.txt	tests/contracts/base/cli/poph__file__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__file__list.txt	tests/contracts/base/cli/poph__file__list.txt	file_path	file path
+tests/contratos/base/cli/poph__file__show.txt	tests/contracts/base/cli/poph__file__show.txt	file_path	file path
+tests/contratos/base/cli/poph__file__upload.txt	tests/contracts/base/cli/poph__file__upload.txt	file_path	file path
+tests/contratos/base/cli/poph__flow.txt	tests/contracts/base/cli/poph__flow.txt	file_path	file path
+tests/contratos/base/cli/poph__flow__diff.txt	tests/contracts/base/cli/poph__flow__diff.txt	file_path	file path
+tests/contratos/base/cli/poph__flow__formatar.txt	tests/contracts/base/cli/poph__flow__format.txt	file_path	file path
+tests/contratos/base/cli/poph__flow__liberar.txt	tests/contracts/base/cli/poph__flow__release.txt	file_path	file path
+tests/contratos/base/cli/poph__flow__listar.txt	tests/contracts/base/cli/poph__flow__list.txt	file_path	file path
+tests/contratos/base/cli/poph__flow__mostrar.txt	tests/contracts/base/cli/poph__flow__show.txt	file_path	file path
+tests/contratos/base/cli/poph__flow__publicar.txt	tests/contracts/base/cli/poph__flow__publish.txt	file_path	file path
+tests/contratos/base/cli/poph__flow__retirar.txt	tests/contracts/base/cli/poph__flow__withdraw.txt	file_path	file path
+tests/contratos/base/cli/poph__flow__validar.txt	tests/contracts/base/cli/poph__flow__validate.txt	file_path	file path
+tests/contratos/base/cli/poph__instructions.txt	tests/contracts/base/cli/poph__instructions.txt	file_path	file path
+tests/contratos/base/cli/poph__instructions__create.txt	tests/contracts/base/cli/poph__instructions__create.txt	file_path	file path
+tests/contratos/base/cli/poph__instructions__delete.txt	tests/contracts/base/cli/poph__instructions__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__instructions__list.txt	tests/contracts/base/cli/poph__instructions__list.txt	file_path	file path
+tests/contratos/base/cli/poph__instructions__show.txt	tests/contracts/base/cli/poph__instructions__show.txt	file_path	file path
+tests/contratos/base/cli/poph__instructions__update.txt	tests/contracts/base/cli/poph__instructions__update.txt	file_path	file path
+tests/contratos/base/cli/poph__jev.txt	tests/contracts/base/cli/poph__jev.txt	file_path	file path
+tests/contratos/base/cli/poph__jev__eval.txt	tests/contracts/base/cli/poph__jev__eval.txt	file_path	file path
+tests/contratos/base/cli/poph__kb.txt	tests/contracts/base/cli/poph__kb.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__group.txt	tests/contracts/base/cli/poph__kb__group.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__group__create.txt	tests/contracts/base/cli/poph__kb__group__create.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__group__delete.txt	tests/contracts/base/cli/poph__kb__group__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__group__list.txt	tests/contracts/base/cli/poph__kb__group__list.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__group__show.txt	tests/contracts/base/cli/poph__kb__group__show.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__group__update.txt	tests/contracts/base/cli/poph__kb__group__update.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__item.txt	tests/contracts/base/cli/poph__kb__item.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__item__create.txt	tests/contracts/base/cli/poph__kb__item__create.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__item__delete.txt	tests/contracts/base/cli/poph__kb__item__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__item__list.txt	tests/contracts/base/cli/poph__kb__item__list.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__item__show.txt	tests/contracts/base/cli/poph__kb__item__show.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__item__update.txt	tests/contracts/base/cli/poph__kb__item__update.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__link.txt	tests/contracts/base/cli/poph__kb__link.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__reindex.txt	tests/contracts/base/cli/poph__kb__reindex.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__search.txt	tests/contracts/base/cli/poph__kb__search.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__status.txt	tests/contracts/base/cli/poph__kb__status.txt	file_path	file path
+tests/contratos/base/cli/poph__kb__unlink.txt	tests/contracts/base/cli/poph__kb__unlink.txt	file_path	file path
+tests/contratos/base/cli/poph__matrix.txt	tests/contracts/base/cli/poph__matrix.txt	file_path	file path
+tests/contratos/base/cli/poph__matrix__desligar.txt	tests/contracts/base/cli/poph__matrix__disable.txt	file_path	file path
+tests/contratos/base/cli/poph__matrix__espaco.txt	tests/contracts/base/cli/poph__matrix__space.txt	file_path	file path
+tests/contratos/base/cli/poph__matrix__espaco__desligar.txt	tests/contracts/base/cli/poph__matrix__space__disable.txt	file_path	file path
+tests/contratos/base/cli/poph__matrix__estado.txt	tests/contracts/base/cli/poph__matrix__state.txt	file_path	file path
+tests/contratos/base/cli/poph__matrix__ligar.txt	tests/contracts/base/cli/poph__matrix__link.txt	file_path	file path
+tests/contratos/base/cli/poph__matrix__registro.txt	tests/contracts/base/cli/poph__matrix__record.txt	file_path	file path
+tests/contratos/base/cli/poph__migrate.txt	tests/contracts/base/cli/poph__migrate.txt	file_path	file path
+tests/contratos/base/cli/poph__model.txt	tests/contracts/base/cli/poph__model.txt	file_path	file path
+tests/contratos/base/cli/poph__model__install.txt	tests/contracts/base/cli/poph__model__install.txt	file_path	file path
+tests/contratos/base/cli/poph__openapi.txt	tests/contracts/base/cli/poph__openapi.txt	file_path	file path
+tests/contratos/base/cli/poph__org.txt	tests/contracts/base/cli/poph__org.txt	file_path	file path
+tests/contratos/base/cli/poph__org__create.txt	tests/contracts/base/cli/poph__org__create.txt	file_path	file path
+tests/contratos/base/cli/poph__org__delete.txt	tests/contracts/base/cli/poph__org__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__org__list.txt	tests/contracts/base/cli/poph__org__list.txt	file_path	file path
+tests/contratos/base/cli/poph__org__show.txt	tests/contracts/base/cli/poph__org__show.txt	file_path	file path
+tests/contratos/base/cli/poph__org__update.txt	tests/contracts/base/cli/poph__org__update.txt	file_path	file path
+tests/contratos/base/cli/poph__product.txt	tests/contracts/base/cli/poph__product.txt	file_path	file path
+tests/contratos/base/cli/poph__product__create.txt	tests/contracts/base/cli/poph__product__create.txt	file_path	file path
+tests/contratos/base/cli/poph__product__delete.txt	tests/contracts/base/cli/poph__product__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__product__list.txt	tests/contracts/base/cli/poph__product__list.txt	file_path	file path
+tests/contratos/base/cli/poph__product__reindex.txt	tests/contracts/base/cli/poph__product__reindex.txt	file_path	file path
+tests/contratos/base/cli/poph__product__show.txt	tests/contracts/base/cli/poph__product__show.txt	file_path	file path
+tests/contratos/base/cli/poph__product__update.txt	tests/contracts/base/cli/poph__product__update.txt	file_path	file path
+tests/contratos/base/cli/poph__rag.txt	tests/contracts/base/cli/poph__rag.txt	file_path	file path
+tests/contratos/base/cli/poph__rag__reindex.txt	tests/contracts/base/cli/poph__rag__reindex.txt	file_path	file path
+tests/contratos/base/cli/poph__retention.txt	tests/contracts/base/cli/poph__retention.txt	file_path	file path
+tests/contratos/base/cli/poph__retention__run.txt	tests/contracts/base/cli/poph__retention__run.txt	file_path	file path
+tests/contratos/base/cli/poph__retention__show.txt	tests/contracts/base/cli/poph__retention__show.txt	file_path	file path
+tests/contratos/base/cli/poph__serve.txt	tests/contracts/base/cli/poph__serve.txt	file_path	file path
+tests/contratos/base/cli/poph__token.txt	tests/contracts/base/cli/poph__token.txt	file_path	file path
+tests/contratos/base/cli/poph__token__create.txt	tests/contracts/base/cli/poph__token__create.txt	file_path	file path
+tests/contratos/base/cli/poph__token__delete.txt	tests/contracts/base/cli/poph__token__delete.txt	file_path	file path
+tests/contratos/base/cli/poph__token__global.txt	tests/contracts/base/cli/poph__token__global.txt	file_path	file path
+tests/contratos/base/cli/poph__token__list.txt	tests/contracts/base/cli/poph__token__list.txt	file_path	file path
+tests/contratos/base/cli/poph__token__show.txt	tests/contracts/base/cli/poph__token__show.txt	file_path	file path
+tests/contratos/base/cli/poph__version.txt	tests/contracts/base/cli/poph__version.txt	file_path	file path
+tests/contratos/base/config/default.toml	tests/contracts/base/config/default.toml	file_path	file path
+tests/contratos/base/config/doctor-empty.json	tests/contracts/base/config/doctor-empty.json	file_path	file path
+tests/contratos/base/config/doctor-migrated.json	tests/contracts/base/config/doctor-migrated.json	file_path	file path
+tests/contratos/base/db/harness-migrations-upgraded.txt	tests/contracts/base/db/harness-migrations-upgraded.txt	file_path	file path
+tests/contratos/base/db/harness-migrations.txt	tests/contracts/base/db/harness-migrations.txt	file_path	file path
+tests/contratos/base/db/harness-schema-upgraded.txt	tests/contracts/base/db/harness-schema-upgraded.txt	file_path	file path
+tests/contratos/base/db/harness-schema.txt	tests/contracts/base/db/harness-schema.txt	file_path	file path
+tests/contratos/base/db/migrate-again.json	tests/contracts/base/db/migrate-again.json	file_path	file path
+tests/contratos/base/db/migrate-empty.json	tests/contracts/base/db/migrate-empty.json	file_path	file path
+tests/contratos/base/db/rag-schema.txt	tests/contracts/base/db/rag-schema.txt	file_path	file path
+tests/contratos/base/flows/agendar_visita.ir.json	tests/contracts/base/flows/schedule_visit.ir.json	file_path	file path
+tests/contratos/base/flows/agendar_visita.star	tests/contracts/base/flows/schedule_visit.star	file_path	frozen example, file path
+tests/contratos/base/flows/confirmar_entrega.ir.json	tests/contracts/base/flows/confirm_delivery.ir.json	file_path	file path
+tests/contratos/base/flows/confirmar_entrega.star	tests/contracts/base/flows/confirm_delivery.star	file_path	frozen example, file path
+tests/contratos/base/flows/triagem_suporte.ir.json	tests/contracts/base/flows/triage_support.ir.json	file_path	file path
+tests/contratos/base/flows/triagem_suporte.star	tests/contracts/base/flows/triage_support.star	file_path	frozen example, file path
+tests/contratos/base/metrics/types.txt	tests/contracts/base/metrics/types.txt	file_path	file path
+tests/contratos/base/openapi/openapi.json	tests/contracts/base/openapi/openapi.json	file_path	file path
+tests/fluxos/exemplos/agendar_visita.star	tests/flows/examples/schedule_visit.star	file_path	frozen example, file path
+tests/fluxos/exemplos/confirmar_entrega.star	tests/flows/examples/confirm_delivery.star	file_path	frozen example, file path
+tests/fluxos/exemplos/triagem_suporte.star	tests/flows/examples/triage_support.star	file_path	frozen example, file path
+tests/fluxos/ir/agendar_visita.json	tests/flows/ir/schedule_visit.json	file_path	file path
+tests/fluxos/ir/confirmar_entrega.json	tests/flows/ir/confirm_delivery.json	file_path	file path
+tests/fluxos/ir/triagem_suporte.json	tests/flows/ir/triage_support.json	file_path	file path
+plugin-eco	plugin-eco	cli_command	binary
+plugin-fixtura	plugin-fixture	cli_command	binary
+poph	poph	cli_command	binary, cli command
+poph agent	poph agent	cli_command	cli command
+poph agent create	poph agent create	cli_command	cli command
+poph agent delete	poph agent delete	cli_command	cli command
+poph agent list	poph agent list	cli_command	cli command
+poph agent show	poph agent show	cli_command	cli command
+poph agent update	poph agent update	cli_command	cli command
+poph backup	poph backup	cli_command	cli command
+poph backup export	poph backup export	cli_command	cli command
+poph backup import	poph backup import	cli_command	cli command
+poph category	poph category	cli_command	cli command
+poph category create	poph category create	cli_command	cli command
+poph category delete	poph category delete	cli_command	cli command
+poph category list	poph category list	cli_command	cli command
+poph category show	poph category show	cli_command	cli command
+poph category update	poph category update	cli_command	cli command
+poph chat	poph chat	cli_command	cli command
+poph cluster	poph cluster	cli_command	cli command
+poph cluster check	poph cluster check	cli_command	cli command
+poph cluster show	poph cluster show	cli_command	cli command
+poph department	poph department	cli_command	cli command
+poph department create	poph department create	cli_command	cli command
+poph department delete	poph department delete	cli_command	cli command
+poph department list	poph department list	cli_command	cli command
+poph department show	poph department show	cli_command	cli command
+poph department update	poph department update	cli_command	cli command
+poph doctor	poph doctor	cli_command	cli command
+poph ficha	poph case	cli_command	cli command
+poph ficha listar	poph case list	cli_command	cli command
+poph ficha mostrar	poph case show	cli_command	cli command
+poph file	poph file	cli_command	cli command
+poph file delete	poph file delete	cli_command	cli command
+poph file list	poph file list	cli_command	cli command
+poph file show	poph file show	cli_command	cli command
+poph file upload	poph file upload	cli_command	cli command
+poph flow	poph flow	cli_command	cli command
+poph flow diff	poph flow diff	cli_command	cli command
+poph flow formatar	poph flow format	cli_command	cli command
+poph flow liberar	poph flow release	cli_command	cli command
+poph flow listar	poph flow list	cli_command	cli command
+poph flow mostrar	poph flow show	cli_command	cli command
+poph flow publicar	poph flow publish	cli_command	cli command
+poph flow retirar	poph flow withdraw	cli_command	cli command
+poph flow validar	poph flow validate	cli_command	cli command
+poph instructions	poph instructions	cli_command	cli command
+poph instructions create	poph instructions create	cli_command	cli command
+poph instructions delete	poph instructions delete	cli_command	cli command
+poph instructions list	poph instructions list	cli_command	cli command
+poph instructions show	poph instructions show	cli_command	cli command
+poph instructions update	poph instructions update	cli_command	cli command
+poph jev	poph jev	cli_command	cli command
+poph jev eval	poph jev eval	cli_command	cli command
+poph kb	poph kb	cli_command	cli command
+poph kb group	poph kb group	cli_command	cli command
+poph kb group create	poph kb group create	cli_command	cli command
+poph kb group delete	poph kb group delete	cli_command	cli command
+poph kb group list	poph kb group list	cli_command	cli command
+poph kb group show	poph kb group show	cli_command	cli command
+poph kb group update	poph kb group update	cli_command	cli command
+poph kb item	poph kb item	cli_command	cli command
+poph kb item create	poph kb item create	cli_command	cli command
+poph kb item delete	poph kb item delete	cli_command	cli command
+poph kb item list	poph kb item list	cli_command	cli command
+poph kb item show	poph kb item show	cli_command	cli command
+poph kb item update	poph kb item update	cli_command	cli command
+poph kb link	poph kb link	cli_command	cli command
+poph kb reindex	poph kb reindex	cli_command	cli command
+poph kb search	poph kb search	cli_command	cli command
+poph kb status	poph kb status	cli_command	cli command
+poph kb unlink	poph kb unlink	cli_command	cli command
+poph matrix	poph matrix	cli_command	cli command
+poph matrix desligar	poph matrix disable	cli_command	cli command
+poph matrix espaco	poph matrix space	cli_command	cli command
+poph matrix espaco desligar	poph matrix space disable	cli_command	cli command
+poph matrix estado	poph matrix state	cli_command	cli command
+poph matrix ligar	poph matrix enable	cli_command	cli command
+poph matrix registro	poph matrix registration	cli_command	cli command
+poph migrate	poph migrate	cli_command	cli command
+poph model	poph model	cli_command	cli command
+poph model install	poph model install	cli_command	cli command
+poph openapi	poph openapi	cli_command	cli command
+poph org	poph org	cli_command	cli command
+poph org create	poph org create	cli_command	cli command
+poph org delete	poph org delete	cli_command	cli command
+poph org list	poph org list	cli_command	cli command
+poph org show	poph org show	cli_command	cli command
+poph org update	poph org update	cli_command	cli command
+poph product	poph product	cli_command	cli command
+poph product create	poph product create	cli_command	cli command
+poph product delete	poph product delete	cli_command	cli command
+poph product list	poph product list	cli_command	cli command
+poph product reindex	poph product reindex	cli_command	cli command
+poph product show	poph product show	cli_command	cli command
+poph product update	poph product update	cli_command	cli command
+poph rag	poph rag	cli_command	cli command
+poph rag reindex	poph rag reindex	cli_command	cli command
+poph retention	poph retention	cli_command	cli command
+poph retention run	poph retention run	cli_command	cli command
+poph retention show	poph retention show	cli_command	cli command
+poph serve	poph serve	cli_command	cli command
+poph token	poph token	cli_command	cli command
+poph token create	poph token create	cli_command	cli command
+poph token delete	poph token delete	cli_command	cli command
+poph token global	poph token global	cli_command	cli command
+poph token list	poph token list	cli_command	cli command
+poph token show	poph token show	cli_command	cli command
+poph-extrator	poph-extractor	cli_command	binary
+poph-plugin-eco	poph-plugin-eco	cli_command	binary
+--agent	--agent	cli_flag	cli flag; same English name as --agente
+--agente	--agent	cli_flag	cli flag
+--alias	--alias	cli_flag	cli flag
+--all	--all	cli_flag	cli flag
+--canal	--channel	cli_flag	cli flag
+--category	--category	cli_flag	cli flag
+--category-id	--category-id	cli_flag	cli flag
+--com-conversas	--with-conversations	cli_flag	cli flag
+--conditions	--conditions	cli_flag	cli flag
+--config	--config	cli_flag	cli flag
+--config-json	--config-json	cli_flag	cli flag
+--content	--content	cli_flag	cli flag
+--content-file	--content-file	cli_flag	cli flag
+--conversa	--conversation	cli_flag	cli flag
+--cursor	--cursor	cli_flag	cli flag
+--de	--from	cli_flag	cli flag
+--departamento	--department	cli_flag	cli flag
+--department	--department	cli_flag	cli flag; same English name as --departamento
+--description	--description	cli_flag	cli flag
+--desde	--since	cli_flag	cli flag
+--dry-run	--dry-run	cli_flag	cli flag
+--escrever	--write	cli_flag	cli flag
+--espaco	--space	cli_flag	cli flag
+--excludes	--excludes	cli_flag	cli flag
+--file	--file	cli_flag	cli flag
+--fluxo	--flow	cli_flag	cli flag
+--forcar	--force	cli_flag	cli flag
+--force	--force	cli_flag	cli flag; same English name as --forcar
+--group	--group	cli_flag	cli flag
+--grouping-window-ms	--grouping-window-ms	cli_flag	cli flag
+--handoff	--handoff	cli_flag	cli flag
+--handoff-department	--handoff-department	cli_flag	cli flag
+--help	--help	cli_flag	cli flag
+--id	--id	cli_flag	cli flag
+--if-match	--if-match	cli_flag	cli flag
+--includes	--includes	cli_flag	cli flag
+--jev-json	--jev-json	cli_flag	cli flag
+--json	--json	cli_flag	cli flag
+--label	--label	cli_flag	cli flag
+--limit	--limit	cli_flag	cli flag
+--markdown-file	--markdown-file	cli_flag	cli flag
+--max-context-tokens	--max-context-tokens	cli_flag	cli flag
+--max-output-tokens	--max-output-tokens	cli_flag	cli flag
+--max-tool-calls	--max-tool-calls	cli_flag	cli flag
+--max-tool-rounds	--max-tool-rounds	cli_flag	cli flag
+--model	--model	cli_flag	cli flag
+--name	--name	cli_flag	cli flag
+--offline	--offline	cli_flag	cli flag
+--only-active	--only-active	cli_flag	cli flag
+--org	--org	cli_flag	cli flag
+--out	--out	cli_flag	cli flag
+--para	--to	cli_flag	cli flag
+--position	--position	cli_flag	cli flag
+--price	--price	cli_flag	cli flag
+--price-text	--price-text	cli_flag	cli flag
+--provider	--provider	cli_flag	cli flag
+--rag-min-score	--rag-min-score	cli_flag	cli flag
+--rag-top-k	--rag-top-k	cli_flag	cli flag
+--remoto	--remote	cli_flag	cli flag
+--saida	--output	cli_flag	cli flag
+--slug	--slug	cli_flag	cli flag
+--sobrescrever	--overwrite	cli_flag	cli flag
+--somente-endereco	--address-only	cli_flag	cli flag
+--status	--status	cli_flag	cli flag
+--tag	--tag	cli_flag	cli flag
+--temperature	--temperature	cli_flag	cli flag
+--title	--title	cli_flag	cli flag
+--top-k	--top-k	cli_flag	cli flag
+--type	--type	cli_flag	cli flag
+--unit	--unit	cli_flag	cli flag
+--url	--url	cli_flag	cli flag
+--verificar	--verify	cli_flag	cli flag
+--version	--version	cli_flag	cli flag
+-V	-V	cli_flag	cli flag
+-h	-h	cli_flag	cli flag
+/admin/v1/cluster/reload	/admin/v1/cluster/reload	route	route
+/admin/v1/orgs	/admin/v1/orgs	route	route
+/admin/v1/orgs/{org_id}	/admin/v1/orgs/{org_id}	route	route
+/admin/v1/orgs/{org_id}/adapter-conversations/{id}	/admin/v1/orgs/{org_id}/adapter-conversations/{id}	route	route
+/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages	/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages	route	route
+/admin/v1/orgs/{org_id}/agents	/admin/v1/orgs/{org_id}/agents	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}	/admin/v1/orgs/{org_id}/agents/{agent_id}	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations	/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/files	/admin/v1/orgs/{org_id}/agents/{agent_id}/files	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}	/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content	/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/flows	/admin/v1/orgs/{org_id}/agents/{agent_id}/flows	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions	/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current	/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations	/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}	/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect	/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/qrcode	/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/qrcode	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state	/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/reindex	/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/reindex	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/{group_id}	/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/{group_id}	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/site-conversations	/admin/v1/orgs/{org_id}/agents/{agent_id}/site-conversations	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat	/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}	/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages	/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content	/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen	/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen	route	route
+/admin/v1/orgs/{org_id}/analytics/conversations	/admin/v1/orgs/{org_id}/analytics/conversations	route	route
+/admin/v1/orgs/{org_id}/analytics/operational-summary	/admin/v1/orgs/{org_id}/analytics/operational-summary	route	route
+/admin/v1/orgs/{org_id}/analytics/sla	/admin/v1/orgs/{org_id}/analytics/sla	route	route
+/admin/v1/orgs/{org_id}/backup	/admin/v1/orgs/{org_id}/backup	route	route
+/admin/v1/orgs/{org_id}/backup/import	/admin/v1/orgs/{org_id}/backup/import	route	route
+/admin/v1/orgs/{org_id}/categories	/admin/v1/orgs/{org_id}/categories	route	route
+/admin/v1/orgs/{org_id}/categories/{category_id}	/admin/v1/orgs/{org_id}/categories/{category_id}	route	route
+/admin/v1/orgs/{org_id}/conversations	/admin/v1/orgs/{org_id}/conversations	route	route
+/admin/v1/orgs/{org_id}/conversations/{conversation_id}	/admin/v1/orgs/{org_id}/conversations/{conversation_id}	route	route
+/admin/v1/orgs/{org_id}/conversations/{conversation_id}/close	/admin/v1/orgs/{org_id}/conversations/{conversation_id}/close	route	route
+/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages	/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages	route	route
+/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen	/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen	route	route
+/admin/v1/orgs/{org_id}/conversations/{conversation_id}/transfer	/admin/v1/orgs/{org_id}/conversations/{conversation_id}/transfer	route	route
+/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns	/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns	route	route
+/admin/v1/orgs/{org_id}/departments	/admin/v1/orgs/{org_id}/departments	route	route
+/admin/v1/orgs/{org_id}/departments/{department_id}	/admin/v1/orgs/{org_id}/departments/{department_id}	route	route
+/admin/v1/orgs/{org_id}/fichas	/admin/v1/orgs/{org_id}/cases	route	route
+/admin/v1/orgs/{org_id}/fichas/{ficha_id}	/admin/v1/orgs/{org_id}/cases/{case_id}	route	route
+/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close	/admin/v1/orgs/{org_id}/cases/{case_id}/close	route	route
+/admin/v1/orgs/{org_id}/fichas/{ficha_id}/events	/admin/v1/orgs/{org_id}/cases/{case_id}/events	route	route
+/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs	/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs	route	route
+/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon	/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon	route	route
+/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions	/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions	route	route
+/admin/v1/orgs/{org_id}/flows	/admin/v1/orgs/{org_id}/flows	route	route
+/admin/v1/orgs/{org_id}/flows/format	/admin/v1/orgs/{org_id}/flows/format	route	route
+/admin/v1/orgs/{org_id}/flows/validate	/admin/v1/orgs/{org_id}/flows/validate	route	route
+/admin/v1/orgs/{org_id}/flows/{flow_id}	/admin/v1/orgs/{org_id}/flows/{flow_id}	route	route
+/admin/v1/orgs/{org_id}/flows/{flow_id}/diff	/admin/v1/orgs/{org_id}/flows/{flow_id}/diff	route	route
+/admin/v1/orgs/{org_id}/flows/{flow_id}/preview	/admin/v1/orgs/{org_id}/flows/{flow_id}/preview	route	route
+/admin/v1/orgs/{org_id}/flows/{flow_id}/publish	/admin/v1/orgs/{org_id}/flows/{flow_id}/publish	route	route
+/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions	/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions	route	route
+/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions/{number}	/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions/{number}	route	route
+/admin/v1/orgs/{org_id}/knowledge	/admin/v1/orgs/{org_id}/knowledge	route	route
+/admin/v1/orgs/{org_id}/knowledge/{group_id}	/admin/v1/orgs/{org_id}/knowledge/{group_id}	route	route
+/admin/v1/orgs/{org_id}/knowledge/{group_id}/items	/admin/v1/orgs/{org_id}/knowledge/{group_id}/items	route	route
+/admin/v1/orgs/{org_id}/knowledge/{group_id}/items/{item_id}	/admin/v1/orgs/{org_id}/knowledge/{group_id}/items/{item_id}	route	route
+/admin/v1/orgs/{org_id}/manifests	/admin/v1/orgs/{org_id}/manifests	route	route
+/admin/v1/orgs/{org_id}/manifests/{kind}	/admin/v1/orgs/{org_id}/manifests/{kind}	route	route
+/admin/v1/orgs/{org_id}/matrix	/admin/v1/orgs/{org_id}/matrix	route	route
+/admin/v1/orgs/{org_id}/matrix/spaces	/admin/v1/orgs/{org_id}/matrix/spaces	route	route
+/admin/v1/orgs/{org_id}/matrix/spaces/{department_id}	/admin/v1/orgs/{org_id}/matrix/spaces/{department_id}	route	route
+/admin/v1/orgs/{org_id}/products	/admin/v1/orgs/{org_id}/products	route	route
+/admin/v1/orgs/{org_id}/products/{product_id}	/admin/v1/orgs/{org_id}/products/{product_id}	route	route
+/admin/v1/orgs/{org_id}/site-conversations/{id}/events	/admin/v1/orgs/{org_id}/site-conversations/{id}/events	route	route
+/admin/v1/orgs/{org_id}/site-conversations/{id}/events/stream	/admin/v1/orgs/{org_id}/site-conversations/{id}/events/stream	route	route
+/admin/v1/orgs/{org_id}/site-conversations/{id}/messages	/admin/v1/orgs/{org_id}/site-conversations/{id}/messages	route	route
+/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}	/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}	route	route
+/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}/cancel	/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}/cancel	route	route
+/admin/v1/orgs/{org_id}/tokens	/admin/v1/orgs/{org_id}/tokens	route	route
+/admin/v1/orgs/{org_id}/tokens/{token_id}	/admin/v1/orgs/{org_id}/tokens/{token_id}	route	route
+/admin/v1/orgs/{org_id}/usage/tokens	/admin/v1/orgs/{org_id}/usage/tokens	route	route
+/healthz	/healthz	route	route
+/metrics	/metrics	route	route
+False	False	flow_keyword	flow word
+None	None	flow_keyword	flow word
+True	True	flow_keyword	flow word
+abs	abs	flow_keyword	flow word
+acao	action	flow_keyword	flow word, json field
+acao_deixou_de_exigir	action_no_longer_requires	flow_keyword	IR key
+acao_nova	new_action	flow_keyword	IR key
+acao_passou_a_exigir	action_now_requires	flow_keyword	IR key
+acao_removida	removed_action	flow_keyword	IR key
+acoes	actions	flow_keyword	IR key
+aguardando	waiting	flow_keyword	IR key
+ajuda	help	flow_keyword	IR key
+all	all	flow_keyword	flow word
+alvo	target	flow_keyword	IR key
+any	any	flow_keyword	flow word
+ao_entrar	on_enter	flow_keyword	IR key
+args	args	flow_keyword	IR key
+atendimentos_novos	new_services	flow_keyword	IR key
+ator	actor	flow_keyword	IR key
+ator_da_acao_mudou	action_actor_changed	flow_keyword	IR key
+atores	actors	flow_keyword	IR key
+atores_acao	action_actors	flow_keyword	IR key
+atores_da_etapa_mudou	stage_actors_changed	flow_keyword	IR key
+atores_que_agiram	actors_that_acted	flow_keyword	IR key
+aviso	notice	flow_keyword	IR key, harness response field
+bool	bool	flow_keyword	flow word
+campo	field	flow_keyword	flow word, IR key
+campo_agora_obrigatorio	field_now_required	flow_keyword	IR key
+campo_deixou_de_ser_obrigatorio	field_no_longer_required	flow_keyword	IR key
+campo_mudou_opcoes	field_options_changed	flow_keyword	IR key
+campo_mudou_tipo	field_type_changed	flow_keyword	IR key
+campo_novo	new_field	flow_keyword	IR key
+campo_removido	removed_field	flow_keyword	IR key
+campos	fields	flow_keyword	json field, IR key
+codigo	code	flow_keyword	IR key
+contem	contains	flow_keyword	flow word, IR key
+decisao	decision	flow_keyword	flow word, IR key
+decisao_nova	new_decision	flow_keyword	IR key
+decisao_removida	removed_decision	flow_keyword	IR key
+decisoes	decisions	flow_keyword	IR key, harness response field
+defs	defs	flow_keyword	IR key
+departamento	department	flow_keyword	IR key
+departamento_id	department_id	flow_keyword	IR key
+descricao	description	flow_keyword	column, IR key
+destino_mudou	destination_changed	flow_keyword	IR key
+dict	dict	flow_keyword	flow word
+diferente	different	flow_keyword	flow word, IR key
+dispara_efeito	effect_triggered	flow_keyword	IR key
+e	all_of	flow_keyword	flow word, IR key, allowlisted word
+efeito	effect	flow_keyword	IR key
+efeito_novo	new_effect	flow_keyword	IR key
+efeito_removido	removed_effect	flow_keyword	IR key
+efeitos	effects	flow_keyword	IR key
+encaminhar	forward	flow_keyword	flow word, IR key
+encerra_atendimento	ends_service	flow_keyword	IR key
+entao	then	flow_keyword	IR key
+enumerate	enumerate	flow_keyword	flow word
+erro	error	flow_keyword	IR key
+etapa	step	flow_keyword	flow word, IR key
+etapa_nova	new_stage	flow_keyword	IR key
+etapa_removida	removed_stage	flow_keyword	IR key
+etapas	steps	flow_keyword	IR key
+executor	executor	flow_keyword	IR key
+exemplos	examples	flow_keyword	IR key, harness response field, allowlisted word
+exige	requires	flow_keyword	IR key
+fim	end	flow_keyword	flow word, IR key
+fim_mudou	end_changed	flow_keyword	IR key
+fim_novo	new_end	flow_keyword	IR key
+fim_removido	removed_end	flow_keyword	IR key
+fins	ends	flow_keyword	IR key
+float	float	flow_keyword	flow word
+fluxo	flow	flow_keyword	flow word, IR key, tracing key
+fonte	source	flow_keyword	column, IR key
+funcao	function	flow_keyword	flow word, IR key
+gatilho	trigger	flow_keyword	flow word, IR key
+gatilho_mudou	trigger_changed	flow_keyword	IR key
+id	id	flow_keyword	column, json field, IR key
+igual	equal	flow_keyword	flow word, IR key
+impacto	impact	flow_keyword	IR key
+indice	index	flow_keyword	IR key, harness response field
+inicio	start	flow_keyword	IR key
+inicio_mudou	start_changed	flow_keyword	IR key
+instrucao	instruction	flow_keyword	IR key
+instrucao_mudou	instruction_changed	flow_keyword	IR key
+int	int	flow_keyword	flow word
+len	len	flow_keyword	flow word
+list	list	flow_keyword	flow word; same English name as listar
+local	location	flow_keyword	IR key
+maior	greater	flow_keyword	flow word, IR key
+max	max	flow_keyword	flow word
+menor	less	flow_keyword	flow word, IR key
+mensagem	message	flow_keyword	json field, IR key
+mensagem_ao_cliente	message_to_customer	flow_keyword	flow word, IR key
+min	min	flow_keyword	flow word
+muda_rota	route_changed	flow_keyword	IR key
+nao	not_	flow_keyword	flow word, IR key
+nao_quando	not_when	flow_keyword	IR key
+nenhum	none	flow_keyword	IR key
+nome	name	flow_keyword	column, plugin protocol term, IR key
+notificar_whatsapp	notify_whatsapp	flow_keyword	flow word, IR key
+obrigatorio	required	flow_keyword	IR key
+opcoes	options	flow_keyword	IR key
+operacao	operation	flow_keyword	IR key
+ou	any_of	flow_keyword	flow word, IR key, allowlisted word
+para	to	flow_keyword	IR key
+pede_dado_novo	new_data_requested	flow_keyword	IR key
+quando	when	flow_keyword	IR key
+range	range	flow_keyword	flow word
+regra_mudou	rule_changed	flow_keyword	IR key
+resultado	result	flow_keyword	column, IR key
+reversed	reversed	flow_keyword	flow word
+rotulo	label	flow_keyword	IR key
+schema_versao	schema_version	flow_keyword	column, IR key
+se	condition	flow_keyword	IR key
+senao	otherwise	flow_keyword	IR key
+severidade	severity	flow_keyword	IR key
+sincronizar_agenda	sync_calendar	flow_keyword	flow word, IR key
+sorted	sorted	flow_keyword	flow word
+str	str	flow_keyword	flow word
+texto	text	flow_keyword	plugin protocol term, IR key
+texto_mudou	text_changed	flow_keyword	IR key
+tipo	kind	flow_keyword	column, plugin protocol term, IR key
+titulo	title	flow_keyword	IR key, harness response field
+tuple	tuple	flow_keyword	flow word
+vai_para	goes_to	flow_keyword	IR key
+valor	value	flow_keyword	IR key
+vazio	empty	flow_keyword	flow word, IR key
+zip	zip	flow_keyword	flow word
+adapter_conversations	adapter_conversations	table	table
+adapter_events	adapter_events	table	table
+adapter_message_keys	adapter_message_keys	table	table
+adapter_turns	adapter_turns	table	table
+admin_tokens	admin_tokens	table	table
+agent_instructions	agent_instructions	table	table
+agent_knowledge_groups	agent_knowledge_groups	table	table
+agent_product_categories	agent_product_categories	table	table
+agente_fluxos	agent_flows	table	table
+agents	agents	table	table, backup format key; same English name as agentes
+attachments	attachments	table	table; same English name as anexos
+audit_log	audit_log	table	table
+cart_items	cart_items	table	table; same English name as itens_de_carrinho
+carts	carts	table	table; same English name as carrinhos
+conversations	conversations	table	table, backup format key; same English name as conversas
+departments	departments	table	table
+ficha_eventos	case_events	table	table
+fichas	cases	table	table, backup format key
+file_library	file_library	table	table, backup format key
+fluxo_efeitos	flow_effects	table	table
+fluxo_execucao_etapas	flow_execution_steps	table	table
+fluxo_execucoes	flow_executions	table	table
+fluxo_revisoes	flow_revisions	table	table
+fluxos	flows	table	table, config key, backup format key
+inbox	inbox	table	table
+integrations	integrations	table	table, backup format key
+knowledge_groups	knowledge_groups	table	table, backup format key
+knowledge_items	knowledge_items	table	table
+matrix_avisos_falha	matrix_failure_notices	table	table
+matrix_estado	matrix_state	table	table
+matrix_falhas	matrix_failures	table	table
+matrix_midia	matrix_media	table	table
+matrix_orgs	matrix_orgs	table	table
+matrix_rooms	matrix_rooms	table	table
+matrix_spaces	matrix_spaces	table	table
+messages	messages	table	table, json field
+orgs	orgs	table	table, json field
+outbox	outbox	table	table, tracing key
+product_categories	product_categories	table	table, backup format key
+products	products	table	table; same English name as produtos
+site_conversation_cursors	site_conversation_cursors	table	table
+site_events	site_events	table	table
+site_turns	site_turns	table	table
+turns	turns	table	table
+site_no_case	site_no_case	trigger	trigger
+site_no_outbox	site_no_outbox	trigger	trigger
+site_no_transfer	site_no_transfer	trigger	trigger
+tr_fluxo_revisoes_sem_delete	tr_flow_revisions_without_delete	trigger	trigger
+tr_fluxo_revisoes_sem_update	tr_flow_revisions_without_update	trigger	trigger
+ix_adapter_conversations_ref	ix_adapter_conversations_ref	index	index
+ix_adapter_events_turn	ix_adapter_events_turn	index	index
+ix_adapter_message_keys_message	ix_adapter_message_keys_message	index	index
+ix_adapter_turns_active	ix_adapter_turns_active	index	index
+ix_adapter_turns_conversation	ix_adapter_turns_conversation	index	index
+ix_admin_tokens_org	ix_admin_tokens_org	index	index
+ix_agent_instructions_org	ix_agent_instructions_org	index	index
+ix_agent_knowledge_groups_org	ix_agent_knowledge_groups_org	index	index
+ix_agent_product_categories_org	ix_agent_product_categories_org	index	index
+ix_agente_fluxos_fluxo	ix_agent_flows_flow	index	index
+ix_agents_status	ix_agents_status	index	index
+ix_attachments_message	ix_attachments_message	index	index
+ix_audit_log_org	ix_audit_log_org	index	index
+ix_audit_log_time	ix_audit_log_time	index	index
+ix_cart_items_cart	ix_cart_items_cart	index	index
+ix_conversations_agent	ix_conversations_agent	index	index
+ix_conversations_atualizada	ix_conversations_updated	index	index
+ix_conversations_org_peer_id	ix_conversations_org_peer_id	index	index
+ix_conversations_peer	ix_conversations_peer	index	index
+ix_conversations_status	ix_conversations_status	index	index
+ix_fichas_org_agente	ix_cases_org_agent	index	index
+ix_fichas_org_status	ix_cases_org_status	index	index
+ix_fichas_org_status_fechada_em	ix_cases_org_status_closed_at	index	index
+ix_file_library_agent	ix_file_library_agent	index	index
+ix_fluxo_efeitos_fila	ix_flow_effects_queue	index	index
+ix_fluxo_efeitos_org	ix_flow_effects_org	index	index
+ix_fluxo_execucoes_ficha	ix_flow_executions_case	index	index
+ix_fluxo_execucoes_org_status_no_atual	ix_flow_executions_org_status_current_node	index	index
+ix_fluxo_execucoes_revisao	ix_flow_executions_revision	index	index
+ix_fluxos_org_status	ix_flows_org_status	index	index
+ix_inbox_pending	ix_inbox_pending	index	index
+ix_inbox_proxima_tentativa	ix_inbox_next_attempt_at	index	index
+ix_integrations_agent	ix_integrations_agent	index	index
+ix_knowledge_items_group	ix_knowledge_items_group	index	index
+ix_matrix_falhas_org_time	ix_matrix_failures_org_time	index	index
+ix_matrix_midia_pendentes	ix_matrix_media_pending	index	index
+ix_matrix_rooms_org_state	ix_matrix_rooms_org_state	index	index
+ix_messages_conversation	ix_messages_conversation	index	index
+ix_messages_turno_humano	ix_messages_human_turn	index	index
+ix_orgs_status	ix_orgs_status	index	index
+ix_outbox_state	ix_outbox_state	index	index
+ix_products_category	ix_products_category	index	index
+ix_site_events_turn	ix_site_events_turn	index	index
+ix_turns_conversation	ix_turns_conversation	index	index
+ix_turns_org_started_at	ix_turns_org_started_at	index	index
+ux_admin_tokens_hash	ux_admin_tokens_hash	index	index
+ux_agents_org_id	ux_agents_org_id	index	index
+ux_agents_slug	ux_agents_slug	index	index
+ux_carts_open	ux_carts_open	index	index
+ux_carts_org_id	ux_carts_org_id	index	index
+ux_conversations_org_id	ux_conversations_org_id	index	index
+ux_departments_name	ux_departments_name	index	index
+ux_departments_org_id	ux_departments_org_id	index	index
+ux_ficha_eventos_idem	ux_case_events_idem	index	index
+ux_ficha_eventos_seq	ux_case_events_seq	index	index
+ux_fichas_conversa	ux_cases_conversation	index	index
+ux_fichas_org_id	ux_cases_org_id	index	index
+ux_fluxo_efeitos_chave	ux_flow_effects_key	index	index
+ux_fluxo_execucao_etapas_ordem	ux_flow_execution_steps_order	index	index
+ux_fluxo_execucoes_ativa	ux_flow_executions_active	index	index
+ux_fluxo_execucoes_org_id	ux_flow_executions_org_id	index	index
+ux_fluxo_revisoes_numero	ux_flow_revisions_number	index	index
+ux_fluxos_org_id	ux_flows_org_id	index	index
+ux_fluxos_slug	ux_flows_slug	index	index
+ux_inbox_external	ux_inbox_external	index	index
+ux_knowledge_groups_name	ux_knowledge_groups_name	index	index
+ux_knowledge_groups_org_id	ux_knowledge_groups_org_id	index	index
+ux_matrix_falhas_org_message	ux_matrix_failures_org_message	index	index
+ux_matrix_midia_evento	ux_matrix_media_event	index	index
+ux_matrix_rooms_room_id	ux_matrix_rooms_room_id	index	index
+ux_matrix_spaces_org_alias	ux_matrix_spaces_org_alias	index	index
+ux_matrix_spaces_org_department	ux_matrix_spaces_org_department	index	index
+ux_matrix_spaces_org_room	ux_matrix_spaces_org_room	index	index
+ux_messages_external	ux_messages_external	index	index
+ux_orgs_slug	ux_orgs_slug	index	index
+ux_outbox_turn_seq	ux_outbox_turn_seq	index	index
+ux_product_categories_name	ux_product_categories_name	index	index
+ux_product_categories_org_id	ux_product_categories_org_id	index	index
+ux_products_org_id	ux_products_org_id	index	index
+ux_products_slug	ux_products_slug	index	index
+ux_site_active_turn	ux_site_active_turn	index	index
+ux_site_conversation_reference	ux_site_conversation_reference	index	index
+aberta_em	opened_at	column	column
+action	action	column	column, tracing key; same English name as acao
+actor_id	actor_id	column	column
+actor_kind	actor_kind	column	column; same English name as ator_tipo
+agent_id	agent_id	column	column, json field
+agent_type	agent_type	column	column
+alias	alias	column	column, json field
+aliases_json	aliases_json	column	column
+ator_ref	actor_ref	column	column
+ator_tipo	actor_kind	column	column
+atores_que_agiram_json	actors_that_acted_json	column	column
+attachments_json	attachments_json	column	column
+attempts	attempts	column	column, tracing key; same English name as tentativas
+author_name	author_name	column	column
+blob_path	blob_path	column	column
+canal	channel	column	column
+cart_id	cart_id	column	column
+category	category	column	column, json field; same English name as categoria
+category_id	category_id	column	column, json field
+channel	channel	column	column, json field; same English name as canal
+chave	key	column	column
+chave_idempotencia	idempotency_key	column	column, json field
+client_name	client_name	column	column, json field
+client_name_espelhado	client_name_mirrored	column	column
+concluiu_em	finished_at	column	column
+conditions	conditions	column	column, json field; same English name as condicoes
+config_json	config_json	column	column
+connection_state	connection_state	column	column
+content	content	column	column, json field, tracing key; same English name as conteudo
+conversation_id	conversation_id	column	column, json field, tracing key
+conversations_cursor_at	conversations_cursor_at	column	column
+conversations_cursor_id	conversations_cursor_id	column	column
+cost_micros	cost_micros	column	column
+create_case	create_case	column	column
+created_at	created_at	column	column, json field
+dados_json	data_json	column	column
+default_department_id	default_department_id	column	column
+definicao_json	definition_json	column	column
+deleted_at	deleted_at	column	column
+department_id	department_id	column	column, json field, tracing key; same English name as departamento_id
+derived_from_json	derived_from_json	column	column
+description	description	column	column, json field; same English name as descricao
+desfecho	outcome	column	column
+detail_json	detail_json	column	column
+direction	direction	column	column
+enabled	enabled	column	column, json field
+enabled_at	enabled_at	column	column, json field
+engine_turn_id	engine_turn_id	column	column
+entity	entity	column	column
+entity_id	entity_id	column	column
+entrou_em	entered_at	column	column
+enviado_em	sent_at	column	column
+error	error	column	column, tracing key; same English name as erro
+error_code	error_code	column	column
+estado	state	column	column, operation id
+event_id	event_id	column	column
+excludes	excludes	column	column, json field
+execucao_id	execution_id	column	column
+external_id	external_id	column	column; same English name as id_externo
+external_message_id	external_message_id	column	column
+external_peer	external_peer	column	column; same English name as peer_externo
+external_ref	external_ref	column	column, json field
+extracted_text	extracted_text	column	column
+extraction_status	extraction_status	column	column
+fechada_em	closed_at	column	column
+fechada_motivo	closed_reason	column	column
+fechada_por	closed_by	column	column
+ficha_id	case_id	column	column, json field
+finalizada_em	completed_at	column	column
+fingerprint	fingerprint	column	column, tracing key
+finished_at	finished_at	column	column; same English name as concluiu_em
+fluxo_id	flow_id	column	column, json field
+fonte_sha256	source_sha256	column	column
+group_id	group_id	column	column, json field
+grouping_window_ms	grouping_window_ms	column	column, json field
+human_handoff_department_id	human_handoff_department_id	column	column
+human_handoff_enabled	human_handoff_enabled	column	column
+idempotency_key	idempotency_key	column	column, json field; same English name as chave_idempotencia
+includes	includes	column	column, json field
+iniciada_em	started_at	column	column
+input_tokens	input_tokens	column	column, json field, tracing key
+integration_id	integration_id	column	column
+jev_json	jev_json	column	column, json field
+kind	kind	column	column, plugin protocol term, tracing key; same English name as tipo
+label	label	column	column, json field; same English name as rotulo
+last_error	last_error	column	column; same English name as ultimo_erro
+last_event_seq	last_event_seq	column	column
+last_message_at	last_message_at	column	column
+last_seq	last_seq	column	column
+last_status	last_status	column	column
+liberado_em	released_at	column	column
+markdown	markdown	column	column, json field
+max_context_messages	max_context_messages	column	column
+max_context_tokens	max_context_tokens	column	column, json field
+max_output_tokens	max_output_tokens	column	column, json field; same English name as max_tokens_saida
+max_tool_calls_per_message	max_tool_calls_per_message	column	column
+max_tool_rounds	max_tool_rounds	column	column, json field
+message_id	message_id	column	column, tracing key
+messages_cursor	messages_cursor	column	column
+messages_cursor_id	messages_cursor_id	column	column
+mime	mime	column	column, json field, tracing key
+model	model	column	column, json field, tracing key; same English name as modelo
+motivo	reason	column	column, json field, tracing key
+motivo_fim	end_reason	column	column
+mxc	mxc	column	column
+name	name	column	column, json field; same English name as nome
+next_attempt_at	next_attempt_at	column	column; same English name as proxima_tentativa
+no_atual	current_node	column	column
+no_id	no_id	column	column
+numero	number	column	column
+ordem	order	column	column
+org_id	org_id	column	column, json field
+origin	origin	column	column, json field; same English name as origem
+outbox_id	outbox_id	column	column, tracing key
+output_tokens	output_tokens	column	column, json field, tracing key
+payload_json	payload_json	column	column
+peer_externo	external_peer	column	column
+position	position	column	column, json field
+price_cents	price_cents	column	column, json field; same English name as preco_centavos
+price_text	price_text	column	column, json field; same English name as preco_texto
+processed_at	processed_at	column	column
+product_id	product_id	column	column
+provider	provider	column	column, json field; same English name as provedor
+proxima_tentativa	next_attempt_at	column	column
+publicada_em	published_at	column	column
+publicada_por	published_by	column	column
+quantity	quantity	column	column
+rag_min_score	rag_min_score	column	column, json field
+rag_top_k	rag_top_k	column	column, json field
+rascunho_fonte	draft_source	column	column
+received_at	received_at	column	column
+redacted_at	redacted_at	column	column
+registrado_em	registered_at	column	column
+reply_message_id	reply_message_id	column	column
+resolucoes_json	resolutions_json	column	column
+result	result	column	column; same English name as resultado
+retrieved_json	retrieved_json	column	column
+revisao_atual	current_revision	column	column
+revisao_id	revision_id	column	column
+revoked_at	revoked_at	column	column, json field
+role	role	column	column
+room_id	room_id	column	column
+secrets_enc	secrets_enc	column	column
+sent_at	sent_at	column	column; same English name as enviado_em
+seq	seq	column	column
+sha256	sha256	column	column, json field
+size_bytes	size_bytes	column	column, json field, tracing key
+slug	slug	column	column, json field
+source_type	source_type	column	column
+space_room_id	space_room_id	column	column, json field
+started_at	started_at	column	column; same English name as iniciada_em
+state	state	column	column, tracing key; same English name as estado
+status	status	column	column, json field, tracing key, allowlisted word
+structured_json	structured_json	column	column
+summary	summary	column	column, json field
+tags_json	tags_json	column	column
+target_department_id	target_department_id	column	column
+temperature	temperature	column	column, json field; same English name as temperatura
+tentativas	attempts	column	column
+text	text	column	column, json field, plugin protocol term; same English name as texto
+timings_json	timings_json	column	column
+title	title	column	column, json field; same English name as titulo
+token_hash	token_hash	column	column
+tool_name	tool_name	column	column
+tools_json	tools_json	column	column
+turn_id	turn_id	column	column, tracing key
+ultimo_erro	last_error	column	column
+unit	unit	column	column, json field; same English name as unidade
+unit_price_cents	unit_price_cents	column	column
+updated_at	updated_at	column	column, json field
+version	version	column	column, json field; same English name as versao
+ANTIGRAVITY_API_KEY	ANTIGRAVITY_API_KEY	env_var	environment variable
+EVOLUTION_API_KEY	EVOLUTION_API_KEY	env_var	environment variable
+POPH_ACEITE_DIR	POPH_ACCEPTANCE_DIR	env_var	environment variable
+POPH_CHAVE_CIFRA	POPH_CIPHER_KEY	env_var	environment variable
+POPH_CLUSTER	POPH_CLUSTER	env_var	environment variable
+POPH_CLUSTER_SECRET	POPH_CLUSTER_SECRET	env_var	environment variable
+POPH_CONFIG	POPH_CONFIG	env_var	environment variable
+POPH_DADOS_DIRETORIO	POPH_DATA_DIRECTORY	env_var	environment variable
+POPH_EVOLUTION_REAL_CHAVE	POPH_EVOLUTION_REAL_KEY	env_var	environment variable
+POPH_EVOLUTION_REAL_URL	POPH_EVOLUTION_REAL_URL	env_var	environment variable
+POPH_EVO_SEGREDO_LOJA	POPH_EVO_SECRET_STORE	env_var	environment variable
+POPH_FLUXOS_ATIVO	POPH_FLOWS_ACTIVE	env_var	environment variable
+POPH_FLUXOS_CACHE_REVISOES_MB	POPH_FLOWS_CACHE_REVISIONS_MB	env_var	environment variable
+POPH_FLUXOS_MAX_DADOS_BYTES	POPH_FLOWS_MAX_DATA_BYTES	env_var	environment variable
+POPH_FLUXOS_MAX_FLUXOS_POR_ORG	POPH_FLOWS_MAX_FLOWS_PER_ORG	env_var	environment variable
+POPH_FLUXOS_MAX_FONTE_BYTES	POPH_FLOWS_MAX_SOURCE_BYTES	env_var	environment variable
+POPH_FLUXOS_MAX_HEAP_REGRA	POPH_FLOWS_MAX_HEAP_RULE	env_var	environment variable
+POPH_FLUXOS_MAX_NOS	POPH_FLOWS_MAX_NODES	env_var	environment variable
+POPH_FLUXOS_MAX_SALTOS_DECISAO	POPH_FLOWS_MAX_DECISION_JUMPS	env_var	environment variable
+POPH_FLUXOS_MAX_TICKS_REGRA	POPH_FLOWS_MAX_TICKS_RULE	env_var	environment variable
+POPH_HTTP_EFFECT_	POPH_HTTP_EFFECT_	env_var	environment variable
+POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION	POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION	env_var	environment variable
+POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION	POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION	env_var	environment variable
+POPH_JEV_ATIVO	POPH_JEV_ACTIVE	env_var	environment variable
+POPH_JEV_URL_BASE	POPH_JEV_URL_BASE	env_var	environment variable
+POPH_LLM_MODELO	POPH_LLM_MODEL	env_var	environment variable
+POPH_LLM_URL_BASE	POPH_LLM_URL_BASE	env_var	environment variable
+POPH_LOG_FORMATO	POPH_LOG_FORMAT	env_var	environment variable
+POPH_LOG_NIVEL	POPH_LOG_LEVEL	env_var	environment variable
+POPH_MATRIX_ADMIN_TOKEN	POPH_MATRIX_ADMIN_TOKEN	env_var	environment variable
+POPH_MATRIX_AS_TOKEN	POPH_MATRIX_AS_TOKEN	env_var	environment variable
+POPH_MATRIX_DEV_DIR	POPH_MATRIX_DEV_DIR	env_var	environment variable
+POPH_MATRIX_DEV_HARNESS_AS_TOKEN	POPH_MATRIX_DEV_HARNESS_AS_TOKEN	env_var	environment variable
+POPH_MATRIX_DEV_HARNESS_HS_TOKEN	POPH_MATRIX_DEV_HARNESS_HS_TOKEN	env_var	environment variable
+POPH_MATRIX_DEV_IMAGEM	POPH_MATRIX_DEV_IMAGE	env_var	environment variable
+POPH_MATRIX_DEV_PORTA	POPH_MATRIX_DEV_PORT	env_var	environment variable
+POPH_MATRIX_DEV_PORTA_H	POPH_MATRIX_DEV_PORT_H	env_var	environment variable
+POPH_MATRIX_DEV_PORTA_PY	POPH_MATRIX_DEV_PORT_PY	env_var	environment variable
+POPH_MATRIX_DEV_REGISTRO_H	POPH_MATRIX_DEV_REGISTRATION_H	env_var	environment variable
+POPH_MATRIX_DEV_REUSAR_TOKENS	POPH_MATRIX_DEV_REUSE_TOKENS	env_var	environment variable
+POPH_MATRIX_DEV_URL_H	POPH_MATRIX_DEV_URL_H	env_var	environment variable
+POPH_MATRIX_DEV_URL_PY	POPH_MATRIX_DEV_URL_PY	env_var	environment variable
+POPH_MATRIX_HS_TOKEN	POPH_MATRIX_HS_TOKEN	env_var	environment variable
+POPH_MATRIX_URL_AS	POPH_MATRIX_URL_AS	env_var	environment variable
+POPH_RAM_TETO_MB	POPH_RAM_CAP_MB	env_var	environment variable
+POPH_RETENCAO_DIAS	POPH_RETENTION_DAYS	env_var	environment variable
+POPH_SERVIDOR_ENDERECO	POPH_SERVER_ADDRESS	env_var	environment variable
+POPH_SERVIDOR_PORTA	POPH_SERVER_PORT	env_var	environment variable
+TYPESAFE_API_KEY	TYPESAFE_API_KEY	env_var	environment variable
+poph_agentes_carregados	poph_agents_loaded	metric	metric
+poph_chamadas_evolution_total	poph_calls_evolution_total	metric	metric
+poph_chamadas_jev_total	poph_calls_jev_total	metric	metric
+poph_chamadas_llm_total	poph_calls_llm_total	metric	metric
+poph_conversas_ativas	poph_conversations_active	metric	metric
+poph_erros_evolution_total	poph_errors_evolution_total	metric	metric
+poph_erros_jev_total	poph_errors_jev_total	metric	metric
+poph_erros_llm_total	poph_errors_llm_total	metric	metric
+poph_fila_saida	poph_output_queue	metric	metric
+poph_fila_turnos	poph_turn_queue	metric	metric
+poph_fluxos_cache_acertos_total	poph_flows_cache_hits_total	metric	metric
+poph_fluxos_cache_bytes	poph_flows_cache_bytes	metric	metric
+poph_fluxos_cache_cargas_total	poph_flows_cache_loads_total	metric	metric
+poph_fluxos_cache_em_uso_poupadas_total	poph_flows_cache_in_use_saved_total	metric	metric
+poph_fluxos_cache_erros_total	poph_flows_cache_errors_total	metric	metric
+poph_fluxos_cache_esperas_total	poph_flows_cache_waits_total	metric	metric
+poph_fluxos_cache_nao_cacheadas_total	poph_flows_cache_not_cached_total	metric	metric
+poph_fluxos_efeitos_enviados_total	poph_flows_effects_sent_total	metric	metric
+poph_fluxos_efeitos_falhas_total	poph_flows_effects_failures_total	metric	metric
+poph_fluxos_efeitos_pendentes_total	poph_flows_effects_pending_total	metric	metric
+poph_fluxos_erros_regra_total	poph_flows_rule_errors_total	metric	metric
+poph_fluxos_execucoes_abandonadas_total	poph_flows_executions_abandoned_total	metric	metric
+poph_fluxos_execucoes_concluidas_total	poph_flows_executions_completed_total	metric	metric
+poph_fluxos_execucoes_falhas_total	poph_flows_executions_failures_total	metric	metric
+poph_fluxos_execucoes_iniciadas_total	poph_flows_executions_started_total	metric	metric
+poph_fluxos_expulsoes_total	poph_flows_evictions_total	metric	metric
+poph_fluxos_g9_abaixo_do_limiar_total	poph_flows_g9_below_threshold_total	metric	metric
+poph_fluxos_g9_fallback_total	poph_flows_g9_fallback_total	metric	metric
+poph_fluxos_g9_iniciou_total	poph_flows_g9_started_total	metric	metric
+poph_fluxos_g9_nenhum_total	poph_flows_g9_none_total	metric	metric
+poph_fluxos_revisoes_em_cache	poph_flows_revisions_in_cache	metric	metric
+poph_fluxos_revisoes_em_uso	poph_flows_revisions_in_use	metric	metric
+poph_harness_db_bytes	poph_harness_db_bytes	metric	metric
+poph_latencia_etapa_segundos	poph_latency_step_seconds	metric	metric
+poph_memoria_processo_bytes	poph_process_memory_bytes	metric	metric
+poph_rag_db_bytes	poph_rag_db_bytes	metric	metric
+poph_tokens_total	poph_tokens_total	metric	metric
+adapter_chat	adapter_chat	config_key	config key
+adapter_chat.max_text_bytes	adapter_chat.max_text_bytes	config_key	config key
+admin	admin	config_key	config key
+admin.tokens_globais	admin.global_tokens	config_key	config key
+dados	data	config_key	config key
+dados.diretorio	data.directory	config_key	config key
+fluxos.ativo	flows.active	config_key	config key
+fluxos.cache_revisoes_mb	flows.revision_cache_mb	config_key	config key
+fluxos.max_dados_bytes	flows.max_data_bytes	config_key	config key
+fluxos.max_fluxos_por_org	flows.max_flows_per_org	config_key	config key
+fluxos.max_fonte_bytes	flows.max_source_bytes	config_key	config key
+fluxos.max_heap_regra	flows.max_rule_heap	config_key	config key
+fluxos.max_nos	flows.max_nodes	config_key	config key
+fluxos.max_saltos_decisao	flows.max_decision_jumps	config_key	config key
+fluxos.max_ticks_regra	flows.max_rule_ticks	config_key	config key
+handoff	handoff	config_key	json field, config key
+handoff.mensagem_automatica	handoff.automatic_message	config_key	config key
+handoff.orientacao_animal_peconhento	handoff.guidance_venomous_animal	config_key	config key
+handoff.orientacao_ativa	handoff.guidance_active	config_key	config key
+handoff.orientacao_confianca	handoff.guidance_confidence	config_key	config key
+handoff.orientacao_ingestao_contato_produto	handoff.guidance_contact_product_ingestion	config_key	config key
+handoff.orientacao_outro_risco_saude	handoff.guidance_other_health_risk	config_key	config key
+handoff.orientacao_timeout_segundos	handoff.guidance_timeout_seconds	config_key	config key
+jev	jev	config_key	config key
+jev.ativo	jev.active	config_key	config key
+jev.gates	jev.gates	config_key	config key
+jev.gates.g1	jev.gates.g1	config_key	config key
+jev.gates.g2	jev.gates.g2	config_key	config key
+jev.gates.g3	jev.gates.g3	config_key	config key
+jev.gates.g4	jev.gates.g4	config_key	config key
+jev.gates.g5	jev.gates.g5	config_key	config key
+jev.gates.g6	jev.gates.g6	config_key	config key
+jev.gates.g7	jev.gates.g7	config_key	config key
+jev.gates.g8	jev.gates.g8	config_key	config key
+jev.gates.g9	jev.gates.g9	config_key	config key
+jev.modelo	jev.model	config_key	config key
+jev.retentativas	jev.retries	config_key	config key
+jev.timeout_segundos	jev.timeout_seconds	config_key	config key
+jev.url_base	jev.url_base	config_key	config key
+limites	limits	config_key	config key, plugin protocol term
+limites.taxa_por_org_por_minuto	limits.rate_per_org_per_minute	config_key	config key
+limites.turnos_simultaneos	limits.simultaneous_turns	config_key	config key
+limites.turnos_simultaneos_por_org	limits.simultaneous_turns_per_org	config_key	config key
+llm	llm	config_key	config key
+llm.chave_env	llm.key_env	config_key	config key
+llm.max_tokens_saida	llm.max_output_tokens	config_key	config key
+llm.modelo	llm.model	config_key	config key
+llm.provedor	llm.provider	config_key	config key
+llm.recusa_turno_modelo	llm.model_turn_refusal	config_key	config key
+llm.retentativas	llm.retries	config_key	config key
+llm.simultaneos	llm.simultaneous	config_key	config key
+llm.temperatura	llm.temperature	config_key	config key
+llm.timeout_segundos	llm.timeout_seconds	config_key	config key
+llm.url_base	llm.url_base	config_key	config key
+log	log	config_key	config key
+log.formato	log.format	config_key	config key
+log.nivel	log.level	config_key	config key
+retencao	retention	config_key	config key
+retencao.dias	retention.days	config_key	config key
+servidor	server	config_key	config key
+servidor.endereco	server.address	config_key	config key
+servidor.porta	server.port	config_key	config key
+site_chat	site_chat	config_key	config key
+site_chat.allowed_tools	site_chat.allowed_tools	config_key	config key
+site_chat.max_text_bytes	site_chat.max_text_bytes	config_key	config key
+turno	turn	config_key	config key
+turno.atraso_falha_modelo_ms	turn.model_failure_delay_ms	config_key	config key
+turno.intervalo_despacho_ms	turn.dispatch_interval_ms	config_key	config key
+turno.tentativas_falha_modelo	turn.model_failure_attempts	config_key	config key
+adapter_conversation_create	adapter_conversation_create	operation_id	operation id
+adapter_conversation_show	adapter_conversation_show	operation_id	operation id
+adapter_message_create	adapter_message_create	operation_id	operation id
+adapter_message_history	adapter_message_history	operation_id	operation id
+analytics_resumo_operacional	analytics_summary_operational	operation_id	operation id
+arquivos_conteudo	files_content	operation_id	operation id
+arquivos_criar	files_create	operation_id	operation id
+arquivos_excluir	files_delete	operation_id	operation id
+arquivos_listar	files_list	operation_id	operation id
+arquivos_mostrar	files_show	operation_id	operation id
+atualizar	update	operation_id	operation id
+atualizar_item	update_item	operation_id	operation id
+backup_exportar	backup_export	operation_id	operation id
+backup_importar	backup_import	operation_id	operation id
+cancel	cancel	operation_id	operation id
+categorias_atualizar	categories_update	operation_id	operation id
+categorias_criar	categories_create	operation_id	operation id
+categorias_excluir	categories_delete	operation_id	operation id
+categorias_listar	categories_list	operation_id	operation id
+categorias_mostrar	categories_show	operation_id	operation id
+conversas_fechar	conversations_close	operation_id	operation id
+conversas_listar	conversations_list	operation_id	operation id
+conversas_mostrar	conversations_show	operation_id	operation id
+conversas_reabrir	conversations_reopen	operation_id	operation id
+conversas_transferir	conversations_transfer	operation_id	operation id
+conversation_analytics	conversation_analytics	operation_id	operation id
+create	create	operation_id	operation id; same English name as criar
+criar	create	operation_id	operation id
+criar_item	create_item	operation_id	operation id
+departamentos_atualizar	departments_update	operation_id	operation id
+departamentos_criar	departments_create	operation_id	operation id
+departamentos_excluir	departments_delete	operation_id	operation id
+departamentos_listar	departments_list	operation_id	operation id
+departamentos_mostrar	departments_show	operation_id	operation id
+desconectar	disconnect	operation_id	operation id
+desvincular	unlink	operation_id	operation id
+events	events	operation_id	operation id, tracing key
+events_stream	events_stream	operation_id	operation id
+excluir	delete	operation_id	operation id
+excluir_item	delete_item	operation_id	operation id
+fichas_abandonar	cases_abandon	operation_id	operation id
+fichas_acao	cases_action	operation_id	operation id
+fichas_eventos	cases_events	operation_id	operation id
+fichas_fechar	cases_close	operation_id	operation id
+fichas_iniciar_fluxo	cases_start_flow	operation_id	operation id
+fichas_listar	cases_list	operation_id	operation id
+fichas_mostrar	cases_show	operation_id	operation id
+fluxos_atualizar	flows_update	operation_id	operation id
+fluxos_criar	flows_create	operation_id	operation id
+fluxos_diff	flows_diff	operation_id	operation id
+fluxos_excluir	flows_delete	operation_id	operation id
+fluxos_formatar	flows_format	operation_id	operation id
+fluxos_listar	flows_list	operation_id	operation id
+fluxos_listar_revisoes	flows_list_revisions	operation_id	operation id
+fluxos_mostrar	flows_show	operation_id	operation id
+fluxos_mostrar_revisao	flows_show_revision	operation_id	operation id
+fluxos_preview	flows_preview	operation_id	operation id
+fluxos_publicar	flows_publish	operation_id	operation id
+fluxos_validar	flows_validate	operation_id	operation id
+history	history	operation_id	operation id
+listar	list	operation_id	operation id
+listar_itens	list_items	operation_id	operation id
+listar_manifests	list_manifests	operation_id	operation id
+matrix_atualizar	matrix_update	operation_id	operation id
+matrix_espacos_desligar	matrix_spaces_disable	operation_id	operation id
+matrix_espacos_ligar	matrix_spaces_enable	operation_id	operation id
+matrix_espacos_listar	matrix_spaces_list	operation_id	operation id
+matrix_status	matrix_status	operation_id	operation id
+mensagens_listar	messages_list	operation_id	operation id
+mostrar	show	operation_id	operation id
+mostrar_item	show_item	operation_id	operation id
+operacao_healthz	operation_healthz	operation_id	operation id
+operacao_metrics	operation_metrics	operation_id	operation id
+orgs_atualizar	orgs_update	operation_id	operation id
+orgs_criar	orgs_create	operation_id	operation id
+orgs_excluir	orgs_delete	operation_id	operation id
+orgs_listar	orgs_list	operation_id	operation id
+orgs_mostrar	orgs_show	operation_id	operation id
+produtos_excluir	products_delete	operation_id	operation id
+produtos_listar	products_list	operation_id	operation id
+produtos_mostrar	products_show	operation_id	operation id
+qrcode	qrcode	operation_id	operation id
+recarregar_cluster	reload_cluster	operation_id	operation id
+reindexar	reindex	operation_id	operation id
+sla_analytics	sla_analytics	operation_id	operation id
+submit	submit	operation_id	operation id
+substituir	replace	operation_id	operation id
+teste_chat_anexo_conteudo	test_chat_attachment_content	operation_id	operation id
+teste_chat_criar	test_chat_create	operation_id	operation id
+teste_chat_historico	test_chat_history	operation_id	operation id
+teste_chat_listar	test_chat_list	operation_id	operation id
+teste_chat_mensagem	test_chat_message	operation_id	operation id
+teste_chat_reabrir	test_chat_reopen	operation_id	operation id
+tokens_criar	tokens_create	operation_id	operation id
+tokens_listar	tokens_list	operation_id	operation id
+tokens_mostrar	tokens_show	operation_id	operation id
+tokens_revogar	tokens_revoke	operation_id	operation id
+turn	turn	operation_id	operation id; same English name as turno
+turnos_listar	turns_list	operation_id	operation id
+usage_tokens	usage_tokens	operation_id	operation id
+vincular	link	operation_id	operation id
+active_flow_nodes	active_flow_nodes	json_field	json field
+age_buckets	age_buckets	json_field	json field
+age_ms	age_ms	json_field	json field
+agent_name	agent_name	json_field	json field
+agentes	agents	json_field	harness response field
+agents_active_count	agents_active_count	json_field	json field
+aliases	aliases	json_field	json field
+anexos	attachments	json_field	plugin protocol term
+antes	before	json_field	harness response field
+apikey	apikey	json_field	plugin protocol term
+argumentos	arguments	json_field	harness response field
+arquivo	file	json_field	harness response field
+arquivo_id	file_id	json_field	harness response field
+atualizadas	updated	json_field	harness response field
+avg_messages_per_conversation	avg_messages_per_conversation	json_field	json field
+avg_resolution_ms	avg_resolution_ms	json_field	json field
+backlog	backlog	json_field	json field
+base_conhecimento	knowledge_base	json_field	harness response field
+blobs	blobs	json_field	backup format key
+by_agent	by_agent	json_field	json field
+by_channel	by_channel	json_field	json field
+by_day	by_day	json_field	json field
+capacidades	capabilities	json_field	plugin protocol term
+carrinhos	carts	json_field	harness response field
+categoria	category	json_field	harness response field
+chamada	call	json_field	harness response field
+closed	closed	json_field	json field
+closed_fichas	closed_cases	json_field	json field
+cluster_map_fingerprint	cluster_map_fingerprint	json_field	json field
+code	code	json_field	json field; same English name as codigo
+com_conversas	with_conversations	json_field	backup format key
+condicoes	conditions	json_field	harness response field
+confianca	confidence	json_field	harness response field
+config	config	json_field	json field, plugin protocol term
+configuracao	configuration	json_field	plugin protocol term
+connected	connected	json_field	json field
+conteudo	content	json_field	harness response field
+conversation_to_ficha_rate	conversation_to_case_rate	json_field	json field
+count	count	json_field	json field
+criada	created	json_field	harness response field
+current_step_key	current_step_key	json_field	json field
+databases	databases	json_field	json field
+date	date	json_field	json field
+decididas_por_cache	decided_by_cache	json_field	harness response field
+department	department	json_field	json field; same English name as departamento
+department_name	department_name	json_field	json field
+depois	after	json_field	harness response field
+despedida	farewell	json_field	harness response field
+details	details	json_field	json field
+duracao_ms	duration_ms	json_field	harness response field
+embeddings_gerados	embeddings_generated	json_field	harness response field
+entrada	entry	json_field	harness response field
+escolha	choice	json_field	harness response field
+escolha_do_jev	jev_choice	json_field	harness response field
+evento	event	json_field	plugin protocol term
+expira_em	expires_at	json_field	harness response field
+exportado_em	exported_at	json_field	backup format key
+falha	failure	json_field	harness response field
+fila_ms	queue_ms	json_field	harness response field
+file	file	json_field	json field, tracing key; same English name as arquivo
+file_in	file_in	json_field	plugin protocol term
+file_out	file_out	json_field	plugin protocol term
+fingerprint_antes	fingerprint_before	json_field	harness response field
+fingerprint_depois	fingerprint_after	json_field	harness response field
+flow_ids	flow_ids	json_field	json field
+formato	format	json_field	backup format key; same English name as formatar
+g7_acao	g7_action	json_field	harness response field
+g7_resposta	g7_response	json_field	harness response field
+grupo	group	json_field	harness response field
+handoff_department	handoff_department	json_field	json field
+harness	harness	json_field	json field
+id_externo	external_id	json_field	plugin protocol term, tracing key
+idle_ms	idle_ms	json_field	json field
+image_in	image_in	json_field	plugin protocol term
+informado	informed	json_field	harness response field
+inseridas	inserted	json_field	harness response field
+instance_id	instance_id	json_field	json field
+instancia	instance	json_field	json field, plugin protocol term
+instancias	instances	json_field	harness response field
+instancias_adicionadas	instances_added	json_field	harness response field
+instancias_removidas	instances_removed	json_field	harness response field
+integracao	integration	json_field	plugin protocol term, tracing key
+items	items	json_field	json field, tracing key
+itens_alterados	items_changed	json_field	harness response field
+itens_de_carrinho	cart_items	json_field	harness response field
+itens_inalterados	items_unchanged	json_field	harness response field
+itens_novos	items_new	json_field	harness response field
+itens_removidos	items_removed	json_field	harness response field
+last_failure	last_failure	json_field	json field
+linhas	lines	json_field	harness response field
+loaded_agents	loaded_agents	json_field	json field
+manifesto	manifest	json_field	plugin protocol term
+margem	margin	json_field	harness response field
+max_anexo_bytes	max_attachment_bytes	json_field	plugin protocol term
+max_minutes	max_minutes	json_field	json field
+max_texto_bytes	max_text_bytes	json_field	plugin protocol term
+max_tool_calls	max_tool_calls	json_field	json field
+memory_bytes	memory_bytes	json_field	json field
+message	message	json_field	json field; same English name as mensagem
+metadados	metadata	json_field	plugin protocol term
+min_minutes	min_minutes	json_field	json field
+modo	mode	json_field	harness response field
+montagem_ms	assembly_ms	json_field	harness response field
+mudou	changed	json_field	harness response field
+next_cursor	next_cursor	json_field	json field
+node_id	node_id	json_field	json field
+nomes	names	json_field	harness response field
+number	number	json_field	json field; same English name as numero
+ocorrido_em	occurred_at	json_field	plugin protocol term
+oldest_seconds	oldest_seconds	json_field	json field
+open	open	json_field	json field
+open_conversations	open_conversations	json_field	json field
+open_fichas	open_cases	json_field	json field
+org	org	json_field	plugin protocol term, backup format key, tracing key
+org_origem	source_org	json_field	backup format key
+orgs_que_trocaram	orgs_that_swapped	json_field	harness response field
+origem	origin	json_field	harness response field
+peer	peer	json_field	json field, plugin protocol term
+pending_failures	pending_failures	json_field	json field
+perguntas	questions	json_field	harness response field
+preco_centavos	price_cents	json_field	harness response field
+preco_texto	price_text	json_field	harness response field
+primeiro_texto_ms	first_text_ms	json_field	harness response field
+problemas	problems	json_field	harness response field
+product_category_ids	product_category_ids	json_field	json field
+produto	product	json_field	harness response field
+produtos	products	json_field	harness response field
+properties	properties	json_field	plugin protocol term
+protocolo	protocol	json_field	plugin protocol term
+publish	publish	json_field	json field; same English name as publicar
+queued_outbox	queued_outbox	json_field	json field
+queued_turns	queued_turns	json_field	json field
+rag	rag	json_field	json field
+read_receipt	read_receipt	json_field	plugin protocol term
+reason	reason	json_field	json field, tracing key; same English name as motivo
+relevancia	relevance	json_field	harness response field
+remetente	sender	json_field	plugin protocol term
+removed	removed	json_field	json field, tracing key; same English name as removido
+removido	removed	json_field	harness response field
+reply_to	reply_to	json_field	plugin protocol term
+resposta_segura	response_safe	json_field	harness response field
+revisao	revision	json_field	harness response field
+rodada	round	json_field	harness response field
+rodadas_ferramenta	tool_rounds	json_field	harness response field
+rooms_forgotten	rooms_forgotten	json_field	json field
+segredo_configurado	secret_configured	json_field	harness response field
+segredos	secrets	json_field	plugin protocol term
+segredos_a_redigitar	secrets_to_reenter	json_field	harness response field
+segredos_preenchidos	secrets_filled	json_field	harness response field
+segunda_escolha	second_choice	json_field	harness response field
+similaridade	similarity	json_field	harness response field
+situacao	situation	json_field	json field
+situacoes_de_handoff	handoff_situations	json_field	harness response field
+source	source	json_field	json field; same English name as fonte
+space	space	json_field	json field; same English name as espaco
+stale_items	stale_items	json_field	json field
+structured	structured	json_field	json field
+tabelas	tables	json_field	backup format key
+tags	tags	json_field	json field
+tem_segredo	has_secret	json_field	harness response field
+tipos_aceitos	accepted_kinds	json_field	plugin protocol term
+token	token	json_field	json field
+total	total	json_field	json field, allowlisted word
+total_cost_micros	total_cost_micros	json_field	json field
+total_input_tokens	total_input_tokens	json_field	json field
+total_output_tokens	total_output_tokens	json_field	json field
+transferred	transferred	json_field	json field
+trechos	passages	json_field	harness response field
+trechos_gravados	passages_stored	json_field	harness response field
+turn_count	turn_count	json_field	json field
+type	type	json_field	json field, plugin protocol term
+typing	typing	json_field	plugin protocol term
+unidade	unit	json_field	harness response field
+uptime_seconds	uptime_seconds	json_field	json field
+url	url	json_field	json field, tracing key
+value	value	json_field	json field; same English name as valor
+versao	version	json_field	plugin protocol term
+versao_formato	format_version	json_field	backup format key
+evolution_indisponivel	evolution_unavailable	error_code	error code
+evolution_recusou	evolution_refused	error_code	error code
+evolution_sem_qr	evolution_without_qr	error_code	error code
+integracao_nao_e_whatsapp	integration_not_whatsapp	error_code	error code
+manifesto_indisponivel	manifest_unavailable	error_code	error code
+whatsapp_nao_configurado	whatsapp_not_configured	error_code	error code
+agente	agent	tracing_key	tracing key
+already_deleted	already_deleted	tracing_key	tracing key
+as_token	as_token	tracing_key	tracing key
+asset_expiry	asset_expiry	tracing_key	tracing key
+attachment_count	attachment_count	tracing_key	tracing key
+attachment_id	attachment_id	tracing_key	tracing key
+attempt	attempt	tracing_key	tracing key
+byte_cap	byte_cap	tracing_key	tracing key
+bytes	bytes	tracing_key	tracing key
+changed	changed	tracing_key	tracing key; same English name as mudou
+checked	checked	tracing_key	tracing key
+chunks	chunks	tracing_key	tracing key
+class	class	tracing_key	tracing key
+classification	classification	tracing_key	tracing key
+client	client	tracing_key	tracing key
+closed_turns	closed_turns	tracing_key	tracing key
+conversa	conversation	tracing_key	tracing key
+conversation	conversation	tracing_key	tracing key; same English name as conversa
+decision	decision	tracing_key	tracing key; same English name as decisao
+decisions	decisions	tracing_key	tracing key; same English name as decisoes
+deferred	deferred	tracing_key	tracing key
+deferred_count	deferred_count	tracing_key	tracing key
+delay_ms	delay_ms	tracing_key	tracing key
+deleted_count	deleted_count	tracing_key	tracing key
+department_source	department_source	tracing_key	tracing key
+detail	detail	tracing_key	tracing key
+discarded	discarded	tracing_key	tracing key
+duration_ms	duration_ms	tracing_key	tracing key; same English name as duracao_ms
+effect_id	effect_id	tracing_key	tracing key
+effect_type	effect_type	tracing_key	tracing key
+event	event	tracing_key	tracing key; same English name as evento
+execution	execution	tracing_key	tracing key
+expired_count	expired_count	tracing_key	tracing key
+failure	failure	tracing_key	tracing key; same English name as falha
+farewell_sent	farewell_sent	tracing_key	tracing key
+ficha	case	tracing_key	tracing key
+gate	gate	tracing_key	tracing key
+guidance_included	guidance_included	tracing_key	tracing key
+has_message_id	has_message_id	tracing_key	tracing key
+hs_token	hs_token	tracing_key	tracing key
+instance	instance	tracing_key	tracing key; same English name as instancia
+instances	instances	tracing_key	tracing key; same English name as instancias
+interval_ms	interval_ms	tracing_key	tracing key
+isolated	isolated	tracing_key	tracing key
+jev_choice	jev_choice	tracing_key	tracing key; same English name as escolha_do_jev
+mark	mark	tracing_key	tracing key
+max_attempts	max_attempts	tracing_key	tracing key
+method	method	tracing_key	tracing key
+mode	mode	tracing_key	tracing key; same English name as modo
+model_memory_mb	model_memory_mb	tracing_key	tracing key
+modelo	model	tracing_key	tracing key
+new	new	tracing_key	tracing key
+no	no	tracing_key	tracing key, allowlisted word
+notified	notified	tracing_key	tracing key
+operation	operation	tracing_key	tracing key; same English name as operacao
+orgs_in_map	orgs_in_map	tracing_key	tracing key
+path	path	tracing_key	tracing key
+paused	paused	tracing_key	tracing key
+pending	pending	tracing_key	tracing key
+redacted_count	redacted_count	tracing_key	tracing key
+retention_days	retention_days	tracing_key	tracing key
+revision	revision	tracing_key	tracing key; same English name as revisao
+revision_id	revision_id	tracing_key	tracing key; same English name as revisao_id
+saida	output	tracing_key	tracing key
+seconds	seconds	tracing_key	tracing key
+sent	sent	tracing_key	tracing key
+server	server	tracing_key	tracing key; same English name as servidor
+sha	sha	tracing_key	tracing key
+stored_nonces	stored_nonces	tracing_key	tracing key
+tool	tool	tracing_key	tracing key
+tools	tools	tracing_key	tracing key
+ttl_ms	ttl_ms	tracing_key	tracing key
+txn	txn	tracing_key	tracing key
+unchanged	unchanged	tracing_key	tracing key
+variable	variable	tracing_key	tracing key
+wait_seconds	wait_seconds	tracing_key	tracing key
+AgeBucket	AgeBucket	identifier	schema object
+AgentJson	AgentJson	identifier	schema object
+AgentUsageJson	AgentUsageJson	identifier	schema object
+ArquivoJson	FileJson	identifier	schema object
+AtrasoJson	DelayJson	identifier	schema object
+AtualizarCategoria	UpdateCategory	identifier	schema object
+AtualizarDepartamento	UpdateDepartment	identifier	schema object
+AtualizarOrg	UpdateOrg	identifier	schema object
+CategoriaJson	CategoryJson	identifier	schema object
+ChannelJson	ChannelJson	identifier	schema object
+ConversationReportJson	ConversationReportJson	identifier	schema object
+CorpoTransferencia	TransferBody	identifier	schema object
+CreateBody	CreateBody	identifier	schema object
+CriarCategoria	CreateCategory	identifier	schema object
+CriarDepartamento	CreateDepartment	identifier	schema object
+CriarOrg	CreateOrg	identifier	schema object
+CriarToken	CreateToken	identifier	schema object
+Dados	Data	identifier	schema object
+DadosAbandono	AbandonmentData	identifier	schema object
+DadosAcao	ActionData	identifier	schema object
+DadosAgente	AgentData	identifier	schema object
+DadosCriacao	CreationData	identifier	schema object
+DadosFluxosAgente	AgentFlowsData	identifier	schema object
+DadosInicio	StartData	identifier	schema object
+DadosItem	ItemData	identifier	schema object
+DadosMensagemTeste	TestMessageData	identifier	schema object
+DadosPareamento	PairingData	identifier	schema object
+DadosPatch	PatchData	identifier	schema object
+DadosProduto	ProductData	identifier	schema object
+DadosPublicacao	PublicationData	identifier	schema object
+DadosScript	ScriptData	identifier	schema object
+DayJson	DayJson	identifier	schema object
+DayUsageJson	DayUsageJson	identifier	schema object
+DepartamentoJson	DepartmentJson	identifier	schema object
+EspacoDesligadoJson	DisabledSpaceJson	identifier	schema object
+EspacoJson	SpaceJson	identifier	schema object
+EspacosJson	SpacesJson	identifier	schema object
+EstadoMatrixJson	MatrixStateJson	identifier	schema object
+HealthJson	HealthJson	identifier	schema object
+InstanciaStatusJson	InstanceStatusJson	identifier	schema object
+LigarDesligar	EnableDisable	identifier	schema object
+LigarEspaco	EnableSpace	identifier	schema object
+ListaJson	ListJson	identifier	schema object
+ListaJson_ArquivoJson	ListJson_FileJson	identifier	schema object
+ListaJson_CategoriaJson	ListJson_CategoryJson	identifier	schema object
+ListaJson_DepartamentoJson	ListJson_DepartmentJson	identifier	schema object
+ListaJson_OrgJson	ListJson_OrgJson	identifier	schema object
+ListaJson_TokenJson	ListJson_TokenJson	identifier	schema object
+ListaJson_Value	ListJson_Value	identifier	schema object
+MessageBody	MessageBody	identifier	schema object
+MetricasJson	MetricsJson	identifier	schema object
+NodeCountJson	NodeCountJson	identifier	schema object
+OperationalSummaryJson	OperationalSummaryJson	identifier	schema object
+OrgJson	OrgJson	identifier	schema object
+RespostaErro	ErrorResponse	identifier	schema object
+SlaReportJson	SlaReportJson	identifier	schema object
+StaleItem	StaleItem	identifier	schema object
+SummaryJson	SummaryJson	identifier	schema object
+TokenCriadoJson	TokenCreatedJson	identifier	schema object
+TokenJson	TokenJson	identifier	schema object
+TokenUsageJson	TokenUsageJson	identifier	schema object
+VersaoBancos	DatabasesVersion	identifier	schema object
+V	V	term	word of a published name
+a	a	term	allowlisted word
+abandon	abandon	term	word of a published name
+actions	actions	term	word of a published name; same English name as acoes
+active	active	term	word of a published name; same English name as ativo
+adapter	adapter	term	word of a published name
+agent	agent	term	word of a published name; same English name as agente
+allowed_tools	allowed_tools	term	word of a published name
+analytics	analytics	term	word of a published name
+as	as	term	allowlisted word
+ativo	active	term	word of a published name
+atraso_falha_modelo_ms	model_failure_delay_ms	term	word of a published name
+backup	backup	term	word of a published name
+cache_revisoes_mb	revision_cache_mb	term	word of a published name
+calls	calls	term	word of a published name
+categories	categories	term	word of a published name
+chat	chat	term	word of a published name
+chave_env	key_env	term	word of a published name
+check	check	term	word of a published name
+close	close	term	word of a published name
+cluster	cluster	term	word of a published name
+com	with	term	word of a published name
+context	context	term	word of a published name
+conversas	conversations	term	word of a published name
+current	current	term	word of a published name
+cursor	cursor	term	word of a published name
+data	data	term	allowlisted word; same English name as dados
+de	of	term	word of a published name
+delete	delete	term	word of a published name; same English name as excluir
+desde	since	term	word of a published name
+desligar	disable	term	word of a published name
+dias	days	term	word of a published name
+diff	diff	term	word of a published name
+diretorio	directory	term	word of a published name
+disconnect	disconnect	term	word of a published name; same English name as desconectar
+doctor	doctor	term	word of a published name
+dry	dry	term	word of a published name
+eco	eco	term	word of a published name
+em	in	term	allowlisted word
+endereco	address	term	word of a published name
+escrever	write	term	word of a published name
+espaco	space	term	word of a published name
+eval	eval	term	word of a published name
+export	export	term	word of a published name
+extrator	extractor	term	word of a published name
+files	files	term	word of a published name
+final	final	term	allowlisted word
+fixtura	fixture	term	word of a published name
+flow	flow	term	word of a published name; same English name as fluxo
+flows	flows	term	word of a published name; same English name as fluxos
+forcar	force	term	word of a published name
+force	force	term	word of a published name; same English name as forcar
+format	format	term	word of a published name; same English name as formatar, formato
+formatar	format	term	word of a published name; same English name as formato
+g1	g1	term	word of a published name
+g2	g2	term	word of a published name
+g3	g3	term	word of a published name
+g4	g4	term	word of a published name
+g5	g5	term	word of a published name
+g6	g6	term	word of a published name
+g7	g7	term	word of a published name
+g8	g8	term	word of a published name
+g9	g9	term	word of a published name
+gates	gates	term	word of a published name
+global	global	term	word of a published name
+group	group	term	word of a published name; same English name as grupo
+grouping	grouping	term	word of a published name
+h	h	term	word of a published name
+healthz	healthz	term	word of a published name
+help	help	term	word of a published name; same English name as ajuda
+if	if	term	word of a published name
+import	import	term	word of a published name
+install	install	term	word of a published name
+instructions	instructions	term	word of a published name
+intervalo_despacho_ms	dispatch_interval_ms	term	word of a published name
+item	item	term	word of a published name
+ja	already	term	allowlisted word
+json	json	term	word of a published name
+k	k	term	word of a published name
+kb	kb	term	word of a published name
+knowledge	knowledge	term	word of a published name
+liberar	release	term	word of a published name
+ligar	enable	term	word of a published name
+limit	limit	term	word of a published name
+link	link	term	word of a published name; same English name as vincular
+manifests	manifests	term	word of a published name
+match	match	term	word of a published name
+matrix	matrix	term	word of a published name
+max_dados_bytes	max_data_bytes	term	word of a published name
+max_fluxos_por_org	max_flows_per_org	term	word of a published name
+max_fonte_bytes	max_source_bytes	term	word of a published name
+max_heap_regra	max_rule_heap	term	word of a published name
+max_nos	max_nodes	term	word of a published name
+max_saltos_decisao	max_decision_jumps	term	word of a published name
+max_text_bytes	max_text_bytes	term	word of a published name; same English name as max_texto_bytes
+max_ticks_regra	max_rule_ticks	term	word of a published name
+max_tokens_saida	max_output_tokens	term	word of a published name
+media	media	term	allowlisted word
+mensagem_automatica	automatic_message	term	word of a published name
+metrics	metrics	term	word of a published name
+migrate	migrate	term	word of a published name
+ms	ms	term	word of a published name
+nivel	level	term	word of a published name
+o	o	term	allowlisted word
+offline	offline	term	word of a published name
+only	only	term	word of a published name
+openapi	openapi	term	word of a published name
+operational	operational	term	word of a published name
+orientacao_animal_peconhento	guidance_venomous_animal	term	word of a published name
+orientacao_ativa	guidance_active	term	word of a published name
+orientacao_confianca	guidance_confidence	term	word of a published name
+orientacao_ingestao_contato_produto	guidance_contact_product_ingestion	term	word of a published name
+orientacao_outro_risco_saude	guidance_other_health_risk	term	word of a published name
+orientacao_timeout_segundos	guidance_timeout_seconds	term	word of a published name
+os	os	term	allowlisted word
+out	out	term	word of a published name
+output	output	term	word of a published name; same English name as saida
+plugin	plugin	term	word of a published name
+porta	port	term	word of a published name
+preview	preview	term	word of a published name
+price	price	term	word of a published name
+product	product	term	word of a published name; same English name as produto
+provedor	provider	term	word of a published name
+publicar	publish	term	word of a published name
+recusa_turno_modelo	model_turn_refusal	term	word of a published name
+registro	registration	term	word of a published name
+reindex	reindex	term	word of a published name; same English name as reindexar
+reload	reload	term	word of a published name
+remoto	remote	term	word of a published name
+reopen	reopen	term	word of a published name
+resolve	resolve	term	allowlisted word
+retentativas	retries	term	word of a published name
+retention	retention	term	word of a published name; same English name as retencao
+retirar	withdraw	term	word of a published name
+revisions	revisions	term	word of a published name
+rounds	rounds	term	word of a published name
+run	run	term	word of a published name
+runs	runs	term	word of a published name
+score	score	term	word of a published name
+search	search	term	word of a published name
+serve	serve	term	word of a published name
+show	show	term	word of a published name; same English name as mostrar
+simultaneos	simultaneous	term	word of a published name
+site	site	term	word of a published name
+sla	sla	term	word of a published name
+sobrescrever	overwrite	term	word of a published name
+somente	somente	term	word of a published name
+spaces	spaces	term	word of a published name
+stream	stream	term	word of a published name
+tag	tag	term	word of a published name
+taxa_por_org_por_minuto	rate_per_org_per_minute	term	word of a published name
+temperatura	temperature	term	word of a published name
+tentativas_falha_modelo	model_failure_attempts	term	word of a published name
+test	test	term	word of a published name
+timeout_segundos	timeout_seconds	term	word of a published name
+tokens	tokens	term	word of a published name
+tokens_globais	global_tokens	term	word of a published name
+top	top	term	word of a published name
+transfer	transfer	term	word of a published name
+turnos_simultaneos	simultaneous_turns	term	word of a published name
+turnos_simultaneos_por_org	simultaneous_turns_per_org	term	word of a published name
+um	um	term	allowlisted word
+unlink	unlink	term	word of a published name; same English name as desvincular
+update	update	term	word of a published name; same English name as atualizar
+upload	upload	term	word of a published name
+url_base	url_base	term	word of a published name
+usage	usage	term	word of a published name
+v1	v1	term	word of a published name
+validar	validate	term	word of a published name
+validate	validate	term	word of a published name; same English name as validar
+verificar	verify	term	word of a published name
+whatsapp	whatsapp	term	allowlisted word
+window	window	term	word of a published name
