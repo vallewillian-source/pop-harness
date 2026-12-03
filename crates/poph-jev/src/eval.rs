@@ -23,15 +23,15 @@ pub struct LabeledCase {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DatasetError {
-    #[error("não consegui ler {path}: {motivo}")]
+    #[error("could not read {path}: {motivo}")]
     Read { path: String, motivo: String },
-    #[error("{path}:{line}: caso inválido ({motivo})")]
+    #[error("{path}:{line}: invalid case ({motivo})")]
     InvalidCase {
         path: String,
         line: usize,
         motivo: String,
     },
-    #[error("{path}: o conjunto está vazio")]
+    #[error("{path}: the set is empty")]
     Vazio { path: String },
 }
 
@@ -131,7 +131,7 @@ impl EvalReport {
         let mut saida = String::new();
         for (category_name, (cases, correct_count, abstention_count, error_count)) in by_category {
             saida.push_str(&format!(
-                "  {category_name}: {cases} casos · {correct_count} acerto · {abstention_count} abstenção · {error_count} erro\n"
+                "  {category_name}: {cases} cases · {correct_count} correct · {abstention_count} abstention · {error_count} error\n"
             ));
         }
         Some(saida)
@@ -165,45 +165,45 @@ impl EvalReport {
     pub fn texto(&self, title: &str) -> String {
         let mut saida = String::new();
         saida.push_str(&format!("Jev · {} — {title}\n", self.gate));
-        saida.push_str(&format!("casos: {}\n", self.cases));
+        saida.push_str(&format!("cases: {}\n", self.cases));
         saida.push_str(&format!(
-            "acerto: {}/{} ({:.1}%)\n",
+            "correct: {}/{} ({:.1}%)\n",
             self.correct,
             self.cases,
             self.accuracy_rate() * 100.0
         ));
         saida.push_str(&format!(
-            "abstenção: {}/{} ({:.1}%)\n",
+            "abstention: {}/{} ({:.1}%)\n",
             self.abstentions,
             self.cases,
             self.abstention_rate() * 100.0
         ));
-        saida.push_str(&format!("erros: {}\n", self.errors));
+        saida.push_str(&format!("errors: {}\n", self.errors));
         saida.push_str(&format!(
-            "latência: média {:.0} ms · p50 {} ms · p95 {} ms\n",
+            "latency: mean {:.0} ms · p50 {} ms · p95 {} ms\n",
             self.mean_latency(),
             self.latency_percentile(50.0),
             self.latency_percentile(95.0)
         ));
         saida.push_str(&format!(
-            "confiança média (decisões confiáveis): {:.2}\n",
+            "mean confidence (reliable decisions): {:.2}\n",
             self.mean_confidence
         ));
         saida.push_str(&format!("tokens: {}\n", self.usage.as_text()));
         if self.call_failures > 0 {
             saida.push_str(&format!(
-                "falhas da chamada ao Jev: {} (contam como abstenção)\n",
+                "Jev call failures: {} (counted as abstention)\n",
                 self.call_failures
             ));
         }
         if let Some(summary) = self.summary_by_category() {
-            saida.push_str("\npor categoria (acerto/abstenção/erro):\n");
+            saida.push_str("\nby category (correct/abstention/error):\n");
             saida.push_str(&summary);
         }
-        saida.push_str("\ndetalhe por caso (escolha do Jev · confiança · motivo do fallback):\n");
+        saida.push_str("\ncase detail (Jev choice · confidence · fallback reason):\n");
         for (index, detail) in self.details.iter().enumerate() {
             saida.push_str(&format!(
-                "  #{:02} {} · esperado {} · jev {}{}\n",
+                "  #{:02} {} · expected {} · jev {}{}\n",
                 index + 1,
                 detail.resultado,
                 detail.expected,
@@ -214,12 +214,12 @@ impl EvalReport {
                     .map(|category_name| format!(" · {category_name}"))
                     .unwrap_or_default()
             ));
-            let mut extras = vec![format!("confiança {}", detail.confidence)];
+            let mut extras = vec![format!("confidence {}", detail.confidence)];
             if let Some(motivo) = &detail.motivo {
-                extras.push(format!("motivo: {motivo}"));
+                extras.push(format!("reason: {motivo}"));
             }
             if let Some(failure_text) = &detail.failure {
-                extras.push(format!("falha: {failure_text}"));
+                extras.push(format!("failure: {failure_text}"));
             }
             saida.push_str(&format!("      {}\n", extras.join(" · ")));
         }

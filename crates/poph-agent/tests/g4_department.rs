@@ -446,7 +446,7 @@ async fn department_other_org_falls_default() {
         detail["departamento_motivo"]
             .as_str()
             .unwrap_or_default()
-            .contains("não é um departamento ativo"),
+            .contains("is not an active department"),
         "motivo: {detail}"
     );
 }

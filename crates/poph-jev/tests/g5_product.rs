@@ -18,19 +18,19 @@ fn candidate(id: &str, nome: &str, detail: &str) -> ProductCandidate {
 fn candidates() -> Vec<ProductCandidate> {
     vec![
         candidate(
-            "p-baratas",
-            "Dedetização de baratas",
-            "categoria: Pragas; preço: R$ 180,00",
+            "p-cockroaches",
+            "Cockroach pest control",
+            "category: Pests; price: R$ 180.00",
         ),
         candidate(
-            "p-cupins",
-            "Descupinização de cupins",
-            "categoria: Pragas; preço: R$ 350,00",
+            "p-termites",
+            "Termite pest control",
+            "category: Pests; price: R$ 350.00",
         ),
         candidate(
-            "p-ratos",
-            "Controle de ratos",
-            "categoria: Pragas; preço: R$ 220,00",
+            "p-rodents",
+            "Rodent control",
+            "category: Pests; price: R$ 220.00",
         ),
     ]
 }
@@ -55,77 +55,94 @@ fn response(choice: &str, confidence_value: f64) -> JevResponse {
 
 #[test]
 fn question_has_one_option_per_candidate_and_none() {
-    let question = G5.question(&estado("quanto custa para matar barata?", candidates()));
+    let question = G5.question(&estado(
+        "how much does it cost to kill cockroaches?",
+        candidates(),
+    ));
     assert_eq!(question.tipo, poph_jev::QuestionType::Choice);
     assert!(!question.instructions.is_empty());
     let options: Vec<&String> = question.rubric.keys().collect();
-    assert_eq!(options, vec!["nenhum", "p-baratas", "p-cupins", "p-ratos"]);
-    let criterion = &question.rubric["p-baratas"];
-    assert!(criterion.contains("Dedetização de baratas"), "{criterion}");
-    assert!(criterion.contains("R$ 180,00"), "{criterion}");
+    assert_eq!(
+        options,
+        vec!["nenhum", "p-cockroaches", "p-rodents", "p-termites"]
+    );
+    let criterion = &question.rubric["p-cockroaches"];
+    assert!(criterion.contains("Cockroach pest control"), "{criterion}");
+    assert!(criterion.contains("R$ 180.00"), "{criterion}");
 }
 
 #[test]
 fn gate_does_not_apply_without_candidate() {
-    assert!(!G5.applies(&estado("quanto custa?", Vec::new())));
-    assert!(G5.applies(&estado("quanto custa?", candidates())));
+    assert!(!G5.applies(&estado("how much does it cost?", Vec::new())));
+    assert!(G5.applies(&estado("how much does it cost?", candidates())));
 }
 
 #[test]
 fn candidate_id_becomes_reliable_decision() {
-    let estado = estado("quanto custa para matar barata?", candidates());
-    let decisao = G5.interpret(&estado, Some(&response("p-baratas", 0.92)), G5.thresholds());
-    assert_eq!(decisao.choice.as_deref(), Some("p-baratas"));
+    let estado = estado("how much does it cost to kill cockroaches?", candidates());
+    let decisao = G5.interpret(
+        &estado,
+        Some(&response("p-cockroaches", 0.92)),
+        G5.thresholds(),
+    );
+    assert_eq!(decisao.choice.as_deref(), Some("p-cockroaches"));
     assert_eq!(decisao.origin, DecisionOrigin::Jev);
     assert_eq!(decisao.motivo, None);
 }
 
 #[test]
 fn id_outside_candidates_is_refused() {
-    let estado = estado("quanto custa para matar barata?", candidates());
+    let estado = estado("how much does it cost to kill cockroaches?", candidates());
     let decisao = G5.interpret(
         &estado,
-        Some(&response("p-produto-que-nao-existe", 1.0)),
+        Some(&response("p-product-that-does-not-exist", 1.0)),
         G5.thresholds(),
     );
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
     assert_eq!(decisao.choice, None);
     let motivo = decisao.motivo.unwrap_or_default();
-    assert!(motivo.contains("fora das opções"), "{motivo}");
+    assert!(motivo.contains("outside the options"), "{motivo}");
 }
 
 #[test]
 fn none_is_abstention_with_reason() {
-    let estado = estado("qual o prazo de entrega?", candidates());
+    let estado = estado("what is the delivery time?", candidates());
     let decisao = G5.interpret(&estado, Some(&response(G5_NONE, 0.95)), G5.thresholds());
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
     assert_eq!(decisao.choice, None);
     let motivo = decisao.motivo.unwrap_or_default();
-    assert!(motivo.contains("não reconheceu o produto"), "{motivo}");
+    assert!(
+        motivo.contains("did not recognise the customer's product"),
+        "{motivo}"
+    );
 }
 
 #[test]
 fn low_confidence_falls_back() {
-    let estado = estado("quanto custa para matar barata?", candidates());
-    let decisao = G5.interpret(&estado, Some(&response("p-baratas", 0.55)), G5.thresholds());
+    let estado = estado("how much does it cost to kill cockroaches?", candidates());
+    let decisao = G5.interpret(
+        &estado,
+        Some(&response("p-cockroaches", 0.55)),
+        G5.thresholds(),
+    );
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
     assert_eq!(decisao.choice, None);
     let motivo = decisao.motivo.unwrap_or_default();
-    assert!(motivo.contains("abaixo do limiar"), "{motivo}");
+    assert!(motivo.contains("below the threshold"), "{motivo}");
 }
 
 #[test]
 fn no_response_falls_back() {
-    let estado = estado("quanto custa?", candidates());
+    let estado = estado("how much does it cost?", candidates());
     let decisao = G5.interpret(&estado, None, G5.thresholds());
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
-    assert_eq!(decisao.motivo.as_deref(), Some("sem resposta do Jev"));
+    assert_eq!(decisao.motivo.as_deref(), Some("no response from the Jev"));
 }
 
 #[tokio::test]
 async fn g5_is_asked_outside_batch_only_with_candidates() {
     let mut choices: BTreeMap<String, String> = BTreeMap::new();
-    choices.insert("g5_produto".to_owned(), "p-baratas".to_owned());
+    choices.insert("g5_produto".to_owned(), "p-cockroaches".to_owned());
     let jev = Arc::new(FakeJev::with_choices(choices));
     let globals = JevGates {
         g5: true,
@@ -135,13 +152,13 @@ async fn g5_is_asked_outside_batch_only_with_candidates() {
     let evaluator = JevEngine::new(transport, globals, "jev-latest");
 
     let no_candidates = JevState::new("whatsapp")
-        .with_messages(vec![JevMessage::from_customer("oi")])
+        .with_messages(vec![JevMessage::from_customer("hi")])
         .with_capabilities(true, true);
     let batch = evaluator.evaluate(no_candidates, None).await;
     assert!(batch.decisions.is_empty(), "{:?}", batch.decisions);
-    assert!(jev.requests().is_empty(), "nenhum pedido ao Jev");
+    assert!(jev.requests().is_empty(), "no request to the Jev");
 
-    let candidate_state = estado("quero dedetizar contra baratas", candidates());
+    let candidate_state = estado("I want pest control for cockroaches", candidates());
     let resultado = evaluator
         .evaluate(candidate_state, Some(gate_override(IdGate::G5)))
         .await;
@@ -155,15 +172,15 @@ async fn g5_is_asked_outside_batch_only_with_candidates() {
             .collect::<Vec<String>>(),
         vec!["g5_produto".to_owned()]
     );
-    assert_eq!(resultado.reliable_choice(IdGate::G5), Some("p-baratas"));
+    assert_eq!(resultado.reliable_choice(IdGate::G5), Some("p-cockroaches"));
 }
 
 #[test]
 fn invented_id_from_transport_falls_back() {
-    let estado = estado("quero dedetizar", candidates());
+    let estado = estado("I want pest control", candidates());
     let decisao = G5.interpret(
         &estado,
-        Some(&response("p-de-outra-org", 0.99)),
+        Some(&response("p-from-another-org", 0.99)),
         G5.thresholds(),
     );
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);

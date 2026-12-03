@@ -14,22 +14,24 @@ fn fluxo(index: usize) -> JevFlow {
     let filler = "a".repeat(MAX_TRIGGER_CHARS);
     JevFlow {
         id: format!("fluxo_{index}"),
-        nome: format!("Fluxo {index}"),
-        when: format!("O cliente quer o fluxo {index}. {filler}"),
-        not_when: format!("Só está falando de outra coisa. {filler}"),
+        nome: format!("Flow {index}"),
+        when: format!("The customer wants flow {index}. {filler}"),
+        not_when: format!("Only talking about something else. {filler}"),
         examples: vec![
-            format!("quero o fluxo {index}"),
-            format!("dá para o fluxo {index}?"),
-            format!("preciso do fluxo {index}"),
+            format!("I want flow {index}"),
+            format!("can I have flow {index}?"),
+            format!("I need flow {index}"),
         ],
     }
 }
 
 fn estado(round: usize, fluxos: usize) -> JevState {
     let messages = [
-        JevMessage::from_customer("Oi, preciso de ajuda com a minha internet."),
-        JevMessage::from_agent("Claro, posso ajudar. O que aconteceu?"),
-        JevMessage::from_customer(format!("A conexão caiu de novo, é a {round}ª vez hoje.")),
+        JevMessage::from_customer("Hi, I need help with my internet."),
+        JevMessage::from_agent("Of course, I can help. What happened?"),
+        JevMessage::from_customer(format!(
+            "The connection dropped again, it is the {round}th time today."
+        )),
     ];
     let base = JevState::new("whatsapp")
         .with_messages(messages)
@@ -67,7 +69,7 @@ fn fake_engine() -> (Arc<FakeJev>, JevEngine) {
     let engine = JevEngine::new(
         Arc::clone(&fake) as Arc<dyn JevTransport>,
         JevGates::default_value(),
-        "jev-de-medicao",
+        "jev-for-measurement",
     );
     (fake, engine)
 }
@@ -94,15 +96,15 @@ async fn measure(
         let started = Instant::now();
         let resultado = engine.evaluate(estado, overrides).await;
         samples.push(started.elapsed().as_micros());
-        assert!(!resultado.failed(), "o lote de {label} falhou");
+        assert!(!resultado.failed(), "the {label} batch failed");
     }
     let requests = fake.requests();
-    let last_request = requests.last().expect("o lote chamou o Jev");
+    let last_request = requests.last().expect("the batch called the Jev");
     let bytes = serde_json::to_vec(&last_request.to_json())
-        .expect("serializa o pedido")
+        .expect("serialises the request")
         .len();
     let state_bytes = serde_json::to_vec(&last_request.estado)
-        .expect("serializa o estado")
+        .expect("serialises the state")
         .len();
     let questions = last_request.questions.len();
 
@@ -111,22 +113,22 @@ async fn measure(
     let p50 = percentile(&sorted_samples, 0.50);
     let p95 = percentile(&sorted_samples, 0.95);
     println!(
-        "{label}: {questions} perguntas no lote, p50 {p50} µs, p95 {p95} µs, pedido {bytes} B \
-         (estado {state_bytes} B, perguntas {} B)",
+        "{label}: {questions} questions in the batch, p50 {p50} µs, p95 {p95} µs, request {bytes} B \
+         (state {state_bytes} B, questions {} B)",
         bytes.saturating_sub(state_bytes)
     );
     (p50, p95, bytes, state_bytes, questions)
 }
 
 #[tokio::test]
-#[ignore = "medição de tempo e tamanho: rodar à mão com --ignored --nocapture"]
+#[ignore = "time and size measurement: run by hand with --ignored --nocapture"]
 async fn g9_cost_in_batch_with_20_flows() {
     const ROUNDS: usize = 200;
 
     let (_, _, bytes_no_flows, state_no_flows, questions_no_flows) =
-        measure(ROUNDS, 0, None, "sem fluxo liberado (G9 inaplicável)").await;
+        measure(ROUNDS, 0, None, "no released flow (G9 not applicable)").await;
     let (_, _, bytes_twenty, state_twenty, questions_twenty) =
-        measure(ROUNDS, 20, None, "20 fluxos, G9 ligado").await;
+        measure(ROUNDS, 20, None, "20 flows, G9 on").await;
     let (_, _, bytes_flag_off, state_flag_off, questions_flag_off) = measure(
         ROUNDS,
         20,
@@ -134,22 +136,22 @@ async fn g9_cost_in_batch_with_20_flows() {
             g9: Some(false),
             ..GateOverrides::default()
         }),
-        "20 fluxos, G9 desligado pela flag",
+        "20 flows, G9 off by the flag",
     )
     .await;
 
     println!(
-        "estado com 20 fluxos: {state_twenty} B contra {state_no_flows} B sem fluxo liberado (+{} B)",
+        "state with 20 flows: {state_twenty} B against {state_no_flows} B with no released flow (+{} B)",
         state_twenty.saturating_sub(state_no_flows)
     );
     println!(
-        "custo do G9 no lote: +{} B de pedido e {} pergunta a mais ({questions_no_flows} → \
+        "G9 cost in the batch: +{} B of request and {} extra question(s) ({questions_no_flows} → \
          {questions_twenty})",
         bytes_twenty.saturating_sub(bytes_no_flows),
         questions_twenty.saturating_sub(questions_no_flows)
     );
     println!(
-        "com a flag desligada: pedido {bytes_flag_off} B (estado {state_flag_off} B, os 20 fluxos vão \
-         junto) e {questions_flag_off} perguntas"
+        "with the flag off: request {bytes_flag_off} B (state {state_flag_off} B, the 20 flows go \
+         along) and {questions_flag_off} questions"
     );
 }

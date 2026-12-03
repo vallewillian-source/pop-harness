@@ -1,6 +1,6 @@
 [package]
 name = "poph-jev"
-description = "Jev (TypeSafe System One) no POP Harness: cliente HTTP, framework de gates, lote único de perguntas e cache de decisão (HR-28)."
+description = "Jev (TypeSafe System One) in POP Harness: HTTP client, gate framework, single question batch and decision cache (HR-28)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

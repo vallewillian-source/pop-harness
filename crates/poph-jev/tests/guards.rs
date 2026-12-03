@@ -37,18 +37,18 @@ fn dataset(id: GuardId) -> Vec<LabeledCase> {
 }
 
 fn customer_state() -> JevState {
-    JevState::new("whatsapp").with_messages([JevMessage::from_customer("Ola, preciso de ajuda.")])
+    JevState::new("whatsapp").with_messages([JevMessage::from_customer("Hello, I need help.")])
 }
 
 fn candidate_state() -> JevState {
-    customer_state().with_candidate_response("Resposta candidata do atendente.")
+    customer_state().with_candidate_response("Candidate answer from the agent.")
 }
 
 fn tool_state() -> JevState {
     JevState {
         tool_output: Some(GuardToolOutput {
             name: "consultar_pedido".to_owned(),
-            result: "Pedido localizado.".to_owned(),
+            result: "Order located.".to_owned(),
         }),
         ..customer_state()
     }

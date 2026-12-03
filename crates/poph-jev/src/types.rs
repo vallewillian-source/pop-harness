@@ -46,15 +46,15 @@ impl IdGate {
 
     pub fn title(self) -> &'static str {
         match self {
-            IdGate::G1 => "transferir para humano",
-            IdGate::G2 => "esperar mais ou processar agora",
-            IdGate::G3 => "precisa de base, produto ou nada",
-            IdGate::G4 => "departamento da transferência",
-            IdGate::G5 => "qual produto o cliente quer",
-            IdGate::G6 => "revisão da resposta antes do envio",
-            IdGate::G7 => "injeção de prompt ou abuso",
-            IdGate::G8 => "conversa encerrada",
-            IdGate::G9 => "qual fluxo o cliente quer iniciar",
+            IdGate::G1 => "transfer to human",
+            IdGate::G2 => "wait more or process now",
+            IdGate::G3 => "needs knowledge base, product or nothing",
+            IdGate::G4 => "transfer department",
+            IdGate::G5 => "which product the customer wants",
+            IdGate::G6 => "answer review before sending",
+            IdGate::G7 => "prompt injection or abuse",
+            IdGate::G8 => "conversation ended",
+            IdGate::G9 => "which flow the customer wants to start",
         }
     }
 
@@ -314,13 +314,13 @@ impl UsageTokens {
 
     pub fn as_text(&self) -> String {
         if !self.reported() {
-            return "não informado".to_owned();
+            return "not reported".to_owned();
         }
         fn number(value: Option<u64>) -> String {
-            value.map_or_else(|| "não informado".to_owned(), |value| value.to_string())
+            value.map_or_else(|| "not reported".to_owned(), |value| value.to_string())
         }
         format!(
-            "entrada {} · saída {} · total {}",
+            "input {} · output {} · total {}",
             number(self.input),
             number(self.output),
             number(self.total)
@@ -354,7 +354,7 @@ impl BatchResponse {
     pub fn from_json(body: &Value) -> Result<Self, JevError> {
         let object = body
             .as_object()
-            .ok_or_else(|| JevError::InvalidResponse("o corpo não é um objeto JSON".to_owned()))?;
+            .ok_or_else(|| JevError::InvalidResponse("the body is not a JSON object".to_owned()))?;
         let answers = match object.get("answers") {
             None => BTreeMap::new(),
             Some(Value::Object(map)) => map
@@ -365,7 +365,7 @@ impl BatchResponse {
                 .collect(),
             Some(_) => {
                 return Err(JevError::InvalidResponse(
-                    "`answers` não é um objeto JSON".to_owned(),
+                    "`answers` is not a JSON object".to_owned(),
                 ));
             }
         };
@@ -388,25 +388,25 @@ impl BatchResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum JevError {
-    #[error("configuração do Jev: {0}")]
+    #[error("Jev configuration: {0}")]
     InvalidConfiguration(String),
 
-    #[error("o Jev não respondeu em {ms} ms")]
+    #[error("the Jev did not answer within {ms} ms")]
     TimedOut { ms: u64 },
 
-    #[error("falha de rede ao chamar o Jev: {0}")]
+    #[error("network failure while calling the Jev: {0}")]
     Network(String),
 
-    #[error("falha de TLS ao chamar o Jev: {0}")]
+    #[error("TLS failure while calling the Jev: {0}")]
     Tls(String),
 
-    #[error("o Jev respondeu {code} ({motivo})")]
+    #[error("the Jev answered {code} ({motivo})")]
     Status { code: u16, motivo: String },
 
-    #[error("resposta do Jev fora do contrato: {0}")]
+    #[error("Jev response outside the contract: {0}")]
     InvalidResponse(String),
 
-    #[error("chave do Jev ausente: defina TYPESAFE_API_KEY no ambiente")]
+    #[error("missing Jev key: set TYPESAFE_API_KEY in the environment")]
     MissingKey,
 }
 

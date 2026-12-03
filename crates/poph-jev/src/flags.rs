@@ -312,7 +312,7 @@ mod guard_tests {
                 "guard_2c_indirect":true,"guards":{"guard_2a_override":false,
                 "guard_2d_authority":true,"guard_unknown":true},
                 "guard_thresholds":{"guard_2d_authority":{"confidence":0.8}},
-                "guard_safe_reply":"  Posso ajudar com seu pedido.  "}"#,
+                "guard_safe_reply":"  I can help with your order.  "}"#,
         )
         .unwrap();
 
@@ -327,7 +327,7 @@ mod guard_tests {
         assert_eq!(config.thresholds(GuardId::IndirectInjection), None);
         assert_eq!(
             config.safe_reply.as_deref(),
-            Some("Posso ajudar com seu pedido.")
+            Some("I can help with your order.")
         );
     }
 

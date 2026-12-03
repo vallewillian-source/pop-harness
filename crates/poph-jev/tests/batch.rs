@@ -11,13 +11,13 @@ use poph_types::JevGates;
 fn estado() -> JevState {
     JevState::new("cli")
         .with_messages([
-            JevMessage::from_customer("oi, boa tarde"),
-            JevMessage::from_agent("Boa tarde! Como posso ajudar?"),
-            JevMessage::from_customer("queria saber o prazo de entrega"),
+            JevMessage::from_customer("hi, good afternoon"),
+            JevMessage::from_agent("Good afternoon! How can I help?"),
+            JevMessage::from_customer("I'd like to know the delivery time"),
         ])
-        .with_handoff(vec!["cliente pede segunda via".to_owned()], true)
+        .with_handoff(vec!["customer asks for a second copy".to_owned()], true)
         .with_capabilities(true, true)
-        .with_departments(vec!["Comercial".to_owned(), "Suporte".to_owned()])
+        .with_departments(vec!["Sales".to_owned(), "Support".to_owned()])
 }
 
 fn gates(g1: bool, g2: bool, g3: bool, g4: bool) -> JevGates {
@@ -52,9 +52,13 @@ async fn three_gates_on_make_one_request_and_distribute_answers() {
 
     let resultado = evaluator.evaluate(estado(), None).await;
 
-    assert_eq!(jev.calls(), 1, "o lote é um pedido só");
+    assert_eq!(jev.calls(), 1, "the batch is a single request");
     let request = &jev.requests()[0];
-    assert_eq!(request.questions.len(), 3, "três perguntas no mesmo pedido");
+    assert_eq!(
+        request.questions.len(),
+        3,
+        "three questions in the same request"
+    );
     assert_eq!(request.modelo, "jev-latest");
     assert_eq!(resultado.call.questions, 3);
     assert_eq!(resultado.call.tokens, 12);
@@ -65,7 +69,7 @@ async fn three_gates_on_make_one_request_and_distribute_answers() {
     assert_eq!(resultado.choice(IdGate::G3), Some(G3_BASE));
     assert!(
         resultado.decision(IdGate::G4).is_none(),
-        "G4 desligado não pergunta"
+        "G4 disabled does not ask"
     );
     assert!(
         resultado
@@ -88,7 +92,7 @@ async fn request_carries_conversation_state() {
     assert_eq!(sent["canal"], "cli");
     assert_eq!(
         sent["conversa"]["mensagens"][2]["texto"],
-        "queria saber o prazo de entrega"
+        "I'd like to know the delivery time"
     );
     assert_eq!(sent["politica"]["transferencia_habilitada"], true);
     assert_eq!(sent["capacidades"]["base_de_conhecimento"], true);
@@ -117,7 +121,7 @@ async fn cache_avoids_repeated_question_in_same_state() {
     let first = evaluator.evaluate(estado(), None).await;
     let second = evaluator.evaluate(estado(), None).await;
 
-    assert_eq!(jev.calls(), 1, "a segunda vez veio do cache");
+    assert_eq!(jev.calls(), 1, "the second time came from the cache");
     assert_eq!(first.choice(IdGate::G1), Some(G1_TRANSFER));
     assert_eq!(second.choice(IdGate::G1), Some(G1_TRANSFER));
     assert_eq!(
@@ -136,7 +140,7 @@ async fn different_state_does_not_reuse_decision() {
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
 
     evaluator.evaluate(estado(), None).await;
-    let other = estado().with_messages([JevMessage::from_customer("quero falar com um atendente")]);
+    let other = estado().with_messages([JevMessage::from_customer("I want to talk to an agent")]);
     evaluator.evaluate(other, None).await;
 
     assert_eq!(jev.calls(), 2);
@@ -155,7 +159,7 @@ async fn jev_failure_sends_all_gates_to_fallback() {
     assert!(resultado.failed());
     assert_eq!(
         resultado.call.failure.as_deref(),
-        Some("o Jev respondeu 503 (Service Unavailable)")
+        Some("the Jev answered 503 (Service Unavailable)")
     );
     assert_eq!(resultado.decisions.len(), 2);
     assert!(
@@ -195,7 +199,7 @@ async fn expired_batch_deadline_falls_back() {
             .failure
             .as_deref()
             .unwrap_or_default()
-            .contains("não respondeu")
+            .contains("did not answer")
     );
     assert_eq!(
         resultado.decision(IdGate::G1).unwrap().origin,
@@ -211,7 +215,7 @@ async fn ambiguous_answer_falls_back_with_reason() {
             replies.insert(
                 id.clone(),
                 poph_jev::JevResponse {
-                    choice: Some("opcao_que_nao_existe".to_owned()),
+                    choice: Some("option_that_does_not_exist".to_owned()),
                     confidence: 0.9,
                     ..poph_jev::JevResponse::default()
                 },
@@ -226,7 +230,7 @@ async fn ambiguous_answer_falls_back_with_reason() {
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
 
     let resultado = evaluator.evaluate(estado(), None).await;
-    let decisao = resultado.decision(IdGate::G1).expect("decisão do G1");
+    let decisao = resultado.decision(IdGate::G1).expect("G1 decision");
 
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
     assert!(
@@ -234,13 +238,13 @@ async fn ambiguous_answer_falls_back_with_reason() {
             .motivo
             .as_deref()
             .unwrap_or_default()
-            .contains("fora das opções"),
-        "motivo: {:?}",
+            .contains("outside the options"),
+        "reason: {:?}",
         decisao.motivo
     );
     assert_eq!(
         decisao.confidence, 0.9,
-        "a confiança do Jev fica registrada mesmo no fallback"
+        "the Jev confidence is recorded even in the fallback"
     );
 }
 
@@ -275,7 +279,7 @@ async fn confidence_below_threshold_is_abstention() {
             .motivo
             .as_deref()
             .unwrap_or_default()
-            .contains("confiança 0.55")
+            .contains("confidence 0.55")
     );
     assert_eq!(resultado.choice(IdGate::G1), Some(G1_CONTINUE));
 }
@@ -301,11 +305,11 @@ async fn agent_override_changes_only_what_it_declares() {
     let evaluator = build_engine(Arc::clone(&jev), gates(true, true, false, false));
 
     let overrides =
-        GateOverrides::from_json(r#"{"gates": {"g1": false}}"#).expect("ajuste do agente");
+        GateOverrides::from_json(r#"{"gates": {"g1": false}}"#).expect("agent override");
     let effective = evaluator.effective_gates(Some(overrides));
 
-    assert!(!effective.g1, "o agente desligou o G1");
-    assert!(effective.g2, "o que ele não declarou herda a global");
+    assert!(!effective.g1, "the agent turned G1 off");
+    assert!(effective.g2, "what it did not declare inherits the global");
     assert!(!effective.g3);
 
     let disabled = GateOverrides::from_json(r#"{"ativo": false}"#).unwrap();

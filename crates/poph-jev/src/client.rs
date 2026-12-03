@@ -29,13 +29,11 @@ impl JevClientConfig {
         let url_base = jev.url_base.trim_end_matches('/').to_owned();
         if !(url_base.starts_with("http://") || url_base.starts_with("https://")) {
             return Err(JevError::InvalidConfiguration(
-                "o endereço do Jev deve começar com http:// ou https://".to_owned(),
+                "the Jev address must start with http:// or https://".to_owned(),
             ));
         }
         if jev.model.trim().is_empty() {
-            return Err(JevError::InvalidConfiguration(
-                "modelo do Jev vazio".to_owned(),
-            ));
+            return Err(JevError::InvalidConfiguration("empty Jev model".to_owned()));
         }
         Ok(Self {
             url_base,
@@ -120,10 +118,7 @@ fn build_http(
     let mut builder = reqwest::Client::builder().timeout(config.timeout);
     if let Some(der) = extra_root {
         let certificate = reqwest::Certificate::from_der(der).map_err(|error| {
-            JevError::InvalidConfiguration(format!(
-                "raiz de confiança inválida: {}",
-                error.without_url()
-            ))
+            JevError::InvalidConfiguration(format!("invalid trust root: {}", error.without_url()))
         })?;
         builder = builder.add_root_certificate(certificate);
     }
@@ -137,7 +132,7 @@ impl JevTransport for JevClient {
         Box::pin(async move {
             let inner = Arc::clone(&self.0);
             let body = serde_json::to_vec(&request.to_json()).map_err(|error| {
-                JevError::InvalidResponse(format!("não consegui montar o corpo: {error}"))
+                JevError::InvalidResponse(format!("could not build the body: {error}"))
             })?;
             let mut last: Option<JevError> = None;
             for attempt in 0..=inner.config.retries {
@@ -152,12 +147,12 @@ impl JevTransport for JevClient {
                         if !error.is_transient() || attempt == inner.config.retries {
                             return Err(error);
                         }
-                        tracing::debug!("erro" = %error, "Jev falhou; tentando de novo");
+                        tracing::debug!(error = %error, "Jev failed; retrying");
                         last = Some(error);
                     }
                 }
             }
-            Err(last.unwrap_or_else(|| JevError::Network("sem resposta do Jev".to_owned())))
+            Err(last.unwrap_or_else(|| JevError::Network("no response from the Jev".to_owned())))
         })
     }
 }
@@ -189,7 +184,7 @@ async fn send_once(inner: &Inner, body: &[u8]) -> Result<BatchResponse, JevError
     if !code.is_success() {
         return Err(JevError::Status {
             code: code.as_u16(),
-            motivo: code.canonical_reason().unwrap_or("sem motivo").to_owned(),
+            motivo: code.canonical_reason().unwrap_or("no reason").to_owned(),
         });
     }
     let texto = reply
@@ -197,7 +192,7 @@ async fn send_once(inner: &Inner, body: &[u8]) -> Result<BatchResponse, JevError
         .await
         .map_err(|error| JevError::Network(error.without_url().to_string()))?;
     let parsed: Value = serde_json::from_str(&texto)
-        .map_err(|error| JevError::InvalidResponse(format!("JSON inválido: {error}")))?;
+        .map_err(|error| JevError::InvalidResponse(format!("invalid JSON: {error}")))?;
     BatchResponse::from_json(&parsed)
 }
 
@@ -233,7 +228,7 @@ fn tls_failure_detail(error: &dyn std::error::Error) -> Option<String> {
         .rev()
         .find(|texto| marked(texto))
         .map(String::as_str)
-        .unwrap_or("handshake TLS recusado");
+        .unwrap_or("TLS handshake refused");
     let no_breaks: String = detail
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -252,8 +247,8 @@ pub struct FakeJev {
 
 impl std::fmt::Debug for FakeJev {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("JevFalso")
-            .field("chamadas", &self.calls.load(Ordering::SeqCst))
+        f.debug_struct("FakeJev")
+            .field("calls", &self.calls.load(Ordering::SeqCst))
             .finish_non_exhaustive()
     }
 }

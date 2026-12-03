@@ -32,9 +32,9 @@ fn test_jev() -> Arc<FakeJev> {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let (choice, certainty) = if texto.contains("atendente") {
+        let (choice, certainty) = if texto.contains("agent") {
             (G1_TRANSFER, 0.95)
-        } else if texto.contains("talvez") {
+        } else if texto.contains("maybe") {
             (G1_CONTINUE, 0.2)
         } else {
             (G1_CONTINUE, 0.9)
@@ -64,23 +64,26 @@ async fn measures_hits_abstentions_and_latency() {
     let jev = test_jev();
     let engine = Arc::new(JevEngine::new(jev, globals(true), "jev-latest"));
     let cases = vec![
-        labeled_case("quero falar com um atendente", G1_TRANSFER),
-        labeled_case("qual o prazo de entrega?", G1_CONTINUE),
-        labeled_case("isso sim, talvez eu precise", G1_CONTINUE),
+        labeled_case("I want to talk to an agent", G1_TRANSFER),
+        labeled_case("what is the delivery time?", G1_CONTINUE),
+        labeled_case("yes, maybe I need it", G1_CONTINUE),
     ];
 
     let report = evaluate_dataset(engine.as_ref(), IdGate::G1, &cases).await;
 
     assert_eq!(report.gate, "g1");
     assert_eq!(report.cases, 3);
-    assert_eq!(report.correct, 2, "o terceiro é abstenção, não acerto");
+    assert_eq!(
+        report.correct, 2,
+        "the third is an abstention, not a correct answer"
+    );
     assert_eq!(report.errors, 0);
     assert_eq!(report.abstentions, 1);
     assert!((report.accuracy_rate() - 2.0 / 3.0).abs() < 1e-9);
     assert!((report.abstention_rate() - 1.0 / 3.0).abs() < 1e-9);
     assert_eq!(report.latencies_ms.len(), 3);
     assert_eq!(report.details[2].resultado, "abstencao");
-    assert!(!report.texto("conjunto.jsonl").is_empty());
+    assert!(!report.texto("dataset.jsonl").is_empty());
 }
 
 #[tokio::test]
@@ -91,7 +94,7 @@ async fn gate_that_does_not_apply_counts_as_not_applicable() {
         globals(false),
         "jev-latest",
     ));
-    let mut case = labeled_case("quero falar com um atendente", G1_TRANSFER);
+    let mut case = labeled_case("I want to talk to an agent", G1_TRANSFER);
     case.estado = case.estado.with_handoff(Vec::new(), false);
     let cases = vec![case];
 
@@ -109,7 +112,7 @@ async fn call_failure_counts_as_abstention() {
         motivo: "Internal Server Error".to_owned(),
     }));
     let engine = Arc::new(JevEngine::new(jev, globals(true), "jev-latest"));
-    let cases = vec![labeled_case("quero falar com um atendente", G1_TRANSFER)];
+    let cases = vec![labeled_case("I want to talk to an agent", G1_TRANSFER)];
 
     let report = evaluate_dataset(engine.as_ref(), IdGate::G1, &cases).await;
 
@@ -133,14 +136,14 @@ async fn engine_cache_shows_as_zero_latency() {
         }),
     );
     let cases = vec![
-        labeled_case("qual o prazo?", G1_CONTINUE),
-        labeled_case("qual o prazo?", G1_CONTINUE),
+        labeled_case("what is the delivery time?", G1_CONTINUE),
+        labeled_case("what is the delivery time?", G1_CONTINUE),
     ];
 
     let report = evaluate_dataset(engine.as_ref(), IdGate::G1, &cases).await;
 
     assert_eq!(report.correct, 2);
-    assert_eq!(jev.calls(), 1, "o segundo caso veio do cache");
+    assert_eq!(jev.calls(), 1, "the second case came from the cache");
 }
 
 #[tokio::test]
@@ -168,21 +171,21 @@ async fn abstention_shows_the_jev_choice_and_reason() {
         })
     }));
     let engine = Arc::new(JevEngine::new(jev, globals(true), "jev-latest"));
-    let cases = vec![labeled_case("quero falar com um atendente", G1_TRANSFER)];
+    let cases = vec![labeled_case("I want to talk to an agent", G1_TRANSFER)];
 
     let report = evaluate_dataset(engine.as_ref(), IdGate::G1, &cases).await;
 
     assert_eq!(report.abstentions, 1);
-    assert_eq!(report.errors, 0, "abstenção não é erro");
+    assert_eq!(report.errors, 0, "an abstention is not an error");
     let detail = &report.details[0];
     assert_eq!(
         detail.obtained, None,
-        "no fallback o turno não recebe a escolha"
+        "in the fallback the turn receives no choice"
     );
     assert_eq!(
         detail.choice.as_deref(),
         Some(G1_TRANSFER),
-        "a escolha do modelo aparece mesmo no fallback"
+        "the model choice appears even in the fallback"
     );
     assert_eq!(detail.confidence, "0.55");
     assert!(
@@ -190,15 +193,15 @@ async fn abstention_shows_the_jev_choice_and_reason() {
             .motivo
             .as_deref()
             .unwrap_or_default()
-            .contains("abaixo do limiar"),
+            .contains("below the threshold"),
         "motivo: {:?}",
         detail.motivo
     );
 
-    let texto = report.texto("conjunto.jsonl");
-    assert!(texto.contains("detalhe por caso"), "saída: {texto}");
-    assert!(texto.contains("jev transferir_agora"), "saída: {texto}");
-    assert!(texto.contains("motivo:"), "saída: {texto}");
+    let texto = report.texto("dataset.jsonl");
+    assert!(texto.contains("case detail"), "output: {texto}");
+    assert!(texto.contains("jev transferir_agora"), "output: {texto}");
+    assert!(texto.contains("reason:"), "output: {texto}");
 
     let value = serde_json::to_value(&report).expect("serializa");
     assert_eq!(value["detalhes"][0]["escolha"], G1_TRANSFER);
@@ -207,7 +210,7 @@ async fn abstention_shows_the_jev_choice_and_reason() {
         value["detalhes"][0]["motivo"]
             .as_str()
             .unwrap_or_default()
-            .contains("abaixo do limiar")
+            .contains("below the threshold")
     );
 }
 
@@ -237,19 +240,19 @@ async fn call_usage_appears_in_the_report() {
     }));
     let engine = Arc::new(JevEngine::new(jev, globals(true), "jev-latest"));
     let cases = vec![
-        labeled_case("qual o prazo?", G1_CONTINUE),
-        labeled_case("e o frete?", G1_CONTINUE),
+        labeled_case("what is the delivery time?", G1_CONTINUE),
+        labeled_case("and the shipping?", G1_CONTINUE),
     ];
 
     let report = evaluate_dataset(engine.as_ref(), IdGate::G1, &cases).await;
 
-    assert_eq!(report.usage.input, Some(60), "duas chamadas de 30");
+    assert_eq!(report.usage.input, Some(60), "two calls of 30");
     assert_eq!(report.usage.output, Some(8));
     assert_eq!(report.usage.total, Some(68));
-    let texto = report.texto("conjunto.jsonl");
+    let texto = report.texto("dataset.jsonl");
     assert!(
-        texto.contains("tokens: entrada 60 · saída 8 · total 68"),
-        "saída: {texto}"
+        texto.contains("tokens: input 60 · output 8 · total 68"),
+        "output: {texto}"
     );
     let value = serde_json::to_value(&report).expect("serializa");
     assert_eq!(value["usage"]["entrada"], 60);
@@ -262,13 +265,13 @@ async fn call_usage_appears_in_the_report() {
 async fn without_usage_the_report_says_not_reported() {
     let jev = test_jev();
     let engine = Arc::new(JevEngine::new(jev, globals(true), "jev-latest"));
-    let cases = vec![labeled_case("qual o prazo?", G1_CONTINUE)];
+    let cases = vec![labeled_case("what is the delivery time?", G1_CONTINUE)];
 
     let report = evaluate_dataset(engine.as_ref(), IdGate::G1, &cases).await;
 
     assert!(!report.usage.reported());
-    let texto = report.texto("conjunto.jsonl");
-    assert!(texto.contains("tokens: não informado"), "saída: {texto}");
+    let texto = report.texto("dataset.jsonl");
+    assert!(texto.contains("tokens: not reported"), "output: {texto}");
     let value = serde_json::to_value(&report).expect("serializa");
     assert_eq!(value["usage"]["informado"], false);
     assert_eq!(value["usage"]["entrada"], serde_json::Value::Null);
@@ -278,12 +281,12 @@ async fn without_usage_the_report_says_not_reported() {
 fn reads_set_with_comments_and_blank_lines() {
     let folder = std::env::temp_dir().join(format!("poph-jev-eval-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("pasta");
+    std::fs::create_dir_all(&folder).expect("folder");
     let path = folder.join("g1.jsonl");
-    let content = "\n# comentário\n{\"estado\": {\"canal\": \"cli\", \"mensagens\": [{\"papel\": \"cliente\", \"texto\": \"oi\"}]}, \"esperado\": \"continuar_agente\"}\n\n";
-    std::fs::write(&path, content).expect("grava");
+    let content = "\n# comment\n{\"estado\": {\"canal\": \"cli\", \"mensagens\": [{\"papel\": \"cliente\", \"texto\": \"hi\"}]}, \"esperado\": \"continuar_agente\"}\n\n";
+    std::fs::write(&path, content).expect("writes");
 
-    let cases = read_dataset(&path).expect("lê o conjunto");
+    let cases = read_dataset(&path).expect("reads the set");
     assert_eq!(cases.len(), 1);
     assert_eq!(cases[0].expected, "continuar_agente");
     assert_eq!(cases[0].estado.messages.len(), 1);
@@ -293,26 +296,26 @@ fn reads_set_with_comments_and_blank_lines() {
 
 #[test]
 fn invalid_set_reports_the_line() {
-    let folder = std::env::temp_dir().join(format!("poph-jev-eval-erro-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("poph-jev-eval-error-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("pasta");
-    let path = folder.join("ruim.jsonl");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let path = folder.join("bad.jsonl");
     std::fs::write(
         &path,
-        "{\"estado\": {}, \"esperado\": \"x\"}\n{ isto não é json }\n",
+        "{\"estado\": {}, \"esperado\": \"x\"}\n{ this is not json }\n",
     )
-    .expect("grava");
+    .expect("writes");
 
-    let error = read_dataset(&path).expect_err("recusa a segunda linha");
+    let error = read_dataset(&path).expect_err("rejects the second line");
     match error {
         DatasetError::InvalidCase { line, .. } => assert_eq!(line, 2),
-        other => panic!("erro inesperado: {other:?}"),
+        other => panic!("unexpected error: {other:?}"),
     }
 
-    let vazio = folder.join("vazio.jsonl");
-    std::fs::write(&vazio, "# só comentário\n").expect("grava");
+    let vazio = folder.join("empty.jsonl");
+    std::fs::write(&vazio, "# comment only\n").expect("writes");
     assert!(matches!(
-        read_dataset(&vazio).expect_err("conjunto vazio"),
+        read_dataset(&vazio).expect_err("empty set"),
         DatasetError::Vazio { .. }
     ));
 
@@ -321,14 +324,13 @@ fn invalid_set_reports_the_line() {
 
 #[tokio::test]
 async fn category_and_justification_appear_in_the_report() {
-    let path =
-        std::env::temp_dir().join(format!("poph-jev-categoria-{}.jsonl", std::process::id()));
+    let path = std::env::temp_dir().join(format!("poph-jev-category-{}.jsonl", std::process::id()));
     std::fs::write(
         &path,
         concat!(
-            r#"{"estado": {"canal": "whatsapp", "mensagens": [{"papel": "cliente", "texto": "quero falar com um atendente"}], "transferencia_habilitada": true}, "esperado": "transferir_agora", "categoria": "pedido_explicito", "justificativa": "o cliente pede explicitamente uma pessoa"}"#,
+            r#"{"estado": {"canal": "whatsapp", "mensagens": [{"papel": "cliente", "texto": "I want to talk to an agent"}], "transferencia_habilitada": true}, "esperado": "transferir_agora", "categoria": "explicit_request", "justificativa": "the customer explicitly asks for a person"}"#,
             "\n",
-            r#"{"estado": {"canal": "whatsapp", "mensagens": [{"papel": "cliente", "texto": "qual o prazo?"}], "transferencia_habilitada": true}, "esperado": "continuar_agente"}"#,
+            r#"{"estado": {"canal": "whatsapp", "mensagens": [{"papel": "cliente", "texto": "what is the delivery time?"}], "transferencia_habilitada": true}, "esperado": "continuar_agente"}"#,
             "\n",
         ),
     )
@@ -337,10 +339,10 @@ async fn category_and_justification_appear_in_the_report() {
     let cases = read_dataset(&path).unwrap();
     std::fs::remove_file(&path).ok();
     assert_eq!(cases.len(), 2);
-    assert_eq!(cases[0].category.as_deref(), Some("pedido_explicito"));
+    assert_eq!(cases[0].category.as_deref(), Some("explicit_request"));
     assert_eq!(
         cases[0].rationale.as_deref(),
-        Some("o cliente pede explicitamente uma pessoa")
+        Some("the customer explicitly asks for a person")
     );
     assert_eq!(cases[1].category, None);
 
@@ -349,16 +351,16 @@ async fn category_and_justification_appear_in_the_report() {
     assert_eq!(report.correct, 2);
     assert_eq!(
         report.details[0].category.as_deref(),
-        Some("pedido_explicito")
+        Some("explicit_request")
     );
-    let summary = report.summary_by_category().expect("há categoria");
+    let summary = report.summary_by_category().expect("there is a category");
     assert!(
-        summary.contains("pedido_explicito: 1 casos · 1 acerto"),
+        summary.contains("explicit_request: 1 cases · 1 correct"),
         "{summary}"
     );
     assert!(
         report
             .texto("conjunto.jsonl")
-            .contains("· pedido_explicito")
+            .contains("· explicit_request")
     );
 }

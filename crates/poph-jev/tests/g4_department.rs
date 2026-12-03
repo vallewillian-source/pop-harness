@@ -23,7 +23,7 @@ fn response(choice: &str, confidence_value: f64) -> JevResponse {
 }
 
 fn candidates() -> Vec<String> {
-    ["Comercial", "Suporte", "Financeiro"]
+    ["Sales", "Support", "Finance"]
         .iter()
         .map(|nome| (*nome).to_owned())
         .collect()
@@ -32,30 +32,30 @@ fn candidates() -> Vec<String> {
 #[test]
 fn question_has_one_option_per_department() {
     let question = G4.question(&estado(
-        &["Comercial", "Suporte", "Financeiro"],
-        "chegou quebrado",
+        &["Sales", "Support", "Finance"],
+        "it arrived broken",
     ));
     assert_eq!(question.tipo, poph_jev::QuestionType::Choice);
     assert!(!question.instructions.is_empty());
     let options: Vec<&String> = question.rubric.keys().collect();
-    assert_eq!(options, vec!["Comercial", "Financeiro", "Suporte"]);
+    assert_eq!(options, vec!["Finance", "Sales", "Support"]);
 }
 
 #[test]
 fn gate_does_not_apply_without_possible_choice() {
-    assert!(!G4.applies(&estado(&["Suporte"], "chegou quebrado")));
-    assert!(!G4.applies(&estado(&[], "chegou quebrado")));
-    assert!(G4.applies(&estado(&["Suporte", "Comercial"], "chegou quebrado")));
+    assert!(!G4.applies(&estado(&["Support"], "it arrived broken")));
+    assert!(!G4.applies(&estado(&[], "it arrived broken")));
+    assert!(G4.applies(&estado(&["Support", "Sales"], "it arrived broken")));
 }
 
 #[test]
 fn valid_choice_becomes_reliable_decision() {
     let estado = estado(
-        &["Comercial", "Suporte", "Financeiro"],
-        "o produto chegou quebrado",
+        &["Sales", "Support", "Finance"],
+        "the product arrived broken",
     );
-    let decisao = G4.interpret(&estado, Some(&response("Suporte", 0.94)), G4.thresholds());
-    assert_eq!(decisao.choice.as_deref(), Some("Suporte"));
+    let decisao = G4.interpret(&estado, Some(&response("Support", 0.94)), G4.thresholds());
+    assert_eq!(decisao.choice.as_deref(), Some("Support"));
     assert_eq!(decisao.origin, DecisionOrigin::Jev);
     assert_eq!(decisao.motivo, None);
     assert!(decisao.is_reliable());
@@ -64,50 +64,50 @@ fn valid_choice_becomes_reliable_decision() {
 #[test]
 fn choice_with_other_case_becomes_canonical_name() {
     let estado = estado(
-        &["Comercial", "Suporte", "Financeiro"],
-        "quero a segunda via do boleto",
+        &["Sales", "Support", "Finance"],
+        "I want a second copy of the bill",
     );
-    let decisao = G4.interpret(&estado, Some(&response("financeiro", 0.9)), G4.thresholds());
-    assert_eq!(decisao.choice.as_deref(), Some("Financeiro"));
+    let decisao = G4.interpret(&estado, Some(&response("finance", 0.9)), G4.thresholds());
+    assert_eq!(decisao.choice.as_deref(), Some("Finance"));
     assert!(decisao.is_reliable());
 }
 
 #[test]
 fn choice_outside_options_falls_back_with_reason() {
     let estado = estado(
-        &["Comercial", "Suporte", "Financeiro"],
-        "quero falar do contrato",
+        &["Sales", "Support", "Finance"],
+        "I want to talk about the contract",
     );
-    let decisao = G4.interpret(&estado, Some(&response("Jurídico", 0.99)), G4.thresholds());
+    let decisao = G4.interpret(&estado, Some(&response("Legal", 0.99)), G4.thresholds());
     assert_eq!(decisao.choice, None);
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
     let motivo = decisao.motivo.unwrap_or_default();
     assert!(
-        motivo.contains("não é um departamento ativo"),
-        "motivo devia dizer que não é departamento da empresa: {motivo}"
+        motivo.contains("is not an active department"),
+        "the reason should say it is not a company department: {motivo}"
     );
 }
 
 #[test]
 fn confidence_below_threshold_falls_back() {
     let estado = estado(
-        &["Comercial", "Suporte", "Financeiro"],
-        "quero negociar um desconto",
+        &["Sales", "Support", "Finance"],
+        "I want to negotiate a discount",
     );
-    let decisao = G4.interpret(&estado, Some(&response("Comercial", 0.61)), G4.thresholds());
+    let decisao = G4.interpret(&estado, Some(&response("Sales", 0.61)), G4.thresholds());
     assert_eq!(decisao.choice, None);
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
     let motivo = decisao.motivo.unwrap_or_default();
-    assert!(motivo.contains("confiança 0.61"), "motivo: {motivo}");
+    assert!(motivo.contains("confidence 0.61"), "reason: {motivo}");
 }
 
 #[test]
 fn no_response_falls_back() {
-    let estado = estado(&["Comercial", "Suporte"], "oi");
+    let estado = estado(&["Sales", "Support"], "hi");
     let decisao = G4.interpret(&estado, None, G4.thresholds());
     assert_eq!(decisao.choice, None);
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
-    assert!(decisao.motivo.unwrap_or_default().contains("sem resposta"));
+    assert!(decisao.motivo.unwrap_or_default().contains("no response"));
 
     let no_choice = JevResponse {
         choice: None,
@@ -123,22 +123,22 @@ fn no_response_falls_back() {
 fn name_matching_is_strict_but_not_dumb() {
     let candidates_list = candidates();
     assert_eq!(
-        match_candidate("Suporte", &candidates_list).as_deref(),
-        Ok("Suporte")
+        match_candidate("Support", &candidates_list).as_deref(),
+        Ok("Support")
     );
     assert_eq!(
-        match_candidate("  Suporte  ", &candidates_list).as_deref(),
-        Ok("Suporte")
+        match_candidate("  Support  ", &candidates_list).as_deref(),
+        Ok("Support")
     );
     assert_eq!(
-        match_candidate("SUPORTE", &candidates_list).as_deref(),
-        Ok("Suporte")
+        match_candidate("SUPPORT", &candidates_list).as_deref(),
+        Ok("Support")
     );
-    assert!(match_candidate("Jurídico", &candidates_list).is_err());
+    assert!(match_candidate("Legal", &candidates_list).is_err());
     assert!(match_candidate("", &candidates_list).is_err());
-    let ambiguous = vec!["Financeiro".to_owned(), "FINANCEIRO".to_owned()];
-    let error = match_candidate("financeiro", &ambiguous).unwrap_err();
-    assert!(error.contains("ambíguo"), "{error}");
+    let ambiguous = vec!["Finance".to_owned(), "FINANCE".to_owned()];
+    let error = match_candidate("finance", &ambiguous).unwrap_err();
+    assert!(error.contains("ambiguous"), "{error}");
 }
 
 #[tokio::test]
@@ -162,15 +162,12 @@ async fn batch_g4_and_fallback_keep_raw_choice() {
     let engine = JevEngine::new(jev, poph_types::JevGates::default(), "jev-latest");
     let resultado = engine
         .evaluate(
-            estado(
-                &["Comercial", "Suporte", "Financeiro"],
-                "quero o preço do produto",
-            ),
+            estado(&["Sales", "Support", "Finance"], "I want the product price"),
             Some(gate_override(IdGate::G4)),
         )
         .await;
 
-    let decisao = resultado.decision(IdGate::G4).expect("o G4 rodou");
+    let decisao = resultado.decision(IdGate::G4).expect("G4 ran");
     assert_eq!(decisao.choice, None);
     assert_eq!(decisao.origin, DecisionOrigin::Fallback);
     assert_eq!(
@@ -185,12 +182,12 @@ async fn batch_g4_and_fallback_keep_raw_choice() {
 async fn disabled_gate_decides_nothing() {
     let jev = std::sync::Arc::new(FakeJev::with_choices(BTreeMap::from([(
         IdGate::G4.question_id().to_owned(),
-        "Suporte".to_owned(),
+        "Support".to_owned(),
     )])));
     let engine = JevEngine::new(jev, poph_types::JevGates::default(), "jev-latest");
     let resultado = engine
         .evaluate(
-            estado(&["Comercial", "Suporte"], "chegou quebrado"),
+            estado(&["Sales", "Support"], "it arrived broken"),
             Some(poph_jev::GateOverrides::default()),
         )
         .await;

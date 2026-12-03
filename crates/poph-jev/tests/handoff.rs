@@ -24,7 +24,7 @@ our team, who will answer it here. 🙋";
 fn estado() -> JevState {
     JevState::new("cli")
         .with_messages([JevMessage::from_customer(
-            "meu filho engoliu o veneno, o que eu faço?",
+            "my son swallowed the poison, what do I do?",
         )])
         .with_handoff(Vec::new(), true)
 }
@@ -86,7 +86,7 @@ fn composes_guidance_and_auto_message() {
     assert_eq!(guidance.compose(None), APPROVED_AUTO_MESSAGE);
     assert_eq!(guidance.compose(Some(NO_RISK)), APPROVED_AUTO_MESSAGE);
     assert_eq!(
-        guidance.compose(Some("tipo-desconhecido")),
+        guidance.compose(Some("unknown-type")),
         APPROVED_AUTO_MESSAGE
     );
     let without_text = HandoffGuidance::default().with_text(OTHER_RISK, "   ");
@@ -103,11 +103,11 @@ async fn risk_question_stays_out_of_the_batch() {
 
     let batch = evaluator.evaluate(estado(), None).await;
     let requests = jev.requests();
-    assert_eq!(requests.len(), 1, "o lote é uma chamada só");
+    assert_eq!(requests.len(), 1, "the batch is a single call");
     assert!(requests[0].questions.contains_key("g1_transferir"));
     assert!(
         !requests[0].questions.contains_key(RISK_QUESTION_ID),
-        "a pergunta de risco não pode ir no lote do turno"
+        "the risk question cannot go in the turn batch"
     );
     assert!(batch.failed() || batch.decision(poph_jev::IdGate::G1).is_some());
 
@@ -120,7 +120,7 @@ async fn risk_question_stays_out_of_the_batch() {
     assert_eq!(
         requests.len(),
         2,
-        "a segunda pergunta é uma chamada própria"
+        "the second question is a call of its own"
     );
     assert_eq!(
         requests[1].questions.keys().collect::<Vec<_>>(),
@@ -134,7 +134,10 @@ fn question_has_the_four_options() {
     let options: Vec<&String> = question.rubric.keys().collect();
     assert_eq!(options.len(), 4);
     for tipo in [NO_RISK, INGESTION_RISK, ANIMAL_RISK, OTHER_RISK] {
-        assert!(question.rubric.contains_key(tipo), "falta a opção {tipo}");
+        assert!(
+            question.rubric.contains_key(tipo),
+            "missing the option {tipo}"
+        );
     }
     assert!(!question.rubric[NO_RISK].trim().is_empty());
     assert_eq!(RISK_TYPES.len(), 3);
@@ -157,11 +160,11 @@ async fn second_question_deadline_becomes_failure() {
     let elapsed = start.elapsed();
 
     assert!(risk.queried);
-    assert!(risk.failed(), "prazo estourado é falha, não tipo");
+    assert!(risk.failed(), "a missed deadline is a failure, not a type");
     assert!(risk.tipo.is_none());
     assert!(
         elapsed < Duration::from_millis(250),
-        "a pergunta tem de desistir no próprio prazo, levou {elapsed:?}"
+        "the question must give up at its own deadline, it took {elapsed:?}"
     );
 }
 
@@ -187,7 +190,7 @@ async fn without_reliable_decision_gives_no_guidance() {
         .await;
     assert_eq!(guidance.reliable_type(&risk), None);
 
-    let outside = risk_jev("risco_qualquer", 0.99);
+    let outside = risk_jev("any_risk", 0.99);
     let risk = engine(Arc::clone(&outside))
         .orientar(estado(), Duration::from_secs(1))
         .await;
@@ -215,6 +218,6 @@ async fn without_reliable_decision_gives_no_guidance() {
     };
     assert_eq!(disabled.reliable_type(&risk), None);
 
-    let not_queried = GuidanceResult::not_queried("Jev desligado");
+    let not_queried = GuidanceResult::not_queried("Jev off");
     assert_eq!(guidance.reliable_type(&not_queried), None);
 }

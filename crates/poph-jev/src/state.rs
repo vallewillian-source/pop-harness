@@ -383,15 +383,15 @@ mod guard_tests {
         let fields = [
             (
                 "contexto_sistema",
-                json!({"instrucoes_internas":"Fatos","ferramentas_declaradas":["consulta"]}),
+                json!({"instrucoes_internas":"Facts","ferramentas_declaradas":["consulta"]}),
             ),
             (
                 "saida_ferramenta",
-                json!({"nome":"consulta","resultado":"Confirmado"}),
+                json!({"nome":"consulta","resultado":"Confirmed"}),
             ),
             (
                 "execucoes_ferramentas",
-                json!([{"nome":"consulta","estado":"executada","resultado":"Confirmado"}]),
+                json!([{"nome":"consulta","estado":"executada","resultado":"Confirmed"}]),
             ),
             ("transferencia_realizada", json!(false)),
         ];
