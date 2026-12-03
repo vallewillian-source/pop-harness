@@ -1,12 +1,12 @@
 
 import { request } from "./client";
-import type { Agente } from "./agents";
+import type { Agent } from "./agents";
 import { translate } from "../i18n";
 
 export const GATES = ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8"] as const;
 export type IdGate = (typeof GATES)[number];
 
-export type GateState = "herdar" | "ligado" | "desligado";
+export type GateState = "inherit" | "enabled" | "disabled";
 
 export const FACTORY_DEFAULTS: Record<IdGate, boolean> = {
     g1: false,
@@ -86,9 +86,9 @@ export const GATE_DESCRIPTION: Record<IdGate, { "title": string; "explanation": 
     },
 };
 
-export const PRESERVED_KEYS: ReadonlyArray<{ chave: string; "explanation": string; "editHint"?: string }> = [
+export const PRESERVED_KEYS: ReadonlyArray<{ key: string; "explanation": string; "editHint"?: string }> = [
     {
-        chave: "situacoes_de_handoff",
+        key: "situacoes_de_handoff",
         get "explanation"() {
             return translate("modelJev.preservedHandoffDescription");
         },
@@ -97,25 +97,25 @@ export const PRESERVED_KEYS: ReadonlyArray<{ chave: string; "explanation": strin
         },
     },
     {
-        chave: "despedida",
+        key: "despedida",
         get "explanation"() {
             return translate("modelJev.preservedFarewellDescription");
         },
     },
     {
-        chave: "resposta_segura",
+        key: "resposta_segura",
         get "explanation"() {
             return translate("modelJev.preservedSafeReplyDescription");
         },
     },
     {
-        chave: "g7_acao",
+        key: "g7_acao",
         get "explanation"() {
             return translate("modelJev.preservedG7ActionDescription");
         },
     },
     {
-        chave: "g7_resposta",
+        key: "g7_resposta",
         get "explanation"() {
             return translate("modelJev.preservedG7ReplyDescription");
         },
@@ -170,18 +170,18 @@ function numberOrEmpty(value: number | null | undefined): string {
     return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
 }
 
-export function agentModel(agente: Agente): TextModel {
+export function agentModel(agent: Agent): TextModel {
     return {
-        provider: agente.provider ?? "",
-        model: agente.model ?? "",
-        temperature: numberOrEmpty(agente.temperature),
-        max_output_tokens: numberOrEmpty(agente.max_output_tokens),
-        max_context_tokens: numberOrEmpty(agente.max_context_tokens),
-        grouping_window_ms: numberOrEmpty(agente.grouping_window_ms),
-        max_tool_rounds: numberOrEmpty(agente.max_tool_rounds),
-        max_tool_calls: numberOrEmpty(agente.max_tool_calls_per_message),
-        rag_top_k: numberOrEmpty(agente.rag_top_k),
-        rag_min_score: numberOrEmpty(agente.rag_min_score),
+        provider: agent.provider ?? "",
+        model: agent.model ?? "",
+        temperature: numberOrEmpty(agent.temperature),
+        max_output_tokens: numberOrEmpty(agent.max_output_tokens),
+        max_context_tokens: numberOrEmpty(agent.max_context_tokens),
+        grouping_window_ms: numberOrEmpty(agent.grouping_window_ms),
+        max_tool_rounds: numberOrEmpty(agent.max_tool_rounds),
+        max_tool_calls: numberOrEmpty(agent.max_tool_calls_per_message),
+        rag_top_k: numberOrEmpty(agent.rag_top_k),
+        rag_min_score: numberOrEmpty(agent.rag_min_score),
     };
 }
 
@@ -190,7 +190,7 @@ function gatesDoJev(jev: Record<string, unknown>): Record<IdGate, GateState> {
         jev["gates"] && typeof jev["gates"] === "object" && !Array.isArray(jev["gates"])
             ? (jev["gates"] as Record<string, unknown>)
             : {};
-    const saida = {} as Record<IdGate, GateState>;
+    const output = {} as Record<IdGate, GateState>;
     for (const gate of GATES) {
         const value =
             typeof nested[gate] === "boolean"
@@ -198,24 +198,24 @@ function gatesDoJev(jev: Record<string, unknown>): Record<IdGate, GateState> {
                 : typeof jev[gate] === "boolean"
                   ? jev[gate]
                   : undefined;
-        saida[gate] = value === undefined ? "herdar" : value ? "ligado" : "desligado";
+        output[gate] = value === undefined ? "inherit" : value ? "enabled" : "disabled";
     }
-    return saida;
+    return output;
 }
 
 export function agentJev(jev: Record<string, unknown> | undefined): JevValues {
     const current = jev ?? {};
     return {
-        "jevOff": current["ativo"] === false,
+        "jevOff": current["active"] === false,
         gates: gatesDoJev(current),
     };
 }
 
 export function gateEffect(values: JevValues, gate: IdGate): boolean {
     if (values["jevOff"]) return false;
-    const estado = values.gates[gate];
-    if (estado === "ligado") return true;
-    if (estado === "desligado") return false;
+    const state = values.gates[gate];
+    if (state === "enabled") return true;
+    if (state === "disabled") return false;
     return FACTORY_DEFAULTS[gate];
 }
 
@@ -235,8 +235,8 @@ export function jevChange(
     const updated: Record<string, unknown> = { ...(currentJev ?? {}) };
 
     if (switchChanged) {
-        if (draft["jevOff"]) updated["ativo"] = false;
-        else delete updated["ativo"];
+        if (draft["jevOff"]) updated["active"] = false;
+        else delete updated["active"];
     }
 
     if (gatesChanged.length > 0) {
@@ -244,9 +244,9 @@ export function jevChange(
         const nested: Record<string, unknown> = isObject(currentGates) ? { ...currentGates } : {};
         for (const gate of gatesChanged) {
             delete updated[gate];
-            const estado = draft.gates[gate];
-            if (estado === "herdar") delete nested[gate];
-            else nested[gate] = estado === "ligado";
+            const state = draft.gates[gate];
+            if (state === "inherit") delete nested[gate];
+            else nested[gate] = state === "enabled";
         }
         if (Object.keys(nested).length > 0) updated["gates"] = nested;
         else if (isObject(currentGates)) delete updated["gates"];
@@ -255,31 +255,31 @@ export function jevChange(
     return JSON.stringify(updated);
 }
 
-function typedNumber(texto: string): number {
-    const clean = texto.trim().replace(",", ".");
+function typedNumber(text: string): number {
+    const clean = text.trim().replace(",", ".");
     if (clean === "") return Number["NaN"];
     return Number(clean);
 }
 
-function typedInteger(texto: string): number {
-    const clean = texto.trim();
+function typedInteger(text: string): number {
+    const clean = text.trim();
     if (!/^\d+$/.test(clean)) return Number["NaN"];
     return Number(clean);
 }
 
 export function validateModel(
-    texto: TextModel,
+    text: TextModel,
     base: TextModel,
 ): Partial<Record<ModelField, string>> {
     const errors: Partial<Record<ModelField, string>> = {};
 
-    if (texto.provider.trim() === "") errors.provider = translate("modelJev.validationProviderRequired");
-    if (texto.model.trim() === "") errors.model = translate("modelJev.validationModelRequired");
+    if (text.provider.trim() === "") errors.provider = translate("modelJev.validationProviderRequired");
+    if (text.model.trim() === "") errors.model = translate("modelJev.validationModelRequired");
 
-    const deletedForGood = (campo: ModelField) =>
-        texto[campo].trim() === "" && base[campo].trim() !== "";
+    const deletedForGood = (field: ModelField) =>
+        text[field].trim() === "" && base[field].trim() !== "";
 
-    const temperature = texto.temperature.trim();
+    const temperature = text.temperature.trim();
     if (deletedForGood("temperature")) {
         errors.temperature = translate("modelJev.validationTemperatureLocked");
     } else if (temperature !== "") {
@@ -289,10 +289,10 @@ export function validateModel(
         }
     }
 
-    const saida = texto.max_output_tokens.trim();
+    const output = text.max_output_tokens.trim();
     if (deletedForGood("max_output_tokens")) {
         errors.max_output_tokens = translate("modelJev.validationMaxOutputLocked");
-    } else if (saida !== "" && !(typedInteger(saida) >= 1)) {
+    } else if (output !== "" && !(typedInteger(output) >= 1)) {
         errors.max_output_tokens = translate("modelJev.validationMaxOutputPositive");
     }
 
@@ -303,11 +303,11 @@ export function validateModel(
         ["max_tool_calls", translate("modelJev.validationMaxToolCallsRange", { max: LIMIT_TOOLS_MAX }), (n) => n >= 0 && n <= LIMIT_TOOLS_MAX],
         ["rag_top_k", translate("modelJev.validationRagTopKRange", { min: LIMIT_TOP_K_MIN, max: LIMIT_TOP_K_MAX }), (n) => n >= LIMIT_TOP_K_MIN && n <= LIMIT_TOP_K_MAX],
     ];
-    for (const [campo, mensagem, valid] of integers) {
-        if (!valid(typedInteger(texto[campo]))) errors[campo] = mensagem;
+    for (const [field, message, valid] of integers) {
+        if (!valid(typedInteger(text[field]))) errors[field] = message;
     }
 
-    const cut = texto.rag_min_score.trim();
+    const cut = text.rag_min_score.trim();
     if (cut === "") {
         errors.rag_min_score = translate("modelJev.validationRagMinScoreRange", { min: LIMIT_CUT_MIN, max: LIMIT_CUT_MAX });
     } else {
@@ -320,18 +320,18 @@ export function validateModel(
     return errors;
 }
 
-export function modelChanges(base: TextModel, texto: TextModel): ModelChange {
+export function modelChanges(base: TextModel, text: TextModel): ModelChange {
     const change: ModelChange = {};
-    if (texto.provider.trim() !== base.provider.trim()) change.provider = texto.provider.trim();
-    if (texto.model.trim() !== base.model.trim()) change.model = texto.model.trim();
+    if (text.provider.trim() !== base.provider.trim()) change.provider = text.provider.trim();
+    if (text.model.trim() !== base.model.trim()) change.model = text.model.trim();
 
     const decimais: Array<"temperature" | "rag_min_score"> = ["temperature", "rag_min_score"];
-    for (const campo of decimais) {
-        const typed = texto[campo].trim();
+    for (const field of decimais) {
+        const typed = text[field].trim();
         if (typed === "") continue;
         const n = typedNumber(typed);
-        const before = typedNumber(base[campo]);
-        if (n !== before) change[campo] = n;
+        const before = typedNumber(base[field]);
+        if (n !== before) change[field] = n;
     }
 
     const integers: Array<"max_output_tokens" | "max_context_tokens" | "grouping_window_ms" | "max_tool_rounds" | "max_tool_calls" | "rag_top_k"> = [
@@ -342,12 +342,12 @@ export function modelChanges(base: TextModel, texto: TextModel): ModelChange {
         "max_tool_calls",
         "rag_top_k",
     ];
-    for (const campo of integers) {
-        const typed = texto[campo].trim();
+    for (const field of integers) {
+        const typed = text[field].trim();
         if (typed === "") continue;
         const n = typedInteger(typed);
-        const before = typedInteger(base[campo]);
-        if (n !== before) change[campo] = n;
+        const before = typedInteger(base[field]);
+        if (n !== before) change[field] = n;
     }
 
     return change;
@@ -355,15 +355,15 @@ export function modelChanges(base: TextModel, texto: TextModel): ModelChange {
 
 export async function saveModelJev(
     org: string,
-    agente: string,
-    versao: number,
+    agent: string,
+    version: number,
     change: ModelChange & { jev_json?: string },
-): Promise<Agente> {
-    return request<Agente>(
-        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}`,
+): Promise<Agent> {
+    return request<Agent>(
+        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}`,
         {
             method: "PATCH",
-            headers: { "if-match": String(versao) },
+            headers: { "if-match": String(version) },
             body: JSON.stringify(change),
         },
     );

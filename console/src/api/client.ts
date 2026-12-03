@@ -3,14 +3,14 @@ import type { components } from "./schema";
 import { translate } from "../i18n";
 
 export type Org = components["schemas"]["OrgJson"];
-export type OrgList = components["schemas"]["ListaJson_OrgJson"];
-export type ResponseError = components["schemas"]["RespostaErro"];
+export type OrgList = components["schemas"]["ListJson_OrgJson"];
+export type ResponseError = components["schemas"]["ErrorResponse"];
 
 export type ListInstance = {
     id: string;
-    situacao: string;
+    situation: string;
     orgs: number;
-    mensagem?: string | null;
+    message?: string | null;
 };
 
 export type OrgInList = Org & { agents_active_count?: number };
@@ -18,7 +18,7 @@ export type OrgInList = Org & { agents_active_count?: number };
 export type ClusterOrgList = {
     items: OrgInList[];
     next_cursor?: string | null;
-    "instancias"?: ListInstance[];
+    "instances"?: ListInstance[];
 };
 
 export class ApiError extends Error {
@@ -26,8 +26,8 @@ export class ApiError extends Error {
     readonly "code": string;
     readonly "details"?: unknown;
 
-    constructor(status: number, code: string, mensagem: string, details?: unknown) {
-        super(mensagem);
+    constructor(status: number, code: string, message: string, details?: unknown) {
+        super(message);
         this.name = "ErroApi";
         this.status = status;
         this["code"] = code;
@@ -63,8 +63,8 @@ export function whenExpired(listener: ExpiryListener | null): void {
 const BASE = "";
 
 function networkMessage(error: unknown): string {
-    const motivo = error instanceof Error ? error.message : String(error);
-    return translate("client.networkError", { reason: motivo });
+    const reason = error instanceof Error ? error.message : String(error);
+    return translate("client.networkError", { reason: reason });
 }
 
 export type RequestOptions = {
@@ -89,7 +89,7 @@ export async function request<T>(
     try {
         response = await fetch(`${BASE}${path}`, { ...init, headers: headers });
     } catch (error) {
-        throw new ApiError(0, "rede", networkMessage(error));
+        throw new ApiError(0, "network", networkMessage(error));
     }
 
     if (response.status === 204) {
@@ -104,10 +104,10 @@ export async function request<T>(
     return body as T;
 }
 
-function readBody(texto: string): unknown {
-    if (!texto) return undefined;
+function readBody(text: string): unknown {
+    if (!text) return undefined;
     try {
-        return JSON.parse(texto) as unknown;
+        return JSON.parse(text) as unknown;
     } catch {
         return undefined;
     }
@@ -117,14 +117,14 @@ function responseError(response: Response, body: unknown, endSession: boolean): 
     const error = body as Partial<ResponseError> | undefined;
     const code = typeof error?.code === "string" ? error.code : `http_${response.status}`;
     const status = response.status;
-    const mensagem =
+    const message =
         typeof error?.message === "string" && error.message
             ? error.message
             : translate("client.httpError", { status });
     if (status === 401 && endSession && currentToken !== null) {
         onExpire?.();
     }
-    return new ApiError(status, code, mensagem, error?.details);
+    return new ApiError(status, code, message, error?.details);
 }
 
 export async function requestFlow(
@@ -143,7 +143,7 @@ export async function requestFlow(
         response = await fetch(`${BASE}${path}`, { ...init, headers: headers });
     } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") throw error;
-        throw new ApiError(0, "rede", networkMessage(error));
+        throw new ApiError(0, "network", networkMessage(error));
     }
 
     if (response.ok) {
@@ -171,7 +171,7 @@ export async function requestBytes(
     try {
         response = await fetch(`${BASE}${path}`, { method: "GET", headers: headers });
     } catch (error) {
-        throw new ApiError(0, "rede", networkMessage(error));
+        throw new ApiError(0, "network", networkMessage(error));
     }
 
     if (!response.ok) {
@@ -194,7 +194,7 @@ export async function health(): Promise<Health> {
     try {
         response = await fetch(`${BASE}/healthz`, { headers: { accept: "application/json" } });
     } catch (error) {
-        throw new ApiError(0, "rede", networkMessage(error));
+        throw new ApiError(0, "network", networkMessage(error));
     }
     if (!response.ok) {
         throw new ApiError(response.status, "healthz", translate("client.healthError", { status: response.status }));

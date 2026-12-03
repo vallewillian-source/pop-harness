@@ -1,4 +1,4 @@
-import type { Agente } from "../../../api/agents";
+import type { Agent } from "../../../api/agents";
 import type { Org } from "../../../api/client";
 import {
     defaultStructured,
@@ -11,7 +11,7 @@ export type SpeechMode = "guided" | "free";
 
 export function baseStructured(
     instructions: Instructions | null,
-    agent: Agente | null,
+    agent: Agent | null,
     org: Org | null,
 ): Structured {
     const base = instructions ? instructions.structured : defaultStructured();

@@ -14,11 +14,11 @@ import { FakeServer, apiError } from "../testing/server";
 import { AgentIntegrations } from "./AgentIntegrations";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
-const LIST = `/agents/${AGENTE}/integrations`;
+const AGENT = "ag_1";
+const LIST = `/agents/${AGENT}/integrations`;
 
 const AGENT_JSON = {
-    id: AGENTE,
+    id: AGENT,
     org_id: ORG,
     name: "Beatriz",
     slug: "beatriz",
@@ -32,54 +32,54 @@ const AGENT_JSON = {
     updated_at: 1_700_000_000_000,
 };
 
-type Integracao = {
+type Integration = {
     id: string;
     kind: string;
     status: string;
     connection_state: string;
     version: number;
-    tem_segredo: boolean;
-    configuracao?: Record<string, unknown> | null;
-    segredos_preenchidos?: string[] | null;
+    has_secret: boolean;
+    configuration?: Record<string, unknown> | null;
+    secrets_filled?: string[] | null;
 };
 
-function integracao(partial: Partial<Integracao> & { id: string }): Integracao {
+function integration(partial: Partial<Integration> & { id: string }): Integration {
     return {
         kind: "whatsapp",
         status: "active",
         connection_state: "connected",
         version: 1,
-        tem_segredo: false,
-        configuracao: null,
-        segredos_preenchidos: [],
+        has_secret: false,
+        configuration: null,
+        secrets_filled: [],
         ...partial,
     };
 }
 
 const MANIFEST_ECHO = {
-    nome: "Eco (exemplo)",
+    name: "Eco (exemplo)",
     kind: "eco",
-    versao: "0.1.0",
-    protocolo: 1,
-    configuracao: {
+    version: "0.1.0",
+    protocol: 1,
+    configuration: {
         type: "object",
         properties: {
-            modo: {
+            mode: {
                 type: "string",
                 enum: ["inverter"],
                 default: "inverter",
                 description: "O eco só tem o modo que inverte o texto.",
             },
-            remetente: {
+            sender: {
                 type: "string",
                 minLength: 1,
                 title: "Nome do remetente",
                 description: "Nome que o eco assina nas respostas.",
             },
         },
-        required: ["remetente"],
+        required: ["sender"],
     },
-    segredos: {
+    secrets: {
         type: "object",
         properties: {
             token: {
@@ -93,21 +93,21 @@ const MANIFEST_ECHO = {
 };
 
 const MANIFEST_SMS = {
-    nome: "SMS (exemplo)",
+    name: "SMS (exemplo)",
     kind: "sms",
-    versao: "1.0.0",
-    protocolo: 1,
-    configuracao: {
+    version: "1.0.0",
+    protocol: 1,
+    configuration: {
         type: "object",
         properties: {
-            remetente: { type: "string", title: "Remetente" },
-            tentativas: { type: "integer", minimum: 1, maximum: 5, default: 3 },
+            sender: { type: "string", title: "Remetente" },
+            attempts: { type: "integer", minimum: 1, maximum: 5, default: 3 },
         },
-        required: ["remetente"],
+        required: ["sender"],
     },
-    segredos: {
+    secrets: {
         type: "object",
-        properties: { chave: { type: "string", title: "Chave" } },
+        properties: { key: { type: "string", title: "Chave" } },
     },
 };
 
@@ -116,7 +116,7 @@ const MANIFESTS: Record<string, unknown> = { eco: MANIFEST_ECHO, sms: MANIFEST_S
 function build() {
     return render(
         <I18nProvider>
-            <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/integrations`]}>
+            <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/integrations`]}>
                 <GuardChangesProvider>
                     <Routes>
                         <Route
@@ -133,15 +133,15 @@ function build() {
 
 async function chooseInMenu(
     user: ReturnType<typeof userEvent.setup>,
-    gatilho: string,
-    acao: string,
+    trigger: string,
+    action: string,
 ) {
-    await user.click(await screen.findByRole("button", { name: gatilho }));
-    await user.click(await screen.findByRole("menuitem", { name: acao }));
+    await user.click(await screen.findByRole("button", { name: trigger }));
+    await user.click(await screen.findByRole("menuitem", { name: action }));
 }
 
 function serverWith(
-    initial: Integracao[],
+    initial: Integration[],
     options: {
         onCreate?: () => { status: number; body?: unknown };
         onChange?: () => { status: number; body?: unknown };
@@ -155,25 +155,25 @@ function serverWith(
         connected?: boolean;
     } = {},
 ) {
-    const estado = { items: [...initial], opened: options.connected ?? false, pairings: 0 };
+    const state = { items: [...initial], opened: options.connected ?? false, pairings: 0 };
     const pathId = (url: string) => url.split(`${LIST}/`)[1]?.split("/")[0] ?? "";
-    const servidor = new FakeServer()
+    const server = new FakeServer()
         .respond("GET", "/manifests/", (call) => {
             const kind = call.url.split("/manifests/")[1] ?? "";
             const own = options.onManifest?.(kind);
             if (own) return own;
-            const manifesto = MANIFESTS[kind];
-            return manifesto
-                ? { status: 200, body: manifesto }
+            const manifest = MANIFESTS[kind];
+            return manifest
+                ? { status: 200, body: manifest }
                 : apiError(404, "not_found", `manifesto \`${kind}\` não encontrado`);
         })
         .respond("POST", "/whatsapp/qrcode", (call) => {
             if (options.onQrcode) return options.onQrcode();
             const id = pathId(call.url);
-            const current = estado.items.find((item) => item.id === id);
+            const current = state.items.find((item) => item.id === id);
             if (!current) return apiError(404, "not_found", "integração não encontrada");
-            if (estado.opened) {
-                estado.items = estado.items.map((item) =>
+            if (state.opened) {
+                state.items = state.items.map((item) =>
                     item.id === id ? { ...item, connection_state: "connected" } : item,
                 );
                 return {
@@ -188,8 +188,8 @@ function serverWith(
                     },
                 };
             }
-            estado.pairings += 1;
-            estado.items = estado.items.map((item) =>
+            state.pairings += 1;
+            state.items = state.items.map((item) =>
                 item.id === id ? { ...item, connection_state: "awaiting_scan" } : item,
             );
             return {
@@ -200,11 +200,11 @@ function serverWith(
                     state: "connecting",
                     connection_state: "awaiting_scan",
                     qrcode: {
-                        base64: `data:image/png;base64,QR-FALSO-${estado.pairings}`,
+                        base64: `data:image/png;base64,QR-FALSO-${state.pairings}`,
                         code: "2@codigo-falso",
-                        count: estado.pairings,
+                        count: state.pairings,
                     },
-                    expira_em: null,
+                    expires_at: null,
                     pairing_code: "ABCD-1234",
                 },
             };
@@ -212,8 +212,8 @@ function serverWith(
         .respond("GET", "/whatsapp/state", (call) => {
             if (options.onState) return options.onState();
             const id = pathId(call.url);
-            const connection_state = estado.opened ? "connected" : "disconnected";
-            estado.items = estado.items.map((item) =>
+            const connection_state = state.opened ? "connected" : "disconnected";
+            state.items = state.items.map((item) =>
                 item.id === id ? { ...item, connection_state } : item,
             );
             return {
@@ -221,7 +221,7 @@ function serverWith(
                 body: {
                     integration_id: id,
                     instance: "loja",
-                    state: estado.opened ? "open" : "close",
+                    state: state.opened ? "open" : "close",
                     connection_state,
                 },
             };
@@ -229,8 +229,8 @@ function serverWith(
         .respond("POST", "/whatsapp/disconnect", (call) => {
             if (options.onDisconnect) return options.onDisconnect(call);
             const id = pathId(call.url);
-            estado.opened = false;
-            estado.items = estado.items.map((item) =>
+            state.opened = false;
+            state.items = state.items.map((item) =>
                 item.id === id ? { ...item, connection_state: "disconnected" } : item,
             );
             return {
@@ -251,37 +251,37 @@ function serverWith(
                 config_json?: Record<string, unknown>;
                 secrets?: Record<string, string>;
             };
-            const current = estado.items.find((item) => item.id === id);
+            const current = state.items.find((item) => item.id === id);
             if (!current) return apiError(404, "not_found", "integração não encontrada");
             const filled = body.secrets
                 ? [
                       ...new Set([
-                          ...(current.segredos_preenchidos ?? []),
+                          ...(current.secrets_filled ?? []),
                           ...Object.keys(body.secrets),
                       ]),
-                  ].filter((nome) => (body.secrets![nome] ?? "x") !== "")
-                : (current.segredos_preenchidos ?? []);
+                  ].filter((name) => (body.secrets![name] ?? "x") !== "")
+                : (current.secrets_filled ?? []);
             const changed = {
                 ...current,
                 status: body.status ?? current.status,
-                configuracao: body.config_json ?? current.configuracao ?? null,
-                segredos_preenchidos: filled,
-                tem_segredo: filled.length > 0 || current.tem_segredo,
+                configuration: body.config_json ?? current.configuration ?? null,
+                secrets_filled: filled,
+                has_secret: filled.length > 0 || current.has_secret,
                 version: current.version + 1,
             };
-            estado.items = estado.items.map((item) => (item.id === id ? changed : item));
+            state.items = state.items.map((item) => (item.id === id ? changed : item));
             return { status: 200, body: changed };
         })
         .respond("GET", `${LIST}/`, (call) => {
             const id = call.url.split(`${LIST}/`)[1] ?? "";
-            const found = estado.items.find((item) => item.id === id);
+            const found = state.items.find((item) => item.id === id);
             return found
                 ? { status: 200, body: found }
                 : apiError(404, "not_found", "integração não encontrada");
         })
         .respond("DELETE", `${LIST}/`, (call) => {
             const id = call.url.split(`${LIST}/`)[1] ?? "";
-            estado.items = estado.items.filter((item) => item.id !== id);
+            state.items = state.items.filter((item) => item.id !== id);
             return { status: 200, body: { deleted: true } };
         })
         .respond("POST", LIST, (call) => {
@@ -292,35 +292,35 @@ function serverWith(
                 config_json?: Record<string, unknown>;
                 secrets?: Record<string, string>;
             };
-            const created = integracao({
+            const created = integration({
                 id: "int_nova",
                 kind: body.kind,
                 status: body.status ?? "active",
                 connection_state: "disconnected",
-                configuracao: body.config_json ?? null,
-                segredos_preenchidos: body.secrets ? Object.keys(body.secrets) : [],
-                tem_segredo: !!body.secrets,
+                configuration: body.config_json ?? null,
+                secrets_filled: body.secrets ? Object.keys(body.secrets) : [],
+                has_secret: !!body.secrets,
             });
-            estado.items = [...estado.items, created];
+            state.items = [...state.items, created];
             return { status: 201, body: created };
         })
         .respond("GET", LIST, () => ({
             status: 200,
-            body: { items: estado.items, next_cursor: null },
+            body: { items: state.items, next_cursor: null },
         }))
-        .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+        .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
             body: { id: ORG, name: "Clínica Teste", status: "active", version: 1 },
         });
-    return { servidor: servidor.install(), estado };
+    return { server: server.install(), state };
 }
 
 describe("Aba Integrações", () => {
     it("lista tipo, situação, conexão e indica o segredo sem exibir o valor", async () => {
         serverWith([
-            integracao({ id: "int_1", tem_segredo: true, connection_state: "connected" }),
-            integracao({
+            integration({ id: "int_1", has_secret: true, connection_state: "connected" }),
+            integration({
                 id: "int_2",
                 kind: "eco",
                 status: "inactive",
@@ -351,7 +351,7 @@ describe("Aba Integrações", () => {
 
     it("cria enviando só tipo e situação e mostra a integração na lista", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([]);
+        const { server } = serverWith([]);
         build();
 
         expect(await screen.findByText("Nenhuma integração neste agente")).toBeInTheDocument();
@@ -363,8 +363,8 @@ describe("Aba Integrações", () => {
         await user.selectOptions(within(modal).getByLabelText(/Situação/), "inactive");
         await user.click(within(modal).getByRole("button", { name: "Criar integração" }));
 
-        await waitFor(() => expect(servidor.callsFor("POST", LIST)).toHaveLength(1));
-        const send = servidor.callsFor("POST", LIST)[0]!;
+        await waitFor(() => expect(server.callsFor("POST", LIST)).toHaveLength(1));
+        const send = server.callsFor("POST", LIST)[0]!;
         expect(send.body).toEqual({ kind: "whatsapp", status: "inactive" });
         expect(await screen.findByText("Integração whatsapp criada.")).toBeInTheDocument();
         expect(await screen.findByText("whatsapp")).toBeInTheDocument();
@@ -372,7 +372,7 @@ describe("Aba Integrações", () => {
 
     it("não chama a API quando o tipo está vazio", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([]);
+        const { server } = serverWith([]);
         build();
 
         await user.click(await screen.findByRole("button", { name: "Criar primeira integração" }));
@@ -383,14 +383,14 @@ describe("Aba Integrações", () => {
         expect(
             await within(modal).findByText("informe o tipo da integração (por exemplo, whatsapp)"),
         ).toBeInTheDocument();
-        expect(servidor.callsFor("POST", LIST)).toHaveLength(0);
+        expect(server.callsFor("POST", LIST)).toHaveLength(0);
     });
 
     it("mostra o motivo real da API quando a criação é recusada", async () => {
         const user = userEvent.setup();
         serverWith([], {
             onCreate: () =>
-                apiError(422, "manifest_indisponivel", "configuração exige o manifesto", {
+                apiError(422, "manifest_unavailable", "configuração exige o manifesto", {
                     field: "kind",
                     reason: "tipo recusado pelo servidor",
                 }),
@@ -409,11 +409,11 @@ describe("Aba Integrações", () => {
     it("no 412 relê a versão, mantém a escolha e salva de novo na versão atual", async () => {
         const user = userEvent.setup();
         let first = true;
-        const { servidor, estado } = serverWith([integracao({ id: "int_1", version: 1 })], {
+        const { server, state } = serverWith([integration({ id: "int_1", version: 1 })], {
             onChange: () => {
                 if (first) {
                     first = false;
-                    estado.items = estado.items.map((item) =>
+                    state.items = state.items.map((item) =>
                         item.id === "int_1" ? { ...item, version: 5 } : item,
                     );
                     return apiError(412, "version_conflict", "conflito de versão", {
@@ -421,9 +421,9 @@ describe("Aba Integrações", () => {
                         expected_version: 1,
                     });
                 }
-                const current = estado.items.find((item) => item.id === "int_1")!;
+                const current = state.items.find((item) => item.id === "int_1")!;
                 const changed = { ...current, status: "inactive", version: current.version + 1 };
-                estado.items = estado.items.map((item) =>
+                state.items = state.items.map((item) =>
                     item.id === "int_1" ? changed : item,
                 );
                 return { status: 200, body: changed };
@@ -444,16 +444,16 @@ describe("Aba Integrações", () => {
         await user.click(within(modal).getByRole("button", { name: "Salvar alterações" }));
 
         await waitFor(() =>
-            expect(servidor.callsFor("PATCH", `${LIST}/int_1`)).toHaveLength(2),
+            expect(server.callsFor("PATCH", `${LIST}/int_1`)).toHaveLength(2),
         );
-        const second = servidor.callsFor("PATCH", `${LIST}/int_1`)[1]!;
+        const second = server.callsFor("PATCH", `${LIST}/int_1`)[1]!;
         expect(second.headers["if-match"]).toBe("5");
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     });
 
     it("exclui com confirmação pelo tipo e sem force", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([integracao({ id: "int_1" })]);
+        const { server } = serverWith([integration({ id: "int_1" })]);
         build();
 
         await chooseInMenu(user, "Ações de whatsapp (int_1)", "Excluir");
@@ -467,9 +467,9 @@ describe("Aba Integrações", () => {
         await user.click(confirmAction);
 
         await waitFor(() =>
-            expect(servidor.callsFor("DELETE", `${LIST}/int_1`)).toHaveLength(1),
+            expect(server.callsFor("DELETE", `${LIST}/int_1`)).toHaveLength(1),
         );
-        const deletion = servidor.callsFor("DELETE", `${LIST}/int_1`)[0]!;
+        const deletion = server.callsFor("DELETE", `${LIST}/int_1`)[0]!;
         expect(deletion.url).not.toContain("force");
         expect(
             await screen.findByText("Nenhuma integração neste agente"),
@@ -487,19 +487,19 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
         await waitForModalFocus();
         await user.type(within(modal).getByLabelText(/Tipo da integração/), "eco");
 
-        const remetente = await within(modal).findByLabelText(/Nome do remetente/);
-        expect(remetente).toHaveValue("");
+        const sender = await within(modal).findByLabelText(/Nome do remetente/);
+        expect(sender).toHaveValue("");
         expect(within(modal).getByText(/Configuração do plugin “Eco \(exemplo\)”/)).toBeInTheDocument();
         const token = within(modal).getByLabelText(/Token do canal/);
         expect(token).toHaveAttribute("type", "password");
         expect(token).toHaveValue("");
-        expect(within(modal).getByLabelText(/Modo/)).toHaveValue("inverter");
-        expect(remetente).toBeRequired();
+        expect(within(modal).getByLabelText(/Mode/)).toHaveValue("inverter");
+        expect(sender).toBeRequired();
     });
 
     it("tipo sem manifesto avisa e cria só com tipo e situação", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([]);
+        const { server } = serverWith([]);
         build();
 
         await user.click(await screen.findByRole("button", { name: "Criar primeira integração" }));
@@ -510,8 +510,8 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
         expect(await within(modal).findByText("Este tipo não tem formulário")).toBeInTheDocument();
         await user.click(within(modal).getByRole("button", { name: "Criar integração" }));
 
-        await waitFor(() => expect(servidor.callsFor("POST", LIST)).toHaveLength(1));
-        expect(servidor.callsFor("POST", LIST)[0]!.body).toEqual({
+        await waitFor(() => expect(server.callsFor("POST", LIST)).toHaveLength(1));
+        expect(server.callsFor("POST", LIST)[0]!.body).toEqual({
             kind: "whatsapp",
             status: "active",
         });
@@ -519,7 +519,7 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
 
     it("envia config_json com os tipos do esquema e não manda segredo em branco", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([]);
+        const { server } = serverWith([]);
         build();
 
         await user.click(await screen.findByRole("button", { name: "Criar primeira integração" }));
@@ -527,22 +527,22 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
         await waitForModalFocus();
         await user.type(within(modal).getByLabelText(/Tipo da integração/), "sms");
         await user.type(await within(modal).findByLabelText(/Remetente/), "5511999999999");
-        await user.clear(within(modal).getByLabelText(/Tentativas/));
-        await user.type(within(modal).getByLabelText(/Tentativas/), "4");
+        await user.clear(within(modal).getByLabelText(/Attempts/));
+        await user.type(within(modal).getByLabelText(/Attempts/), "4");
         await user.click(within(modal).getByRole("button", { name: "Criar integração" }));
 
-        await waitFor(() => expect(servidor.callsFor("POST", LIST)).toHaveLength(1));
-        const send = servidor.callsFor("POST", LIST)[0]!;
+        await waitFor(() => expect(server.callsFor("POST", LIST)).toHaveLength(1));
+        const send = server.callsFor("POST", LIST)[0]!;
         expect(send.body).toEqual({
             kind: "sms",
             status: "active",
-            config_json: { remetente: "5511999999999", tentativas: 4 },
+            config_json: { sender: "5511999999999", attempts: 4 },
         });
     });
 
     it("manda o segredo digitado e o obrigatório é cobrado antes de chamar a API", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([]);
+        const { server } = serverWith([]);
         build();
 
         await user.click(await screen.findByRole("button", { name: "Criar primeira integração" }));
@@ -553,17 +553,17 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
         await user.click(within(modal).getByRole("button", { name: "Criar integração" }));
 
         expect(await within(modal).findByText("informe o segredo")).toBeInTheDocument();
-        expect(servidor.callsFor("POST", LIST)).toHaveLength(0);
+        expect(server.callsFor("POST", LIST)).toHaveLength(0);
 
         await user.type(within(modal).getByLabelText(/Token do canal/), "segredo-do-teste");
         await user.click(within(modal).getByRole("button", { name: "Criar integração" }));
 
-        await waitFor(() => expect(servidor.callsFor("POST", LIST)).toHaveLength(1));
-        const send = servidor.callsFor("POST", LIST)[0]!;
+        await waitFor(() => expect(server.callsFor("POST", LIST)).toHaveLength(1));
+        const send = server.callsFor("POST", LIST)[0]!;
         expect(send.body).toEqual({
             kind: "eco",
             status: "active",
-            config_json: { modo: "inverter", remetente: "Loja" },
+            config_json: { mode: "inverter", sender: "Loja" },
             secrets: { token: "segredo-do-teste" },
         });
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -575,7 +575,7 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
         serverWith([], {
             onCreate: () =>
                 apiError(400, "validation_error", "configuração inválida", {
-                    field: "config_json.remetente",
+                    field: "config_json.sender",
                     reason: "precisa de pelo menos 3 caractere(s)",
                 }),
         });
@@ -598,22 +598,22 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
     it("no 412 relê a versão e mantém configuração e segredo digitados nesta sessão", async () => {
         const user = userEvent.setup();
         let first = true;
-        const { servidor, estado } = serverWith(
+        const { server, state } = serverWith(
             [
-                integracao({
+                integration({
                     id: "int_1",
                     kind: "eco",
                     version: 1,
-                    tem_segredo: true,
-                    configuracao: { modo: "inverter", remetente: "Antigo" },
-                    segredos_preenchidos: ["token"],
+                    has_secret: true,
+                    configuration: { mode: "inverter", sender: "Antigo" },
+                    secrets_filled: ["token"],
                 }),
             ],
             {
                 onChange: () => {
                     if (first) {
                         first = false;
-                        estado.items = estado.items.map((item) =>
+                        state.items = state.items.map((item) =>
                             item.id === "int_1" ? { ...item, version: 5 } : item,
                         );
                         return apiError(412, "version_conflict", "conflito de versão", {
@@ -621,9 +621,9 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
                             expected_version: 1,
                         });
                     }
-                    const current = estado.items.find((item) => item.id === "int_1")!;
+                    const current = state.items.find((item) => item.id === "int_1")!;
                     const changed = { ...current, version: current.version + 1 };
-                    estado.items = estado.items.map((item) =>
+                    state.items = state.items.map((item) =>
                         item.id === "int_1" ? changed : item,
                     );
                     return { status: 200, body: changed };
@@ -635,10 +635,10 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
         await chooseInMenu(user, "Ações de eco (int_1)", "Editar");
         const modal = await screen.findByRole("dialog");
         await waitForModalFocus();
-        const remetente = await within(modal).findByLabelText(/Nome do remetente/);
-        expect(remetente).toHaveValue("Antigo");
-        await user.clear(remetente);
-        await user.type(remetente, "Novo remetente");
+        const sender = await within(modal).findByLabelText(/Nome do remetente/);
+        expect(sender).toHaveValue("Antigo");
+        await user.clear(sender);
+        await user.type(sender, "Novo remetente");
         await user.type(within(modal).getByLabelText(/Token do canal/), "chave-nova");
         await user.click(within(modal).getByRole("button", { name: "Salvar alterações" }));
 
@@ -649,26 +649,26 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
 
         await user.click(within(modal).getByRole("button", { name: "Salvar alterações" }));
         await waitFor(() =>
-            expect(servidor.callsFor("PATCH", `${LIST}/int_1`)).toHaveLength(2),
+            expect(server.callsFor("PATCH", `${LIST}/int_1`)).toHaveLength(2),
         );
-        const second = servidor.callsFor("PATCH", `${LIST}/int_1`)[1]!;
+        const second = server.callsFor("PATCH", `${LIST}/int_1`)[1]!;
         expect(second.headers["if-match"]).toBe("5");
         expect(second.body).toEqual({
             status: "active",
-            config_json: { modo: "inverter", remetente: "Novo remetente" },
+            config_json: { mode: "inverter", sender: "Novo remetente" },
             secrets: { token: "chave-nova" },
         });
     });
 
     it("segredos_preenchidos null diz que há segredo ilegível e cobra regravar", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([
-            integracao({
+        const { server } = serverWith([
+            integration({
                 id: "int_1",
                 kind: "eco",
-                tem_segredo: true,
-                configuracao: { modo: "inverter", remetente: "Loja" },
-                segredos_preenchidos: null,
+                has_secret: true,
+                configuration: { mode: "inverter", sender: "Loja" },
+                secrets_filled: null,
             }),
         ]);
         build();
@@ -684,7 +684,7 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
 
         await user.click(within(modal).getByRole("button", { name: "Salvar alterações" }));
         expect(await within(modal).findByText("informe o segredo")).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", `${LIST}/int_1`)).toHaveLength(0);
+        expect(server.callsFor("PATCH", `${LIST}/int_1`)).toHaveLength(0);
     });
 
     it("plugin que não respondeu ao handshake explica e não deixa salvar", async () => {
@@ -693,7 +693,7 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
             onManifest: () => ({
                 status: 503,
                 body: {
-                    code: "manifesto_indisponivel",
+                    code: "manifest_unavailable",
                     message: "o plugin deste tipo não respondeu ao handshake",
                     details: { kind: "eco" },
                 },
@@ -709,7 +709,7 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
         expect(
             await within(modal).findByText(/não respondeu ao handshake/),
         ).toBeInTheDocument();
-        expect(within(modal).getByText(/código: manifesto_indisponivel/)).toBeInTheDocument();
+        expect(within(modal).getByText(/código: manifest_unavailable/)).toBeInTheDocument();
         expect(within(modal).getByRole("button", { name: "Criar integração" })).toBeDisabled();
     });
 });
@@ -717,8 +717,8 @@ describe("Formulário do manifesto na integração (HR-44e)", () => {
 describe("Painel do WhatsApp (HR-44d)", () => {
     it("gera o QR com If-Match, desenha o base64 e mostra a rodada e o código de pareamento", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([
-            integracao({ id: "int_1", connection_state: "disconnected" }),
+        const { server } = serverWith([
+            integration({ id: "int_1", connection_state: "disconnected" }),
         ]);
         build();
 
@@ -730,7 +730,7 @@ describe("Painel do WhatsApp (HR-44d)", () => {
         expect(screen.getByText("rodada 1 do QR")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Gerar outro QR" })).toBeInTheDocument();
 
-        const calls = servidor.callsFor("POST", "/whatsapp/qrcode");
+        const calls = server.callsFor("POST", "/whatsapp/qrcode");
         expect(calls).toHaveLength(1);
         expect(calls[0]!.headers["if-match"]).toBe("1");
         expect(calls[0]!.raw).toBeUndefined();
@@ -738,33 +738,33 @@ describe("Painel do WhatsApp (HR-44d)", () => {
 
     it("pareia por número quando o operador digita e recusa número fora do formato", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([
-            integracao({ id: "int_1", connection_state: "disconnected" }),
+        const { server } = serverWith([
+            integration({ id: "int_1", connection_state: "disconnected" }),
         ]);
         build();
 
-        const campo = await screen.findByLabelText(/Número do WhatsApp/);
-        await user.type(campo, "119");
+        const field = await screen.findByLabelText(/Número do WhatsApp/);
+        await user.type(field, "119");
         await user.click(screen.getByRole("button", { name: "Conectar / gerar QR" }));
         expect(
             await screen.findByText("use só dígitos, com DDI e DDD (ex.: 5511999998888)"),
         ).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/whatsapp/qrcode")).toHaveLength(0);
+        expect(server.callsFor("POST", "/whatsapp/qrcode")).toHaveLength(0);
 
-        await user.clear(campo);
-        await user.type(campo, "5511999998888");
+        await user.clear(field);
+        await user.type(field, "5511999998888");
         await user.click(screen.getByRole("button", { name: "Conectar / gerar QR" }));
         await waitFor(() =>
-            expect(servidor.callsFor("POST", "/whatsapp/qrcode")).toHaveLength(1),
+            expect(server.callsFor("POST", "/whatsapp/qrcode")).toHaveLength(1),
         );
-        expect(servidor.callsFor("POST", "/whatsapp/qrcode")[0]!.body).toEqual({
+        expect(server.callsFor("POST", "/whatsapp/qrcode")[0]!.body).toEqual({
             number: "5511999998888",
         });
     });
 
     it("mostra “aparelho conectado” sem QR quando o aparelho já está pareado", async () => {
         const user = userEvent.setup();
-        serverWith([integracao({ id: "int_1", connection_state: "connected" })], {
+        serverWith([integration({ id: "int_1", connection_state: "connected" })], {
             connected: true,
         });
         build();
@@ -779,11 +779,11 @@ describe("Painel do WhatsApp (HR-44d)", () => {
 
     it("explica o 409 whatsapp_nao_configurado sem quebrar a aba", async () => {
         const user = userEvent.setup();
-        serverWith([integracao({ id: "int_1", connection_state: "disconnected" })], {
+        serverWith([integration({ id: "int_1", connection_state: "disconnected" })], {
             onQrcode: () => ({
                 status: 409,
                 body: {
-                    code: "whatsapp_nao_configurado",
+                    code: "whatsapp_not_configured",
                     message:
                         "esta integração não tem instância da Evolution declarada na configuração do servidor",
                     details: { integration_id: "int_1" },
@@ -800,18 +800,18 @@ describe("Painel do WhatsApp (HR-44d)", () => {
         expect(
             screen.getByText(/ainda não tem uma instância da Evolution declarada/),
         ).toBeInTheDocument();
-        expect(screen.getByText("código: whatsapp_nao_configurado")).toBeInTheDocument();
+        expect(screen.getByText("código: whatsapp_not_configured")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Verificar estado" })).toBeInTheDocument();
         expect(screen.getAllByText("whatsapp").length).toBeGreaterThan(0);
     });
 
     it("mostra o 503 evolution_indisponivel com a dica e mantém a aba usável", async () => {
         const user = userEvent.setup();
-        serverWith([integracao({ id: "int_1", connection_state: "disconnected" })], {
+        serverWith([integration({ id: "int_1", connection_state: "disconnected" })], {
             onState: () => ({
                 status: 503,
                 body: {
-                    code: "evolution_indisponivel",
+                    code: "evolution_unavailable",
                     message:
                         "o servidor não tem como falar com a Evolution: falta `EVOLUTION_API_KEY` no ambiente",
                     details: null,
@@ -826,31 +826,31 @@ describe("Painel do WhatsApp (HR-44d)", () => {
         expect(
             screen.getByText(/está sem a chave da Evolution ou o serviço está fora do ar/),
         ).toBeInTheDocument();
-        expect(screen.getByText("código: evolution_indisponivel")).toBeInTheDocument();
+        expect(screen.getByText("código: evolution_unavailable")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Desconectar aparelho" })).toBeInTheDocument();
     });
 
     it("atualiza o estado ao vivo ao verificar e mostra o valor na lista", async () => {
         const user = userEvent.setup();
-        const { estado, servidor } = serverWith([
-            integracao({ id: "int_1", connection_state: "disconnected" }),
+        const { state, server } = serverWith([
+            integration({ id: "int_1", connection_state: "disconnected" }),
         ]);
         build();
 
         expect((await screen.findAllByText("Desconectado")).length).toBeGreaterThan(0);
-        estado.opened = true;
+        state.opened = true;
         await user.click(screen.getByRole("button", { name: "Verificar estado" }));
 
         await waitFor(() =>
             expect(screen.getAllByText("Conectado").length).toBeGreaterThan(0),
         );
         expect(screen.getByText("Estado ao vivo: conectado.")).toBeInTheDocument();
-        expect(servidor.callsFor("GET", "/whatsapp/state")).toHaveLength(1);
+        expect(server.callsFor("GET", "/whatsapp/state")).toHaveLength(1);
     });
 
     it("desconecta com confirmação, manda If-Match e devolve o foco ao disparador", async () => {
         const user = userEvent.setup();
-        const { servidor } = serverWith([integracao({ id: "int_1", version: 3 })], {
+        const { server } = serverWith([integration({ id: "int_1", version: 3 })], {
             connected: true,
         });
         build();
@@ -872,7 +872,7 @@ describe("Painel do WhatsApp (HR-44d)", () => {
         expect(
             await screen.findByText(/Aparelho desconectado\. A integração continua cadastrada/),
         ).toBeInTheDocument();
-        const calls = servidor.callsFor("POST", "/whatsapp/disconnect");
+        const calls = server.callsFor("POST", "/whatsapp/disconnect");
         expect(calls).toHaveLength(1);
         expect(calls[0]!.headers["if-match"]).toBe("3");
         expect(screen.getAllByText("Desconectado").length).toBeGreaterThan(0);
@@ -881,15 +881,15 @@ describe("Painel do WhatsApp (HR-44d)", () => {
         ).not.toBeInTheDocument();
     });
 
-    it("no 412 do desconectar relê a versão e mantém o painel usável", async () => {
+    it("no 412 do disconnect relê a versão e mantém o painel usável", async () => {
         const user = userEvent.setup();
         let first = true;
-        const { servidor, estado } = serverWith([integracao({ id: "int_1", version: 1 })], {
+        const { server, state } = serverWith([integration({ id: "int_1", version: 1 })], {
             connected: true,
             onDisconnect: () => {
                 if (first) {
                     first = false;
-                    estado.items = estado.items.map((item) =>
+                    state.items = state.items.map((item) =>
                         item.id === "int_1" ? { ...item, version: 5 } : item,
                     );
                     return {
@@ -901,8 +901,8 @@ describe("Painel do WhatsApp (HR-44d)", () => {
                         },
                     };
                 }
-                estado.opened = false;
-                estado.items = estado.items.map((item) =>
+                state.opened = false;
+                state.items = state.items.map((item) =>
                     item.id === "int_1"
                         ? { ...item, connection_state: "disconnected", version: 6 }
                         : item,
@@ -934,16 +934,16 @@ describe("Painel do WhatsApp (HR-44d)", () => {
         await user.click(within(second).getByRole("button", { name: "Desconectar" }));
 
         await waitFor(() =>
-            expect(servidor.callsFor("POST", "/whatsapp/disconnect")).toHaveLength(2),
+            expect(server.callsFor("POST", "/whatsapp/disconnect")).toHaveLength(2),
         );
         expect(
-            servidor.callsFor("POST", "/whatsapp/disconnect")[1]!.headers["if-match"],
+            server.callsFor("POST", "/whatsapp/disconnect")[1]!.headers["if-match"],
         ).toBe("5");
     });
 
     it("traduz tabela, painel do WhatsApp e modal ao alternar para en-US", async () => {
         const user = userEvent.setup();
-        serverWith([integracao({ id: "int_1", kind: "whatsapp", connection_state: "disconnected" })]);
+        serverWith([integration({ id: "int_1", kind: "whatsapp", connection_state: "disconnected" })]);
         build();
 
         expect(await screen.findByRole("table", { name: "Integrações do agente" })).toBeInTheDocument();

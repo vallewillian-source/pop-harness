@@ -7,4 +7,5 @@ export const common = {
     loading: "Carregando…",
     save: "Salvar",
     cancel: "Cancelar",
+    closeNavigation: "Fechar navegação",
 } as const satisfies Record<string, string>;

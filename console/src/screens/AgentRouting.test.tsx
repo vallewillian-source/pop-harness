@@ -9,7 +9,7 @@ import { AgentRouting } from "./AgentRouting";
 import { setLocale } from "../i18n";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
+const AGENT = "ag_1";
 
 const DEPARTMENTS = [
     { id: "dep_1", org_id: ORG, name: "Atendimento geral", description: "", status: "active", version: 1, created_at: 1, updated_at: 1 },
@@ -19,7 +19,7 @@ const DEPARTMENTS = [
 
 function agentJson(partial: Record<string, unknown> = {}) {
     return {
-        id: AGENTE,
+        id: AGENT,
         org_id: ORG,
         name: "Beatriz",
         slug: "beatriz",
@@ -28,7 +28,7 @@ function agentJson(partial: Record<string, unknown> = {}) {
         default_department_id: "dep_1",
         human_handoff_enabled: false,
         human_handoff_department_id: null,
-        jev: { despedida: "Até logo!", situacoes_de_handoff: ["cliente pede segunda via"] },
+        jev: { farewell: "Até logo!", situacoes_de_handoff: ["cliente pede segunda via"] },
         version: 1,
         created_at: 1_700_000_000_000,
         updated_at: 1_700_000_000_000,
@@ -38,7 +38,7 @@ function agentJson(partial: Record<string, unknown> = {}) {
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/routing`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/routing`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route path="/orgs/:orgId/agents/:agentId/routing" element={<AgentRouting />} />
@@ -51,49 +51,49 @@ function build() {
 }
 
 function serverWith(options: {
-    agente?: Record<string, unknown>;
+    agent?: Record<string, unknown>;
     patches?: Array<{ status: number; body?: unknown }>;
     relido?: Record<string, unknown>;
 } = {}) {
     let reads = 0;
     let patches = 0;
-    const agente = options.agente ?? agentJson();
-    const servidor = new FakeServer()
+    const agent = options.agent ?? agentJson();
+    const server = new FakeServer()
         .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
             status: 200,
             body: { items: DEPARTMENTS, next_cursor: null },
         })
-        .respond("PATCH", `/agents/${AGENTE}`, () => {
+        .respond("PATCH", `/agents/${AGENT}`, () => {
             const response = options.patches?.[patches] ?? { status: 200, body: agentJson({ version: 2 }) };
             patches += 1;
             return response;
         })
-        .respond("GET", `/agents/${AGENTE}`, () => {
+        .respond("GET", `/agents/${AGENT}`, () => {
             reads += 1;
             if (reads > 1 && options.relido) return { status: 200, body: options.relido };
-            return { status: 200, body: agente };
+            return { status: 200, body: agent };
         })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
             body: { id: ORG, name: "Clínica Teste", status: "active", version: 1 },
         });
-    return servidor.install();
+    return server.install();
 }
 
 describe("Aba Roteamento", () => {
     it("carrega o departamento padrão, a transferência e os motivos do agente", async () => {
-        const servidor = serverWith();
+        const server = serverWith();
         build();
 
         const standard = await screen.findByLabelText("Departamento padrão");
         expect(standard).toHaveValue("dep_1");
         expect(screen.getByRole("switch", { name: /Transferir para atendente humano/ })).not.toBeChecked();
         expect(screen.getByLabelText("Motivo 1")).toHaveValue("cliente pede segunda via");
-        expect(servidor.callsFor("GET", "/departments")[0]?.url).toContain("limit=200");
+        expect(server.callsFor("GET", "/departments")[0]?.url).toContain("limit=200");
     });
 
     it("grava só o departamento padrão e a transferência, com If-Match da versão do agente", async () => {
-        const servidor = serverWith();
+        const server = serverWith();
         build();
         await screen.findByLabelText("Departamento padrão");
         const user = userEvent.setup();
@@ -103,15 +103,15 @@ describe("Aba Roteamento", () => {
         await user.selectOptions(screen.getByLabelText("Departamento humano de destino"), "dep_2");
         await user.click(screen.getByRole("button", { name: "Salvar roteamento" }));
 
-        await waitFor(() => expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(1));
-        const send = servidor.callsFor("PATCH", `/agents/${AGENTE}`)[0]!;
+        await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
+        const send = server.callsFor("PATCH", `/agents/${AGENT}`)[0]!;
         expect(send.headers["if-match"]).toBe("1");
         expect(send.body).toEqual({ department: "dep_2", handoff: true, handoff_department: "dep_2" });
         expect(await screen.findByRole("status")).toHaveTextContent("Roteamento gravado (versão 2)");
     });
 
     it("ao mudar os motivos, manda o jev_json com as outras chaves do agente preservadas", async () => {
-        const servidor = serverWith();
+        const server = serverWith();
         build();
         await screen.findByLabelText("Motivo 1");
         const user = userEvent.setup();
@@ -120,18 +120,18 @@ describe("Aba Roteamento", () => {
         await user.type(screen.getByLabelText("Motivo 2"), "reclamação de atraso");
         await user.click(screen.getByRole("button", { name: "Salvar roteamento" }));
 
-        await waitFor(() => expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(1));
-        const body = servidor.callsFor("PATCH", `/agents/${AGENTE}`)[0]!.body as { jev_json: string };
+        await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
+        const body = server.callsFor("PATCH", `/agents/${AGENT}`)[0]!.body as { jev_json: string };
         expect(JSON.parse(body.jev_json)).toEqual({
-            despedida: "Até logo!",
+            farewell: "Até logo!",
             situacoes_de_handoff: ["cliente pede segunda via", "reclamação de atraso"],
         });
         expect(Object.keys(body)).toEqual(["jev_json"]);
     });
 
     it("no 412 relê o agente, mantém o que foi digitado e grava de novo na versão atual", async () => {
-        const servidor = serverWith({
-            relido: agentJson({ version: 2, default_department_id: "dep_1", jev: { despedida: "Até logo!", situacoes_de_handoff: ["cliente pede segunda via"] } }),
+        const server = serverWith({
+            relido: agentJson({ version: 2, default_department_id: "dep_1", jev: { farewell: "Até logo!", situacoes_de_handoff: ["cliente pede segunda via"] } }),
             patches: [
                 { status: 412, body: { code: "version_conflict", message: "agente mudou desde a leitura", details: { current_version: 2, expected_version: 1 } } },
                 { status: 200, body: agentJson({ version: 3, default_department_id: "dep_2" }) },
@@ -150,13 +150,13 @@ describe("Aba Roteamento", () => {
         expect(screen.getByLabelText("Departamento padrão")).toHaveValue("dep_2");
 
         await user.click(screen.getByRole("button", { name: "Salvar roteamento" }));
-        await waitFor(() => expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(2));
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)[1]!.headers["if-match"]).toBe("2");
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)[1]!.body).toEqual({ department: "dep_2" });
+        await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(2));
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)[1]!.headers["if-match"]).toBe("2");
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)[1]!.body).toEqual({ department: "dep_2" });
     });
 
     it("exige o departamento humano para ligar a transferência, sem chamar a API", async () => {
-        const servidor = serverWith();
+        const server = serverWith();
         build();
         await screen.findByLabelText("Departamento padrão");
         const user = userEvent.setup();
@@ -165,12 +165,12 @@ describe("Aba Roteamento", () => {
         await user.click(screen.getByRole("button", { name: "Salvar roteamento" }));
 
         expect(await screen.findByText(/escolha o departamento humano de destino/)).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(0);
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(0);
     });
 
     it("não grava motivo acima de 300 caracteres nem deixa passar de 15 motivos", async () => {
         const reasons = Array.from({ length: 15 }, (_, i) => `motivo ${i + 1}`);
-        const servidor = serverWith({ agente: agentJson({ jev: { situacoes_de_handoff: reasons } }) });
+        const server = serverWith({ agent: agentJson({ jev: { situacoes_de_handoff: reasons } }) });
         build();
         await screen.findByLabelText("Motivo 15");
         const user = userEvent.setup();
@@ -181,11 +181,11 @@ describe("Aba Roteamento", () => {
         await user.click(screen.getByRole("button", { name: "Salvar roteamento" }));
 
         expect(await screen.findByText("o motivo aceita até 300 caracteres")).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(0);
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(0);
     });
 
     it("mostra o código e o motivo reais quando a API recusa a gravação", async () => {
-        const servidor = serverWith({
+        const server = serverWith({
             patches: [
                 apiError(404, "not_found", "departamento `dep_2` não encontrado", null),
             ],
@@ -198,7 +198,7 @@ describe("Aba Roteamento", () => {
         await user.click(screen.getByRole("button", { name: "Salvar roteamento" }));
 
         expect(await screen.findByText(/departamento `dep_2` não encontrado \(código not_found\)/)).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(1);
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1);
     });
 
     it("sem alteração, o botão de gravar fica desabilitado", async () => {
@@ -211,11 +211,11 @@ describe("Aba Roteamento", () => {
     });
 
     it("sem departamentos na org, mostra o estado vazio com caminho para Estrutura", async () => {
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", `/admin/v1/orgs/${ORG}/departments`, { status: 200, body: { items: [], next_cursor: null } })
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: agentJson() })
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: agentJson() })
             .respond("GET", `/admin/v1/orgs/${ORG}`, { status: 200, body: { id: ORG, name: "Clínica", status: "active", version: 1 } });
-        servidor.install();
+        server.install();
         build();
 
         expect(await screen.findByText("Nenhum departamento na organização")).toBeInTheDocument();
@@ -303,7 +303,7 @@ describe("I18N-07: aba de Roteamento em en-US", () => {
     it("a validação local responde em inglês e não chama a API", async () => {
         const user = userEvent.setup();
         setLocale("en-US");
-        const servidor = serverWith();
+        const server = serverWith();
         build();
         await screen.findByLabelText("Default department");
 
@@ -313,13 +313,13 @@ describe("I18N-07: aba de Roteamento em en-US", () => {
         expect(
             await screen.findByText(/choose the human destination department to turn on the transfer/),
         ).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(0);
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(0);
     });
 
     it("o aviso de conflito e a barra de status falam inglês depois de gravar", async () => {
         const user = userEvent.setup();
         setLocale("en-US");
-        const servidor = serverWith({ patches: [{ status: 200, body: agentJson({ version: 2 }) }] });
+        const server = serverWith({ patches: [{ status: 200, body: agentJson({ version: 2 }) }] });
         build();
         await screen.findByLabelText("Default department");
 
@@ -327,6 +327,6 @@ describe("I18N-07: aba de Roteamento em en-US", () => {
         await user.click(screen.getByRole("button", { name: "Save routing" }));
 
         expect(await screen.findByRole("status")).toHaveTextContent("Routing saved (version 2).");
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(1);
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1);
     });
 });

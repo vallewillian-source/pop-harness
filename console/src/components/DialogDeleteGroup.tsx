@@ -107,7 +107,7 @@ export function DialogDeleteGroup({
             opened={isOpen}
             onClose={onClose}
             title={t("knowledge.deleteGroupTitle")}
-            descricao={t("knowledge.deleteGroupDescription", { name: group.name })}
+            description={t("knowledge.deleteGroupDescription", { name: group.name })}
             resource={group.name}
             labelResource={t("knowledge.deleteGroupResourceLabel")}
             labelConfirm={t("knowledge.deleteGroupConfirm")}

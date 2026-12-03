@@ -132,8 +132,8 @@ describe("Login", () => {
     });
 
     it("token recusado mostra o erro no campo e não navega", async () => {
-        const servidor = new FakeServer();
-        servidor
+        const server = new FakeServer();
+        server
             .respond("GET", "/admin/v1/orgs", { status: 401, body: { error: "unauthorized" } })
             .install();
         build();

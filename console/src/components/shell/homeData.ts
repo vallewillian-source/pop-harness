@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getOrg } from "../../api/orgs";
-import { listAgents, type Agente } from "../../api/agents";
+import { listAgents, type Agent } from "../../api/agents";
 import { listGroups, type KnowledgeGroup } from "../../api/knowledge";
 import { listProducts, type Product } from "../../api/products";
-import { listIntegrations, type Integracao } from "../../api/integrations";
+import { listIntegrations, type Integration } from "../../api/integrations";
 import {
     listTestConversations,
     type TestConversation,
@@ -15,10 +15,10 @@ export const HOME_ACTIVITY_LIMIT = 3;
 
 export type HomeData = {
     org: Org;
-    agents: Agente[];
+    agents: Agent[];
     groups: KnowledgeGroup[];
     products: Product[];
-    integrations: Record<string, Integracao[]>;
+    integrations: Record<string, Integration[]>;
     tests: Record<string, TestConversation[]>;
     instructions: Record<string, Instructions | null>;
 };
@@ -71,11 +71,11 @@ export function homeCounts(data: HomeData | null): HomeCounts {
     };
 }
 
-function integrationConnected(item: Integracao): boolean {
+function integrationConnected(item: Integration): boolean {
     return item.status === "active" && item.connection_state === "connected";
 }
 
-export function whatsappIntegration(data: HomeData): Integracao | null {
+export function whatsappIntegration(data: HomeData): Integration | null {
     for (const list of Object.values(data.integrations)) {
         const found = list.find((item) => item.kind === "whatsapp");
         if (found) return found;
@@ -176,10 +176,10 @@ export function homeActivities(data: HomeData | null): HomeActivity[] {
     return events.sort((a, b) => b.at - a.at).slice(0, HOME_ACTIVITY_LIMIT);
 }
 
-export function integrationPhone(item: Integracao): string | undefined {
-    const config = item.configuracao;
+export function integrationPhone(item: Integration): string | undefined {
+    const config = item.configuration;
     if (!config || typeof config !== "object") return undefined;
-    const value = config["phone"] ?? config["telefone"] ?? config["numero"];
+    const value = config["phone"] ?? config["telefone"] ?? config["number"];
     return typeof value === "string" ? value : undefined;
 }
 
@@ -194,13 +194,13 @@ async function loadHome(orgId: string): Promise<HomeData> {
         listGroups(orgId).catch(() => [] as KnowledgeGroup[]),
         listProducts(orgId).catch(() => [] as Product[]),
     ]);
-    const integrations: Record<string, Integracao[]> = {};
+    const integrations: Record<string, Integration[]> = {};
     const tests: Record<string, TestConversation[]> = {};
     const instructions: Record<string, Instructions | null> = {};
     await Promise.all(
         agents.map(async (agent) => {
             const [list, conversations, doc] = await Promise.all([
-                listIntegrations(orgId, agent.id).catch(() => [] as Integracao[]),
+                listIntegrations(orgId, agent.id).catch(() => [] as Integration[]),
                 listTestConversations(orgId, agent.id).then(
                     (result) => result.items,
                     () => [] as TestConversation[],

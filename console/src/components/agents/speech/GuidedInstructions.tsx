@@ -41,7 +41,7 @@ const PRIMARY_TOOLS: ReadonlyArray<{ name: string; labelKey: TranslationKey }> =
     { name: "transferir", labelKey: "agentSpeech.toolHandoff" },
 ];
 
-const CART_TOOLS = TOOLS.filter((tool) => tool.nome.startsWith("cart_"));
+const CART_TOOLS = TOOLS.filter((tool) => tool.name.startsWith("cart_"));
 
 function toolEnabled(value: Structured, name: string): boolean {
     return value.tools.some((tool) => tool.name === name && tool.enabled);
@@ -406,16 +406,16 @@ export function GuidedInstructions({
                         </span>
                         <div className="poph-sp__cart-chips">
                             {CART_TOOLS.map((tool) => {
-                                const enabled = toolEnabled(value, tool.nome);
+                                const enabled = toolEnabled(value, tool.name);
                                 return (
                                     <button
-                                        key={tool.nome}
+                                        key={tool.name}
                                         type="button"
                                         className="poph-sp__chip"
                                         aria-pressed={enabled}
                                         disabled={disabled}
                                         onClick={() =>
-                                            onChange(toggleTool(value, tool.nome, !enabled))
+                                            onChange(toggleTool(value, tool.name, !enabled))
                                         }
                                     >
                                         {translate(tool.labelKey)}

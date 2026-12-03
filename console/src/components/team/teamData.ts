@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listAgents, type Agente } from "../../api/agents";
-import { listStructure, type Departamento } from "../../api/structure";
+import { listAgents, type Agent } from "../../api/agents";
+import { listStructure, type Department } from "../../api/structure";
 
 export type TeamStatusFilter = "all" | "active" | "inactive" | "archived";
 
@@ -15,20 +15,20 @@ export type DepartmentRoles = {
 };
 
 export type DepartmentRow = {
-    department: Departamento;
-    agents: Agente[];
-    defaultAgents: Agente[];
-    handoffAgents: Agente[];
+    department: Department;
+    agents: Agent[];
+    defaultAgents: Agent[];
+    handoffAgents: Agent[];
 };
 
 export type TeamData = {
-    departments: Departamento[];
-    agents: Agente[] | null;
+    departments: Department[];
+    agents: Agent[] | null;
     loading: boolean;
     error: string | null;
     agentsError: boolean;
     reload: (silent?: boolean) => Promise<void>;
-    applyDepartment: (department: Departamento) => void;
+    applyDepartment: (department: Department) => void;
     removeDepartment: (id: string) => void;
 };
 
@@ -60,7 +60,7 @@ export function statusTone(status: string): "success" | "muted" {
 }
 
 export function departmentRoles(
-    agent: Agente,
+    agent: Agent,
     departmentId: string,
 ): DepartmentRoles {
     return {
@@ -70,9 +70,9 @@ export function departmentRoles(
 }
 
 export function departmentAgents(
-    agents: Agente[],
+    agents: Agent[],
     departmentId: string,
-): Agente[] {
+): Agent[] {
     return agents.filter((agent) => {
         const roles = departmentRoles(agent, departmentId);
         return roles.isDefault || roles.isHandoff;
@@ -80,8 +80,8 @@ export function departmentAgents(
 }
 
 export function buildDepartmentRows(
-    departments: Departamento[],
-    agents: Agente[] | null,
+    departments: Department[],
+    agents: Agent[] | null,
 ): DepartmentRow[] {
     return departments.map((department) => {
         const users = agents === null ? [] : departmentAgents(agents, department.id);
@@ -99,8 +99,8 @@ export function buildDepartmentRows(
 }
 
 export function departmentMatchesSearch(
-    department: Departamento,
-    agents: Agente[],
+    department: Department,
+    agents: Agent[],
     search: string,
 ): boolean {
     if (search.trim() === "") return true;
@@ -120,7 +120,7 @@ const STATUS_ORDER: Record<string, number> = {
     archived: 2,
 };
 
-export function sortDepartments(departments: Departamento[]): Departamento[] {
+export function sortDepartments(departments: Department[]): Department[] {
     return [...departments].sort((left, right) => {
         const rank = (STATUS_ORDER[left.status] ?? 3) - (STATUS_ORDER[right.status] ?? 3);
         if (rank !== 0) return rank;
@@ -129,11 +129,11 @@ export function sortDepartments(departments: Departamento[]): Departamento[] {
 }
 
 export function visibleDepartments(
-    departments: Departamento[],
-    agents: Agente[] | null,
+    departments: Department[],
+    agents: Agent[] | null,
     filters: TeamFilters,
     advanced: boolean,
-): Departamento[] {
+): Department[] {
     return sortDepartments(departments).filter((department) => {
         if (!advanced && department.status === "archived") return false;
         if (filters.status !== "all" && department.status !== filters.status) {
@@ -154,8 +154,8 @@ export type TeamCounts = {
 };
 
 export function departmentCounts(
-    departments: Departamento[],
-    filtered: Departamento[],
+    departments: Department[],
+    filtered: Department[],
     filters: TeamFilters,
 ): TeamCounts {
     const total =
@@ -171,8 +171,8 @@ export function departmentCounts(
 }
 
 export function useTeamData(orgId: string): TeamData {
-    const [departments, setDepartments] = useState<Departamento[]>([]);
-    const [agents, setAgents] = useState<Agente[] | null>(null);
+    const [departments, setDepartments] = useState<Department[]>([]);
+    const [agents, setAgents] = useState<Agent[] | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [agentsError, setAgentsError] = useState(false);
@@ -196,7 +196,7 @@ export function useTeamData(orgId: string): TeamData {
             if (!silent) setLoading(true);
             setError(null);
             try {
-                const loaded = await listStructure("departamento", orgId);
+                const loaded = await listStructure("department", orgId);
                 if (generation.current !== current) return;
                 setDepartments(loaded);
             } catch (failure) {
@@ -221,7 +221,7 @@ export function useTeamData(orgId: string): TeamData {
         void reload();
     }, [reload]);
 
-    const applyDepartment = useCallback((department: Departamento) => {
+    const applyDepartment = useCallback((department: Department) => {
         setDepartments((current) => {
             const exists = current.some((item) => item.id === department.id);
             return exists

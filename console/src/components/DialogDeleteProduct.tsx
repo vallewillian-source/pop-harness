@@ -40,7 +40,7 @@ export function DialogDeleteProduct({
     if (!product) return null;
 
     function consequencia() {
-        const texto =
+        const text =
             agentsSee === null ? (
                 translate("products.deleteAgentsUnknown")
             ) : agentsSee === 0 ? (
@@ -66,7 +66,7 @@ export function DialogDeleteProduct({
         return (
             <div className="poph-stack" style={{ gap: "var(--pop-spacing-sm, 6px)" }}>
                 <p style={{ margin: 0, color: "var(--pop-text-secondary)", lineHeight: 1.6 }}>
-                    {texto}
+                    {text}
                 </p>
                 <p style={{ margin: 0, color: "var(--pop-text-secondary)", lineHeight: 1.6 }}>
                     {translate("products.deleteCartsNote")}
@@ -97,7 +97,7 @@ export function DialogDeleteProduct({
             opened={isOpen}
             onClose={onClose}
             title={translate("products.deleteTitle")}
-            descricao={translate("products.deleteDescription", { name: product.name })}
+            description={translate("products.deleteDescription", { name: product.name })}
             resource={product.name}
             labelResource={translate("products.deleteResourceLabel")}
             labelConfirm={translate("products.deleteConfirm")}
@@ -108,8 +108,8 @@ export function DialogDeleteProduct({
             descriptionForce={translate("products.deleteForceDescription")}
             onConfirm={async (force) => {
                 try {
-                    const resultado = await deleteProduct(org, product.id, force);
-                    noticeRef.current = resultado.index_warning ?? null;
+                    const result = await deleteProduct(org, product.id, force);
+                    noticeRef.current = result.index_warning ?? null;
                 } catch (failure) {
                     if (failure instanceof ApiError && failure.status === 409) {
                         setCount(refusalCount(failure.details));

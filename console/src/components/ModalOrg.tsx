@@ -42,26 +42,26 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 }
 
 const FIELDS_API: Record<string, keyof Errors> = {
-    name: "nome",
+    name: "name",
     slug: "slug",
-    config: "retencao",
-    retention_days: "retencao",
+    config: "retention",
+    retention_days: "retention",
 };
 
 type Errors = {
-    nome?: string;
+    name?: string;
     slug?: string;
-    retencao?: string;
+    retention?: string;
 };
 
 export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps) {
     const { translate: t } = useI18n();
     const editing = org !== null;
-    const [nome, setName] = useState("");
+    const [name, setName] = useState("");
     const [slug, setSlug] = useState("");
-    const [situacao, setSituation] = useState("active");
-    const [retencao, setRetention] = useState("");
-    const [versao, setVersion] = useState(0);
+    const [situation, setSituation] = useState("active");
+    const [retention, setRetention] = useState("");
+    const [version, setVersion] = useState(0);
     const [errors, setErrors] = useState<Errors>({});
     const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
     const [conflict, setConflict] = useState<string | null>(null);
@@ -83,35 +83,35 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
 
     function validate(): Errors {
         const freshItems: Errors = {};
-        if (!nome.trim()) {
-            freshItems.nome = t("orgs.formNameRequired");
-        } else if (nome.trim().length > 120) {
-            freshItems.nome = t("orgs.formNameTooLong");
+        if (!name.trim()) {
+            freshItems.name = t("orgs.formNameRequired");
+        } else if (name.trim().length > 120) {
+            freshItems.name = t("orgs.formNameTooLong");
         }
         if (!editing && slug.trim() && !SLUG.test(slug.trim())) {
             freshItems.slug = t("orgs.formSlugInvalid");
         }
-        if (retencao.trim()) {
-            const days = Number(retencao);
+        if (retention.trim()) {
+            const days = Number(retention);
             if (!Number.isInteger(days) || days < 0) {
-                freshItems.retencao = t("orgs.formRetentionInvalid");
+                freshItems.retention = t("orgs.formRetentionInvalid");
             }
         }
         return freshItems;
     }
 
-    function showErrorApi(failure: ApiError, criar: boolean) {
+    function showErrorApi(failure: ApiError, create: boolean) {
         const details = failure.details as Record<string, unknown> | null | undefined;
-        const campo = typeof details?.["field"] === "string" ? details["field"] : undefined;
+        const field = typeof details?.["field"] === "string" ? details["field"] : undefined;
         if (failure.status === 409 || failure.code === "conflict") {
-            if (criar) {
+            if (create) {
                 setErrors({ slug: t("orgs.formSlugTaken") });
             } else {
                 setErrorGeneral(failure.message);
             }
             return;
         }
-        const target = campo ? FIELDS_API[campo] : undefined;
+        const target = field ? FIELDS_API[field] : undefined;
         if (target) {
             setErrors({ [target]: failure.message });
             return;
@@ -119,22 +119,22 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
         setErrorGeneral(failure.message);
     }
 
-    async function save(evento?: FormEvent) {
-        evento?.preventDefault();
+    async function save(event?: FormEvent) {
+        event?.preventDefault();
         const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);
         if (Object.keys(freshItems).length > 0) return;
 
-        const days = retencao.trim() ? Number(retencao) : null;
+        const days = retention.trim() ? Number(retention) : null;
         setSending(true);
         try {
             if (!org) {
                 const config: Record<string, unknown> = {};
                 if (days !== null) config["retention_days"] = days;
                 const created = await createOrg({
-                    name: nome.trim(),
+                    name: name.trim(),
                     ...(slug.trim() ? { slug: slug.trim() } : {}),
                     config,
                 });
@@ -143,9 +143,9 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
                 return;
             }
 
-            const changed = await updateOrg(org.id, versao, {
-                name: nome.trim(),
-                status: situacao,
+            const changed = await updateOrg(org.id, version, {
+                name: name.trim(),
+                status: situation,
                 config: withRetention(org.config as Record<string, unknown>, days),
             });
             onSave(changed);
@@ -212,7 +212,7 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
                 id="poph-form-org"
                 className="poph-stack"
                 style={{ gap: "var(--pop-spacing-lg)" }}
-                onSubmit={(evento) => void save(evento)}
+                onSubmit={(event) => void save(event)}
                 noValidate
             >
                 {conflict && (
@@ -229,16 +229,16 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
                 <SofaField
                     label={t("orgs.formNameLabel")}
                     hint={t("orgs.formNameHint")}
-                    error={errors.nome}
+                    error={errors.name}
                     required
                     htmlFor="poph-org-nome"
                 >
                     {(control) => (
                         <SofaInput
                             {...withoutDescribedBy(control)}
-                            value={nome}
+                            value={name}
                             autoComplete="off"
-                            onChange={(evento) => setName(evento.target.value)}
+                            onChange={(event) => setName(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -257,7 +257,7 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
                             autoComplete="off"
                             spellCheck={false}
                             className="poph-mono-muted"
-                            onChange={(evento) => setSlug(evento.target.value)}
+                            onChange={(event) => setSlug(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -271,8 +271,8 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={situacao}
-                                onChange={(evento) => setSituation(evento.target.value)}
+                                value={situation}
+                                onChange={(event) => setSituation(event.target.value)}
                             >
                                 {SITUATIONS.map((option) => (
                                     <option key={option.value} value={option.value}>
@@ -287,7 +287,7 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
                 <SofaField
                     label={t("orgs.formRetentionLabel")}
                     hint={t("orgs.formRetentionHint")}
-                    error={errors.retencao}
+                    error={errors.retention}
                     htmlFor="poph-org-retencao"
                 >
                     {(control) => (
@@ -297,8 +297,8 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
                             min={0}
                             step={1}
                             inputMode="numeric"
-                            value={retencao}
-                            onChange={(evento) => setRetention(evento.target.value)}
+                            value={retention}
+                            onChange={(event) => setRetention(event.target.value)}
                         />
                     )}
                 </SofaField>

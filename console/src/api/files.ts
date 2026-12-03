@@ -3,7 +3,7 @@ import { request } from "./client";
 import type { components } from "./schema";
 import { formatNumber } from "../i18n/format";
 
-export type LibraryFile = components["schemas"]["ArquivoJson"];
+export type LibraryFile = components["schemas"]["FileJson"];
 
 export const LIMIT_FILE_BYTES = 16 * 1024 * 1024;
 
@@ -21,34 +21,34 @@ export function sizeInMb(bytes: number): string {
     return `${megabytes} MB`;
 }
 
-function base(org: string, agente: string): string {
-    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}/files`;
+function base(org: string, agent: string): string {
+    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}/files`;
 }
 
-export async function listFiles(org: string, agente: string): Promise<LibraryFile[]> {
+export async function listFiles(org: string, agent: string): Promise<LibraryFile[]> {
     const response = await request<{ items: LibraryFile[]; next_cursor?: string | null }>(
-        `${base(org, agente)}?limit=${LIMIT_FILE_LIST}`,
+        `${base(org, agent)}?limit=${LIMIT_FILE_LIST}`,
     );
     return response.items;
 }
 
 export async function sendFile(
     org: string,
-    agente: string,
+    agent: string,
     file: File,
-    nome: string,
-    descricao: string,
+    name: string,
+    description: string,
 ): Promise<LibraryFile> {
     const parameters = new URLSearchParams({ filename: file.name });
-    if (nome.trim()) parameters.set("name", nome.trim());
-    if (descricao.trim()) parameters.set("description", descricao.trim());
-    return request<LibraryFile>(`${base(org, agente)}?${parameters.toString()}`, {
+    if (name.trim()) parameters.set("name", name.trim());
+    if (description.trim()) parameters.set("description", description.trim());
+    return request<LibraryFile>(`${base(org, agent)}?${parameters.toString()}`, {
         method: "POST",
         headers: { "content-type": "application/octet-stream" },
         body: file,
     });
 }
 
-export async function deleteFile(org: string, agente: string, id: string): Promise<void> {
-    await request<unknown>(`${base(org, agente)}/${encodeURIComponent(id)}`, { method: "DELETE" });
+export async function deleteFile(org: string, agent: string, id: string): Promise<void> {
+    await request<unknown>(`${base(org, agent)}/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

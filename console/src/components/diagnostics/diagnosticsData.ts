@@ -94,16 +94,16 @@ export function failureReload(error: unknown): FailureReload {
             const raw: unknown = error.details;
             const details =
                 raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-            const problems = Array.isArray(details["problemas"])
-                ? details["problemas"].filter(
+            const problems = Array.isArray(details["problems"])
+                ? details["problems"].filter(
                       (item): item is string => typeof item === "string",
                   )
                 : [];
             return {
                 type: "invalid",
                 file:
-                    typeof details["arquivo"] === "string"
-                        ? details["arquivo"]
+                    typeof details["file"] === "string"
+                        ? details["file"]
                         : null,
                 problems: problems.length > 0 ? problems : [error.message],
             };

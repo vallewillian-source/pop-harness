@@ -35,13 +35,11 @@ export type ModalGroupProps = {
     onSave: (group: KnowledgeGroup) => void;
 };
 
-type Errors = { nome?: string; descricao?: string };
+type Errors = { name?: string; description?: string };
 
 const FIELDS_API: Record<string, keyof Errors> = {
-    name: "nome",
-    nome: "nome",
-    description: "descricao",
-    descricao: "descricao",
+    name: "name",
+    description: "description",
 };
 
 function withoutDescribedBy(control: SofaFieldControlProps) {
@@ -52,10 +50,10 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: ModalGroupProps) {
     const { translate: t } = useI18n();
     const editing = group !== null;
-    const [nome, setName] = useState("");
-    const [descricao, setDescription] = useState("");
-    const [situacao, setSituation] = useState("active");
-    const [versao, setVersion] = useState(0);
+    const [name, setName] = useState("");
+    const [description, setDescription] = useState("");
+    const [situation, setSituation] = useState("active");
+    const [version, setVersion] = useState(0);
     const [errors, setErrors] = useState<Errors>({});
     const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
     const [conflict, setConflict] = useState<string | null>(null);
@@ -75,22 +73,22 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
 
     function validate(): Errors {
         const freshItems: Errors = {};
-        if (!nome.trim()) {
-            freshItems.nome = t("knowledge.groupNameRequired");
-        } else if (nome.trim().length > LIMIT_GROUP_NAME) {
-            freshItems.nome = t("knowledge.groupNameTooLong", { limit: LIMIT_GROUP_NAME });
+        if (!name.trim()) {
+            freshItems.name = t("knowledge.groupNameRequired");
+        } else if (name.trim().length > LIMIT_GROUP_NAME) {
+            freshItems.name = t("knowledge.groupNameTooLong", { limit: LIMIT_GROUP_NAME });
         }
         return freshItems;
     }
 
     function showErrorApi(failure: ApiError) {
         const details = failure.details as Record<string, unknown> | null | undefined;
-        const campo = typeof details?.["field"] === "string" ? details["field"] : undefined;
-        const motivo =
+        const field = typeof details?.["field"] === "string" ? details["field"] : undefined;
+        const reason =
             typeof details?.["reason"] === "string" ? details["reason"] : failure.message;
-        const target = campo ? FIELDS_API[campo] : undefined;
+        const target = field ? FIELDS_API[field] : undefined;
         if (target) {
-            setErrors({ [target]: motivo });
+            setErrors({ [target]: reason });
             return;
         }
         setErrorGeneral(t("knowledge.apiErrorWithCode", {
@@ -99,8 +97,8 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
         }));
     }
 
-    async function save(evento?: FormEvent) {
-        evento?.preventDefault();
+    async function save(event?: FormEvent) {
+        event?.preventDefault();
         const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
@@ -111,18 +109,18 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
         try {
             if (!group) {
                 const created = await createGroup(org, {
-                    name: nome.trim(),
-                    description: descricao,
+                    name: name.trim(),
+                    description: description,
                 });
                 onSave(created);
                 onClose();
                 return;
             }
 
-            const changed = await updateGroup(org, group.id, versao, {
-                name: nome.trim(),
-                description: descricao,
-                status: situacao,
+            const changed = await updateGroup(org, group.id, version, {
+                name: name.trim(),
+                description: description,
+                status: situation,
             });
             onSave(changed);
             onClose();
@@ -189,7 +187,7 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
                 id="poph-form-grupo"
                 className="poph-stack"
                 style={{ gap: "var(--pop-spacing-lg)" }}
-                onSubmit={(evento) => void save(evento)}
+                onSubmit={(event) => void save(event)}
                 noValidate
             >
                 {conflict && (
@@ -206,16 +204,16 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
                 <SofaField
                     label={t("knowledge.nameLabel")}
                     hint={t("knowledge.groupNameHint", { limit: LIMIT_GROUP_NAME })}
-                    error={errors.nome}
+                    error={errors.name}
                     required
                     htmlFor="poph-grupo-nome"
                 >
                     {(control) => (
                         <SofaInput
                             {...withoutDescribedBy(control)}
-                            value={nome}
+                            value={name}
                             autoComplete="off"
-                            onChange={(evento) => setName(evento.target.value)}
+                            onChange={(event) => setName(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -223,15 +221,15 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
                 <SofaField
                     label={t("knowledge.descriptionLabel")}
                     hint={t("knowledge.groupDescriptionHint")}
-                    error={errors.descricao}
+                    error={errors.description}
                     htmlFor="poph-grupo-descricao"
                 >
                     {(control) => (
                         <SofaTextarea
                             {...withoutDescribedBy(control)}
-                            value={descricao}
+                            value={description}
                             rows={3}
-                            onChange={(evento) => setDescription(evento.target.value)}
+                            onChange={(event) => setDescription(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -245,8 +243,8 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={situacao}
-                                onChange={(evento) => setSituation(evento.target.value)}
+                                value={situation}
+                                onChange={(event) => setSituation(event.target.value)}
                             >
                                 {SITUATIONS.map((option) => (
                                     <option key={option.value} value={option.value}>

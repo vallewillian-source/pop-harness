@@ -128,10 +128,10 @@ export function AgentAdvancedTab() {
 
     const preservedKeys = useMemo(() => {
         const defined = agent?.jev ?? {};
-        const present = PRESERVED_KEYS.map((item) => item.chave).filter((key) => key in defined);
+        const present = PRESERVED_KEYS.map((item) => item.key).filter((key) => key in defined);
         return present.length > 0
             ? present
-            : PRESERVED_KEYS.slice(0, 3).map((item) => item.chave);
+            : PRESERVED_KEYS.slice(0, 3).map((item) => item.key);
     }, [agent?.jev]);
 
     const jevPreview = useMemo(() => {

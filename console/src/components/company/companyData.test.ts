@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import {
     chosenRetention,
     companyConfig,
@@ -10,7 +10,7 @@ import {
     statusTone,
 } from "./companyData";
 
-function agent(partial: Partial<Agente> & { id: string; name: string }): Agente {
+function agent(partial: Partial<Agent> & { id: string; name: string }): Agent {
     return {
         org_id: "org_1",
         slug: partial.name.toLowerCase().replace(/\s+/g, "-"),
@@ -22,7 +22,7 @@ function agent(partial: Partial<Agente> & { id: string; name: string }): Agente 
         created_at: 0,
         updated_at: 0,
         ...partial,
-    } as Agente;
+    } as Agent;
 }
 
 describe("company retention", () => {

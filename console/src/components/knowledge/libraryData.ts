@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listAgents, type Agente } from "../../api/agents";
+import { listAgents, type Agent } from "../../api/agents";
 import {
     getGroup,
     listGroups,
@@ -11,7 +11,7 @@ import {
 export type KnowledgeRow = {
     group: KnowledgeGroup;
     items: KnowledgeItem[];
-    agents: Agente[];
+    agents: Agent[];
     snippets: number;
     warning: string | null;
 };
@@ -174,7 +174,7 @@ export function agentInitials(name: string): string {
 
 export type KnowledgeLibraryState = {
     rows: KnowledgeRow[];
-    agents: Agente[];
+    agents: Agent[];
     groups: KnowledgeGroup[];
     loading: boolean;
     error: unknown;
@@ -190,7 +190,7 @@ export type KnowledgeLibraryState = {
 
 function detailRows(
     groups: KnowledgeGroup[],
-    agents: Agente[],
+    agents: Agent[],
     items: Record<string, KnowledgeItem[]>,
     warnings: Record<string, string>,
 ): KnowledgeRow[] {
@@ -198,7 +198,7 @@ function detailRows(
         const list = items[group.id] ?? [];
         const linked = (group.agents ?? [])
             .map((id) => agents.find((agent) => agent.id === id))
-            .filter((agent): agent is Agente => agent !== undefined);
+            .filter((agent): agent is Agent => agent !== undefined);
         const base: KnowledgeRow = {
             group,
             items: list,
@@ -215,7 +215,7 @@ function detailRows(
 
 export function useKnowledgeLibrary(orgId: string): KnowledgeLibraryState {
     const [groups, setGroups] = useState<KnowledgeGroup[]>([]);
-    const [agents, setAgents] = useState<Agente[]>([]);
+    const [agents, setAgents] = useState<Agent[]>([]);
     const [items, setItems] = useState<Record<string, KnowledgeItem[]>>({});
     const [warnings, setWarnings] = useState<Record<string, string>>({});
     const [loading, setLoading] = useState(true);

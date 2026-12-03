@@ -288,7 +288,7 @@ Open `http://127.0.0.1:7480/`, sign in with the token and use the agent's **Chat
 terminal or the Console, the conversation works without WhatsApp.
 
 <p align="center">
-  <img src="docs/images/console-modelo-e-jev.png" alt="POP Harness Console: an agent's Model and Jev tab" width="880">
+  <img src="docs/images/console-model-and-jev.png" alt="POP Harness Console: an agent's Model and Jev tab" width="880">
 </p>
 
 To connect a WhatsApp number, add an `[evolution]` section (and `EVOLUTION_API_KEY`) and pair by QR code in
@@ -301,8 +301,8 @@ org admin token.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/console-organizacoes.png" alt="Organization list"></td>
-    <td width="50%"><img src="docs/images/console-produtos.png" alt="An organization's product catalog"></td>
+    <td width="50%"><img src="docs/images/console-orgs.png" alt="Organization list"></td>
+    <td width="50%"><img src="docs/images/console-products.png" alt="An organization's product catalog"></td>
   </tr>
   <tr>
     <td align="center"><sub>Organizations: each one is an isolated tenant.</sub></td>

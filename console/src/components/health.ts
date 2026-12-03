@@ -12,7 +12,7 @@ export type SituationHealth = {
 };
 
 export function useHealth(): SituationHealth {
-    const [dados, setData] = useState<Health | null>(null);
+    const [data, setData] = useState<Health | null>(null);
     const [withoutConnection, setConnection] = useState(false);
     const [degraded, setDegraded] = useState(false);
 
@@ -41,7 +41,7 @@ export function useHealth(): SituationHealth {
         };
     }, []);
 
-    return { health: dados, disconnected: withoutConnection, degraded };
+    return { health: data, disconnected: withoutConnection, degraded };
 }
 
 export function useMemoryProcess(): number | null {

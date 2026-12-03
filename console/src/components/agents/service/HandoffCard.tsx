@@ -11,12 +11,12 @@ import {
     SofaSwitch,
 } from "@sofacoding/sofa-ui";
 import { LIMIT_REASON, LIMIT_REASONS, type Routing } from "../../../api/routing";
-import type { Departamento } from "../../../api/structure";
+import type { Department } from "../../../api/structure";
 import { useI18n } from "../../../i18n";
 
 export type HandoffCardProps = {
     draft: Routing;
-    departments: Departamento[];
+    departments: Department[];
     errors: Record<string, string>;
     onChange: (partial: Partial<Routing>) => void;
     onCreateDepartment: () => void;

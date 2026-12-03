@@ -10,11 +10,11 @@ import { AgentInstructions } from "./AgentInstructions";
 import { setLocale } from "../i18n";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
+const AGENT = "ag_1";
 
-function agente(partial: Record<string, unknown> = {}) {
+function agent(partial: Record<string, unknown> = {}) {
     return {
-        id: AGENTE,
+        id: AGENT,
         org_id: ORG,
         name: "Beatriz",
         slug: "beatriz",
@@ -61,7 +61,7 @@ const STRUCTURED = {
 
 function instructions(partial: Record<string, unknown> = {}) {
     return {
-        agent_id: AGENTE,
+        agent_id: AGENT,
         org_id: ORG,
         structured: STRUCTURED,
         markdown:
@@ -85,7 +85,7 @@ function Shell() {
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/instructions`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/instructions`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route path="/orgs/:orgId/agents" element={<div>Tela de agentes</div>} />
@@ -101,11 +101,11 @@ function build() {
 
 function serverWith(instructionsCurrent: unknown = instructions()) {
     return new FakeServer()
-        .respond("GET", `/agents/${AGENTE}/instructions/current`, {
+        .respond("GET", `/agents/${AGENT}/instructions/current`, {
             status: 200,
             body: instructionsCurrent,
         })
-        .respond("GET", `/agents/${AGENTE}`, { status: 200, body: agente() })
+        .respond("GET", `/agents/${AGENT}`, { status: 200, body: agent() })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
             body: { id: ORG, name: "Exemplo Odontologia" },
@@ -127,17 +127,17 @@ describe("AgenteInstrucoes", () => {
 
     it("salva com o If-Match da versão lida e atualiza a prévia com o texto recomposto", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
-            .respond("GET", `/agents/${AGENTE}/instructions/current`, {
+        const server = new FakeServer()
+            .respond("GET", `/agents/${AGENT}/instructions/current`, {
                 status: 200,
                 body: instructions(),
             })
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: agente() })
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: agent() })
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,
                 body: { id: ORG, name: "Exemplo Odontologia" },
             })
-            .respond("PATCH", `/agents/${AGENTE}/instructions/current`, {
+            .respond("PATCH", `/agents/${AGENT}/instructions/current`, {
                 status: 200,
                 body: instructions({
                     version: 3,
@@ -148,13 +148,13 @@ describe("AgenteInstrucoes", () => {
             .install();
         build();
 
-        const campo = await screen.findByDisplayValue("Beatriz");
-        await user.clear(campo);
-        await user.type(campo, "Beatriz Lima");
+        const field = await screen.findByDisplayValue("Beatriz");
+        await user.clear(field);
+        await user.type(field, "Beatriz Lima");
         await user.click(screen.getByRole("button", { name: "Salvar (v2)" }));
 
         await waitFor(() => expect(screen.getByText(/If-Match: v3/)).toBeInTheDocument());
-        const [order] = servidor.callsFor("PATCH", `/agents/${AGENTE}/instructions/current`);
+        const [order] = server.callsFor("PATCH", `/agents/${AGENT}/instructions/current`);
         expect(order?.headers["if-match"]).toBe("2");
         const body = order?.body as { structured: typeof STRUCTURED };
         expect(body.structured.identity.name).toBe("Beatriz Lima");
@@ -165,7 +165,7 @@ describe("AgenteInstrucoes", () => {
         const user = userEvent.setup();
         let versionCurrent = 2;
         new FakeServer()
-            .respond("GET", `/agents/${AGENTE}/instructions/current`, () => ({
+            .respond("GET", `/agents/${AGENT}/instructions/current`, () => ({
                 status: 200,
                 body:
                     versionCurrent === 2
@@ -175,12 +175,12 @@ describe("AgenteInstrucoes", () => {
                               markdown: "# Beatriz (salva por outra pessoa)",
                           }),
             }))
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: agente() })
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: agent() })
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,
                 body: { id: ORG, name: "Exemplo Odontologia" },
             })
-            .respond("PATCH", `/agents/${AGENTE}/instructions/current`, () => {
+            .respond("PATCH", `/agents/${AGENT}/instructions/current`, () => {
                 versionCurrent = 3;
                 return apiError(412, "version_conflict", "versão desatualizada", {
                     expected_version: 2,
@@ -190,9 +190,9 @@ describe("AgenteInstrucoes", () => {
             .install();
         build();
 
-        const campo = await screen.findByDisplayValue("Beatriz");
-        await user.clear(campo);
-        await user.type(campo, "Beatriz Lima");
+        const field = await screen.findByDisplayValue("Beatriz");
+        await user.clear(field);
+        await user.type(field, "Beatriz Lima");
         await user.click(screen.getByRole("button", { name: "Salvar (v2)" }));
 
         expect(
@@ -205,31 +205,31 @@ describe("AgenteInstrucoes", () => {
 
     it("nome vazio não chama a API e o erro volta no campo", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith();
+        const server = serverWith();
         build();
 
-        const campo = await screen.findByDisplayValue("Beatriz");
-        await user.clear(campo);
+        const field = await screen.findByDisplayValue("Beatriz");
+        await user.clear(field);
         await user.click(screen.getByRole("button", { name: "Salvar (v2)" }));
 
         expect(await screen.findByText("informe o nome do assistente")).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", "/instructions/current")).toHaveLength(0);
+        expect(server.callsFor("PATCH", "/instructions/current")).toHaveLength(0);
     });
 
     it("cria as instruções quando o agente ainda não tem nenhuma", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond(
                 "GET",
-                `/agents/${AGENTE}/instructions/current`,
+                `/agents/${AGENT}/instructions/current`,
                 apiError(404, "not_found", "instruções não encontradas"),
             )
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: agente() })
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: agent() })
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,
                 body: { id: ORG, name: "Exemplo Odontologia" },
             })
-            .respond("POST", `/agents/${AGENTE}/instructions`, {
+            .respond("POST", `/agents/${AGENT}/instructions`, {
                 status: 201,
                 body: instructions({ version: 1, markdown: "# Beatriz, Atendente" }),
             })
@@ -241,7 +241,7 @@ describe("AgenteInstrucoes", () => {
         await user.click(screen.getByRole("button", { name: "Salvar instruções" }));
 
         await waitFor(() => expect(screen.getByText(/If-Match: v1/)).toBeInTheDocument());
-        const [order] = servidor.callsFor("POST", `/agents/${AGENTE}/instructions`);
+        const [order] = server.callsFor("POST", `/agents/${AGENT}/instructions`);
         expect(order?.headers["if-match"]).toBeUndefined();
         expect((order?.body as { structured: typeof STRUCTURED }).structured.identity.name).toBe(
             "Beatriz",
@@ -250,19 +250,19 @@ describe("AgenteInstrucoes", () => {
 
     it("erro de validação da API volta na seção de ferramentas, com o motivo real", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
-            .respond("GET", `/agents/${AGENTE}/instructions/current`, {
+        const server = new FakeServer()
+            .respond("GET", `/agents/${AGENT}/instructions/current`, {
                 status: 200,
                 body: instructions(),
             })
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: agente() })
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: agent() })
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,
                 body: { id: ORG, name: "Exemplo Odontologia" },
             })
             .respond(
                 "PATCH",
-                `/agents/${AGENTE}/instructions/current`,
+                `/agents/${AGENT}/instructions/current`,
                 apiError(400, "validation_error", "campo `structured` inválido", {
                     field: "structured",
                     reason: "`search_knowledge_base` não é ferramenta da V1",
@@ -271,15 +271,15 @@ describe("AgenteInstrucoes", () => {
             .install();
         build();
 
-        const campo = await screen.findByDisplayValue("Beatriz");
-        await user.clear(campo);
-        await user.type(campo, "Beatriz Lima");
+        const field = await screen.findByDisplayValue("Beatriz");
+        await user.clear(field);
+        await user.type(field, "Beatriz Lima");
         await user.click(screen.getByRole("button", { name: "Salvar (v2)" }));
 
         expect(
             await screen.findByText(/`search_knowledge_base` não é ferramenta da V1/),
         ).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", "/instructions/current")).toHaveLength(1);
+        expect(server.callsFor("PATCH", "/instructions/current")).toHaveLength(1);
     });
 
     it("avisa alterações não salvas ao trocar de tela e deixa cancelar ou descartar", async () => {
@@ -287,9 +287,9 @@ describe("AgenteInstrucoes", () => {
         serverWith();
         build();
 
-        const campo = await screen.findByDisplayValue("Beatriz");
-        await user.clear(campo);
-        await user.type(campo, "Beatriz Lima");
+        const field = await screen.findByDisplayValue("Beatriz");
+        await user.clear(field);
+        await user.type(field, "Beatriz Lima");
 
         await user.click(screen.getByRole("link", { name: "Agentes" }));
         const dialog = await screen.findByRole("dialog", { name: "Alterações não salvas" });
@@ -371,14 +371,14 @@ describe("I18N-07: aba de Instruções em en-US", () => {
     it("a validação local responde em inglês e não chama a API", async () => {
         const user = userEvent.setup();
         setLocale("en-US");
-        const servidor = serverWith();
+        const server = serverWith();
         build();
 
-        const campo = await screen.findByDisplayValue("Beatriz");
-        await user.clear(campo);
+        const field = await screen.findByDisplayValue("Beatriz");
+        await user.clear(field);
         await user.click(screen.getByRole("button", { name: "Save (v2)" }));
 
         expect(await screen.findByText("enter the assistant name")).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", "/instructions/current")).toHaveLength(0);
+        expect(server.callsFor("PATCH", "/instructions/current")).toHaveLength(0);
     });
 });

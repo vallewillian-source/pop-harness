@@ -2,10 +2,10 @@
 import { request } from "./client";
 import type { components } from "./schema";
 
-export type MatrixState = components["schemas"]["EstadoMatrixJson"];
-export type Espaco = components["schemas"]["EspacoJson"];
-export type DisabledSpace = components["schemas"]["EspacoDesligadoJson"];
-export type SpaceInput = components["schemas"]["LigarEspaco"];
+export type MatrixState = components["schemas"]["MatrixStateJson"];
+export type Space = components["schemas"]["SpaceJson"];
+export type DisabledSpace = components["schemas"]["DisabledSpaceJson"];
+export type SpaceInput = components["schemas"]["EnableSpace"];
 
 function base(org: string): string {
     return `/admin/v1/orgs/${encodeURIComponent(org)}/matrix`;
@@ -15,34 +15,34 @@ export async function readMatrixState(org: string): Promise<MatrixState> {
     return request<MatrixState>(base(org));
 }
 
-export function stateVersion(estado: MatrixState): number {
-    return estado.updated_at;
+export function stateVersion(state: MatrixState): number {
+    return state.updated_at;
 }
 
 export async function updateMatrixModule(
     org: string,
     enabled: boolean,
-    versao: number,
+    version: number,
 ): Promise<MatrixState> {
-    const body: components["schemas"]["LigarDesligar"] = { enabled: enabled };
+    const body: components["schemas"]["EnableDisable"] = { enabled: enabled };
     return request<MatrixState>(base(org), {
         method: "PUT",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
         body: JSON.stringify(body),
     });
 }
 
-export async function listMatrixSpaces(org: string): Promise<Espaco[]> {
-    const response = await request<components["schemas"]["EspacosJson"]>(`${base(org)}/spaces`);
+export async function listMatrixSpaces(org: string): Promise<Space[]> {
+    const response = await request<components["schemas"]["SpacesJson"]>(`${base(org)}/spaces`);
     return response.items;
 }
 
-export async function linkMatrixSpace(org: string, input: SpaceInput): Promise<Espaco> {
+export async function linkMatrixSpace(org: string, input: SpaceInput): Promise<Space> {
     const body: SpaceInput = { department_id: input.department_id };
     if (input.space && input.space.trim()) {
         body.space = input.space.trim();
     }
-    return request<Espaco>(`${base(org)}/spaces`, {
+    return request<Space>(`${base(org)}/spaces`, {
         method: "PUT",
         body: JSON.stringify(body),
     });
@@ -50,9 +50,9 @@ export async function linkMatrixSpace(org: string, input: SpaceInput): Promise<E
 
 export async function unlinkMatrixSpace(
     org: string,
-    departamento: string,
+    department: string,
 ): Promise<DisabledSpace> {
-    return request<DisabledSpace>(`${base(org)}/spaces/${encodeURIComponent(departamento)}`, {
+    return request<DisabledSpace>(`${base(org)}/spaces/${encodeURIComponent(department)}`, {
         method: "DELETE",
     });
 }

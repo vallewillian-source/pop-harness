@@ -2,13 +2,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Registro } from "../api/structure";
+import type { StructureRecord } from "../api/structure";
 import { setLocale } from "../i18n";
 import { waitForModalFocus } from "../testing/modal";
 import { FakeServer, apiError } from "../testing/server";
 import { ModalStructure } from "../components/ModalStructure";
 
-const CATEGORY: Registro = {
+const CATEGORY: StructureRecord = {
     id: "cat_1",
     org_id: "org_1",
     name: "Ortodontia",
@@ -28,14 +28,14 @@ describe("ModalEstrutura", () => {
         const user = userEvent.setup();
         const onSave = vi.fn();
         const onClose = vi.fn();
-        const created: Registro = { ...CATEGORY, id: "cat_9", name: "Implantes", description: "" };
-        const servidor = new FakeServer()
+        const created: StructureRecord = { ...CATEGORY, id: "cat_9", name: "Implantes", description: "" };
+        const server = new FakeServer()
             .respond("POST", "/admin/v1/orgs/org_1/categories", { status: 201, body: created })
             .install();
 
         render(
             <ModalStructure
-                tipo="categoria"
+                kind="category"
                 org="org_1"
                 opened
                 registration={null}
@@ -50,7 +50,7 @@ describe("ModalEstrutura", () => {
 
         await waitFor(() => expect(onSave).toHaveBeenCalledWith(created));
         expect(onClose).toHaveBeenCalled();
-        const [request] = servidor.callsFor("POST", "/categories");
+        const [request] = server.callsFor("POST", "/categories");
         expect(request?.body).toEqual({ name: "Implantes" });
     });
 
@@ -58,7 +58,7 @@ describe("ModalEstrutura", () => {
         new FakeServer().install();
         render(
             <ModalStructure
-                tipo="categoria"
+                kind="category"
                 org="org_1"
                 opened
                 registration={null}
@@ -71,11 +71,11 @@ describe("ModalEstrutura", () => {
 
     it("nome vazio não chama a API e mostra o erro no campo Nome", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer().install();
+        const server = new FakeServer().install();
 
         render(
             <ModalStructure
-                tipo="departamento"
+                kind="department"
                 org="org_1"
                 opened
                 registration={null}
@@ -88,7 +88,7 @@ describe("ModalEstrutura", () => {
         await user.click(screen.getByRole("button", { name: "Criar departamento" }));
 
         expect(await screen.findByText("informe o nome do departamento")).toBeInTheDocument();
-        expect(servidor.calls).toHaveLength(0);
+        expect(server.calls).toHaveLength(0);
     });
 
     it("nome repetido volta da API e aparece no campo Nome, com o motivo real", async () => {
@@ -98,7 +98,7 @@ describe("ModalEstrutura", () => {
                 "POST",
                 "/departments",
                 apiError(400, "validation_error", "campo `nome` inválido", {
-                    field: "nome",
+                    field: "name",
                     reason: "já existe um registro com esse valor nesta org",
                 }),
             )
@@ -106,7 +106,7 @@ describe("ModalEstrutura", () => {
 
         render(
             <ModalStructure
-                tipo="departamento"
+                kind="department"
                 org="org_1"
                 opened
                 registration={null}
@@ -130,7 +130,7 @@ describe("ModalEstrutura", () => {
         const onSave = vi.fn();
         const onClose = vi.fn();
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", "/categories/cat_1", () => {
                 attempt += 1;
                 if (attempt === 1) {
@@ -152,7 +152,7 @@ describe("ModalEstrutura", () => {
 
         render(
             <ModalStructure
-                tipo="categoria"
+                kind="category"
                 org="org_1"
                 opened
                 registration={CATEGORY}
@@ -174,7 +174,7 @@ describe("ModalEstrutura", () => {
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
         await waitFor(() => expect(onClose).toHaveBeenCalled());
 
-        const patches = servidor.callsFor("PATCH", "/categories/cat_1");
+        const patches = server.callsFor("PATCH", "/categories/cat_1");
         expect(patches[0]?.headers["if-match"]).toBe("2");
         expect(patches[1]?.headers["if-match"]).toBe("4");
         expect(patches[1]?.body).toMatchObject({
@@ -189,7 +189,7 @@ describe("ModalEstrutura", () => {
         setLocale("en-US");
         render(
             <ModalStructure
-                tipo="categoria"
+                kind="category"
                 org="org_1"
                 opened
                 registration={CATEGORY}

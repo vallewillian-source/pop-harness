@@ -1,6 +1,7 @@
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import type { Org } from "../../api/client";
 import { retentionDays, withRetention } from "../../api/orgs";
+import { translate } from "../../i18n";
 
 export type CompanyTab = "data" | "ai" | "access" | "backup";
 
@@ -82,10 +83,10 @@ export function statusTone(status: string): "success" | "muted" {
 export type ModelUse = {
     provider: string;
     model: string;
-    agents: Agente[];
+    agents: Agent[];
 };
 
-export function modelUses(agents: Agente[]): ModelUse[] {
+export function modelUses(agents: Agent[]): ModelUse[] {
     const groups = new Map<string, ModelUse>();
     for (const agent of agents) {
         const provider = (agent.provider ?? "").trim();
@@ -109,7 +110,7 @@ export function providerLabel(provider: string): string {
     const clean = provider.trim();
     if (clean === "") return "";
     const known: Record<string, string> = {
-        openai: "OpenAI compatível",
+        openai: translate("company.providerOpenAiCompatible"),
         anthropic: "Anthropic",
         google: "Google",
         gemini: "Google Gemini",

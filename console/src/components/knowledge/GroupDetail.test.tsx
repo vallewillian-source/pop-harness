@@ -3,14 +3,14 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { setLocale } from "../../i18n";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import type { KnowledgeGroup, KnowledgeItem } from "../../api/knowledge";
 import { EMPTY_FILTERS, type KnowledgeRow } from "./libraryData";
 import { GroupDetail, type GroupDetailActions } from "./GroupDetail";
 
 const ORG = "org-1";
 
-const agent: Agente = {
+const agent: Agent = {
     id: "agent-bia",
     org_id: ORG,
     name: "Bia Atendente",

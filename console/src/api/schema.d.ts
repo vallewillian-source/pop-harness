@@ -647,7 +647,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * `GET /cases/{case_id}`: a Ficha, as execuções com as etapas e os campos respondidos, e os
+         * `GET /cases/{case_id}`: a Ficha, as execuções com as steps e os campos respondidos, e os
          *     fluxos liberados ao agente da Ficha.
          */
         get: operations["cases_show"];
@@ -751,7 +751,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * `POST /cases/{case_id}/flow-runs/{run_id}/actions`: o atendente executa uma ação da etapa atual.
+         * `POST /cases/{case_id}/flow-runs/{run_id}/actions`: o atendente executa uma ação da step atual.
          * @description `If-Match` é a versão da **execução**. Se o agente andou por cima (outro escrito primeiro), a
          *     versão não bate e a resposta é `412`: é a corrida atendente × agente. Ação que só o agente pode
          *     fazer: `409` (`invalid_action`, a recusa do motor). Campo inválido: `400`.
@@ -1054,7 +1054,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** `GET /flows/{flow_id}/preview?etapa=`: bloco de prompt que o agente veria naquela etapa. */
+        /** `GET /flows/{flow_id}/preview?step=`: bloco de prompt que o agente veria naquela step. */
         get: operations["flows_preview"];
         put?: never;
         post?: never;
@@ -3972,7 +3972,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Turno em `text/event-stream`: `mensagem`, `inicio`, `texto`, `base`, `ferramenta`, `transferencia`, `fim` ou `erro` */
+            /** @description Turno em `text/event-stream`: `mensagem`, `inicio`, `texto`, `base`, `ferramenta`, `transferencia`, `end` ou `erro` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4420,7 +4420,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A Ficha com as execuções, as etapas com os campos respondidos (W6) e os fluxos liberados ao agente */
+            /** @description A Ficha com as execuções, as steps com os campos respondidos (W6) e os fluxos liberados ao agente */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4576,7 +4576,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Execução aberta na etapa de início do fluxo */
+            /** @description Execução aberta na step de início do fluxo */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -5824,7 +5824,7 @@ export interface operations {
     flows_preview: {
         parameters: {
             query?: {
-                /** @description Id da etapa; padrão: a etapa de início */
+                /** @description Id da step; padrão: a step de início */
                 step?: string;
             };
             header?: never;
@@ -5836,7 +5836,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Bloco do prompt que o agente veria naquela etapa, com a revisão usada */
+            /** @description Bloco do prompt que o agente veria naquela step, com a revisão usada */
             200: {
                 headers: {
                     [name: string]: unknown;

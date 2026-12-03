@@ -10,7 +10,7 @@ import {
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../api/client";
-import { getAgent, type Agente } from "../api/agents";
+import { getAgent, type Agent } from "../api/agents";
 import { getOrg } from "../api/orgs";
 import {
     defaultStructured,
@@ -35,7 +35,7 @@ import "../styles/instructions.css";
 export function validateInstructions(value: Structured): ErrorsForm {
     const errors: ErrorsForm = {};
     if (!value.identity.name.trim()) {
-        errors.nome = translate("instructions.validationNameRequired");
+        errors.name = translate("instructions.validationNameRequired");
     }
     if (value.principles.some((principle) => !principle.rule.trim())) {
         errors.principles = translate("instructions.validationPrinciplesRequired");
@@ -45,12 +45,12 @@ export function validateInstructions(value: Structured): ErrorsForm {
 
 function fieldError(failure: ApiError): "tools" | "nome" | null {
     const details = failure.details as Record<string, unknown> | null | undefined;
-    const campo = typeof details?.["field"] === "string" ? details["field"] : "";
-    if (campo.startsWith("tools")) return "tools";
-    if (campo.startsWith("identity")) return "nome";
-    if (campo === "structured") {
-        const motivo = typeof details?.["reason"] === "string" ? details["reason"] : "";
-        if (motivo.includes("ferramenta")) return "tools";
+    const field = typeof details?.["field"] === "string" ? details["field"] : "";
+    if (field.startsWith("tools")) return "tools";
+    if (field.startsWith("identity")) return "nome";
+    if (field === "structured") {
+        const reason = typeof details?.["reason"] === "string" ? details["reason"] : "";
+        if (reason.includes("ferramenta")) return "tools";
     }
     return null;
 }
@@ -65,14 +65,14 @@ export function AgentInstructions() {
     const guard = useGuardChanges();
     const { translate: t } = useI18n();
 
-    const [agente, setAgent] = useState<Agente | null>(null);
+    const [agent, setAgent] = useState<Agent | null>(null);
     const [nameOrg, setOrgName] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [errorLoad, setLoadError] = useState<string | null>(null);
 
     const [draft, setDraft] = useState<Structured | null>(null);
     const [saved, setSaved] = useState<Structured | null>(null);
-    const [versao, setVersion] = useState<number | null>(null);
+    const [version, setVersion] = useState<number | null>(null);
     const [markdown, setMarkdown] = useState("");
     const [versionPreview, setPreviewVersion] = useState<number | null>(null);
 
@@ -111,9 +111,9 @@ export function AgentInstructions() {
             setPreviewVersion(instructions?.version ?? null);
             setMarkdown(instructions?.markdown ?? "");
         } catch (failure) {
-            const mensagem =
+            const message =
                 failure instanceof Error ? failure.message : t("instructions.loadFailed");
-            setLoadError(mensagem);
+            setLoadError(message);
         } finally {
             setLoading(false);
         }
@@ -136,7 +136,7 @@ export function AgentInstructions() {
 
         setSaving(true);
         try {
-            const response = await saveInstructions(orgId, agentId, draft, versao);
+            const response = await saveInstructions(orgId, agentId, draft, version);
             setDraft(response.structured);
             setSaved(response.structured);
             setVersion(response.version);
@@ -164,12 +164,12 @@ export function AgentInstructions() {
                 return false;
             }
             if (failure instanceof ApiError) {
-                const campo = fieldError(failure);
-                const motivo = reasonError(failure);
-                if (campo === "tools") {
-                    setErrors({ tools: motivo });
-                } else if (campo === "nome") {
-                    setErrors({ nome: motivo });
+                const field = fieldError(failure);
+                const reason = reasonError(failure);
+                if (field === "tools") {
+                    setErrors({ tools: reason });
+                } else if (field === "nome") {
+                    setErrors({ name: reason });
                 } else {
                     setGeneralError(
                         t("instructions.errorWithCode", {
@@ -185,7 +185,7 @@ export function AgentInstructions() {
         } finally {
             setSaving(false);
         }
-    }, [draft, versao, orgId, agentId, t]);
+    }, [draft, version, orgId, agentId, t]);
 
     useEffect(() => {
         if (!draft) return;
@@ -197,15 +197,15 @@ export function AgentInstructions() {
     }, [guard]);
 
     useEffect(() => {
-        const onKeyPress = (evento: KeyboardEvent) => {
-            if (!(evento.ctrlKey || evento.metaKey) || evento.key.toLowerCase() !== "s") return;
-            if (!dirty && versao !== null) return;
-            evento.preventDefault();
+        const onKeyPress = (event: KeyboardEvent) => {
+            if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
+            if (!dirty && version !== null) return;
+            event.preventDefault();
             void save();
         };
         window.addEventListener("keydown", onKeyPress);
         return () => window.removeEventListener("keydown", onKeyPress);
-    }, [dirty, versao, save]);
+    }, [dirty, version, save]);
 
     async function updatePreview() {
         setReloadingPreview(true);
@@ -223,7 +223,7 @@ export function AgentInstructions() {
                 setDraft(current.structured);
                 setSaved(current.structured);
                 setVersion(current.version);
-            } else if (current.version !== versao) {
+            } else if (current.version !== version) {
                 setPreviewNotice(t("instructions.previewNewerVersion", { version: current.version }));
             }
         } catch (failure) {
@@ -239,7 +239,7 @@ export function AgentInstructions() {
 
     const previewStale = dirty && versionPreview !== null;
 
-    if (loading && !agente) {
+    if (loading && !agent) {
         return (
             <div className="poph-page" aria-busy="true">
                 <SofaSkeleton width={260} height={26} />
@@ -251,7 +251,7 @@ export function AgentInstructions() {
         );
     }
 
-    if (errorLoad && !agente) {
+    if (errorLoad && !agent) {
         return (
             <div className="poph-page">
                 <SofaErrorState
@@ -273,21 +273,21 @@ export function AgentInstructions() {
         );
     }
 
-    if (!agente || !draft) return null;
+    if (!agent || !draft) return null;
 
     return (
         <div className="poph-page">
             <HeaderAgent
                 org={orgId}
-                nome={agente.name}
-                slug={agente.slug}
-                situacao={agente.status}
+                name={agent.name}
+                slug={agent.slug}
+                situation={agent.status}
                 organization={nameOrg}
-                descricao={
+                description={
                     <>
-                        {versao === null
+                        {version === null
                             ? t("instructions.noInstructionsSaved")
-                            : t("instructions.versionLabel", { version: versao })}
+                            : t("instructions.versionLabel", { version: version })}
                         {dirty && (
                             <span className="poph-dirty">{t("instructions.unsavedSuffix")}</span>
                         )}
@@ -309,19 +309,19 @@ export function AgentInstructions() {
                         </SofaButton>
                         <SofaButton
                             variant="primary"
-                            disabled={!dirty && versao !== null}
+                            disabled={!dirty && version !== null}
                             loading={saving}
                             onClick={() => void save()}
                         >
-                            {versao === null
+                            {version === null
                                 ? t("instructions.saveNew")
-                                : t("instructions.saveVersion", { version: versao })}
+                                : t("instructions.saveVersion", { version: version })}
                         </SofaButton>
                     </>
                 }
             />
 
-            <TabsAgent org={orgId} agente={agentId} active="instructions" nome={agente.name} model={agente.model ?? null} />
+            <TabsAgent org={orgId} agent={agentId} active="instructions" name={agent.name} model={agent.model ?? null} />
 
             {(conflict || generalError) && (
                 <div className="poph-stack">
@@ -342,8 +342,8 @@ export function AgentInstructions() {
                 <form
                     id="poph-form-instrucoes"
                     noValidate
-                    onSubmit={(evento) => {
-                        evento.preventDefault();
+                    onSubmit={(event) => {
+                        event.preventDefault();
                         void save();
                     }}
                 >
@@ -358,7 +358,7 @@ export function AgentInstructions() {
                 <aside className="poph-instructions__preview">
                     <SectionAgent
                         title={t("instructions.previewSection")}
-                        descricao={t("instructions.previewDescription")}
+                        description={t("instructions.previewDescription")}
                         actions={
                             <SofaButton
                                 variant="subtle"

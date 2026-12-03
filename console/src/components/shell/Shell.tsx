@@ -15,15 +15,15 @@ import { LegacyShell } from "../Shell";
 import "../../styles/app-shell.css";
 
 function shortcutsHandler(open: () => void): () => void {
-    const onPress = (evento: KeyboardEvent) => {
-        const target = evento.target as HTMLElement | null;
+    const onPress = (event: KeyboardEvent) => {
+        const target = event.target as HTMLElement | null;
         const typing =
             target instanceof HTMLInputElement ||
             target instanceof HTMLTextAreaElement ||
             target instanceof HTMLSelectElement ||
             target?.isContentEditable === true;
-        if (evento.key === "?" && !typing) {
-            evento.preventDefault();
+        if (event.key === "?" && !typing) {
+            event.preventDefault();
             open();
         }
     };
@@ -68,6 +68,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const { data, updatedAt } = useHomeData(orgId);
     const [shortcuts, setShortcuts] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
+    const { translate } = useI18n();
     const { pathname } = useLocation();
 
     useEffect(() => {
@@ -95,7 +96,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                         <button
                             type="button"
                             className="poph-app__nav-backdrop"
-                            aria-label="Fechar navegação"
+                            aria-label={translate("common.closeNavigation")}
                             onClick={() => setNavOpen(false)}
                         />
                     )}

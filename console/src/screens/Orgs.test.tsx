@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import type { Agente } from "../api/agents";
+import type { Agent } from "../api/agents";
 import type { ListInstance, Org, OrgInList } from "../api/client";
 import { GuardChangesProvider, useGuardChanges } from "../components/GuardChanges";
 import { SessionProvider } from "../session/Session";
@@ -78,7 +78,7 @@ function build(initial = "/orgs", options: { dirty?: boolean } = {}) {
     );
 }
 
-const AGENTE: Agente = {
+const AGENT: Agent = {
     id: "agt_1",
     org_id: "org_1",
     name: "Atendente Demo",
@@ -106,21 +106,21 @@ const MATRIX_CONNECTED = {
 };
 
 function serverWith(items: Org[]) {
-    const servidor = new FakeServer();
-    servidor
+    const server = new FakeServer();
+    server
         .respond("GET", "/agents", () => ({
             status: 200,
-            body: { items: [AGENTE], next_cursor: null },
+            body: { items: [AGENT], next_cursor: null },
         }))
         .respond("GET", "/matrix", { status: 200, body: MATRIX_CONNECTED })
         .respond("GET", "/admin/v1/orgs", { status: 200, body: { items, next_cursor: null } })
         .install();
-    return servidor;
+    return server;
 }
 
-async function openMenu(user: ReturnType<typeof userEvent.setup>, nome: string) {
-    const gatilho = screen.getByRole("button", { name: `Ações de ${nome}` });
-    await user.click(gatilho);
+async function openMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
+    const trigger = screen.getByRole("button", { name: `Ações de ${name}` });
+    await user.click(trigger);
     return screen.getByRole("menu");
 }
 
@@ -172,10 +172,10 @@ describe("Orgs", () => {
         expect(await screen.findByText("Loja Antiga")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Acessar →" })).toBeInTheDocument();
 
-        const gatilho = screen.getByRole("button", { name: "Ações de Loja Antiga" });
-        expect(gatilho).toHaveAttribute("aria-expanded", "false");
+        const trigger = screen.getByRole("button", { name: "Ações de Loja Antiga" });
+        expect(trigger).toHaveAttribute("aria-expanded", "false");
         const menu = await openMenu(user, "Loja Antiga");
-        expect(gatilho).toHaveAttribute("aria-expanded", "true");
+        expect(trigger).toHaveAttribute("aria-expanded", "true");
         expect(menu).toHaveAccessibleName("Ações de Loja Antiga");
         expect(within(menu).getByRole("menuitem", { name: "Editar" })).toBeInTheDocument();
         expect(within(menu).getByRole("menuitem", { name: "Excluir" })).toBeInTheDocument();
@@ -283,8 +283,8 @@ describe("Orgs", () => {
     it("Excluir abre a confirmação e manda o DELETE do slug digitado", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
-        const servidor = serverWith([ACTIVE]);
-        servidor.respond("DELETE", "/admin/v1/orgs/org_1", { status: 204 });
+        const server = serverWith([ACTIVE]);
+        server.respond("DELETE", "/admin/v1/orgs/org_1", { status: 204 });
 
         build();
 
@@ -296,15 +296,15 @@ describe("Orgs", () => {
         await user.type(within(dialog).getByRole("textbox"), "loja-antiga");
         await user.click(within(dialog).getByRole("button", { name: "Excluir organização" }));
 
-        await waitFor(() => expect(servidor.callsFor("DELETE", "/admin/v1/orgs/org_1")).toHaveLength(1));
+        await waitFor(() => expect(server.callsFor("DELETE", "/admin/v1/orgs/org_1")).toHaveLength(1));
     });
 
     it("Reativar manda PATCH com status active e If-Match, e a linha sai de Inativas", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE, INACTIVE]);
         let reativada = false;
-        const servidor = new FakeServer();
-        servidor
+        const server = new FakeServer();
+        server
             .respond("GET", "/admin/v1/orgs", () => ({
                 status: 200,
                 body: {
@@ -329,9 +329,9 @@ describe("Orgs", () => {
         await user.click(await screen.findByRole("menuitem", { name: "Reativar" }));
 
         await waitFor(() =>
-            expect(servidor.callsFor("PATCH", "/admin/v1/orgs/org_2")).toHaveLength(1),
+            expect(server.callsFor("PATCH", "/admin/v1/orgs/org_2")).toHaveLength(1),
         );
-        const call = servidor.callsFor("PATCH", "/admin/v1/orgs/org_2")[0]!;
+        const call = server.callsFor("PATCH", "/admin/v1/orgs/org_2")[0]!;
         expect(call.body).toEqual({ status: "active" });
         expect(call.headers["if-match"]).toBe("7");
 
@@ -344,8 +344,8 @@ describe("Orgs", () => {
     it("Reativar com 412 mostra o conflito e relê a lista", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [INACTIVE]);
-        const servidor = serverWith([INACTIVE]);
-        servidor.respond("PATCH", "/admin/v1/orgs/org_2", {
+        const server = serverWith([INACTIVE]);
+        server.respond("PATCH", "/admin/v1/orgs/org_2", {
             status: 412,
             body: {
                 code: "version_conflict",
@@ -403,7 +403,7 @@ describe("Orgs", () => {
         build();
 
         const link = await screen.findByRole("link", { name: "Loja Antiga" });
-        const gatilho = screen.getByRole("button", { name: "Ações de Loja Antiga" });
+        const trigger = screen.getByRole("button", { name: "Ações de Loja Antiga" });
         const doOpen = screen.getByRole("button", { name: "Acessar →" });
 
         const reached: HTMLElement[] = [];
@@ -411,10 +411,10 @@ describe("Orgs", () => {
             await user.tab();
             const active = document.activeElement;
             if (active instanceof HTMLElement) reached.push(active);
-            if (reached.includes(link) && reached.includes(gatilho)) break;
+            if (reached.includes(link) && reached.includes(trigger)) break;
         }
         expect(reached).toContain(link);
-        expect(reached).toContain(gatilho);
+        expect(reached).toContain(trigger);
 
         doOpen.focus();
         await user.keyboard("{Enter}");
@@ -503,8 +503,8 @@ describe("Orgs", () => {
     it("falha na consulta de agentes aparece só na linha de Agentes", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
-        const servidor = new FakeServer();
-        servidor
+        const server = new FakeServer();
+        server
             .respond("GET", "/agents", {
                 status: 500,
                 body: { code: "internal", message: "falha ao listar agentes", details: null },
@@ -597,30 +597,30 @@ describe("Orgs", () => {
 
 describe("Orgs · layout da prancha 01 (CF-03b)", () => {
     function clusterServer(items: OrgInList[], instances: ListInstance[] | null) {
-        const servidor = new FakeServer();
-        servidor
-            .respond("GET", "/agents", () => ({ status: 200, body: { items: [AGENTE], next_cursor: null } }))
+        const server = new FakeServer();
+        server
+            .respond("GET", "/agents", () => ({ status: 200, body: { items: [AGENT], next_cursor: null } }))
             .respond("GET", "/backup", {
                 status: 200,
-                texto: "{}",
+                text: "{}",
                 headers: { "content-disposition": 'attachment; filename="loja-antiga.json"' },
             })
             .respond("GET", "/admin/v1/orgs", {
                 status: 200,
-                body: { items, next_cursor: null, ...(instances ? { instancias: instances } : {}) },
+                body: { items, next_cursor: null, ...(instances ? { instances: instances } : {}) },
             })
             .respond("GET", "/healthz", {
                 status: 200,
                 body: { status: "ok", version: "0.1.0", uptime_seconds: 15120, databases: { harness: 1, rag: 1 } },
             })
-            .respond("GET", "/metrics", { status: 200, texto: "poph_memoria_processo_bytes 131072000\n" })
+            .respond("GET", "/metrics", { status: 200, text: "poph_process_memory_bytes 131072000\n" })
             .install();
-        return servidor;
+        return server;
     }
 
-    function rowOf(nome: string): HTMLElement {
-        const row = screen.getByText(nome).closest("tr");
-        if (!row) throw new Error(`sem linha para ${nome}`);
+    function rowOf(name: string): HTMLElement {
+        const row = screen.getByText(name).closest("tr");
+        if (!row) throw new Error(`sem linha para ${name}`);
         return row;
     }
 
@@ -639,20 +639,20 @@ describe("Orgs · layout da prancha 01 (CF-03b)", () => {
 
     it("pede a lista do cluster, mostra o nó de cada organização e não deixa abrir a que está em outro nó", async () => {
         prepareSession("pophg_teste", "global", []);
-        const local = org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga", instancia: "local" });
-        const remote = org({ id: "org_2", name: "Patinhas Pet Shop", slug: "patinhas-petshop", instancia: "node-2" });
-        const servidor = clusterServer(
+        const local = org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga", instance: "local" });
+        const remote = org({ id: "org_2", name: "Patinhas Pet Shop", slug: "patinhas-petshop", instance: "node-2" });
+        const server = clusterServer(
             [local, remote],
             [
-                { id: "local", situacao: "local", orgs: 1 },
-                { id: "node-2", situacao: "inacessivel", orgs: 0, mensagem: "sem resposta" },
+                { id: "local", situation: "local", orgs: 1 },
+                { id: "node-2", situation: "unreachable", orgs: 0, message: "sem resposta" },
             ],
         );
 
         build();
 
         expect(await screen.findByText("Loja Antiga")).toBeInTheDocument();
-        expect(servidor.callsFor("GET", "/admin/v1/orgs")[0]?.url).toContain("cluster=true");
+        expect(server.callsFor("GET", "/admin/v1/orgs")[0]?.url).toContain("cluster=true");
         expect(screen.getByText("local")).toBeInTheDocument();
         expect(screen.getAllByText("online").length).toBeGreaterThan(0);
         expect(screen.getByText("remoto · inacessível")).toBeInTheDocument();
@@ -691,7 +691,7 @@ describe("Orgs · layout da prancha 01 (CF-03b)", () => {
         URL.revokeObjectURL = revokeUrl;
         try {
             prepareSession("pophg_teste", "global", []);
-            const servidor = clusterServer([org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga" })], null);
+            const server = clusterServer([org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga" })], null);
 
             build();
 
@@ -700,9 +700,9 @@ describe("Orgs · layout da prancha 01 (CF-03b)", () => {
             await user.click(within(menu).getByRole("menuitem", { name: "Exportar" }));
 
             await waitFor(() => expect(createUrl).toHaveBeenCalledTimes(1));
-            const order = servidor.callsFor("GET", "/backup")[0];
+            const order = server.callsFor("GET", "/backup")[0];
             expect(order?.url).toContain("/admin/v1/orgs/org_1/backup");
-            expect(order?.url).not.toContain("com_conversas");
+            expect(order?.url).not.toContain("with_conversations");
         } finally {
             URL.createObjectURL = createOriginal;
             URL.revokeObjectURL = revokeOriginal;

@@ -59,13 +59,13 @@ export function formatMemory(bytes: number): string {
     return format(bytes / kb, "KB");
 }
 
-export function formatDatabaseVersion(versao: number): string {
-    return versao > 0
-        ? translate("operation.schemaVersion", { version: versao })
+export function formatDatabaseVersion(version: number): string {
+    return version > 0
+        ? translate("operation.schemaVersion", { version: version })
         : translate("operation.schemaVersionMissing");
 }
 
-function numero(value: number | undefined): string {
+function number(value: number | undefined): string {
     return value === undefined ? translate("operation.notInformed") : formatNumber(value);
 }
 
@@ -93,14 +93,14 @@ function textFailure(failure: FailureSection): string {
     return messageFailure(failure.error, translate(failure.what));
 }
 
-type Estado<T> = { loading: boolean; dados: T | null; error: FailureSection | null };
+type State<T> = { loading: boolean; data: T | null; error: FailureSection | null };
 
-const stateInitial = <T,>(): Estado<T> => ({ loading: true, dados: null, error: null });
+const stateInitial = <T,>(): State<T> => ({ loading: true, data: null, error: null });
 
 type Query = {
     loading: boolean;
     kind: string;
-    manifesto: PluginManifest | null;
+    manifest: PluginManifest | null;
     error: unknown;
 };
 
@@ -110,10 +110,10 @@ function messagePlugin(error: unknown): string {
     return messageFailure(error, translate("operation.whatPlugin"));
 }
 
-function Property({ chave, value, mono }: { chave: string; value: string; mono?: boolean }) {
+function Property({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
     return (
         <div className="poph-property">
-            <dt className="poph-property__key">{chave}</dt>
+            <dt className="poph-property__key">{label}</dt>
             <dd className={mono ? "poph-property__value poph-property__value--mono" : "poph-property__value"}>
                 {value}
             </dd>
@@ -131,17 +131,17 @@ function RowPlugin({
     onOpen: () => void;
 }) {
     const { translate: t } = useI18n();
-    if (item.situacao === "ok") {
+    if (item.situation === "ok") {
         return (
             <li className="poph-operation__plugin">
                 <div className="poph-operation__plugin-text">
                     <span className="poph-operation__seal poph-operation__seal--ok">
                         {t("operation.pluginOnline")}
                     </span>
-                    <span className="poph-operation__plugin-name">{item.nome ?? item.kind}</span>
+                    <span className="poph-operation__plugin-name">{item.name ?? item.kind}</span>
                     <span className="poph-operation__plugin-meta">
                         {t("operation.pluginKindPrefix")} <code>{item.kind}</code>
-                        {item.versao ? t("operation.pluginVersionSuffix", { version: item.versao }) : ""}
+                        {item.version ? t("operation.pluginVersionSuffix", { version: item.version }) : ""}
                     </span>
                 </div>
                 <SofaButton
@@ -164,7 +164,7 @@ function RowPlugin({
                 <span className="poph-operation__plugin-name">
                     {t("operation.pluginKindPrefix")} <code>{item.kind}</code>
                 </span>
-                <span className="poph-operation__plugin-meta">{(item.mensagem ?? "").replace(/`/g, "")}</span>
+                <span className="poph-operation__plugin-meta">{(item.message ?? "").replace(/`/g, "")}</span>
             </div>
         </li>
     );
@@ -180,10 +180,10 @@ export function printScreen(snapshot: string): string {
 }
 
 export type FailureReload =
-    | { tipo: "invalido"; file: string | null; problems: string[] }
-    | { tipo: "sem_permissao" }
-    | { tipo: "sem_resposta" }
-    | { tipo: "outra"; error: unknown };
+    | { kind: "invalido"; file: string | null; problems: string[] }
+    | { kind: "forbidden" }
+    | { kind: "no_response" }
+    | { kind: "other"; error: unknown };
 
 export function failureReload(error: unknown): FailureReload {
     if (error instanceof ApiError) {
@@ -191,19 +191,19 @@ export function failureReload(error: unknown): FailureReload {
             const raw: unknown = error.details;
             const details =
                 raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-            const problems = Array.isArray(details.problemas)
-                ? details.problemas.filter((item): item is string => typeof item === "string")
+            const problems = Array.isArray(details.problems)
+                ? details.problems.filter((item): item is string => typeof item === "string")
                 : [];
             return {
-                tipo: "invalido",
-                file: typeof details.arquivo === "string" ? details.arquivo : null,
+                kind: "invalido",
+                file: typeof details.file === "string" ? details.file : null,
                 problems: problems.length > 0 ? problems : [error.message],
             };
         }
-        if (error.status === 403) return { tipo: "sem_permissao" };
-        if (error.noServer) return { tipo: "sem_resposta" };
+        if (error.status === 403) return { kind: "forbidden" };
+        if (error.noServer) return { kind: "no_response" };
     }
-    return { tipo: "outra", error: error };
+    return { kind: "other", error: error };
 }
 
 function listOrNone(items: string[]): string {
@@ -327,8 +327,8 @@ function ReportReload({ report, title }: { report: ReloadReport; title: string }
                             <li key={troca.org}>
                                 {t("operation.clusterOrgChange", {
                                     org: troca.org,
-                                    from: troca.de ?? t("operation.clusterNoDestination"),
-                                    to: troca.para ?? t("operation.clusterNoDestination"),
+                                    from: troca.from ?? t("operation.clusterNoDestination"),
+                                    to: troca.to ?? t("operation.clusterNoDestination"),
                                 })}
                             </li>
                         ))}
@@ -343,7 +343,7 @@ function ReportReload({ report, title }: { report: ReloadReport; title: string }
 
 function NoticeReload({ failure, onTryNew }: { failure: FailureReload; onTryNew: () => void }) {
     const { translate: t } = useI18n();
-    if (failure.tipo === "invalido") {
+    if (failure.kind === "invalido") {
         return (
             <SofaBanner tone="danger" title={t("operation.clusterInvalidTitle")}>
                 <p style={{ margin: 0 }}>{t("operation.clusterInvalidText")}</p>
@@ -364,7 +364,7 @@ function NoticeReload({ failure, onTryNew }: { failure: FailureReload; onTryNew:
             </SofaBanner>
         );
     }
-    if (failure.tipo === "sem_permissao") {
+    if (failure.kind === "forbidden") {
         return (
             <SofaBanner tone="danger" title={t("operation.clusterForbiddenTitle")}>
                 <p style={{ margin: 0 }}>{t("operation.clusterForbiddenText")}</p>
@@ -372,7 +372,7 @@ function NoticeReload({ failure, onTryNew }: { failure: FailureReload; onTryNew:
         );
     }
     const message =
-        failure.tipo === "sem_resposta"
+        failure.kind === "no_response"
             ? t("operation.clusterNetworkUnknown")
             : messageFailure(failure.error, t("operation.whatClusterReload"));
     return (
@@ -484,14 +484,14 @@ function ClusterSection() {
 export function Operation() {
     const { orgId = "" } = useParams();
     const { translate: t, formatTime } = useI18n();
-    const [health, setHealth] = useState<Estado<InstanceHealth>>(stateInitial);
-    const [metrics, setMetrics] = useState<Estado<Measurements>>(stateInitial);
-    const [plugins, setPlugins] = useState<Estado<PluginItem[]>>(stateInitial);
+    const [health, setHealth] = useState<State<InstanceHealth>>(stateInitial);
+    const [metrics, setMetrics] = useState<State<Measurements>>(stateInitial);
+    const [plugins, setPlugins] = useState<State<PluginItem[]>>(stateInitial);
     const [updated, setUpdatedAt] = useState<Date | null>(null);
     const [query, setQuery] = useState<Query>({
         loading: false,
         kind: "",
-        manifesto: null,
+        manifest: null,
         error: null,
     });
     const inProgress = useRef(false);
@@ -522,31 +522,31 @@ export function Operation() {
         if (!alive.current) return;
 
         if (resHealth.status === "fulfilled") {
-            setHealth({ loading: false, dados: resHealth.value, error: null });
+            setHealth({ loading: false, data: resHealth.value, error: null });
         } else {
             setHealth((current) => ({
                 loading: false,
-                dados: current.dados,
+                data: current.data,
                 error: { error: resHealth.reason, what: "operation.whatServerState" },
             }));
         }
 
         if (resMetrics.status === "fulfilled") {
-            setMetrics({ loading: false, dados: resMetrics.value, error: null });
+            setMetrics({ loading: false, data: resMetrics.value, error: null });
         } else {
             setMetrics((current) => ({
                 loading: false,
-                dados: current.dados,
+                data: current.data,
                 error: { error: resMetrics.reason, what: "operation.whatMetrics" },
             }));
         }
 
         if (resPlugins.status === "fulfilled") {
-            setPlugins({ loading: false, dados: resPlugins.value, error: null });
+            setPlugins({ loading: false, data: resPlugins.value, error: null });
         } else {
             setPlugins((current) => ({
                 loading: false,
-                dados: current.dados,
+                data: current.data,
                 error: { error: resPlugins.reason, what: "operation.whatPluginList" },
             }));
         }
@@ -563,22 +563,22 @@ export function Operation() {
 
     const queryType = useCallback(
         async (kind: string) => {
-            setQuery({ loading: true, kind, manifesto: null, error: null });
+            setQuery({ loading: true, kind, manifest: null, error: null });
             try {
-                const manifesto = await fetchPlugin(orgId, kind);
+                const manifest = await fetchPlugin(orgId, kind);
                 if (!alive.current) return;
-                setQuery({ loading: false, kind, manifesto, error: null });
+                setQuery({ loading: false, kind, manifest, error: null });
             } catch (error) {
                 if (!alive.current) return;
-                setQuery({ loading: false, kind, manifesto: null, error: error });
+                setQuery({ loading: false, kind, manifest: null, error: error });
             }
         },
         [orgId],
     );
 
-    const m = metrics.dados;
-    const s = health.dados;
-    const list = plugins.dados;
+    const m = metrics.data;
+    const s = health.data;
+    const list = plugins.data;
 
     return (
         <div className="poph-page poph-operation">
@@ -624,29 +624,24 @@ export function Operation() {
                             </p>
                         ) : null}
                         <dl className="poph-properties">
-                            <Property
-                                chave={t("operation.propertyStatus")}
+                            <Property label={t("operation.propertyStatus")}
                                 value={
-                                    s.situacao === "ok"
+                                    s.situation === "ok"
                                         ? t("operation.statusOnline")
                                         : t("operation.statusDegraded")
                                 }
                             />
-                            <Property
-                                chave={t("operation.propertyServerVersion")}
+                            <Property label={t("operation.propertyServerVersion")}
                                 value={s.health.version}
                                 mono
                             />
-                            <Property
-                                chave={t("operation.propertyUptime")}
+                            <Property label={t("operation.propertyUptime")}
                                 value={formatUptime(s.health.uptime_seconds)}
                             />
-                            <Property
-                                chave={t("operation.propertyChatDatabase")}
+                            <Property label={t("operation.propertyChatDatabase")}
                                 value={formatDatabaseVersion(s.health.databases.harness)}
                             />
-                            <Property
-                                chave={t("operation.propertySearchDatabase")}
+                            <Property label={t("operation.propertySearchDatabase")}
                                 value={formatDatabaseVersion(s.health.databases.rag)}
                             />
                         </dl>
@@ -673,61 +668,50 @@ export function Operation() {
                         ) : null}
                         <h3 className="poph-operation__subtitle">{t("operation.subtitleNow")}</h3>
                         <dl className="poph-properties">
-                            <Property
-                                chave={t("operation.metricQueueTurns")}
-                                value={numero(m.queueTurns)}
+                            <Property label={t("operation.metricQueueTurns")}
+                                value={number(m.queueTurns)}
                             />
-                            <Property
-                                chave={t("operation.metricOutbox")}
-                                value={numero(m.queueOutput)}
+                            <Property label={t("operation.metricOutbox")}
+                                value={number(m.queueOutput)}
                             />
-                            <Property
-                                chave={t("operation.metricActiveConversations")}
-                                value={numero(m.activeConversations)}
+                            <Property label={t("operation.metricActiveConversations")}
+                                value={number(m.activeConversations)}
                             />
-                            <Property
-                                chave={t("operation.metricLoadedAgents")}
-                                value={numero(m.agentsLoaded)}
+                            <Property label={t("operation.metricLoadedAgents")}
+                                value={number(m.agentsLoaded)}
                             />
-                            <Property
-                                chave={t("operation.metricProcessMemory")}
+                            <Property label={t("operation.metricProcessMemory")}
                                 value={memory(m.processMemory)}
                             />
-                            <Property
-                                chave={t("operation.metricChatDatabaseSize")}
+                            <Property label={t("operation.metricChatDatabaseSize")}
                                 value={memory(m.mainDatabase)}
                             />
-                            <Property
-                                chave={t("operation.metricSearchDatabaseSize")}
+                            <Property label={t("operation.metricSearchDatabaseSize")}
                                 value={memory(m.databaseSearch)}
                             />
                         </dl>
                         <h3 className="poph-operation__subtitle">{t("operation.subtitleSinceBoot")}</h3>
                         <dl className="poph-properties">
-                            <Property
-                                chave={t("operation.metricLlmCalls")}
+                            <Property label={t("operation.metricLlmCalls")}
                                 value={t("operation.valueWithErrors", {
-                                    value: numero(m.callsLlm),
-                                    errors: numero(m.errorsLlm),
+                                    value: number(m.callsLlm),
+                                    errors: number(m.errorsLlm),
                                 })}
                             />
-                            <Property
-                                chave={t("operation.metricJevCalls")}
+                            <Property label={t("operation.metricJevCalls")}
                                 value={t("operation.valueWithErrors", {
-                                    value: numero(m.callsJev),
-                                    errors: numero(m.errorsJev),
+                                    value: number(m.callsJev),
+                                    errors: number(m.errorsJev),
                                 })}
                             />
-                            <Property
-                                chave={t("operation.metricEvolutionCalls")}
+                            <Property label={t("operation.metricEvolutionCalls")}
                                 value={t("operation.valueWithErrors", {
-                                    value: numero(m.callsEvolution),
-                                    errors: numero(m.errorsEvolution),
+                                    value: number(m.callsEvolution),
+                                    errors: number(m.errorsEvolution),
                                 })}
                             />
-                            <Property
-                                chave={t("operation.metricTokens")}
-                                value={numero(m.tokens)}
+                            <Property label={t("operation.metricTokens")}
+                                value={number(m.tokens)}
                             />
                         </dl>
                     </>
@@ -773,7 +757,7 @@ export function Operation() {
                                     <RowPlugin
                                         key={item.kind}
                                         item={item}
-                                        opened={query.kind === item.kind && !!query.manifesto}
+                                        opened={query.kind === item.kind && !!query.manifest}
                                         onOpen={() => void queryType(item.kind)}
                                     />
                                 ))}
@@ -799,25 +783,22 @@ export function Operation() {
                                 onClick: () => void queryType(query.kind),
                             }}
                         />
-                    ) : query.manifesto ? (
+                    ) : query.manifest ? (
                         <dl
                             className="poph-properties poph-operation__detail"
                             aria-label={t("operation.pluginDetailsLabel", { kind: query.kind })}
                         >
-                            <Property chave={t("operation.propertyName")} value={query.manifesto.nome} />
-                            <Property chave={t("operation.propertyKind")} value={query.manifesto.kind} mono />
-                            <Property
-                                chave={t("operation.propertyVersion")}
-                                value={query.manifesto.versao}
+                            <Property label={t("operation.propertyName")} value={query.manifest.name} />
+                            <Property label={t("operation.propertyKind")} value={query.manifest.kind} mono />
+                            <Property label={t("operation.propertyVersion")}
+                                value={query.manifest.version}
                                 mono
                             />
-                            <Property
-                                chave={t("operation.propertyConfigFields")}
-                                value={formatNumber(manifestSummary(query.manifesto).configuracao)}
+                            <Property label={t("operation.propertyConfigFields")}
+                                value={formatNumber(manifestSummary(query.manifest).configuration)}
                             />
-                            <Property
-                                chave={t("operation.propertySecretFields")}
-                                value={formatNumber(manifestSummary(query.manifesto).segredos)}
+                            <Property label={t("operation.propertySecretFields")}
+                                value={formatNumber(manifestSummary(query.manifest).secrets)}
                             />
                         </dl>
                     ) : null}

@@ -14,7 +14,7 @@ function build(onConfirm: (force: boolean) => Promise<void>, onDelete = vi.fn(),
             opened
             onClose={onClose}
             title="Excluir organização?"
-            descricao="A organização e tudo que está dentro dela saem do sistema."
+            description="A organização e tudo que está dentro dela saem do sistema."
             resource="loja-antiga"
             labelResource="slug da organização"
             labelConfirm="Excluir organização"
@@ -67,7 +67,7 @@ describe("DialogoExclusao", () => {
         const user = userEvent.setup();
         const onDelete = vi.fn();
         const onClose = vi.fn();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("DELETE", "/admin/v1/orgs/org_1", (call) =>
                 call.url.includes("force=true")
                     ? { status: 204 }
@@ -89,7 +89,7 @@ describe("DialogoExclusao", () => {
 
         await waitFor(() => expect(onDelete).toHaveBeenCalled());
         expect(onClose).toHaveBeenCalled();
-        const requests = servidor.callsFor("DELETE", "/admin/v1/orgs/org_1");
+        const requests = server.callsFor("DELETE", "/admin/v1/orgs/org_1");
         expect(requests).toHaveLength(2);
         expect(requests[0]?.url).not.toContain("force=true");
         expect(requests[1]?.url).toContain("force=true");
@@ -109,7 +109,7 @@ describe("DialogoExclusao em en-US", () => {
                 opened
                 onClose={vi.fn()}
                 title="Delete organization?"
-                descricao="The organization leaves the system."
+                description="The organization leaves the system."
                 resource="loja-antiga"
                 labelResource="organization slug"
                 labelConfirm="Delete organization"

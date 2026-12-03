@@ -10,17 +10,17 @@ MAX_UNEXPECTED_PIXELS = 15
 
 VOLATILE_REGIONS = {
     "01-login.png": [
-        {"name": "Login: porta da instância", "box": (645, 512, 690, 528)},
+        {"name": "Login: instance port", "box": (645, 512, 690, 528)},
     ],
 
     "02-orgs-list.png": [
-        {"name": "Topbar: chip de memória/engine", "box": (1040, 10, 1280, 48)},
-        {"name": "Orgs: telemetria (uptime/RAM)", "box": (1160, 180, 1420, 205)},
+        {"name": "Topbar: memory/engine chip", "box": (1040, 10, 1280, 48)},
+        {"name": "Orgs: telemetry (uptime/RAM)", "box": (1160, 180, 1420, 205)},
     ],
 
     "03-orgs-inspector.png": [
-        {"name": "Topbar: chip de memória/engine", "box": (1040, 10, 1280, 48)},
-        {"name": "Orgs: telemetria (uptime/RAM)", "box": (780, 225, 1040, 250)},
+        {"name": "Topbar: memory/engine chip", "box": (1040, 10, 1280, 48)},
+        {"name": "Orgs: telemetry (uptime/RAM)", "box": (780, 225, 1040, 250)},
     ],
 
     "04-agent-instructions.png": [],
@@ -30,10 +30,10 @@ VOLATILE_REGIONS = {
     "06-chat-test.png": [],
 
     "07-operation.png": [
-        {"name": "Topbar: chip de memória/engine", "box": (1040, 10, 1280, 48)},
-        {"name": "Operação: timestamp de atualização", "box": (1170, 100, 1304, 136)},
-        {"name": "Operação: tempo no ar", "box": (730, 298, 880, 318)},
-        {"name": "Operação: memória usada pelo processo", "box": (730, 663, 880, 683)},
+        {"name": "Topbar: memory/engine chip", "box": (1040, 10, 1280, 48)},
+        {"name": "Operation: update timestamp", "box": (1170, 100, 1304, 136)},
+        {"name": "Operation: uptime", "box": (730, 298, 880, 318)},
+        {"name": "Operation: process memory in use", "box": (730, 663, 880, 683)},
     ],
 
     "08-agent-instructions-1280.png": [],
@@ -41,16 +41,16 @@ VOLATILE_REGIONS = {
 
 def compare_dirs(dir1, dir2):
     print("==================================================")
-    print("Verificando estabilidade entre capturas:")
+    print("Checking stability between captures:")
     print(f"Base:    {dir1}")
     print(f"Segunda: {dir2}")
     print("==================================================")
 
     if not os.path.isdir(dir1):
-        print(f"ERRO: Diretório base não encontrado: {dir1}")
+        print(f"ERROR: base directory not found: {dir1}")
         sys.exit(1)
     if not os.path.isdir(dir2):
-        print(f"ERRO: Diretório de comparação não encontrado: {dir2}")
+        print(f"ERROR: comparison directory not found: {dir2}")
         sys.exit(1)
 
     files1 = sorted(glob.glob(os.path.join(dir1, "*.png")))
@@ -71,12 +71,12 @@ def compare_dirs(dir1, dir2):
             im1 = Image.open(p1).convert("RGB")
             im2 = Image.open(p2).convert("RGB")
         except Exception as e:
-            print(f"[FAIL] {fname}: erro ao carregar imagens: {e}")
+            print(f"[FAIL] {fname}: could not load images: {e}")
             all_stable = False
             continue
 
         if im1.size != im2.size:
-            print(f"[FAIL] {fname}: dimensões divergentes ({im1.size} vs {im2.size})")
+            print(f"[FAIL] {fname}: different dimensions ({im1.size} vs {im2.size})")
             all_stable = False
             continue
 
@@ -87,7 +87,7 @@ def compare_dirs(dir1, dir2):
 
         bbox = thresh.getbbox()
         if bbox is None:
-            print(f"[OK] {fname}: 100% IDÊNTICA (zero diferenças)")
+            print(f"[OK] {fname}: 100% IDENTICAL (zero differences)")
             continue
 
         allowed_regions = VOLATILE_REGIONS.get(fname, [])
@@ -107,7 +107,7 @@ def compare_dirs(dir1, dir2):
             x1, y1, x2, y2 = unexpected_bbox
             w = x2 - x1
             h = y2 - y1
-            print(f"[FAIL] {fname}: {unexpected_pixels} pixels alterados fora das regiões voláteis")
+            print(f"[FAIL] {fname}: {unexpected_pixels} pixels changed outside the volatile regions")
             print(f"       Caixa delimitadora: [x={x1}, y={y1}, w={w}, h={h}]")
             all_stable = False
         else:
@@ -124,18 +124,18 @@ def compare_dirs(dir1, dir2):
                 vw = vx2 - vx1
                 vh = vy2 - vy1
                 reg_names = [reg["name"] for reg in allowed_regions]
-                print(f"[VOLÁTIL] {fname}: {v_pixels} pixels em campos dinâmicos documentados ({', '.join(reg_names)})")
+                print(f"[VOLATILE] {fname}: {v_pixels} pixels in documented dynamic fields ({', '.join(reg_names)})")
                 print(f"          Caixa: [x={vx1}, y={vy1}, w={vw}, h={vh}]")
             else:
-                print(f"[OK] {fname}: idêntica (diferenças residuais dentro da tolerância de ruído)")
+                print(f"[OK] {fname}: identical (residual differences within the noise tolerance)")
 
     print("==================================================")
     if not all_stable:
-        print("FALHA: Divergências visuais detectadas fora do esperado.")
+        print("FAILURE: visual divergences detected outside the expected regions.")
         print("==================================================")
         sys.exit(1)
     else:
-        print("Verificação de estabilidade concluída com sucesso!")
+        print("Stability check finished successfully!")
         print("==================================================")
         sys.exit(0)
 

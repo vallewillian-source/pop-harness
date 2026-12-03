@@ -19,13 +19,13 @@ import {
     SofaSkeleton,
     type SofaMenuItemSpec,
 } from "@sofacoding/sofa-ui";
-import { getAgent, type Agente } from "../api/agents";
+import { getAgent, type Agent } from "../api/agents";
 import {
     KIND_WHATSAPP,
     deleteIntegration,
     listIntegrations,
     connectionLabel,
-    type Integracao,
+    type Integration,
 } from "../api/integrations";
 import { getOrg } from "../api/orgs";
 import { TabsAgent, HeaderAgent } from "../components/TabsAgent";
@@ -36,8 +36,8 @@ import { PanelWhatsApp } from "../components/PanelWhatsApp";
 import { translate, useI18n } from "../i18n";
 import "../styles/integrations.css";
 
-function classStatus(situacao: string): string {
-    switch (situacao) {
+function classStatus(situation: string): string {
+    switch (situation) {
         case "active":
             return "poph-status--active";
         case "inactive":
@@ -47,8 +47,8 @@ function classStatus(situacao: string): string {
     }
 }
 
-function labelStatus(situacao: string): string {
-    switch (situacao) {
+function labelStatus(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("integrations.statusActive");
         case "inactive":
@@ -56,12 +56,12 @@ function labelStatus(situacao: string): string {
         case "archived":
             return translate("integrations.statusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
-function classConnection(estado: string): string {
-    switch (estado) {
+function classConnection(state: string): string {
+    switch (state) {
         case "connected":
             return "poph-status--active";
         case "awaiting_scan":
@@ -78,17 +78,17 @@ export function AgentIntegrations() {
     const { orgId = "", agentId = "" } = useParams();
     const guard = useGuardChanges();
 
-    const [agente, setAgent] = useState<Agente | null>(null);
+    const [agent, setAgent] = useState<Agent | null>(null);
     const [nameOrg, setOrgName] = useState<string | null>(null);
     const [errorLoad, setLoadError] = useState<string | null>(null);
 
-    const [integrations, setIntegrations] = useState<Integracao[]>([]);
+    const [integrations, setIntegrations] = useState<Integration[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
     const [modalOpened, setModalOpened] = useState(false);
-    const [edit, setInEdit] = useState<Integracao | null>(null);
-    const [toDelete, setToDelete] = useState<Integracao | null>(null);
+    const [edit, setInEdit] = useState<Integration | null>(null);
+    const [toDelete, setToDelete] = useState<Integration | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
 
     const loadIntegrations = useCallback(async () => {
@@ -108,7 +108,7 @@ export function AgentIntegrations() {
         }
     }, [orgId, agentId, t]);
 
-    const updateIntegration = useCallback((updated: Integracao) => {
+    const updateIntegration = useCallback((updated: Integration) => {
         setIntegrations((current) =>
             current.map((item) => (item.id === updated.id ? updated : item)),
         );
@@ -135,11 +135,11 @@ export function AgentIntegrations() {
     }, [load, orgId]);
 
     const doWhatsapp = useMemo(
-        () => integrations.filter((integracao) => integracao.kind === KIND_WHATSAPP),
+        () => integrations.filter((integration) => integration.kind === KIND_WHATSAPP),
         [integrations],
     );
 
-    if (!agente && errorLoad) {
+    if (!agent && errorLoad) {
         return (
             <div className="poph-page">
                 <SofaErrorState
@@ -161,7 +161,7 @@ export function AgentIntegrations() {
         );
     }
 
-    if (!agente) {
+    if (!agent) {
         return (
             <div className="poph-page" aria-busy="true">
                 <div className="poph-page__top">
@@ -177,7 +177,7 @@ export function AgentIntegrations() {
         );
     }
 
-    function itemsMenu(integracao: Integracao): SofaMenuItemSpec[] {
+    function itemsMenu(integration: Integration): SofaMenuItemSpec[] {
         return [
             {
                 id: "editar",
@@ -185,7 +185,7 @@ export function AgentIntegrations() {
                 icon: <IconPencil size={14} aria-hidden="true" />,
                 onSelect: () => {
                     setNotice(null);
-                    setInEdit(integracao);
+                    setInEdit(integration);
                     setModalOpened(true);
                 },
             },
@@ -196,7 +196,7 @@ export function AgentIntegrations() {
                 danger: true,
                 onSelect: () => {
                     setNotice(null);
-                    setToDelete(integracao);
+                    setToDelete(integration);
                 },
             },
         ];
@@ -253,44 +253,44 @@ export function AgentIntegrations() {
                         {t("integrations.colActions")}
                     </span>
                 </div>
-                {integrations.map((integracao) => {
-                    const configuracao = integracao.configuracao;
+                {integrations.map((integration) => {
+                    const configuration = integration.configuration;
                     const keys =
-                        configuracao && typeof configuracao === "object"
-                            ? Object.keys(configuracao).length
+                        configuration && typeof configuration === "object"
+                            ? Object.keys(configuration).length
                             : 0;
                     const rowClassName = [
                         "poph-table__line",
-                        integracao.status !== "active" ? "poph-table__line--dimmed" : "",
+                        integration.status !== "active" ? "poph-table__line--dimmed" : "",
                     ]
                         .filter(Boolean)
                         .join(" ");
                     const nameMenu = t("integrations.rowMenuLabel", {
-                        kind: integracao.kind,
-                        id: integracao.id,
+                        kind: integration.kind,
+                        id: integration.id,
                     });
                     return (
-                        <div key={integracao.id} role="row" className={rowClassName}>
+                        <div key={integration.id} role="row" className={rowClassName}>
                             <div role="cell" className="poph-integrations__identity">
-                                <span className="poph-integrations__kind">{integracao.kind}</span>
-                                <span className="poph-mono-muted">{integracao.id}</span>
+                                <span className="poph-integrations__kind">{integration.kind}</span>
+                                <span className="poph-mono-muted">{integration.id}</span>
                             </div>
                             <div role="cell">
-                                <span className={`poph-status ${classStatus(integracao.status)}`}>
+                                <span className={`poph-status ${classStatus(integration.status)}`}>
                                     <span className="poph-status__point" aria-hidden="true" />
-                                    {labelStatus(integracao.status)}
+                                    {labelStatus(integration.status)}
                                 </span>
                             </div>
                             <div role="cell">
                                 <span
-                                    className={`poph-status ${classConnection(integracao.connection_state)}`}
+                                    className={`poph-status ${classConnection(integration.connection_state)}`}
                                 >
                                     <span className="poph-status__point" aria-hidden="true" />
-                                    {connectionLabel(integracao.connection_state)}
+                                    {connectionLabel(integration.connection_state)}
                                 </span>
                             </div>
                             <div role="cell" className="poph-table__cell--mono">
-                                {integracao.tem_segredo
+                                {integration.has_secret
                                     ? t("integrations.secretSavedCell")
                                     : t("integrations.secretNoneCell")}
                             </div>
@@ -302,7 +302,7 @@ export function AgentIntegrations() {
                                       : t("integrations.configManyFields", { count: keys })}
                             </div>
                             <div role="cell" className="poph-table__cell--mono">
-                                v{integracao.version}
+                                v{integration.version}
                             </div>
                             <div
                                 role="cell"
@@ -316,7 +316,7 @@ export function AgentIntegrations() {
                                             <IconMoreHorizontal size={16} aria-hidden="true" />
                                         </SofaIconButton>
                                     }
-                                    items={itemsMenu(integracao)}
+                                    items={itemsMenu(integration)}
                                 />
                             </div>
                         </div>
@@ -337,11 +337,11 @@ export function AgentIntegrations() {
             <div className="poph-page poph-integrations">
                 <HeaderAgent
                     org={orgId}
-                    nome={agente.name}
-                    slug={agente.slug}
-                    situacao={agente.status}
+                    name={agent.name}
+                    slug={agent.slug}
+                    situation={agent.status}
                     organization={nameOrg}
-                    descricao={t("integrations.headerDescription")}
+                    description={t("integrations.headerDescription")}
                     actions={
                         <>
                             <SofaButton
@@ -366,7 +366,7 @@ export function AgentIntegrations() {
                     }
                 />
 
-                <TabsAgent org={orgId} agente={agentId} active="integrations" nome={agente.name} model={agente.model ?? null} />
+                <TabsAgent org={orgId} agent={agentId} active="integrations" name={agent.name} model={agent.model ?? null} />
 
                 {notice && (
                     <p className="poph-mono-muted" style={{ margin: 0 }} role="status">
@@ -422,12 +422,12 @@ export function AgentIntegrations() {
                         </p>
                     ) : (
                         <div className="poph-integrations__panels">
-                            {doWhatsapp.map((integracao) => (
+                            {doWhatsapp.map((integration) => (
                                 <PanelWhatsApp
-                                    key={integracao.id}
+                                    key={integration.id}
                                     org={orgId}
-                                    agente={agentId}
-                                    integracao={integracao}
+                                    agent={agentId}
+                                    integration={integration}
                                     onUpdateIntegration={updateIntegration}
                                 />
                             ))}
@@ -457,13 +457,13 @@ export function AgentIntegrations() {
 
             <ModalIntegration
                 org={orgId}
-                agente={agentId}
+                agent={agentId}
                 opened={modalOpened}
                 onClose={() => {
                     setModalOpened(false);
                     setInEdit(null);
                 }}
-                integracao={edit}
+                integration={edit}
                 onSave={(saved) => {
                     setIntegrations((current) => {
                         const exists = current.some((item) => item.id === saved.id);
@@ -486,7 +486,7 @@ export function AgentIntegrations() {
                 opened={toDelete !== null}
                 onClose={() => setToDelete(null)}
                 title={t("integrations.deleteModalTitle")}
-                descricao={
+                description={
                     toDelete
                         ? t("integrations.deleteModalDescription", { kind: toDelete.kind })
                         : ""

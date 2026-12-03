@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import {
     KIND_WHATSAPP,
-    type Integracao,
+    type Integration,
 } from "../../api/integrations";
 import {
     listMatrixSpaces,
     readMatrixState,
-    type Espaco,
+    type Space,
     type MatrixState,
 } from "../../api/matrix";
-import { listStructure, type Departamento } from "../../api/structure";
+import { listStructure, type Department } from "../../api/structure";
 import { useHomeData, type UseHomeData } from "../shell/homeData";
 
 export const SITE_KINDS: readonly string[] = [
@@ -35,8 +35,8 @@ export const CHANNEL_URL_KEYS = [
 ] as const;
 
 export type WhatsappConnection = {
-    integration: Integracao;
-    agent: Agente;
+    integration: Integration;
+    agent: Agent;
     phone: string;
     instance: string;
     state: string;
@@ -44,8 +44,8 @@ export type WhatsappConnection = {
 };
 
 export type SiteConnection = {
-    integration: Integracao;
-    agent: Agente;
+    integration: Integration;
+    agent: Agent;
     url: string;
 } | null;
 
@@ -53,12 +53,12 @@ export type ChannelData = {
     home: UseHomeData;
     whatsappChannels: WhatsappConnection[];
     sites: SiteConnection[];
-    integrations: Array<{ integration: Integracao; agent: Agente }>;
+    integrations: Array<{ integration: Integration; agent: Agent }>;
     connectedCount: number;
 };
 
-function configText(integration: Integracao, keys: readonly string[]): string {
-    const config = integration.configuracao;
+function configText(integration: Integration, keys: readonly string[]): string {
+    const config = integration.configuration;
     if (!config) return "";
     for (const key of keys) {
         const value = config[key];
@@ -67,15 +67,15 @@ function configText(integration: Integracao, keys: readonly string[]): string {
     return "";
 }
 
-export function whatsappPhone(integration: Integracao): string {
+export function whatsappPhone(integration: Integration): string {
     return configText(integration, CHANNEL_PHONE_KEYS);
 }
 
-export function whatsappInstance(integration: Integracao): string {
-    return configText(integration, ["instance", "instancia", "name"]);
+export function whatsappInstance(integration: Integration): string {
+    return configText(integration, ["instance", "instance", "name"]);
 }
 
-export function siteUrl(integration: Integracao): string {
+export function siteUrl(integration: Integration): string {
     return configText(integration, CHANNEL_URL_KEYS);
 }
 
@@ -87,7 +87,7 @@ export function isWhatsappKind(kind: string): boolean {
     return kind.trim().toLowerCase() === KIND_WHATSAPP;
 }
 
-export function isConnected(integration: Integracao): boolean {
+export function isConnected(integration: Integration): boolean {
     return integration.connection_state === "connected";
 }
 
@@ -98,7 +98,7 @@ export function useChannelsData(orgId: string): ChannelData {
     return useMemo(() => {
         const whatsappChannels: WhatsappConnection[] = [];
         const sites: SiteConnection[] = [];
-        const integrations: Array<{ integration: Integracao; agent: Agente }> = [];
+        const integrations: Array<{ integration: Integration; agent: Agent }> = [];
 
         for (const agent of data?.agents ?? []) {
             for (const integration of data?.integrations[agent.id] ?? []) {
@@ -136,8 +136,8 @@ export function useChannelsData(orgId: string): ChannelData {
 
 export type MatrixOverview = {
     state: MatrixState | null;
-    spaces: Espaco[];
-    departments: Departamento[];
+    spaces: Space[];
+    departments: Department[];
     loading: boolean;
     error: unknown;
     spacesError: unknown;
@@ -146,8 +146,8 @@ export type MatrixOverview = {
 
 export function useMatrixOverview(orgId: string): MatrixOverview {
     const [state, setState] = useState<MatrixState | null>(null);
-    const [spaces, setSpaces] = useState<Espaco[]>([]);
-    const [departments, setDepartments] = useState<Departamento[]>([]);
+    const [spaces, setSpaces] = useState<Space[]>([]);
+    const [departments, setDepartments] = useState<Department[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<unknown>(null);
     const [spacesError, setSpacesError] = useState<unknown>(null);
@@ -172,9 +172,9 @@ export function useMatrixOverview(orgId: string): MatrixOverview {
                     return failure;
                 },
             ),
-            listStructure("departamento", orgId).then(
+            listStructure("department", orgId).then(
                 (items) => {
-                    if (live) setDepartments(items as Departamento[]);
+                    if (live) setDepartments(items as Department[]);
                     return null;
                 },
                 () => {
@@ -218,13 +218,13 @@ export function relativeMoment(
 }
 
 export function departmentName(
-    departments: Departamento[],
+    departments: Department[],
     id: string | null | undefined,
 ): string {
     if (!id) return "";
     return departments.find((department) => department.id === id)?.name ?? "";
 }
 
-export function activeDepartments(departments: Departamento[]): Departamento[] {
+export function activeDepartments(departments: Department[]): Department[] {
     return departments.filter((department) => department.status !== "archived");
 }

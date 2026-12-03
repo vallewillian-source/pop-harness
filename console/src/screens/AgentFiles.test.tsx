@@ -10,11 +10,11 @@ import { setLocale } from "../i18n";
 import { AgentFiles } from "./AgentFiles";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
+const AGENT = "ag_1";
 const LIMIT = 16 * 1024 * 1024;
 
 const AGENT_JSON = {
-    id: AGENTE,
+    id: AGENT,
     org_id: ORG,
     name: "Beatriz",
     slug: "beatriz",
@@ -43,7 +43,7 @@ type StoredFile = {
 function file(partial: Partial<StoredFile> & { id: string; name: string }): StoredFile {
     return {
         org_id: ORG,
-        agent_id: AGENTE,
+        agent_id: AGENT,
         description: "",
         mime: "application/pdf",
         size_bytes: 2048,
@@ -55,7 +55,7 @@ function file(partial: Partial<StoredFile> & { id: string; name: string }): Stor
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/files`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/files`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route path="/orgs/:orgId/agents/:agentId/files" element={<AgentFiles />} />
@@ -67,40 +67,40 @@ function build() {
 }
 
 function serverWith(library: StoredFile[], send?: () => { status: number; body?: unknown }) {
-    const estado = { library: [...library] };
-    const servidor = new FakeServer()
-        .respond("POST", `/agents/${AGENTE}/files`, (call) => {
+    const state = { library: [...library] };
+    const server = new FakeServer()
+        .respond("POST", `/agents/${AGENT}/files`, (call) => {
             if (send) return send();
-            const nome = new URL(call.url, "http://x").searchParams.get("name") ?? "";
+            const name = new URL(call.url, "http://x").searchParams.get("name") ?? "";
             const created = file({
                 id: "arq_novo",
-                name: nome || "sem nome",
+                name: name || "sem nome",
                 mime: "image/png",
                 size_bytes: 69,
             });
-            estado.library = [...estado.library, created];
+            state.library = [...state.library, created];
             return { status: 201, body: created };
         })
         .respond("DELETE", `/files/`, (call) => {
             const id = call.url.split("/files/")[1] ?? "";
-            estado.library = estado.library.filter((a) => a.id !== id);
+            state.library = state.library.filter((a) => a.id !== id);
             return { status: 200, body: { deleted: true } };
         })
-        .respond("GET", `/agents/${AGENTE}/files`, () => ({
+        .respond("GET", `/agents/${AGENT}/files`, () => ({
             status: 200,
-            body: { items: estado.library, next_cursor: null },
+            body: { items: state.library, next_cursor: null },
         }))
-        .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+        .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
             body: { id: ORG, name: "Clínica Teste", status: "active", version: 1 },
         });
-    return servidor.install();
+    return server.install();
 }
 
 describe("Aba Arquivos", () => {
     it("lista a biblioteca do agente e pede até 200 itens", async () => {
-        const servidor = serverWith([
+        const server = serverWith([
             file({ id: "arq_1", name: "Tabela de preços", description: "Preços 2026", size_bytes: 3 * 1024 * 1024 }),
             file({ id: "arq_2", name: "Folder", mime: "image/png", size_bytes: 4096 }),
         ]);
@@ -111,7 +111,7 @@ describe("Aba Arquivos", () => {
         expect(screen.getByText("Preços 2026")).toBeInTheDocument();
         expect(screen.getByText("3,0 MB")).toBeInTheDocument();
         expect(screen.getByText("4 KB")).toBeInTheDocument();
-        expect(servidor.callsFor("GET", `/agents/${AGENTE}/files`)[0]?.url).toContain("limit=200");
+        expect(server.callsFor("GET", `/agents/${AGENT}/files`)[0]?.url).toContain("limit=200");
     });
 
     it("mostra o estado vazio com o botão de enviar o primeiro arquivo", async () => {
@@ -123,7 +123,7 @@ describe("Aba Arquivos", () => {
     });
 
     it("envia o arquivo com nome e descrição na query e o corpo binário", async () => {
-        const servidor = serverWith([]);
+        const server = serverWith([]);
         build();
         await screen.findByText("Nenhum arquivo na biblioteca");
         const user = userEvent.setup();
@@ -137,8 +137,8 @@ describe("Aba Arquivos", () => {
         await user.type(screen.getByLabelText(/Descrição para o agente/), "Use quando perguntarem onde fica");
         await user.click(within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole("button", { name: "Enviar arquivo" }));
 
-        await waitFor(() => expect(servidor.callsFor("POST", "/files").length).toBe(1));
-        const send = servidor.callsFor("POST", "/files")[0];
+        await waitFor(() => expect(server.callsFor("POST", "/files").length).toBe(1));
+        const send = server.callsFor("POST", "/files")[0];
         const parameters = new URL(send!.url, "http://x").searchParams;
         expect(parameters.get("filename")).toBe("pixel.png");
         expect(parameters.get("name")).toBe("Mapa da clínica");
@@ -150,7 +150,7 @@ describe("Aba Arquivos", () => {
     });
 
     it("recusa arquivo acima de 16 MB antes de chamar a API e diz o tamanho e o limite", async () => {
-        const servidor = serverWith([]);
+        const server = serverWith([]);
         build();
         await screen.findByText("Nenhum arquivo na biblioteca");
         const user = userEvent.setup();
@@ -166,13 +166,13 @@ describe("Aba Arquivos", () => {
         const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
         expect(await within(dialog).findByText(/passa do limite de 16 MB por arquivo em 1,0 MB/)).toBeInTheDocument();
         await user.click(within(dialog).getByRole("button", { name: "Enviar arquivo" }));
-        expect(servidor.callsFor("POST", "/files")).toHaveLength(0);
+        expect(server.callsFor("POST", "/files")).toHaveLength(0);
     });
 
     it("mostra o motivo que o servidor devolve quando recusa o arquivo", async () => {
         serverWith([], () =>
             apiError(400, "validation_error", "campo `arquivo` inválido", {
-                field: "arquivo",
+                field: "file",
                 reason:
                     "arquivo recusado: a extensão diz PDF, mas o conteúdo não é PDF. Envie o arquivo original.",
             }),
@@ -194,7 +194,7 @@ describe("Aba Arquivos", () => {
     });
 
     it("remove com confirmação pelo nome e tira o item da lista", async () => {
-        const servidor = serverWith([file({ id: "arq_1", name: "Tabela de preços" })]);
+        const server = serverWith([file({ id: "arq_1", name: "Tabela de preços" })]);
         build();
         await screen.findByText("Tabela de preços");
         const user = userEvent.setup();
@@ -209,7 +209,7 @@ describe("Aba Arquivos", () => {
         expect(confirmAction).toBeEnabled();
         await user.click(confirmAction);
 
-        await waitFor(() => expect(servidor.callsFor("DELETE", "/files/arq_1")).toHaveLength(1));
+        await waitFor(() => expect(server.callsFor("DELETE", "/files/arq_1")).toHaveLength(1));
         await waitFor(() => expect(screen.queryByText("Tabela de preços")).not.toBeInTheDocument());
     });
 
@@ -266,7 +266,7 @@ describe("I18N-08: aba Arquivos em en-US", () => {
     });
 
     it("recusa o arquivo acima de 16 MB e envia com os metadados em inglês", async () => {
-        const servidor = serverWith([]);
+        const server = serverWith([]);
         setLocale("en-US");
         build();
         await screen.findByText("No file in the library");
@@ -286,7 +286,7 @@ describe("I18N-08: aba Arquivos em en-US", () => {
             await within(dialog).findByText(/over the 16 MB per-file limit by 1\.0 MB/),
         ).toBeInTheDocument();
         await user.click(within(dialog).getByRole("button", { name: "Upload file" }));
-        expect(servidor.callsFor("POST", "/files")).toHaveLength(0);
+        expect(server.callsFor("POST", "/files")).toHaveLength(0);
 
         const pequeno = new File([new Uint8Array(69)], "pixel.png", { type: "image/png" });
         await user.upload(input, pequeno);
@@ -299,13 +299,13 @@ describe("I18N-08: aba Arquivos em en-US", () => {
         ).toBeInTheDocument();
         await user.click(within(dialog).getByRole("button", { name: "Upload file" }));
 
-        await waitFor(() => expect(servidor.callsFor("POST", "/files").length).toBe(1));
+        await waitFor(() => expect(server.callsFor("POST", "/files").length).toBe(1));
         expect(await screen.findByText("Clinic map")).toBeInTheDocument();
         expect(screen.getByRole("status")).toHaveTextContent('File "Clinic map" uploaded');
     });
 
     it("remove com confirmação pelo nome em inglês e avisa na lista", async () => {
-        const servidor = serverWith([file({ id: "arq_1", name: "Price table" })]);
+        const server = serverWith([file({ id: "arq_1", name: "Price table" })]);
         setLocale("en-US");
         build();
         await screen.findByText("Price table");
@@ -321,7 +321,7 @@ describe("I18N-08: aba Arquivos em en-US", () => {
         await user.type(within(dialog).getByRole("textbox"), "Price table");
         await user.click(confirmAction);
 
-        await waitFor(() => expect(servidor.callsFor("DELETE", "/files/arq_1")).toHaveLength(1));
+        await waitFor(() => expect(server.callsFor("DELETE", "/files/arq_1")).toHaveLength(1));
         await waitFor(() => expect(screen.queryByText("Price table")).not.toBeInTheDocument());
         expect(screen.getByRole("status")).toHaveTextContent('File "Price table" removed');
     });

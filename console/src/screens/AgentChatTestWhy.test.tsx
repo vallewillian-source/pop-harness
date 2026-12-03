@@ -8,8 +8,8 @@ import { setLocale } from "../i18n";
 import { AgentChatTest } from "./AgentChatTest";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
-const BASE = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/test-chat`;
+const AGENT = "ag_1";
+const BASE = `/admin/v1/orgs/${ORG}/agents/${AGENT}/test-chat`;
 
 type RouteEntry = {
     method: string;
@@ -28,11 +28,11 @@ function json(status: number, body: unknown): Response {
     });
 }
 
-function conversa(id: string, partial: Record<string, unknown> = {}) {
+function conversation(id: string, partial: Record<string, unknown> = {}) {
     return {
         id,
         org_id: ORG,
-        agent_id: AGENTE,
+        agent_id: AGENT,
         channel: "test",
         status: "open",
         summary: null,
@@ -45,21 +45,21 @@ function conversa(id: string, partial: Record<string, unknown> = {}) {
     };
 }
 
-function mensagem(
+function message(
     id: string,
     direction: "in" | "out",
-    texto: string,
+    text: string,
     created: number,
-    turno: string | null = null,
+    turn: string | null = null,
 ) {
     return {
         id,
         conversation_id: "conv_1",
         direction,
         role: direction === "in" ? "user" : "assistant",
-        text: texto,
+        text: text,
         attachments: [],
-        turn_id: turno,
+        turn_id: turn,
         created_at: created,
     };
 }
@@ -68,16 +68,16 @@ const TURN_DONE = {
     id: "turno-1",
     state: "done",
     jev: {
-        chamada: { perguntas: 1, decididas_por_cache: 0, ms: 300, tokens: 200, usage: {}, falha: null },
-        decisoes: [
+        call: { questions: 1, decided_by_cache: 0, ms: 300, tokens: 200, usage: {}, failure: null },
+        decisions: [
             {
                 gate: "g3",
-                escolha: "base",
-                escolha_do_jev: "base",
-                origem: "jev",
-                confianca: 0.9,
-                margem: 0.5,
-                motivo: null,
+                choice: "base",
+                jev_choice: "base",
+                origin: "jev",
+                confidence: 0.9,
+                margin: 0.5,
+                reason: null,
                 ms: 300,
                 tokens: 200,
             },
@@ -85,17 +85,17 @@ const TURN_DONE = {
     },
     retrieved: [
         {
-            tipo: "trecho",
+            kind: "trecho",
             item: "item-1",
-            titulo: "Prazo de entrega",
-            grupo: "Logística",
-            texto: "Entregamos em 5 dias úteis.",
-            similaridade: 0.8,
-            relevancia: 0.02,
+            title: "Prazo de entrega",
+            group: "Logística",
+            text: "Entregamos em 5 dias úteis.",
+            similarity: 0.8,
+            relevance: 0.02,
         },
     ],
     tools: ["consultar_base"],
-    timings: { fila_ms: 1, montagem_ms: 20, primeiro_texto_ms: 300, total_ms: 600, rodadas_ferramenta: 1, modelo: "modelo-teste", motivo_fim: "concluido" },
+    timings: { queue_ms: 1, assembly_ms: 20, first_text_ms: 300, total_ms: 600, tool_rounds: 1, model: "modelo-teste", end_reason: "concluido" },
     input_tokens: 100,
     output_tokens: 20,
     cost_micros: null,
@@ -121,25 +121,25 @@ const TURN_FAILED = {
 
 function historyConversation1() {
     return {
-        conversation: conversa("conv_1", { message_count: 3 }),
+        conversation: conversation("conv_1", { message_count: 3 }),
         messages: [
-            mensagem("m1", "in", "qual o prazo?", 1_000),
-            mensagem("m2", "out", "Recebi: o prazo é de 5 dias úteis.", 1_800, "turno-1"),
-            mensagem("m3", "in", "e para outra cidade?", 2_000),
+            message("m1", "in", "qual o prazo?", 1_000),
+            message("m2", "out", "Recebi: o prazo é de 5 dias úteis.", 1_800, "turno-1"),
+            message("m3", "in", "e para outra cidade?", 2_000),
         ],
         turns: [TURN_DONE, TURN_FAILED],
     };
 }
 
-function servidor() {
+function server() {
     routes = [
         { method: "GET", path: `/admin/v1/orgs/${ORG}`, respond: () => json(200, { id: ORG, name: "Clínica" }) },
         {
             method: "GET",
-            path: `/admin/v1/orgs/${ORG}/agents/${AGENTE}`,
+            path: `/admin/v1/orgs/${ORG}/agents/${AGENT}`,
             respond: () =>
                 json(200, {
-                    id: AGENTE,
+                    id: AGENT,
                     org_id: ORG,
                     name: "Beatriz",
                     slug: "beatriz",
@@ -158,7 +158,7 @@ function servidor() {
             path: BASE,
             respond: () =>
                 json(200, {
-                    items: [conversa("conv_1", { message_count: 3 }), conversa("conv_2", { status: "transferred" })],
+                    items: [conversation("conv_1", { message_count: 3 }), conversation("conv_2", { status: "transferred" })],
                     next_cursor: null,
                 }),
         },
@@ -173,7 +173,7 @@ function servidor() {
         {
             method: "GET",
             path: `${BASE}/conv_2`,
-            respond: () => json(200, { conversation: conversa("conv_2"), messages: [], turns: [] }),
+            respond: () => json(200, { conversation: conversation("conv_2"), messages: [], turns: [] }),
         },
     ];
 }
@@ -194,7 +194,7 @@ function installServer() {
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/test-chat`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/test-chat`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route path="/orgs/:orgId/agents/:agentId/test-chat" element={<AgentChatTest />} />
@@ -208,7 +208,7 @@ beforeEach(() => {
     window.sessionStorage.clear();
     readConversation1 = () => json(200, historyConversation1());
     readsConversation1 = 0;
-    servidor();
+    server();
     installServer();
 });
 

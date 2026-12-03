@@ -12,7 +12,7 @@ import {
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import { LIMIT_FILE_BYTES } from "../../api/files";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import {
     LIMIT_ITEM_CONTENT,
     createGroup,
@@ -48,7 +48,7 @@ export type UploadDrawerProps = {
     orgId: string;
     open: boolean;
     groups: KnowledgeGroup[];
-    agents: Agente[];
+    agents: Agent[];
     defaultGroupId: string | null;
     onClose: () => void;
     onUploaded: (groupId: string | null, warning: string | null) => void;

@@ -1,5 +1,5 @@
-import type { Agente } from "../../api/agents";
-import { deleteDepartment, type Departamento } from "../../api/structure";
+import type { Agent } from "../../api/agents";
+import { deleteDepartment, type Department } from "../../api/structure";
 import { useI18n } from "../../i18n";
 import { DialogExclusion } from "../DialogExclusion";
 import { departmentAgents, departmentRoles } from "./teamData";
@@ -7,8 +7,8 @@ import { departmentAgents, departmentRoles } from "./teamData";
 export type DeleteDepartmentDialogProps = {
     open: boolean;
     orgId: string;
-    department: Departamento | null;
-    agents: Agente[] | null;
+    department: Department | null;
+    agents: Agent[] | null;
     onClose: () => void;
     onDeleted: () => void;
 };
@@ -65,7 +65,7 @@ export function DeleteDepartmentDialog({
             opened={open}
             onClose={onClose}
             title={t("team.deleteTitle")}
-            descricao={t("team.deleteDescription", { name: department.name })}
+            description={t("team.deleteDescription", { name: department.name })}
             resource={department.name}
             labelResource={t("team.deleteResourceLabel")}
             labelConfirm={t("team.deleteConfirm")}

@@ -13,20 +13,20 @@ export const SHOWN_CONFLICTS = 5;
 
 export function exportPath(org: string, withConversations: boolean): string {
     const base = `/admin/v1/orgs/${encodeURIComponent(org)}/backup`;
-    return withConversations ? `${base}?com_conversas=true` : base;
+    return withConversations ? `${base}?with_conversations=true` : base;
 }
 
 export function importPath(org: string, overwrite = false): string {
     const base = `/admin/v1/orgs/${encodeURIComponent(org)}/backup/import`;
-    return overwrite ? `${base}?sobrescrever=true` : base;
+    return overwrite ? `${base}?overwrite=true` : base;
 }
 
-export type ExportedFile = { blob: Blob; nome: string };
+export type ExportedFile = { blob: Blob; name: string };
 
 export async function exportOrg(org: string, withConversations: boolean): Promise<ExportedFile> {
     const { blob, headers } = await requestBytes(exportPath(org, withConversations));
-    const nome = headerName(headers.get("content-disposition")) ?? `organizacao-${org}-backup.json`;
-    return { blob, nome };
+    const name = headerName(headers.get("content-disposition")) ?? `organization-${org}-backup.json`;
+    return { blob, name };
 }
 
 export type ImportReport = {
@@ -49,47 +49,47 @@ function countOrZero(value: unknown): number {
 function readImportReport(raw: unknown): ImportReport {
     const body = (raw ?? {}) as Record<string, unknown>;
     const org = (body["org"] ?? {}) as Record<string, unknown>;
-    const tables = (body["tabelas"] ?? {}) as Record<string, unknown>;
-    const index = (body["indice"] ?? {}) as Record<string, unknown>;
-    const knowledge = (index["base_conhecimento"] ?? {}) as Record<string, unknown>;
-    const products = (index["produtos"] ?? {}) as Record<string, unknown>;
+    const tables = (body["tables"] ?? {}) as Record<string, unknown>;
+    const index = (body["index"] ?? {}) as Record<string, unknown>;
+    const knowledge = (index["knowledge_base"] ?? {}) as Record<string, unknown>;
+    const products = (index["products"] ?? {}) as Record<string, unknown>;
     const counts: ImportReport["tables"] = {};
     for (const [table, value] of Object.entries(tables)) {
         const row = (value ?? {}) as Record<string, unknown>;
         counts[table] = {
-            inserted: countOrZero(row["inseridas"]),
-            updated: countOrZero(row["atualizadas"]),
+            inserted: countOrZero(row["inserted"]),
+            updated: countOrZero(row["updated"]),
         };
     }
     return {
         org: {
             id: typeof org.id === "string" ? org.id : "",
-            created: org["criada"] === true,
+            created: org["created"] === true,
         },
-        withConversations: body["com_conversas"] === true,
+        withConversations: body["with_conversations"] === true,
         tables: counts,
         total: countOrZero(body["total"]),
-        secretsToRedo: countOrZero(body["segredos_a_redigitar"]),
+        secretsToRedo: countOrZero(body["secrets_to_reenter"]),
         index: {
             knowledgeBase: {
-                agents: countOrZero(knowledge["agentes"]),
-                passages: countOrZero(knowledge["trechos"]),
+                agents: countOrZero(knowledge["agents"]),
+                passages: countOrZero(knowledge["passages"]),
             },
-            products: { passages: countOrZero(products["trechos"]) },
+            products: { passages: countOrZero(products["passages"]) },
         },
-        notice: typeof body["aviso"] === "string" ? body["aviso"] : null,
+        notice: typeof body["notice"] === "string" ? body["notice"] : null,
     };
 }
 
 export async function importOrg(
     org: string,
-    texto: string,
+    text: string,
     overwrite = false,
 ): Promise<ImportReport> {
     const raw = await request<unknown>(importPath(org, overwrite), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: texto,
+        body: text,
     });
     return readImportReport(raw);
 }
@@ -108,7 +108,7 @@ export function downloadFile(file: ExportedFile): void {
     const url = URL.createObjectURL(file.blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = file.nome;
+    link.download = file.name;
     link.rel = "noopener";
     document.body.appendChild(link);
     link.click();
@@ -160,26 +160,26 @@ export function conflictText(item: string): string {
 
 export type BackupFailure = {
     "title": string;
-    texto: string;
+    text: string;
     "conflicts"?: { "items": string[]; "more": number };
     "versions"?: { "file": number; "installation": number };
     "canRetry": boolean;
 };
 
-function detailNumber(details: unknown, campo: string): number | undefined {
+function detailNumber(details: unknown, field: string): number | undefined {
     if (!details || typeof details !== "object") return undefined;
-    const value = (details as Record<string, unknown>)[campo];
+    const value = (details as Record<string, unknown>)[field];
     return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function detailList(details: unknown, campo: string): string[] {
+function detailList(details: unknown, field: string): string[] {
     if (!details || typeof details !== "object") return [];
-    const value = (details as Record<string, unknown>)[campo];
+    const value = (details as Record<string, unknown>)[field];
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
 export type OverwriteRefusal = {
-    tabelas: Record<string, number>;
+    tables: Record<string, number>;
     "lines": number;
     "examples": string[];
 };
@@ -188,22 +188,22 @@ export const SHOWN_EXAMPLES = 5;
 
 export function overwriteRefusal(error: unknown): OverwriteRefusal | null {
     if (!(error instanceof ApiError)) return null;
-    if (error.status !== 409 || error["code"] !== "importacao_sobrescreve") return null;
+    if (error.status !== 409 || error["code"] !== "import_overwrites") return null;
 
     const details = error["details"] && typeof error["details"] === "object"
         ? (error["details"] as Record<string, unknown>)
         : {};
-    const raw = details["tabelas"] && typeof details["tabelas"] === "object"
-        ? (details["tabelas"] as Record<string, unknown>)
+    const raw = details["tables"] && typeof details["tables"] === "object"
+        ? (details["tables"] as Record<string, unknown>)
         : {};
-    const tabelas: Record<string, number> = {};
+    const tables: Record<string, number> = {};
     for (const [table, value] of Object.entries(raw)) {
-        if (typeof value === "number" && Number.isFinite(value) && value > 0) tabelas[table] = value;
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) tables[table] = value;
     }
-    const sumOfTables = Object.values(tabelas).reduce((sum, value) => sum + value, 0);
-    const lines = detailNumber(details, "linhas") ?? sumOfTables;
+    const sumOfTables = Object.values(tables).reduce((sum, value) => sum + value, 0);
+    const lines = detailNumber(details, "lines") ?? sumOfTables;
     const examples = detailList(details, "exemplos").slice(0, SHOWN_EXAMPLES);
-    return { tabelas, "lines": lines, "examples": examples };
+    return { tables, "lines": lines, "examples": examples };
 }
 
 export function sampleText(item: string): string {
@@ -220,7 +220,7 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
     if (!(error instanceof ApiError)) {
         return {
             "title": translate(operation === "export" ? "orgs.backupExportFailed" : "orgs.backupImportFailed"),
-            texto: translate("orgs.backupGeneric"),
+            text: translate("orgs.backupGeneric"),
             "canRetry": true,
         };
     }
@@ -228,7 +228,7 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
     if (error["noServer"]) {
         return {
             "title": translate(operation === "export" ? "orgs.backupExportFailed" : "orgs.backupImportFailed"),
-            texto: translate("orgs.backupOffline"),
+            text: translate("orgs.backupOffline"),
             "canRetry": true,
         };
     }
@@ -236,7 +236,7 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
     if (error.status === 401) {
         return {
             "title": translate("orgs.backupSessionTitle"),
-            texto: translate("orgs.backupSessionText"),
+            text: translate("orgs.backupSessionText"),
             "canRetry": false,
         };
     }
@@ -244,7 +244,7 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
     if (error.status === 403) {
         return {
             "title": translate(operation === "export" ? "orgs.backupExportFailed" : "orgs.backupImportFailed"),
-            texto: translate("orgs.backupForbiddenText"),
+            text: translate("orgs.backupForbiddenText"),
             "canRetry": true,
         };
     }
@@ -252,7 +252,7 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
     if (error.status === 404) {
         return {
             "title": translate("orgs.backupNotFoundTitle"),
-            texto: translate("orgs.backupNotFoundText"),
+            text: translate("orgs.backupNotFoundText"),
             "canRetry": false,
         };
     }
@@ -260,23 +260,23 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
     if (error.status === 413 || error["code"] === "payload_too_large") {
         return {
             "title": translate("orgs.backupTooLargeTitle"),
-            texto: translate("orgs.backupTooLargeText"),
+            text: translate("orgs.backupTooLargeText"),
             "canRetry": false,
         };
     }
 
-    if (error["code"] === "backup_incompleto") {
+    if (error["code"] === "backup_incomplete") {
         return {
             "title": translate("orgs.backupExportFailed"),
-            texto: translate("orgs.backupIncompleteText"),
+            text: translate("orgs.backupIncompleteText"),
             "canRetry": false,
         };
     }
 
-    if (error.status === 409 && error["code"] === "importacao_sobrescreve") {
+    if (error.status === 409 && error["code"] === "import_overwrites") {
         return {
             "title": translate("orgs.backupOverwriteTitle"),
-            texto: translate("orgs.backupOverwriteText"),
+            text: translate("orgs.backupOverwriteText"),
             "canRetry": false,
         };
     }
@@ -286,7 +286,7 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
         const more = detailNumber(error["details"], "conflicts_more") ?? 0;
         return {
             "title": translate("orgs.backupConflictTitle"),
-            texto: translate("orgs.backupConflictText"),
+            text: translate("orgs.backupConflictText"),
             "conflicts": {
                 "items": conflicts.slice(0, SHOWN_CONFLICTS).map(conflictText),
                 "more": more + Math.max(0, conflicts.length - SHOWN_CONFLICTS),
@@ -300,7 +300,7 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
         const installation = detailNumber(error["details"], "supported_version");
         return {
             "title": translate("orgs.backupInvalidTitle"),
-            texto: translate("orgs.backupInvalidText"),
+            text: translate("orgs.backupInvalidText"),
             "versions":
                 file !== undefined && installation !== undefined
                     ? { "file": file, "installation": installation }
@@ -312,14 +312,14 @@ export function backupFailure(error: unknown, operation: "export" | "import"): B
     if (error.status >= 500) {
         return {
             "title": translate(operation === "export" ? "orgs.backupExportFailed" : "orgs.backupImportFailed"),
-            texto: translate("orgs.backupServerError", { status: error.status }),
+            text: translate("orgs.backupServerError", { status: error.status }),
             "canRetry": true,
         };
     }
 
     return {
         "title": translate(operation === "export" ? "orgs.backupExportFailed" : "orgs.backupImportFailed"),
-        texto: translate("orgs.backupGeneric"),
+        text: translate("orgs.backupGeneric"),
         "canRetry": true,
     };
 }

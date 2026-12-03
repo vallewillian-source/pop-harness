@@ -85,7 +85,7 @@ function serverDefault(
         .respond("GET", `${PATH}/spaces`, {
             status: options.spacesStatus ?? 200,
             body: options.spacesStatus === 500
-                ? { code: "interno", message: "falha" }
+                ? { code: "interno", message: "failure" }
                 : { items: options.spaces ?? [] },
         })
         .respond("PUT", `${PATH}/spaces`, {
@@ -103,7 +103,7 @@ function serverDefault(
         .respond("GET", PATH, {
             status: options.moduleStatus ?? 200,
             body: options.moduleStatus && options.moduleStatus !== 200
-                ? { code: "interno", message: "falha" }
+                ? { code: "interno", message: "failure" }
                 : options.module ?? MODULE_OFF,
         })
         .respond("PUT", PATH, (call) => ({
@@ -119,12 +119,12 @@ function first(calls: Call[]): Call {
     return firstCall;
 }
 
-function rowFrom(nome: string): HTMLElement {
+function rowFrom(name: string): HTMLElement {
     const table = screen.getByRole("table", { name: "Espaços por departamento" });
     const row = within(table)
         .getAllByRole("row")
-        .find((cell) => within(cell).queryByText(nome, { exact: true }) !== null);
-    if (!row) throw new Error(`sem linha para ${nome}`);
+        .find((cell) => within(cell).queryByText(name, { exact: true }) !== null);
+    if (!row) throw new Error(`sem linha para ${name}`);
     return row;
 }
 
@@ -180,12 +180,12 @@ describe("textos da tela", () => {
     it("linhas: todo departamento ativo aparece; espaço de departamento arquivado não some", () => {
         const activeList = DEPARTMENTS.items as Parameters<typeof buildRows>[0];
         const rows = buildRows(activeList, [SPACE_SUPPORT]);
-        expect(rows.map((row) => [row.nome, row.space !== null])).toEqual([
+        expect(rows.map((row) => [row.name, row.space !== null])).toEqual([
             ["Vendas", false],
             ["Suporte", true],
         ]);
         const orphan = buildRows(activeList, [{ ...SPACE_SUPPORT, department_id: "dep_3", department_name: "Antigo" }]);
-        expect(orphan.find((row) => row.nome === "Antigo")?.archived).toBe(true);
+        expect(orphan.find((row) => row.name === "Antigo")?.archived).toBe(true);
     });
 });
 
@@ -235,7 +235,7 @@ describe("módulo nesta organização", () => {
     });
 
     it("Synapse fora com módulo ligado: alerta de espelhamento parado e 'Tentar reconectar'", async () => {
-        const servidor = serverDefault({ module: { ...MODULE_ON, connected: false } });
+        const server = serverDefault({ module: { ...MODULE_ON, connected: false } });
 
         build();
 
@@ -243,11 +243,11 @@ describe("módulo nesta organização", () => {
             await screen.findByText(/o envio para o Element está acumulando fila/),
         ).toBeInTheDocument();
         expect(screen.getByText(/continuam operando normalmente, sem perda de mensagens/)).toBeInTheDocument();
-        const before = servidor.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
+        const before = server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
         await userEvent.click(screen.getByRole("button", { name: "Tentar reconectar" }));
         await waitFor(() =>
             expect(
-                servidor.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
+                server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
             ).toBeGreaterThan(before),
         );
     });
@@ -264,7 +264,7 @@ describe("módulo nesta organização", () => {
     });
 
     it("erro de leitura mostra 'Tentar de novo' e refaz a consulta", async () => {
-        const servidor = serverDefault({ moduleStatus: 500 });
+        const server = serverDefault({ moduleStatus: 500 });
 
         build();
 
@@ -273,12 +273,12 @@ describe("módulo nesta organização", () => {
             expect(within(b).getByText("Não consegui ler o estado do módulo")).toBeInTheDocument();
             return b;
         });
-        const before = servidor.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
+        const before = server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
         await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
 
         await waitFor(() =>
             expect(
-                servidor.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
+                server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
             ).toBeGreaterThan(before),
         );
     });
@@ -298,13 +298,13 @@ describe("módulo nesta organização", () => {
     });
 
     it("ligar envia o If-Match com a versão lida e mostra o módulo ligado", async () => {
-        const servidor = serverDefault({ module: MODULE_OFF });
+        const server = serverDefault({ module: MODULE_OFF });
         build();
 
         await userEvent.click(await screen.findByRole("button", { name: "Ligar módulo Matrix" }));
 
-        await waitFor(() => expect(servidor.callsFor("PUT", PATH)).toHaveLength(1));
-        const call = first(servidor.callsFor("PUT", PATH));
+        await waitFor(() => expect(server.callsFor("PUT", PATH)).toHaveLength(1));
+        const call = first(server.callsFor("PUT", PATH));
         expect(call.headers["if-match"]).toBe("1700");
         expect(call.body).toEqual({ enabled: true });
         expect(await screen.findByText("Módulo ligado. Só o que chegar daqui em diante é espelhado.")).toBeInTheDocument();
@@ -312,27 +312,27 @@ describe("módulo nesta organização", () => {
     });
 
     it("desligar pede confirmação e só envia depois dela, com o If-Match da leitura", async () => {
-        const servidor = serverDefault({ module: MODULE_ON });
+        const server = serverDefault({ module: MODULE_ON });
         build();
 
         await userEvent.click(await screen.findByRole("button", { name: "Desligar módulo" }));
         const dialog = await dialogOpened();
         await waitForModalFocus();
-        expect(servidor.callsFor("PUT", PATH)).toHaveLength(0);
+        expect(server.callsFor("PUT", PATH)).toHaveLength(0);
 
         await userEvent.click(within(dialog).getByRole("button", { name: "Desligar módulo" }));
 
-        await waitFor(() => expect(servidor.callsFor("PUT", PATH)).toHaveLength(1));
-        const call = first(servidor.callsFor("PUT", PATH));
+        await waitFor(() => expect(server.callsFor("PUT", PATH)).toHaveLength(1));
+        const call = first(server.callsFor("PUT", PATH));
         expect(call.headers["if-match"]).toBe("2400");
         expect(call.body).toEqual({ enabled: false });
     });
 
     it("412 mostra a frase de conflito e relê o estado", async () => {
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", `${PATH}/spaces`, { status: 200, body: { items: [] } })
             .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
-            .respond("PUT", PATH, apiError(412, "version_conflict", "mudou"))
+            .respond("PUT", PATH, apiError(412, "version_conflict", "changed"))
             .respond("GET", PATH, { status: 200, body: MODULE_OFF })
             .install();
         build();
@@ -342,7 +342,7 @@ describe("módulo nesta organização", () => {
         expect(await screen.findByText(conflictMessage())).toBeInTheDocument();
         await waitFor(() =>
             expect(
-                servidor.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
+                server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
             ).toBeGreaterThanOrEqual(2),
         );
     });
@@ -457,21 +457,21 @@ describe("espaços por departamento", () => {
     });
 
     it("'Criar auto' envia só o departamento (espaço automático) e cria uma vez", async () => {
-        const servidor = serverDefault({ spaces: [] });
+        const server = serverDefault({ spaces: [] });
         build();
 
         await userEvent.click(
             await screen.findByRole("button", { name: "Criar espaço automático do departamento Vendas" }),
         );
 
-        await waitFor(() => expect(servidor.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(1));
-        const call = first(servidor.callsFor("PUT", `${PATH}/spaces`));
+        await waitFor(() => expect(server.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(1));
+        const call = first(server.callsFor("PUT", `${PATH}/spaces`));
         expect(call.body).toEqual({ department_id: "dep_1" });
         expect(await screen.findByText("Espaço do departamento criado.")).toBeInTheDocument();
     });
 
     it("'Ligar existente' abre o diálogo; o id vai no PUT e nada cria segundo espaço", async () => {
-        const servidor = serverDefault({ spaces: [] });
+        const server = serverDefault({ spaces: [] });
         build();
 
         await userEvent.click(
@@ -485,8 +485,8 @@ describe("espaços por departamento", () => {
         );
         await userEvent.click(within(dialog).getByRole("button", { name: "Ligar espaço" }));
 
-        await waitFor(() => expect(servidor.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(1));
-        expect(first(servidor.callsFor("PUT", `${PATH}/spaces`)).body).toEqual({
+        await waitFor(() => expect(server.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(1));
+        expect(first(server.callsFor("PUT", `${PATH}/spaces`)).body).toEqual({
             department_id: "dep_1",
             space: "!abc:matrix-dev.local",
         });
@@ -494,7 +494,7 @@ describe("espaços por departamento", () => {
     });
 
     it("cancelar o diálogo não grava nada", async () => {
-        const servidor = serverDefault({ spaces: [] });
+        const server = serverDefault({ spaces: [] });
         build();
 
         await userEvent.click(
@@ -508,7 +508,7 @@ describe("espaços por departamento", () => {
         await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
 
         await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-        expect(servidor.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(0);
+        expect(server.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(0);
     });
 
     it("'Ligar espaço' fica desabilitado enquanto o campo está vazio (vazio criaria o automático)", async () => {
@@ -546,7 +546,7 @@ describe("espaços por departamento", () => {
     });
 
     it("desligar pede confirmação, chama o DELETE do departamento e diz que nada foi apagado", async () => {
-        const servidor = serverDefault({ spaces: [SPACE_SUPPORT] });
+        const server = serverDefault({ spaces: [SPACE_SUPPORT] });
         build();
 
         await userEvent.click(
@@ -554,12 +554,12 @@ describe("espaços por departamento", () => {
         );
         const dialog = await dialogOpened();
         await waitForModalFocus();
-        expect(servidor.callsFor("DELETE", `${PATH}/spaces/dep_2`)).toHaveLength(0);
+        expect(server.callsFor("DELETE", `${PATH}/spaces/dep_2`)).toHaveLength(0);
         expect(within(dialog).getByText(/Nada é apagado no Element/)).toBeInTheDocument();
 
         await userEvent.click(within(dialog).getByRole("button", { name: "Desligar espaço" }));
 
-        await waitFor(() => expect(servidor.callsFor("DELETE", `${PATH}/spaces/dep_2`)).toHaveLength(1));
+        await waitFor(() => expect(server.callsFor("DELETE", `${PATH}/spaces/dep_2`)).toHaveLength(1));
         expect(await screen.findByText("Espaço desligado. Nada foi apagado no Element.")).toBeInTheDocument();
     });
 
@@ -675,7 +675,7 @@ describe("Matrix em en-US", () => {
 
     it("erro de leitura em inglês e 'Try again' refaz a consulta", async () => {
         setLocale("en-US");
-        const servidor = serverDefault({ moduleStatus: 500 });
+        const server = serverDefault({ moduleStatus: 500 });
 
         build();
 
@@ -684,12 +684,12 @@ describe("Matrix em en-US", () => {
             expect(within(b).getByText("Could not read the module state")).toBeInTheDocument();
             return b;
         });
-        const before = servidor.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
+        const before = server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
         await userEvent.click(within(block).getByRole("button", { name: "Try again" }));
 
         await waitFor(() =>
             expect(
-                servidor.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
+                server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
             ).toBeGreaterThan(before),
         );
     });

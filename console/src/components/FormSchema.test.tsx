@@ -20,7 +20,7 @@ import {
 const SCHEMA_ECO: SchemaObject = {
     type: "object",
     properties: {
-        modo: {
+        mode: {
             type: "string",
             enum: ["inverter"],
             default: "inverter",
@@ -33,7 +33,7 @@ const SCHEMA_PLUGIN: SchemaObject = {
     type: "object",
     properties: {
         endpoint: { type: "string", description: "URL do serviço do plugin." },
-        tentativas: { type: "integer", minimum: 1, maximum: 5, default: 3 },
+        attempts: { type: "integer", minimum: 1, maximum: 5, default: 3 },
         notify: { type: "boolean", default: false },
     },
     required: ["endpoint"],
@@ -47,52 +47,52 @@ const SECRETS_PLUGIN: SchemaObject = {
 };
 
 function FormTest({
-    configuracao,
-    segredos = null,
+    configuration,
+    secrets = null,
     iniciais,
 }: {
-    configuracao: SchemaObject;
-    segredos?: SchemaObject | null;
+    configuration: SchemaObject;
+    secrets?: SchemaObject | null;
     iniciais?: ValuesSchema;
 }) {
     const [values, setValues] = useState<ValuesSchema>(
-        iniciais ?? valuesInitials(configuracao, segredos),
+        iniciais ?? valuesInitials(configuration, secrets),
     );
     return (
         <FormSchema
-            configuracao={configuracao}
-            segredos={segredos}
+            configuration={configuration}
+            secrets={secrets}
             values={values}
             idPrefix="teste"
-            onChange={(nome, value) => setValues((current) => ({ ...current, [nome]: value }))}
+            onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
         />
     );
 }
 
 describe("FormularioEsquema", () => {
     it("desenha o esquema do plugin de exemplo sem código por integração", () => {
-        render(<FormTest configuracao={SCHEMA_ECO} />);
+        render(<FormTest configuration={SCHEMA_ECO} />);
 
-        expect(screen.getByLabelText(/Modo/)).toHaveValue("inverter");
+        expect(screen.getByLabelText(/Mode/)).toHaveValue("inverter");
         expect(screen.getByText("O eco só tem o modo que inverte o texto.")).toBeInTheDocument();
-        expect(valuesInitials(SCHEMA_ECO, null)).toEqual({ modo: "inverter" });
+        expect(valuesInitials(SCHEMA_ECO, null)).toEqual({ mode: "inverter" });
     });
 
     it("separa configuração pública de segredo, e o segredo é campo de senha", async () => {
         const user = userEvent.setup();
-        render(<FormTest configuracao={SCHEMA_PLUGIN} segredos={SECRETS_PLUGIN} />);
+        render(<FormTest configuration={SCHEMA_PLUGIN} secrets={SECRETS_PLUGIN} />);
 
-        const chave = screen.getByLabelText(/Chave da API/);
-        expect(chave).toHaveAttribute("type", "password");
-        expect(chave).toHaveValue("");
+        const key = screen.getByLabelText(/Chave da API/);
+        expect(key).toHaveAttribute("type", "password");
+        expect(key).toHaveValue("");
 
-        await user.type(chave, "segredo-do-teste");
+        await user.type(key, "segredo-do-teste");
         expect(screen.queryByText("segredo-do-teste")).not.toBeInTheDocument();
 
-        const campos = fieldsSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN);
-        expect(campos.map((campo) => [campo.nome, campo.secret])).toEqual([
+        const fields = fieldsSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN);
+        expect(fields.map((field) => [field.name, field.secret])).toEqual([
             ["endpoint", false],
-            ["tentativas", false],
+            ["attempts", false],
             ["notify", false],
             ["api_key", true],
         ]);
@@ -101,7 +101,7 @@ describe("FormularioEsquema", () => {
     it("exige o campo obrigatório e o segredo obrigatório antes de enviar", () => {
         const errors = validateValuesSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN, {
             endpoint: "",
-            tentativas: 3,
+            attempts: 3,
             notify: false,
             api_key: "",
         });
@@ -111,7 +111,7 @@ describe("FormularioEsquema", () => {
 
         const completos = validateValuesSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN, {
             endpoint: "https://plugin.exemplo",
-            tentativas: 3,
+            attempts: 3,
             notify: false,
             api_key: "chave",
         });
@@ -123,13 +123,13 @@ describe("FormularioEsquema", () => {
         const schemaSms: SchemaObject = {
             type: "object",
             properties: {
-                remetente: { type: "string", title: "Remetente", description: "Número que envia." },
+                sender: { type: "string", title: "Remetente", description: "Número que envia." },
                 prioridade: { type: "string", enum: ["normal", "alta"], default: "normal" },
                 copy: { type: "boolean", title: "Enviar cópia ao operador" },
             },
-            required: ["remetente"],
+            required: ["sender"],
         };
-        render(<FormTest configuracao={schemaSms} />);
+        render(<FormTest configuration={schemaSms} />);
 
         await user.type(screen.getByLabelText(/Remetente/), "5511999999999");
         await user.selectOptions(screen.getByLabelText("Prioridade"), "alta");
@@ -141,32 +141,32 @@ describe("FormularioEsquema", () => {
     });
 
     it("recusa valor fora do enum e número fora da faixa", () => {
-        const outsideEnum = validateValuesSchema(SCHEMA_ECO, null, { modo: "outro" });
-        expect(outsideEnum["modo"]).toContain("use um destes valores: inverter");
+        const outsideEnum = validateValuesSchema(SCHEMA_ECO, null, { mode: "outro" });
+        expect(outsideEnum["mode"]).toContain("use um destes valores: inverter");
 
         const outsideRange = validateValuesSchema(SCHEMA_PLUGIN, null, {
             endpoint: "https://plugin.exemplo",
-            tentativas: 9,
+            attempts: 9,
         });
-        expect(outsideRange["tentativas"]).toBe("o máximo é 5");
+        expect(outsideRange["attempts"]).toBe("o máximo é 5");
 
         const fracionado = validateValuesSchema(SCHEMA_PLUGIN, null, {
             endpoint: "https://plugin.exemplo",
-            tentativas: 2.5,
+            attempts: 2.5,
         });
-        expect(fracionado["tentativas"]).toBe("informe um número inteiro");
+        expect(fracionado["attempts"]).toBe("informe um número inteiro");
     });
 
     it("desenha booleano como caixa e avisa quando o esquema não tem campo", async () => {
         const user = userEvent.setup();
-        render(<FormTest configuracao={SCHEMA_PLUGIN} iniciais={{ endpoint: "", notify: false }} />);
+        render(<FormTest configuration={SCHEMA_PLUGIN} iniciais={{ endpoint: "", notify: false }} />);
 
         const notify = screen.getByLabelText("Notify");
         expect(notify).not.toBeChecked();
         await user.click(notify);
         expect(notify).toBeChecked();
 
-        render(<FormTest configuracao={{ type: "object", properties: {} }} />);
+        render(<FormTest configuration={{ type: "object", properties: {} }} />);
         expect(
             screen.getByText("Esta integração não tem configuração nem segredo no manifesto."),
         ).toBeInTheDocument();
@@ -176,17 +176,17 @@ describe("FormularioEsquema", () => {
         setLocale("en-US");
         const errors = validateValuesSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN, {
             endpoint: "",
-            tentativas: 9,
+            attempts: 9,
             notify: false,
             api_key: "",
         });
         expect(errors["endpoint"]).toBe("required field");
         expect(errors["api_key"]).toBe("enter the secret");
-        expect(errors["tentativas"]).toBe("maximum is 5");
+        expect(errors["attempts"]).toBe("maximum is 5");
 
         render(
             <I18nProvider>
-                <FormTest configuracao={{ type: "object", properties: {} }} />
+                <FormTest configuration={{ type: "object", properties: {} }} />
             </I18nProvider>,
         );
         expect(

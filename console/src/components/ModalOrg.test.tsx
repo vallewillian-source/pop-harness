@@ -36,7 +36,7 @@ describe("ModalOrg", () => {
         const onSave = vi.fn();
         const onClose = vi.fn();
         const created = orgFalse({ id: "org_9", name: "Loja Nova", slug: "loja-nova" });
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("POST", "/admin/v1/orgs", { status: 201, body: created })
             .install();
 
@@ -50,7 +50,7 @@ describe("ModalOrg", () => {
 
         await waitFor(() => expect(onSave).toHaveBeenCalledWith(created));
         expect(onClose).toHaveBeenCalled();
-        const [request] = servidor.callsFor("POST", "/admin/v1/orgs");
+        const [request] = server.callsFor("POST", "/admin/v1/orgs");
         expect(request?.body).toEqual({
             name: "Loja Nova",
             slug: "loja-nova",
@@ -60,7 +60,7 @@ describe("ModalOrg", () => {
 
     it("recusa nome vazio sem chamar a API", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer().install();
+        const server = new FakeServer().install();
 
         render(
             <ModalOrg opened org={null} onClose={vi.fn()} onSave={vi.fn()} />,
@@ -70,14 +70,14 @@ describe("ModalOrg", () => {
         await user.click(screen.getByRole("button", { name: "Criar organização" }));
 
         expect(await screen.findByText("informe o nome da organização")).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/admin/v1/orgs")).toHaveLength(0);
+        expect(server.callsFor("POST", "/admin/v1/orgs")).toHaveLength(0);
     });
 
     it("mostra o conflito de versão, relê a organização e mantém o formulário preenchido", async () => {
         const user = userEvent.setup();
         const onSave = vi.fn();
         let patches = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", "/admin/v1/orgs/org_1", () => {
                 patches += 1;
                 return patches === 1
@@ -98,21 +98,21 @@ describe("ModalOrg", () => {
         );
         await waitForModalFocus();
 
-        const nome = fieldName();
-        await user.clear(nome);
-        await user.type(nome, "Loja Editada");
+        const name = fieldName();
+        await user.clear(name);
+        await user.type(name, "Loja Editada");
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
 
         expect(await screen.findByText("Versão desatualizada")).toBeInTheDocument();
         expect(screen.getByText(/agora na versão 4/)).toBeInTheDocument();
-        expect(nome).toHaveValue("Loja Editada");
-        expect(servidor.callsFor("GET", "/admin/v1/orgs/org_1")).toHaveLength(1);
+        expect(name).toHaveValue("Loja Editada");
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1")).toHaveLength(1);
         expect(onSave).not.toHaveBeenCalled();
 
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
         await waitFor(() => expect(onSave).toHaveBeenCalled());
 
-        const [first, second] = servidor.callsFor("PATCH", "/admin/v1/orgs/org_1");
+        const [first, second] = server.callsFor("PATCH", "/admin/v1/orgs/org_1");
         expect(first?.headers["if-match"]).toBe("3");
         expect(second?.headers["if-match"]).toBe("4");
         expect(second?.body).toMatchObject({ name: "Loja Editada", status: "active" });

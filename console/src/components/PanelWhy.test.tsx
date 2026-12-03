@@ -12,23 +12,23 @@ const TURN_COMPLETE: TestTurn = {
     state: "done",
     files_out: [],
     jev: {
-        chamada: {
-            perguntas: 2,
-            decididas_por_cache: 0,
+        call: {
+            questions: 2,
+            decided_by_cache: 0,
             ms: 310,
             tokens: 480,
-            usage: { entrada: 400, saida: 80, total: 480, informado: true },
-            falha: null,
+            usage: { entry: 400, output: 80, total: 480, informed: true },
+            failure: null,
         },
-        decisoes: [
+        decisions: [
             {
                 gate: "g3",
-                escolha: "base",
-                escolha_do_jev: "base",
-                origem: "jev",
-                confianca: 0.92,
-                margem: 0.61,
-                motivo: null,
+                choice: "base",
+                jev_choice: "base",
+                origin: "jev",
+                confidence: 0.92,
+                margin: 0.61,
+                reason: null,
                 ms: 310,
                 tokens: 240,
             },
@@ -36,33 +36,33 @@ const TURN_COMPLETE: TestTurn = {
     },
     retrieved: [
         {
-            tipo: "trecho",
+            kind: "trecho",
             item: "item-1",
-            titulo: "Prazo de entrega",
-            grupo: "Logística",
-            texto: "Entregamos em 5 dias úteis.",
-            similaridade: 0.83,
-            relevancia: 0.0163,
+            title: "Prazo de entrega",
+            group: "Logística",
+            text: "Entregamos em 5 dias úteis.",
+            similarity: 0.83,
+            relevance: 0.0163,
         },
         {
-            tipo: "produto",
-            produto: "prod-1",
-            nome: "Dedetização",
-            preco_centavos: 45000,
-            preco_texto: "R$ 450,00 por visita",
-            unidade: "por visita",
-            condicoes: "Até 50 m²",
+            kind: "produto",
+            product: "prod-1",
+            name: "Dedetização",
+            price_cents: 45000,
+            price_text: "R$ 450,00 por visita",
+            unit: "por visita",
+            conditions: "Até 50 m²",
         },
     ],
     tools: ["consultar_base", "buscar_produto"],
     timings: {
-        fila_ms: 3,
-        montagem_ms: 40,
-        primeiro_texto_ms: 480,
+        queue_ms: 3,
+        assembly_ms: 40,
+        first_text_ms: 480,
         total_ms: 920,
-        rodadas_ferramenta: 1,
-        modelo: "gemini-3.8-flash-tiered",
-        motivo_fim: "concluido",
+        tool_rounds: 1,
+        model: "gemini-3.8-flash-tiered",
+        end_reason: "concluido",
     },
     input_tokens: 120,
     output_tokens: 16,
@@ -73,13 +73,13 @@ const TURN_COMPLETE: TestTurn = {
 };
 
 type Options = {
-    turno?: TestTurn | null;
+    turn?: TestTurn | null;
     error?: string | null;
     updating?: boolean;
     onTryNew?: () => void;
 };
 
-function Vitrine({ turno, error = null, updating = false, onTryNew = () => {} }: Options) {
+function Vitrine({ turn, error = null, updating = false, onTryNew = () => {} }: Options) {
     const [isOpen, setOpen] = useState(false);
     return (
         <>
@@ -88,8 +88,8 @@ function Vitrine({ turno, error = null, updating = false, onTryNew = () => {} }:
             </button>
             <PanelWhy
                 opened={isOpen}
-                numero={1}
-                turno={turno === undefined ? TURN_COMPLETE : turno}
+                number={1}
+                turn={turn === undefined ? TURN_COMPLETE : turn}
                 updating={updating}
                 errorRead={error}
                 onClose={() => setOpen(false)}
@@ -149,7 +149,7 @@ describe("conteúdo do painel", () => {
 
     it("turno sem Jev, sem recuperados e sem ferramentas mostra os vazios sem quebrar", async () => {
         const user = open({
-            turno: { ...TURN_COMPLETE, jev: null, retrieved: [], tools: [], timings: null },
+            turn: { ...TURN_COMPLETE, jev: null, retrieved: [], tools: [], timings: null },
         });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
@@ -162,7 +162,7 @@ describe("conteúdo do painel", () => {
 
     it("turno falho mostra o estado e o erro gravado", async () => {
         const user = open({
-            turno: {
+            turn: {
                 ...TURN_COMPLETE,
                 state: "failed",
                 error: "chamada ao LLM cancelada",
@@ -182,7 +182,7 @@ describe("conteúdo do painel", () => {
 
     it("tokens zerados (turno que não usou o modelo) não aparecem como medição", async () => {
         const user = open({
-            turno: { ...TURN_COMPLETE, state: "failed", input_tokens: 0, output_tokens: 0, error: "cancelado" },
+            turn: { ...TURN_COMPLETE, state: "failed", input_tokens: 0, output_tokens: 0, error: "cancelado" },
         });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
@@ -193,7 +193,7 @@ describe("conteúdo do painel", () => {
     });
 
     it("o custo, quando a API manda, aparece com a unidade e sem conversão", async () => {
-        const user = open({ turno: { ...TURN_COMPLETE, cost_micros: 1820 } });
+        const user = open({ turn: { ...TURN_COMPLETE, cost_micros: 1820 } });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -217,7 +217,7 @@ describe("leitura, foco e fechamento", () => {
     });
 
     it("sem o turno na leitura, diz para atualizar a conversa", async () => {
-        const user = open({ turno: null });
+        const user = open({ turn: null });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -250,29 +250,29 @@ describe("leitura, foco e fechamento", () => {
 
 describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
     const EXECUTED = {
-        nome: "enviar_arquivo",
-        rodada: 0,
-        ordem: 1,
-        estado: "executada",
-        motivo: null,
-        duracao_ms: 12,
-        argumentos: '{"id":"arq-1"}',
-        resultado: "Arquivo enfileirado para envio.",
+        name: "enviar_arquivo",
+        round: 0,
+        order: 1,
+        state: "executada",
+        reason: null,
+        duration_ms: 12,
+        arguments: '{"id":"arq-1"}',
+        result: "Arquivo enfileirado para envio.",
     };
 
     const REFUSED = {
-        nome: "cart_add_item",
-        rodada: 0,
-        ordem: 2,
-        estado: "recusada",
-        motivo: "nao_habilitada",
-        duracao_ms: 0,
-        argumentos: '{"token":"[redigido]","produto_id":"p-1"}',
-        resultado: "erro: a ferramenta `cart_add_item` não está habilitada para este agente",
+        name: "cart_add_item",
+        round: 0,
+        order: 2,
+        state: "recusada",
+        reason: "nao_habilitada",
+        duration_ms: 0,
+        arguments: '{"token":"[redigido]","produto_id":"p-1"}',
+        result: "erro: a ferramenta `cart_add_item` não está habilitada para este agente",
     };
 
     it("chamada executada mostra nome, rodada, duração, argumentos e resultado", async () => {
-        const user = open({ turno: { ...TURN_COMPLETE, tools: ["enviar_arquivo"], tool_calls: [EXECUTED] } });
+        const user = open({ turn: { ...TURN_COMPLETE, tools: ["enviar_arquivo"], tool_calls: [EXECUTED] } });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -287,7 +287,7 @@ describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
 
     it("argumentos JSON indentados mantêm cada valor como foi gravado (10.50 continua 10.50)", async () => {
         const args = '{"produto":{"nome":"Clareamento","preco":10.50},"itens":[1,2],"vazio":{},"lista":[]}';
-        const user = open({ turno: { ...TURN_COMPLETE, tools: ["cart_add_item"], tool_calls: [{ ...EXECUTED, argumentos: args }] } });
+        const user = open({ turn: { ...TURN_COMPLETE, tools: ["cart_add_item"], tool_calls: [{ ...EXECUTED, arguments: args }] } });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -300,12 +300,12 @@ describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
         const cut = `{"consulta":"${"x".repeat(40)}…[cortado]`;
         const textFree = "id=arq-1; sem formato de JSON";
         const user = open({
-            turno: {
+            turn: {
                 ...TURN_COMPLETE,
                 tools: ["consultar_base", "enviar_arquivo"],
                 tool_calls: [
-                    { ...EXECUTED, nome: "consultar_base", argumentos: cut, resultado: textFree },
-                    { ...EXECUTED, ordem: 2, argumentos: "[sem fechar", resultado: `{"ok":true}…[cortado]` },
+                    { ...EXECUTED, name: "consultar_base", arguments: cut, result: textFree },
+                    { ...EXECUTED, order: 2, arguments: "[sem fechar", result: `{"ok":true}…[cortado]` },
                 ],
             },
         });
@@ -319,7 +319,7 @@ describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
     });
 
     it("chamada recusada mostra o motivo traduzido e não se confunde com executada", async () => {
-        const user = open({ turno: { ...TURN_COMPLETE, tools: ["cart_add_item"], tool_calls: [REFUSED] } });
+        const user = open({ turn: { ...TURN_COMPLETE, tools: ["cart_add_item"], tool_calls: [REFUSED] } });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -342,13 +342,13 @@ describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
             ["limite_de_chamadas", "passou do limite de chamadas de ferramenta nesta mensagem"],
             ["fora_do_turno", "fora do escopo deste turno"],
         ];
-        const calls = reasons.map(([motivo], index) => ({
+        const calls = reasons.map(([reason], index) => ({
             ...REFUSED,
-            nome: `ferramenta_${index}`,
-            ordem: index + 1,
-            motivo,
+            name: `ferramenta_${index}`,
+            order: index + 1,
+            reason,
         }));
-        const user = open({ turno: { ...TURN_COMPLETE, tool_calls: calls } });
+        const user = open({ turn: { ...TURN_COMPLETE, tool_calls: calls } });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -359,7 +359,7 @@ describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
     });
 
     it("turno sem chamada e sem ferramenta mostra o vazio, sem lista", async () => {
-        const user = open({ turno: { ...TURN_COMPLETE, tools: [], tool_calls: [] } });
+        const user = open({ turn: { ...TURN_COMPLETE, tools: [], tool_calls: [] } });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -370,7 +370,7 @@ describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
     it("turno antigo (tools preenchido, sem tool_calls) mostra os nomes e declara o que não foi gravado", async () => {
         const withoutField = { ...TURN_COMPLETE, tools: ["consultar_base", "consultar_base"] } as Partial<TestTurn>;
         delete withoutField.tool_calls;
-        const user = open({ turno: withoutField as TestTurn });
+        const user = open({ turn: withoutField as TestTurn });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -380,7 +380,7 @@ describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
     });
 
     it("tool_calls vazio com tools preenchido não quebra e não mostra lista de detalhes", async () => {
-        const user = open({ turno: { ...TURN_COMPLETE, tools: ["buscar_produto"], tool_calls: [] } });
+        const user = open({ turn: { ...TURN_COMPLETE, tools: ["buscar_produto"], tool_calls: [] } });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
 
@@ -391,7 +391,7 @@ describe("chamadas de ferramenta (HR-47c, tool_calls)", () => {
 
     it("argumentos ou resultado ausentes aparecem como não registrados", async () => {
         const user = open({
-            turno: { ...TURN_COMPLETE, tool_calls: [{ ...EXECUTED, argumentos: null, resultado: null, duracao_ms: null }] },
+            turn: { ...TURN_COMPLETE, tool_calls: [{ ...EXECUTED, arguments: null, result: null, duration_ms: null }] },
         });
         await user.click(screen.getByRole("button", { name: "Ver por quê (turno 1)" }));
         const dialog = await screen.findByRole("dialog");
@@ -436,19 +436,19 @@ describe("I18N-10: painel em en-US", () => {
     it("chamada recusada usa os rótulos em inglês", async () => {
         setLocale("en-US");
         const user = open({
-            turno: {
+            turn: {
                 ...TURN_COMPLETE,
                 tools: ["cart_add_item"],
                 tool_calls: [
                     {
-                        nome: "cart_add_item",
-                        rodada: 0,
-                        ordem: 2,
-                        estado: "recusada",
-                        motivo: "nao_habilitada",
-                        duracao_ms: 0,
-                        argumentos: '{"token":"[redigido]"}',
-                        resultado: "erro",
+                        name: "cart_add_item",
+                        round: 0,
+                        order: 2,
+                        state: "recusada",
+                        reason: "nao_habilitada",
+                        duration_ms: 0,
+                        arguments: '{"token":"[redigido]"}',
+                        result: "erro",
                     },
                 ],
             },

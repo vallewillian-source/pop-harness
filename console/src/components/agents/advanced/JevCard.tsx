@@ -48,7 +48,7 @@ export function JevCard({ value, preservedKeys, disabled, onChange, onOpenJson }
         if (value.jevOff) {
             return { "text": translate("agentAdvancedTab.gateOffBySwitch"), tone: "muted" };
         }
-        if (state === "herdar") {
+        if (state === "inherit") {
             return {
                 "text": translate(
                     active ? "agentAdvancedTab.gateOn" : "agentAdvancedTab.gateOff",
@@ -58,20 +58,20 @@ export function JevCard({ value, preservedKeys, disabled, onChange, onOpenJson }
         }
         return {
             "text": translate(
-                state === "ligado"
+                state === "enabled"
                     ? "agentAdvancedTab.gateOnHere"
                     : "agentAdvancedTab.gateOffHere",
             ),
-            tone: state === "ligado" ? "success" : "muted",
+            tone: state === "enabled" ? "success" : "muted",
         };
     }
 
     function tag(gate: IdGate) {
         const state = value.gates[gate];
-        if (state === "ligado") {
+        if (state === "enabled") {
             return translate("agentAdvancedTab.gateTagOn");
         }
-        if (state === "desligado") {
+        if (state === "disabled") {
             return translate("agentAdvancedTab.gateTagOff");
         }
         return translate("agentAdvancedTab.gateTagInherit");
@@ -109,19 +109,19 @@ export function JevCard({ value, preservedKeys, disabled, onChange, onOpenJson }
                             })}
                             items={[
                                 {
-                                    id: "herdar",
+                                    id: "inherit",
                                     label: translate("agentAdvancedTab.gateOptionInherit"),
-                                    onSelect: () => changeGate(gate, "herdar"),
+                                    onSelect: () => changeGate(gate, "inherit"),
                                 },
                                 {
-                                    id: "ligado",
+                                    id: "enabled",
                                     label: translate("agentAdvancedTab.gateOptionOn"),
-                                    onSelect: () => changeGate(gate, "ligado"),
+                                    onSelect: () => changeGate(gate, "enabled"),
                                 },
                                 {
-                                    id: "desligado",
+                                    id: "disabled",
                                     label: translate("agentAdvancedTab.gateOptionOff"),
-                                    onSelect: () => changeGate(gate, "desligado"),
+                                    onSelect: () => changeGate(gate, "disabled"),
                                 },
                             ]}
                             trigger={
@@ -141,7 +141,7 @@ export function JevCard({ value, preservedKeys, disabled, onChange, onOpenJson }
                                         <SofaStatusIndicator tone={current.tone}>
                                             {current.text}
                                         </SofaStatusIndicator>
-                                        <SofaTag tier={value.gates[gate] === "herdar" ? "default" : "strong"}>
+                                        <SofaTag tier={value.gates[gate] === "inherit" ? "default" : "strong"}>
                                             {tag(gate)}
                                         </SofaTag>
                                     </span>

@@ -11,7 +11,7 @@ import {
     type SofaFieldControlProps,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import {
     LIMIT_GROUP_NAME,
     createGroup,
@@ -29,7 +29,7 @@ export type GroupDrawerProps = {
     open: boolean;
     group: KnowledgeGroup | null;
     prefill: GroupPrefill | null;
-    agents: Agente[];
+    agents: Agent[];
     onClose: () => void;
     onCreated: (group: KnowledgeGroup, warning: string | null) => void;
     onUpdated: (group: KnowledgeGroup) => void;

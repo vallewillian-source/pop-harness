@@ -21,7 +21,7 @@ import {
     type SofaMenuItemSpec,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../api/client";
-import { listAgents, getAgent, type Agente } from "../api/agents";
+import { listAgents, getAgent, type Agent } from "../api/agents";
 import {
     unlinkGroup,
     deleteItem,
@@ -46,16 +46,16 @@ import type { TranslationKey } from "../i18n/catalog";
 import "../styles/knowledge.css";
 
 type StateIndex =
-    | { tipo: "nao-verificado" }
-    | { tipo: "atualizado"; origin: TranslationKey; report?: IndexReport }
-    | { tipo: "pendente"; mensagem: string };
+    | { kind: "nao-verificado" }
+    | { kind: "atualizado"; origin: TranslationKey; report?: IndexReport }
+    | { kind: "pendente"; message: string };
 
-function classStatus(situacao: string): string {
-    return situacao === "active" ? "poph-status--active" : "poph-status--inactive";
+function classStatus(situation: string): string {
+    return situation === "active" ? "poph-status--active" : "poph-status--inactive";
 }
 
-function labelStatus(situacao: string): string {
-    switch (situacao) {
+function labelStatus(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("knowledge.statusActive");
         case "inactive":
@@ -63,7 +63,7 @@ function labelStatus(situacao: string): string {
         case "archived":
             return translate("knowledge.statusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
@@ -72,7 +72,7 @@ function countLabel(count: number, oneKey: TranslationKey, manyKey: TranslationK
 }
 
 function labelIndex(index: StateIndex): string {
-    switch (index.tipo) {
+    switch (index.kind) {
         case "atualizado":
             return translate("knowledge.indexUpdated");
         case "pendente":
@@ -83,7 +83,7 @@ function labelIndex(index: StateIndex): string {
 }
 
 function classIndex(index: StateIndex): string {
-    switch (index.tipo) {
+    switch (index.kind) {
         case "atualizado":
             return "poph-status--active";
         case "pendente":
@@ -135,7 +135,7 @@ export function AgentKnowledge() {
     const { orgId = "", agentId = "" } = useParams();
     const guard = useGuardChanges();
 
-    const [agente, setAgent] = useState<Agente | null>(null);
+    const [agent, setAgent] = useState<Agent | null>(null);
     const [nameOrg, setOrgName] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [errorLoad, setLoadError] = useState<string | null>(null);
@@ -150,7 +150,7 @@ export function AgentKnowledge() {
     const [loadingItems, setLoadingItems] = useState(false);
     const [errorItems, setItemsError] = useState<string | null>(null);
 
-    const [index, setIndex] = useState<StateIndex>({ tipo: "nao-verificado" });
+    const [index, setIndex] = useState<StateIndex>({ kind: "nao-verificado" });
     const [reindexing, setReindexing] = useState(false);
     const [reindexError, setReindexError] = useState<string | null>(null);
 
@@ -233,8 +233,8 @@ export function AgentKnowledge() {
         setLoading(true);
         setLoadError(null);
         try {
-            const dados = await getAgent(orgId, agentId);
-            setAgent(dados);
+            const data = await getAgent(orgId, agentId);
+            setAgent(data);
         } catch (failure) {
             setLoadError(
                 failure instanceof Error ? failure.message : t("knowledge.agentLoadFailed"),
@@ -267,8 +267,8 @@ export function AgentKnowledge() {
     function registerIndex(notice: string | null, source: TranslationKey) {
         setIndex(
             notice
-                ? { tipo: "pendente", mensagem: notice }
-                : { tipo: "atualizado", origin: source },
+                ? { kind: "pendente", message: notice }
+                : { kind: "atualizado", origin: source },
         );
     }
 
@@ -283,7 +283,7 @@ export function AgentKnowledge() {
                 await linkGroup(orgId, agentId, group.id);
             }
             await loadGroups();
-            setIndex({ tipo: "atualizado", origin: "knowledge.indexOriginLink" });
+            setIndex({ kind: "atualizado", origin: "knowledge.indexOriginLink" });
         } catch (failure) {
             setLinkError(
                 failure instanceof Error ? failure.message : t("knowledge.linkFailed"),
@@ -293,15 +293,15 @@ export function AgentKnowledge() {
         }
     }
 
-    async function reindexar() {
+    async function reindex() {
         setReindexing(true);
         setReindexError(null);
         try {
-            const resultado = await reindexAgent(orgId, agentId);
+            const result = await reindexAgent(orgId, agentId);
             setIndex({
-                tipo: "atualizado",
+                kind: "atualizado",
                 origin: "knowledge.indexOriginReindexed",
-                report: resultado.indexed,
+                report: result.indexed,
             });
         } catch (failure) {
             if (failure instanceof ApiError && failure.code === "embedding_unavailable") {
@@ -358,8 +358,8 @@ export function AgentKnowledge() {
             setItemToDelete(null);
             if (groupOpen?.agents?.includes(agentId)) {
                 setIndex({
-                    tipo: "pendente",
-                    mensagem: t("knowledge.indexItemRemoved"),
+                    kind: "pendente",
+                    message: t("knowledge.indexItemRemoved"),
                 });
             }
         } catch (failure) {
@@ -369,7 +369,7 @@ export function AgentKnowledge() {
         }
     }
 
-    if (loading && !agente) {
+    if (loading && !agent) {
         return (
             <div className="poph-page" aria-busy="true">
                 <div className="poph-page__top">
@@ -385,7 +385,7 @@ export function AgentKnowledge() {
         );
     }
 
-    if (errorLoad && !agente) {
+    if (errorLoad && !agent) {
         return (
             <div className="poph-page">
                 <SofaErrorState
@@ -407,7 +407,7 @@ export function AgentKnowledge() {
         );
     }
 
-    if (!agente) return null;
+    if (!agent) return null;
 
     const linkedAgent = (group: KnowledgeGroup) =>
         group.agents?.includes(agentId) ?? false;
@@ -461,11 +461,11 @@ export function AgentKnowledge() {
             <div className="poph-page poph-knowledge">
                 <HeaderAgent
                     org={orgId}
-                    nome={agente.name}
-                    slug={agente.slug}
-                    situacao={agente.status}
+                    name={agent.name}
+                    slug={agent.slug}
+                    situation={agent.status}
                     organization={nameOrg}
-                    descricao={t("knowledge.headerDescription")}
+                    description={t("knowledge.headerDescription")}
                     actions={
                         <>
                             <span className={`poph-status ${classIndex(index)}`}>
@@ -476,7 +476,7 @@ export function AgentKnowledge() {
                                 variant="secondary"
                                 icon={<IconRefresh aria-hidden="true" />}
                                 loading={reindexing}
-                                onClick={() => void reindexar()}
+                                onClick={() => void reindex()}
                             >
                                 {t("knowledge.reindexAgent")}
                             </SofaButton>
@@ -484,7 +484,7 @@ export function AgentKnowledge() {
                     }
                 />
 
-                <TabsAgent org={orgId} agente={agentId} active="knowledge-base" nome={agente.name} model={agente.model ?? null} />
+                <TabsAgent org={orgId} agent={agentId} active="knowledge-base" name={agent.name} model={agent.model ?? null} />
 
                 {errorLink && (
                     <SofaBanner tone="danger" title={t("knowledge.linkErrorTitle")}>
@@ -500,7 +500,7 @@ export function AgentKnowledge() {
                         </p>
                     </div>
 
-                    {index.tipo === "nao-verificado" && (
+                    {index.kind === "nao-verificado" && (
                         <p className="poph-knowledge__text">
                             {t("knowledge.indexUnverifiedBefore")}
                             <code>{t("knowledge.indexCommand")}</code>
@@ -508,7 +508,7 @@ export function AgentKnowledge() {
                         </p>
                     )}
 
-                    {index.tipo === "atualizado" && (
+                    {index.kind === "atualizado" && (
                         <p className="poph-knowledge__text">
                             {t(index.origin)}.{" "}
                             {index.report
@@ -517,9 +517,9 @@ export function AgentKnowledge() {
                         </p>
                     )}
 
-                    {index.tipo === "pendente" && (
+                    {index.kind === "pendente" && (
                         <SofaBanner tone="warn" title={t("knowledge.indexPendingTitle")}>
-                            {t("knowledge.indexPendingText", { message: index.mensagem })}
+                            {t("knowledge.indexPendingText", { message: index.message })}
                         </SofaBanner>
                     )}
 
@@ -629,8 +629,8 @@ export function AgentKnowledge() {
                                                 type="button"
                                                 className="poph-knowledge__name"
                                                 aria-pressed={opened}
-                                                onClick={(evento) => {
-                                                    evento.stopPropagation();
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
                                                     setSelected(group.id);
                                                 }}
                                             >
@@ -665,7 +665,7 @@ export function AgentKnowledge() {
                                         <div
                                             role="cell"
                                             className="poph-table__cell--actions"
-                                            onClick={(evento) => evento.stopPropagation()}
+                                            onClick={(event) => event.stopPropagation()}
                                         >
                                             <SofaMenu
                                                 label={t("knowledge.actionsOf", { name: group.name })}
@@ -885,8 +885,8 @@ export function AgentKnowledge() {
                     }
                     if (wasAgent) {
                         setIndex({
-                            tipo: "pendente",
-                            mensagem: t("knowledge.indexGroupRemoved"),
+                            kind: "pendente",
+                            message: t("knowledge.indexGroupRemoved"),
                         });
                     }
                     void loadGroups();
@@ -899,7 +899,7 @@ export function AgentKnowledge() {
                     if (!removingItem) setItemToDelete(null);
                 }}
                 title={t("knowledge.deleteItemTitle")}
-                descricao={t("knowledge.deleteItemDescription", {
+                description={t("knowledge.deleteItemDescription", {
                     title: itemDelete?.title ?? "",
                 })}
                 resource={itemDelete?.title ?? ""}

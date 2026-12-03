@@ -22,8 +22,8 @@ const SPACE_WINDOW = 16;
 
 export type Position = { top: number; left: number; width: number; maxHeight: number };
 
-export function positionTrigger(gatilho: HTMLElement | null): Position {
-    const target = gatilho?.getBoundingClientRect();
+export function positionTrigger(trigger: HTMLElement | null): Position {
+    const target = trigger?.getBoundingClientRect();
     if (!target) return { top: 0, left: 0, width: 240, maxHeight: 400 };
     if (target.width <= WIDTH_TRIGGER_COLLAPSED) {
         return {
@@ -41,9 +41,9 @@ export function positionTrigger(gatilho: HTMLElement | null): Position {
     };
 }
 
-type Option = { chave: string; org: Org | null };
+type Option = { key: string; org: Org | null };
 
-function Situacao({ status }: { status: string | undefined }) {
+function Situation({ status }: { status: string | undefined }) {
     const { translate: t } = useI18n();
     if (status !== "active" && status !== "inactive") return null;
     const active = status === "active";
@@ -98,9 +98,9 @@ export function SelectorOrganization({
     const { translate: t } = useI18n();
     const guard = useGuardChanges();
     const idBase = useId();
-    const gatilho = useRef<HTMLButtonElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
     const panel = useRef<HTMLDivElement>(null);
-    const campo = useRef<HTMLInputElement>(null);
+    const field = useRef<HTMLInputElement>(null);
     const [isOpen, setOpen] = useState(false);
     const [term, setTerm] = useState("");
     const [active, setActive] = useState(0);
@@ -119,10 +119,10 @@ export function SelectorOrganization({
     const termClean = term.trim();
     const items: Option[] = [];
     if (termClean === "" && scope === "global" && orgs.length > 0) {
-        items.push({ chave: "todas", org: null });
+        items.push({ key: "todas", org: null });
     }
     for (const org of termClean === "" ? orgs : filterOrgs(orgs, term)) {
-        items.push({ chave: org.id, org });
+        items.push({ key: org.id, org });
     }
     const indexActive = items.length === 0 ? -1 : Math.min(active, items.length - 1);
 
@@ -130,7 +130,7 @@ export function SelectorOrganization({
     const idOption = (positionList: number) => `${idBase}-opcao-${positionList}`;
 
     useEffect(() => {
-        if (isOpen) campo.current?.focus();
+        if (isOpen) field.current?.focus();
     }, [isOpen]);
 
     useEffect(() => {
@@ -141,21 +141,21 @@ export function SelectorOrganization({
 
     useEffect(() => {
         if (!isOpen) return;
-        const atualizar = (evento: Event) => {
-            if (evento.target instanceof Node && panel.current?.contains(evento.target)) return;
-            setPosition(positionTrigger(gatilho.current));
+        const update = (event: Event) => {
+            if (event.target instanceof Node && panel.current?.contains(event.target)) return;
+            setPosition(positionTrigger(trigger.current));
         };
-        window.addEventListener("resize", atualizar);
-        window.addEventListener("scroll", atualizar, true);
+        window.addEventListener("resize", update);
+        window.addEventListener("scroll", update, true);
         return () => {
-            window.removeEventListener("resize", atualizar);
-            window.removeEventListener("scroll", atualizar, true);
+            window.removeEventListener("resize", update);
+            window.removeEventListener("scroll", update, true);
         };
     }, [isOpen]);
 
     function open() {
         if (bloqueado) return;
-        setPosition(positionTrigger(gatilho.current));
+        setPosition(positionTrigger(trigger.current));
         setTerm("");
         setActive(0);
         setOpen(true);
@@ -164,7 +164,7 @@ export function SelectorOrganization({
     function close(returnFocus: boolean) {
         setOpen(false);
         setTerm("");
-        if (returnFocus) gatilho.current?.focus();
+        if (returnFocus) trigger.current?.focus();
     }
 
     function choose(option: Option) {
@@ -177,46 +177,46 @@ export function SelectorOrganization({
         close(true);
     }
 
-    function onExitFocus(evento: FocusEvent<HTMLDivElement>) {
-        const destination = evento.relatedTarget;
+    function onExitFocus(event: FocusEvent<HTMLDivElement>) {
+        const destination = event.relatedTarget;
         if (
             destination instanceof Node &&
-            (panel.current?.contains(destination) || gatilho.current?.contains(destination))
+            (panel.current?.contains(destination) || trigger.current?.contains(destination))
         ) {
             return;
         }
         close(false);
     }
 
-    function pressOnPopover(evento: KeyboardEvent<HTMLDivElement>) {
+    function pressOnPopover(event: KeyboardEvent<HTMLDivElement>) {
         const last = Math.max(items.length - 1, 0);
-        switch (evento.key) {
+        switch (event.key) {
             case "ArrowDown":
-                evento.preventDefault();
+                event.preventDefault();
                 setActive(Math.min((indexActive < 0 ? 0 : indexActive) + 1, last));
                 return;
             case "ArrowUp":
-                evento.preventDefault();
+                event.preventDefault();
                 setActive(Math.max((indexActive < 0 ? 0 : indexActive) - 1, 0));
                 return;
             case "Home":
-                evento.preventDefault();
+                event.preventDefault();
                 setActive(0);
                 return;
             case "End":
-                evento.preventDefault();
+                event.preventDefault();
                 setActive(last);
                 return;
             case "Enter": {
                 const chosen = indexActive >= 0 ? items[indexActive] : undefined;
                 if (!chosen) return;
-                evento.preventDefault();
+                event.preventDefault();
                 choose(chosen);
                 return;
             }
             case "Escape":
-                evento.preventDefault();
-                evento.stopPropagation();
+                event.preventDefault();
+                event.stopPropagation();
                 close(true);
                 return;
             default:
@@ -229,8 +229,8 @@ export function SelectorOrganization({
         else open();
     }
 
-    function onPressTrigger(evento: MouseEvent<HTMLButtonElement>) {
-        if (isOpen) evento.preventDefault();
+    function onPressTrigger(event: MouseEvent<HTMLButtonElement>) {
+        if (isOpen) event.preventDefault();
     }
 
     const popover =
@@ -251,7 +251,7 @@ export function SelectorOrganization({
                       <div className="poph-org-select__search">
                           <IconSearch aria-hidden="true" />
                           <input
-                              ref={campo}
+                              ref={field}
                               id={`${idBase}-filtro`}
                               type="text"
                               className="poph-org-select__field"
@@ -265,8 +265,8 @@ export function SelectorOrganization({
                               aria-activedescendant={
                                   indexActive >= 0 ? idOption(indexActive) : undefined
                               }
-                              onChange={(evento) => {
-                                  setTerm(evento.target.value);
+                              onChange={(event) => {
+                                  setTerm(event.target.value);
                                   setActive(0);
                               }}
                           />
@@ -294,7 +294,7 @@ export function SelectorOrganization({
                                       : listOrgs;
                                   return (
                                       <li
-                                          key={option.chave}
+                                          key={option.key}
                                           id={idOption(positionList)}
                                           role="option"
                                           aria-selected={active}
@@ -304,7 +304,7 @@ export function SelectorOrganization({
                                                   ? "poph-org-select__option poph-org-select__option--active"
                                                   : "poph-org-select__option"
                                           }
-                                          onMouseDown={(evento) => evento.preventDefault()}
+                                          onMouseDown={(event) => event.preventDefault()}
                                           onMouseEnter={() => setActive(positionList)}
                                           onClick={() => choose(option)}
                                       >
@@ -325,7 +325,7 @@ export function SelectorOrganization({
                                                   </span>
                                               )}
                                           </span>
-                                          {option.org && <Situacao status={option.org.status} />}
+                                          {option.org && <Situation status={option.org.status} />}
                                           {corrente && (
                                               <IconCheck
                                                   className="poph-org-select__mark"
@@ -345,7 +345,7 @@ export function SelectorOrganization({
     return (
         <div className={compact ? "poph-org-select poph-org-select--compact" : "poph-org-select"}>
             <button
-                ref={gatilho}
+                ref={trigger}
                 type="button"
                 role="combobox"
                 aria-haspopup="listbox"
@@ -357,9 +357,9 @@ export function SelectorOrganization({
                 className="poph-org-select__trigger"
                 onClick={onClickTrigger}
                 onMouseDown={onPressTrigger}
-                onKeyDown={(evento) => {
-                    if (evento.key === "ArrowDown" && !isOpen) {
-                        evento.preventDefault();
+                onKeyDown={(event) => {
+                    if (event.key === "ArrowDown" && !isOpen) {
+                        event.preventDefault();
                         open();
                     }
                 }}

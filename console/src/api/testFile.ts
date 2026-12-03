@@ -5,28 +5,28 @@ import { requestBytes } from "./client";
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 
 export type FileOrigin = {
-    chave: string;
-    nome: string;
+    key: string;
+    name: string;
     mime: string;
-    de: "cliente" | "agente";
+    from: "cliente" | "agente";
     "path": string;
 };
 
 export type DownloadedFile = {
     blob: Blob;
-    nome: string | null;
+    name: string | null;
 };
 
 export function attachmentPath(
     org: string,
-    agente: string,
-    conversa: string,
-    mensagem: string,
+    agent: string,
+    conversation: string,
+    message: string,
     attachment: string,
 ): string {
     return (
-        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}` +
-        `/test-chat/${encodeURIComponent(conversa)}/messages/${encodeURIComponent(mensagem)}` +
+        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}` +
+        `/test-chat/${encodeURIComponent(conversation)}/messages/${encodeURIComponent(message)}` +
         `/attachments/${encodeURIComponent(attachment)}/content`
     );
 }
@@ -41,57 +41,57 @@ export function headerName(value: string | null): string | null {
     const extended = /filename\*\s*=\s*UTF-8\x27\x27([^;]+)/i.exec(value);
     if (extended?.[1]) {
         try {
-            const nome = decodeURIComponent(extended[1].trim());
-            if (nome) return nome;
+            const name = decodeURIComponent(extended[1].trim());
+            if (name) return name;
         } catch {
         }
     }
 
     const simple =
         /filename\s*=\s*\x22((?:[^\x22\\]|\\.)*)\x22/i.exec(value) ?? /filename\s*=\s*([^;]+)/i.exec(value);
-    const nome = simple?.[1]?.trim().replace(/\\(.)/g, "$1");
-    return nome ? nome : null;
+    const name = simple?.[1]?.trim().replace(/\\(.)/g, "$1");
+    return name ? name : null;
 }
 
-export function agentFilePath(org: string, agente: string, file: string): string {
+export function agentFilePath(org: string, agent: string, file: string): string {
     return (
-        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}` +
+        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}` +
         `/files/${encodeURIComponent(file)}/content`
     );
 }
 
 export function clientAttachmentOrigin(
     org: string,
-    agente: string,
-    conversa: string,
-    mensagem: string,
+    agent: string,
+    conversation: string,
+    message: string,
     attachment: { id: string; name: string; mime: string },
 ): FileOrigin {
     return {
-        chave: `anexo:${attachment.id}`,
-        nome: attachment.name,
+        key: `anexo:${attachment.id}`,
+        name: attachment.name,
         mime: attachment.mime,
-        de: "cliente",
-        "path": attachmentPath(org, agente, conversa, mensagem, attachment.id),
+        from: "cliente",
+        "path": attachmentPath(org, agent, conversation, message, attachment.id),
     };
 }
 
 export function agentFileOrigin(
     org: string,
-    agente: string,
-    file: { id: string; "arquivo_id": string; name: string; mime: string },
+    agent: string,
+    file: { id: string; "file_id": string; name: string; mime: string },
 ): FileOrigin {
     return {
-        chave: `envio:${file.id}`,
-        nome: file.name,
+        key: `envio:${file.id}`,
+        name: file.name,
         mime: file.mime,
-        de: "agente",
-        "path": agentFilePath(org, agente, file["arquivo_id"]),
+        from: "agente",
+        "path": agentFilePath(org, agent, file["file_id"]),
     };
 }
 
-export function sendLabel(estado: string): string {
-    switch (estado) {
+export function sendLabel(state: string): string {
+    switch (state) {
         case "sent":
             return translate("testChat.uploadSent");
         case "pending":
@@ -100,7 +100,7 @@ export function sendLabel(estado: string): string {
         case "failed":
             return translate("testChat.uploadFailed");
         default:
-            return estado;
+            return state;
     }
 }
 
@@ -108,18 +108,18 @@ export async function downloadContent(path: string): Promise<DownloadedFile> {
     const response = await requestBytes(path);
     return {
         blob: response.blob,
-        nome: headerName(response.headers.get("content-disposition")),
+        name: headerName(response.headers.get("content-disposition")),
     };
 }
 
 export async function downloadTestAttachment(
     org: string,
-    agente: string,
-    conversa: string,
-    mensagem: string,
+    agent: string,
+    conversation: string,
+    message: string,
     attachment: string,
 ): Promise<DownloadedFile> {
-    return downloadContent(attachmentPath(org, agente, conversa, mensagem, attachment));
+    return downloadContent(attachmentPath(org, agent, conversation, message, attachment));
 }
 
 export async function readAsDataUrl(file: Blob, mime: string): Promise<string> {

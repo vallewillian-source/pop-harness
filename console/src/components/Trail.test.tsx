@@ -23,17 +23,17 @@ describe("trilha (função)", () => {
             "Bia",
             "Instruções",
         ]);
-        expect(crumbs[0]?.para).toBe("/orgs/org_1");
-        expect(crumbs[1]?.para).toBe("/orgs/org_1/agents/agt_1");
-        expect(crumbs[2]?.para).toBeUndefined();
+        expect(crumbs[0]?.to).toBe("/orgs/org_1");
+        expect(crumbs[1]?.to).toBe("/orgs/org_1/agents/agt_1");
+        expect(crumbs[2]?.to).toBeUndefined();
     });
 
     it("na raiz do agente o agente é a migalha atual, sem link", () => {
         const crumbs = trail("/orgs/org_1/agents/agt_1", ORGS, "Bia");
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual(["Clínica Aurora", "Bia"]);
-        expect(crumbs[0]?.para).toBe("/orgs/org_1");
-        expect(crumbs[1]?.para).toBeUndefined();
+        expect(crumbs[0]?.to).toBe("/orgs/org_1");
+        expect(crumbs[1]?.to).toBeUndefined();
     });
 
     it("sem nome publicado, mostra Agente no lugar do nome", () => {
@@ -68,7 +68,7 @@ describe("trilha (função)", () => {
             "Clínica Aurora",
             "Agentes",
         ]);
-        expect(crumbs[2]?.para).toBe("/orgs/org_1/agents");
+        expect(crumbs[2]?.to).toBe("/orgs/org_1/agents");
     });
 });
 

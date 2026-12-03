@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { SofaBanner, SofaConfirmDialog, SofaErrorState } from "@sofacoding/sofa-ui";
-import { deleteAgent, updateAgent, type Agente } from "../../api/agents";
+import { deleteAgent, updateAgent, type Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { useConsoleMode } from "../../components/shell/mode";
@@ -43,12 +43,12 @@ export function AgentsList() {
     const { agents, groups, departments, integrations, loading, error, reload } =
         useAgentsOverview(orgId);
 
-    const [list, setList] = useState<Agente[]>([]);
+    const [list, setList] = useState<Agent[]>([]);
     const [filter, setFilter] = useState<AgentsFilter>(DEFAULT_FILTER);
     const [busyId, setBusyId] = useState<string | null>(null);
     const [actionError, setActionError] = useState("");
     const [copiedId, setCopiedId] = useState("");
-    const [pendingDelete, setPendingDelete] = useState<Agente | null>(null);
+    const [pendingDelete, setPendingDelete] = useState<Agent | null>(null);
     const [deleting, setDeleting] = useState(false);
 
     useEffect(() => {
@@ -95,7 +95,7 @@ export function AgentsList() {
     const orgName = session?.orgs.find((org) => org.id === orgId)?.name ?? "";
     const orgBase = `/orgs/${encodeURIComponent(orgId)}`;
 
-    const copyId = (agent: Agente) => {
+    const copyId = (agent: Agent) => {
         if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
         navigator.clipboard.writeText(agent.id).then(
             () => {
@@ -106,7 +106,7 @@ export function AgentsList() {
         );
     };
 
-    const toggleStatus = async (agent: Agente) => {
+    const toggleStatus = async (agent: Agent) => {
         if (busyId !== null) return;
         setBusyId(agent.id);
         setActionError("");

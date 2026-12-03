@@ -9,8 +9,8 @@ import { setLocale } from "../i18n";
 import { AgentChatTest } from "./AgentChatTest";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
-const BASE = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/test-chat`;
+const AGENT = "ag_1";
+const BASE = `/admin/v1/orgs/${ORG}/agents/${AGENT}/test-chat`;
 
 type Order = {
     method: string;
@@ -41,11 +41,11 @@ function error(status: number, code: string, message: string, details: unknown =
     return json(status, { code, message, details });
 }
 
-function frame(evento: string, dados: unknown): string {
-    return `event: ${evento}\ndata: ${JSON.stringify(dados)}\n\n`;
+function frame(event: string, data: unknown): string {
+    return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-function turno(pieces: string[], options: { opened?: boolean; signal?: AbortSignal | null } = {}): Response {
+function turn(pieces: string[], options: { opened?: boolean; signal?: AbortSignal | null } = {}): Response {
     const body = new ReadableStream<Uint8Array>({
         start(control) {
             for (const piece of pieces) control.enqueue(codificador.encode(piece));
@@ -61,11 +61,11 @@ function turno(pieces: string[], options: { opened?: boolean; signal?: AbortSign
     return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
-function conversa(id: string, partial: Record<string, unknown> = {}) {
+function conversation(id: string, partial: Record<string, unknown> = {}) {
     return {
         id,
         org_id: ORG,
-        agent_id: AGENTE,
+        agent_id: AGENT,
         channel: "test",
         status: "open",
         summary: null,
@@ -78,25 +78,25 @@ function conversa(id: string, partial: Record<string, unknown> = {}) {
     };
 }
 
-function mensagem(id: string, direction: "in" | "out", texto: string, conversationId: string) {
+function message(id: string, direction: "in" | "out", text: string, conversationId: string) {
     return {
         id,
         conversation_id: conversationId,
         direction,
         role: direction === "in" ? "user" : "assistant",
-        text: texto,
+        text: text,
         attachments: [],
         turn_id: null,
         created_at: 1_700_000_000_000,
     };
 }
 
-function transcript(conv: ReturnType<typeof conversa>, messages: unknown[] = []) {
+function transcript(conv: ReturnType<typeof conversation>, messages: unknown[] = []) {
     return { conversation: { ...conv, message_count: messages.length }, messages, turns: [] };
 }
 
 const AGENT_JSON = {
-    id: AGENTE,
+    id: AGENT,
     org_id: ORG,
     name: "Beatriz",
     slug: "beatriz",
@@ -111,15 +111,15 @@ const AGENT_JSON = {
 };
 
 function serverDefault() {
-    const c1 = conversa("conv_1", { message_count: 2 });
-    const c2 = conversa("conv_2", { status: "transferred", version: 3 });
+    const c1 = conversation("conv_1", { message_count: 2 });
+    const c2 = conversation("conv_2", { status: "transferred", version: 3 });
     const historyC1 = [
-        mensagem("m1", "in", "qual o prazo?", "conv_1"),
-        mensagem("m2", "out", "Recebi: o prazo é de 5 dias úteis.", "conv_1"),
+        message("m1", "in", "qual o prazo?", "conv_1"),
+        message("m2", "out", "Recebi: o prazo é de 5 dias úteis.", "conv_1"),
     ];
     routes = [
         { method: "GET", path: `/admin/v1/orgs/${ORG}`, respond: () => json(200, { id: ORG, name: "Clínica Teste" }) },
-        { method: "GET", path: `/admin/v1/orgs/${ORG}/agents/${AGENTE}`, respond: () => json(200, AGENT_JSON) },
+        { method: "GET", path: `/admin/v1/orgs/${ORG}/agents/${AGENT}`, respond: () => json(200, AGENT_JSON) },
         {
             method: "GET",
             path: BASE,
@@ -134,15 +134,15 @@ function serverDefault() {
             method: "GET",
             path: `${BASE}/conv_2`,
             respond: () =>
-                json(200, transcript(c2, [mensagem("m9", "in", "quero falar com alguém", "conv_2")])),
+                json(200, transcript(c2, [message("m9", "in", "quero falar com alguém", "conv_2")])),
         },
         {
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: () =>
-                turno([
-                    frame("mensagem", { conversation_id: "conv_1", message_id: "m3", text: "", attachments: [] }),
-                    frame("inicio", { turn_id: "t1", agent_id: AGENTE, conversation_id: "conv_1" }),
+                turn([
+                    frame("message", { conversation_id: "conv_1", message_id: "m3", text: "", attachments: [] }),
+                    frame("inicio", { turn_id: "t1", agent_id: AGENT, conversation_id: "conv_1" }),
                     frame("texto", { delta: "Recebi: " }),
                     frame("texto", { delta: "o prazo é de 5 dias úteis." }),
                     frame("fim", {
@@ -196,7 +196,7 @@ function calls(method: string, path: string): Order[] {
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/test-chat`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/test-chat`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route path="/orgs/:orgId/agents/:agentId/test-chat" element={<AgentChatTest />} />
@@ -245,12 +245,12 @@ describe("lista e conversa", () => {
         routes.push({
             method: "POST",
             path: BASE,
-            respond: () => json(201, conversa("conv_novo")),
+            respond: () => json(201, conversation("conv_novo")),
         });
         routes.push({
             method: "GET",
             path: `${BASE}/conv_novo`,
-            respond: () => json(200, transcript(conversa("conv_novo"), [])),
+            respond: () => json(200, transcript(conversation("conv_novo"), [])),
         });
 
         await user.click(screen.getAllByRole("button", { name: "Nova conversa" })[0]!);
@@ -261,7 +261,7 @@ describe("lista e conversa", () => {
 });
 
 describe("envio e streaming", () => {
-    it("envia com Enter, mostra o texto que chega em ordem e fecha com o fim do turno", async () => {
+    it("envia com Enter, mostra o texto que chega em ordem e fecha com o end do turno", async () => {
         const user = userEvent.setup();
         build();
         await screen.findByText("qual o prazo?");
@@ -329,7 +329,7 @@ describe("envio e streaming", () => {
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: () =>
-                error(409, "turno_em_andamento", "esta conversa já tem um turno em andamento"),
+                error(409, "turn_in_progress", "esta conversa já tem um turno em andamento"),
         });
 
         await user.type(fieldMessage(), "segunda aba");
@@ -346,7 +346,7 @@ describe("envio e streaming", () => {
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_1/messages`,
-            respond: () => error(503, "turno_indisponivel", "o turno não está ligado neste servidor"),
+            respond: () => error(503, "turn_unavailable", "o turno não está ligado neste servidor"),
         });
 
         await user.type(fieldMessage(), "oi");
@@ -389,9 +389,9 @@ describe("streaming, cancelamento e troca de conversa", () => {
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: (order) =>
-                turno(
+                turn(
                     [
-                        frame("mensagem", { conversation_id: "conv_1", message_id: "m3", text: "segure", attachments: [] }),
+                        frame("message", { conversation_id: "conv_1", message_id: "m3", text: "segure", attachments: [] }),
                         frame("texto", { delta: "TRECHO-AO-VIVO" }),
                     ],
                     { opened: true, signal: order.signal },
@@ -416,9 +416,9 @@ describe("streaming, cancelamento e troca de conversa", () => {
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: (order) =>
-                turno(
+                turn(
                     [
-                        frame("mensagem", { conversation_id: "conv_1", message_id: "m3", text: "segure", attachments: [] }),
+                        frame("message", { conversation_id: "conv_1", message_id: "m3", text: "segure", attachments: [] }),
                         frame("texto", { delta: "TEXTO-DA-CONVERSA-UM" }),
                     ],
                     { opened: true, signal: order.signal },
@@ -450,12 +450,12 @@ describe("conversa transferida", () => {
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_2/reopen`,
-            respond: () => json(200, conversa("conv_2", { status: "open", version: 4 })),
+            respond: () => json(200, conversation("conv_2", { status: "open", version: 4 })),
         });
         routes.unshift({
             method: "GET",
             path: `${BASE}/conv_2`,
-            respond: () => json(200, transcript(conversa("conv_2", { status: "open", version: 4 }), [])),
+            respond: () => json(200, transcript(conversation("conv_2", { status: "open", version: 4 }), [])),
         });
 
         await user.click(screen.getByRole("button", { name: "Reabrir atendimento da IA nesta conversa" }));
@@ -473,26 +473,26 @@ describe("conversa transferida", () => {
         await user.click(conversationItem("conv_2"));
         await screen.findByText("Atendimento transferido para uma pessoa");
 
-        let tentativas = 0;
+        let attempts = 0;
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_2/reopen`,
             respond: () => {
-                tentativas += 1;
-                if (tentativas === 1) {
+                attempts += 1;
+                if (attempts === 1) {
                     return error(412, "version_conflict", "versão desatualizada", {
                         expected_version: 3,
                         current_version: 5,
                     });
                 }
-                return json(200, conversa("conv_2", { status: "open", version: 6 }));
+                return json(200, conversation("conv_2", { status: "open", version: 6 }));
             },
         });
         routes.unshift({
             method: "GET",
             path: `${BASE}/conv_2`,
             respond: () =>
-                json(200, transcript(conversa("conv_2", { status: "transferred", version: 5 }), [])),
+                json(200, transcript(conversation("conv_2", { status: "transferred", version: 5 }), [])),
         });
 
         await user.click(screen.getByRole("button", { name: "Reabrir atendimento da IA nesta conversa" }));
@@ -508,7 +508,7 @@ describe("conversa transferida", () => {
 describe("estados", () => {
     it("falha ao ler o agente mostra o erro com tentar de novo", async () => {
         routes = routes.map((route) =>
-            route.path === `/admin/v1/orgs/${ORG}/agents/${AGENTE}`
+            route.path === `/admin/v1/orgs/${ORG}/agents/${AGENT}`
                 ? { ...route, respond: () => error(500, "internal", "o servidor não respondeu") }
                 : route,
         );
@@ -595,13 +595,13 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
                       respond: () =>
                           json(
                               200,
-                              transcript(conversa("conv_1", { message_count: 2 }), [
+                              transcript(conversation("conv_1", { message_count: 2 }), [
                                   {
-                                      ...mensagem("m1", "in", "segue o laudo e o procedimento", "conv_1"),
+                                      ...message("m1", "in", "segue o laudo e o procedimento", "conv_1"),
                                       attachments: [ATTACHMENT_IMAGE, ATTACHMENT_PDF],
                                   },
                                   {
-                                      ...mensagem("m2", "out", "Recebi os dois.", "conv_1"),
+                                      ...message("m2", "out", "Recebi os dois.", "conv_1"),
                                       attachments: [ATTACHMENT_AGENT],
                                   },
                               ]),
@@ -761,20 +761,20 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
 });
 
 describe("arquivos que o agente enviou no turno (HR-46e)", () => {
-    const AGENT_PDF_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/files/arq_pdf/content`;
-    const AGENT_PNG_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/files/arq_png/content`;
-    const PATH_ONLY_AGENT = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/files/arq_so/content`;
+    const AGENT_PDF_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_pdf/content`;
+    const AGENT_PNG_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_png/content`;
+    const PATH_ONLY_AGENT = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_so/content`;
 
-    const send = (id: string, file: string, nome: string, mime: string, estado: string, turno: string) => ({
+    const send = (id: string, file: string, name: string, mime: string, state: string, turn: string) => ({
         id,
-        turn_id: turno,
+        turn_id: turn,
         seq: 1,
-        arquivo_id: file,
-        name: nome,
+        file_id: file,
+        name: name,
         mime,
         size_bytes: 568,
         sha256: "c2b07337",
-        state: estado,
+        state: state,
         created_at: 1_700_000_000_000,
     });
 
@@ -782,7 +782,7 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
     const SEND_PNG = send("env_png", "arq_png", "tabela.png", "image/png", "sent", "t_ag");
     const SEND_ONLY = send("env_so", "arq_so", "Relatorio.pdf", "application/pdf", "failed", "t_sem");
 
-    const turno = (id: string, files: unknown[], partial: Record<string, unknown> = {}) => ({
+    const turn = (id: string, files: unknown[], partial: Record<string, unknown> = {}) => ({
         id,
         state: "done",
         jev: null,
@@ -813,7 +813,7 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
                       ...route,
                       respond: () =>
                           json(200, {
-                              conversation: conversa("conv_1", { message_count: messages.length }),
+                              conversation: conversation("conv_1", { message_count: messages.length }),
                               messages,
                               turns,
                           }),
@@ -823,8 +823,8 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
     }
 
     const messagesDefault = () => [
-        mensagem("m1", "in", "manda o catálogo e a tabela", "conv_1"),
-        { ...mensagem("m2", "out", "Enviei os arquivos.", "conv_1"), turn_id: "t_ag" },
+        message("m1", "in", "manda o catálogo e a tabela", "conv_1"),
+        { ...message("m2", "out", "Enviei os arquivos.", "conv_1"), turn_id: "t_ag" },
     ];
 
     beforeEach(() => {
@@ -853,7 +853,7 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
         });
 
         respondHistory(
-            [turno("t_ag", [SEND_PDF, SEND_PNG]), turno("t_sem", [SEND_ONLY], { started_at: 1_700_000_001_000 })],
+            [turn("t_ag", [SEND_PDF, SEND_PNG]), turn("t_sem", [SEND_ONLY], { started_at: 1_700_000_001_000 })],
             messagesDefault(),
         );
         routes.push(
@@ -926,7 +926,7 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
     });
 
     it("turno sem arquivos não mostra lista de arquivos", async () => {
-        respondHistory([turno("t_ag", [])], messagesDefault());
+        respondHistory([turn("t_ag", [])], messagesDefault());
         build();
 
         expect(await screen.findByText("Enviei os arquivos.")).toBeInTheDocument();

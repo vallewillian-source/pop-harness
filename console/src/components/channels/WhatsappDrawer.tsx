@@ -16,7 +16,7 @@ import {
     getManifest,
     readWhatsappState,
     updateIntegration,
-    type Integracao,
+    type Integration,
     type PluginManifest,
 } from "../../api/integrations";
 import { ApiError } from "../../api/client";
@@ -29,10 +29,10 @@ export type WhatsappDrawerProps = {
     connection: WhatsappConnection | null;
     advanced: boolean;
     onOpenChange: (open: boolean) => void;
-    onSaved: (integration: Integracao) => void;
+    onSaved: (integration: Integration) => void;
     onDisconnect: (connection: WhatsappConnection) => void;
     onChangeDevice: (connection: WhatsappConnection) => void;
-    onOpenSchema: (row: { integration: Integracao; agent: WhatsappConnection["agent"] }) => void;
+    onOpenSchema: (row: { integration: Integration; agent: WhatsappConnection["agent"] }) => void;
 };
 
 function tone(state: string): SofaStatusTone {
@@ -300,13 +300,13 @@ export function WhatsappDrawer({
                                 value={
                                     manifest === null
                                         ? t("channels.noPlugin")
-                                        : `${manifest.nome} v${manifest.versao}`
+                                        : `${manifest.name} v${manifest.version}`
                                 }
                             />
                             <TechRow
                                 label={t("whatsapp.secret")}
                                 value={
-                                    integration.tem_segredo
+                                    integration.has_secret
                                         ? t("whatsapp.secretSavedHidden")
                                         : t("whatsapp.noSecret")
                                 }

@@ -45,7 +45,7 @@ function FailureNotice({
     const { translate: t } = useI18n();
     return (
         <SofaBanner tone="danger" title={failure.title}>
-            <p className="poph-co-backup__line">{failure.texto}</p>
+            <p className="poph-co-backup__line">{failure.text}</p>
             {failure.conflicts !== undefined && (
                 <ul className="poph-co-backup__list">
                     {failure.conflicts.items.map((item) => (
@@ -109,7 +109,7 @@ function RefusalCard({
                     </tr>
                 </thead>
                 <tbody>
-                    {Object.entries(refusal.tabelas).map(([table, count]) => (
+                    {Object.entries(refusal.tables).map(([table, count]) => (
                         <tr key={table}>
                             <td>{tableName(table)}</td>
                             <td>{fmt(count)}</td>
@@ -254,7 +254,7 @@ export function CompanyBackupTab({ org }: { org: Org }) {
         try {
             const exported = await exportOrg(org.id, withConversations);
             downloadFile(exported);
-            setExportNotice(t("orgs.backupDownloaded", { name: exported.nome }));
+            setExportNotice(t("orgs.backupDownloaded", { name: exported.name }));
         } catch (failure) {
             setExportFailure(backupFailure(failure, "export"));
         } finally {

@@ -10,16 +10,16 @@ import {
     SofaErrorState,
     SofaTable,
 } from "@sofacoding/sofa-ui";
-import { listAgents, type Agente } from "../api/agents";
-import { listStructure, type Departamento } from "../api/structure";
+import { listAgents, type Agent } from "../api/agents";
+import { listStructure, type Department } from "../api/structure";
 import { getOrg } from "../api/orgs";
 import { translate, useI18n } from "../i18n";
 import "../styles/agents.css";
 
-const column = createColumnHelper<Agente>();
+const column = createColumnHelper<Agent>();
 
-function classStatus(situacao: string): string {
-    switch (situacao) {
+function classStatus(situation: string): string {
+    switch (situation) {
         case "active":
             return "poph-status--active";
         case "inactive":
@@ -30,8 +30,8 @@ function classStatus(situacao: string): string {
     }
 }
 
-function labelStatus(situacao: string): string {
-    switch (situacao) {
+function labelStatus(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("agents.agentStatusActive");
         case "inactive":
@@ -39,7 +39,7 @@ function labelStatus(situacao: string): string {
         case "archived":
             return translate("agents.agentStatusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
@@ -47,8 +47,8 @@ export function Agents() {
     const { locale, translate: t } = useI18n();
     const { orgId = "" } = useParams();
     const navigate = useNavigate();
-    const [agents, setAgents] = useState<Agente[]>([]);
-    const [departments, setDepartments] = useState<Departamento[]>([]);
+    const [agents, setAgents] = useState<Agent[]>([]);
+    const [departments, setDepartments] = useState<Department[]>([]);
     const [nameOrg, setOrgName] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -71,13 +71,13 @@ export function Agents() {
         getOrg(orgId)
             .then((org) => setOrgName(org.name))
             .catch(() => setOrgName(null));
-        listStructure("departamento", orgId)
-            .then((items) => setDepartments(items as Departamento[]))
+        listStructure("department", orgId)
+            .then((items) => setDepartments(items as Department[]))
             .catch(() => setDepartments([]));
     }, [load, orgId]);
 
     const nameDepartment = useMemo(() => {
-        const map = new Map(departments.map((departamento) => [departamento.id, departamento.name]));
+        const map = new Map(departments.map((department) => [department.id, department.name]));
         return (id: string | null): string => {
             if (!id) return "—";
             return map.get(id) ?? id;
@@ -89,14 +89,14 @@ export function Agents() {
             column.accessor("name", {
                 header: t("agents.listAgent"),
                 cell: (info) => {
-                    const agente = info.row.original;
-                    const atenuado = agente.status !== "active";
+                    const agent = info.row.original;
+                    const atenuado = agent.status !== "active";
                     return (
                         <div className="poph-agents__identity">
                             <span className={atenuado ? "poph-agents__name--dimmed" : "poph-agents__name"}>
                                 {info.getValue()}
                             </span>
-                            <span className="poph-mono-muted">{agente.slug}</span>
+                            <span className="poph-mono-muted">{agent.slug}</span>
                         </div>
                     );
                 },
@@ -192,7 +192,7 @@ export function Agents() {
                     label={t("agents.pageTitle")}
                     columns={columns}
                     data={agents}
-                    getRowId={(agente) => agente.id}
+                    getRowId={(agent) => agent.id}
                     isLoading={loading}
                     empty={
                         <SofaEmptyState

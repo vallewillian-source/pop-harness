@@ -26,33 +26,33 @@ import {
 } from "./turnWhy";
 
 const JEV_REAL = {
-    "chamada": {
-        "perguntas": 2,
-        "decididas_por_cache": 1,
+    "call": {
+        "questions": 2,
+        "decided_by_cache": 1,
         ms: 310,
         tokens: 480,
-        usage: { "entrada": 400, saida: 80, total: 480, "informado": true },
-        "falha": null,
+        usage: { "entry": 400, output: 80, total: 480, "informed": true },
+        "failure": null,
     },
-    "decisoes": [
+    "decisions": [
         {
             gate: "g3",
-            "escolha": "base",
-            "origem": "jev",
-            "confianca": 0.92,
-            "margem": 0.61,
-            motivo: null,
+            "choice": "base",
+            "origin": "jev",
+            "confidence": 0.92,
+            "margin": 0.61,
+            reason: null,
             ms: 310,
             tokens: 240,
-            "escolha_do_jev": "base",
+            "jev_choice": "base",
         },
         {
             gate: "g1",
-            "escolha": "continuar_agente",
-            "origem": "fallback",
-            "confianca": 0,
-            "margem": 0,
-            motivo: "o Jev não respondeu a tempo",
+            "choice": "continuar_agente",
+            "origin": "fallback",
+            "confidence": 0,
+            "margin": 0,
+            reason: "o Jev não respondeu a tempo",
             ms: 0,
             tokens: 0,
         },
@@ -69,7 +69,7 @@ describe("lerJevDoTurno", () => {
             ms: 310,
             tokens: 480,
             "input": 400,
-            saida: 80,
+            output: 80,
             total: 480,
             "failure": null,
         });
@@ -81,12 +81,12 @@ describe("lerJevDoTurno", () => {
             "origin": "jev",
             "confidence": 0.92,
             "margin": 0.61,
-            motivo: null,
+            reason: null,
             ms: 310,
             tokens: 240,
         });
         expect(jev?.["decisions"][1]?.["jevChoice"]).toBeNull();
-        expect(jev?.["decisions"][1]?.motivo).toBe("o Jev não respondeu a tempo");
+        expect(jev?.["decisions"][1]?.reason).toBe("o Jev não respondeu a tempo");
         expect(jev?.["review"]).toBeNull();
     });
 
@@ -94,18 +94,18 @@ describe("lerJevDoTurno", () => {
         expect(readTurnJev(null)).toBeNull();
         expect(readTurnJev(undefined)).toBeNull();
         expect(readTurnJev({})).toBeNull();
-        expect(readTurnJev({ "decisoes": [] })).toBeNull();
+        expect(readTurnJev({ "decisions": [] })).toBeNull();
     });
 
     it("lê a revisão do G6 quando ela existe", () => {
         const jev = readTurnJev({
             ...JEV_REAL,
-            "revisao": {
+            "revision": {
                 gate: "g6",
-                "escolha": "revisar_tom",
-                "confianca": 0.81,
+                "choice": "revisar_tom",
+                "confidence": 0.81,
                 regenerou: true,
-                "segunda_escolha": "aprovada",
+                "second_choice": "aprovada",
                 "resposta_segura": false,
             },
         });
@@ -121,8 +121,8 @@ describe("lerJevDoTurno", () => {
 
     it("campo com tipo errado vira não registrado, e a falha da chamada aparece", () => {
         const jev = readTurnJev({
-            "chamada": { "perguntas": "dois", ms: null, "falha": "prazo de 8 s estourado", usage: "x" },
-            "decisoes": [{ gate: "g5", "confianca": "alta", "escolha": 7 }, "lixo", null],
+            "call": { "questions": "dois", ms: null, "failure": "prazo de 8 s estourado", usage: "x" },
+            "decisions": [{ gate: "g5", "confidence": "alta", "choice": 7 }, "lixo", null],
         });
 
         expect(jev?.["call"]?.["questions"]).toBeNull();
@@ -139,22 +139,22 @@ describe("lerRecuperadosDoTurno", () => {
     it("separa trechos e produtos pelo tipo e mantém a fonte do trecho", () => {
         const retrieved = readTurnRetrieved([
             {
-                tipo: "trecho",
+                kind: "trecho",
                 item: "item-1",
-                "titulo": "Prazo de entrega",
-                "grupo": "Logística",
-                texto: "Entregamos em 5 dias úteis.",
-                "similaridade": 0.83,
-                "relevancia": 0.0163,
+                "title": "Prazo de entrega",
+                "group": "Logística",
+                text: "Entregamos em 5 dias úteis.",
+                "similarity": 0.83,
+                "relevance": 0.0163,
             },
             {
-                tipo: "produto",
-                "produto": "prod-1",
-                nome: "Dedetização",
-                "preco_centavos": 45000,
-                "preco_texto": "R$ 450,00 por visita",
-                "unidade": "por visita",
-                "condicoes": "Até 50 m²",
+                kind: "produto",
+                "product": "prod-1",
+                name: "Dedetização",
+                "price_cents": 45000,
+                "price_text": "R$ 450,00 por visita",
+                "unit": "por visita",
+                "conditions": "Até 50 m²",
             },
         ]);
 
@@ -163,7 +163,7 @@ describe("lerRecuperadosDoTurno", () => {
                 item: "item-1",
                 "title": "Prazo de entrega",
                 "group": "Logística",
-                texto: "Entregamos em 5 dias úteis.",
+                text: "Entregamos em 5 dias úteis.",
                 "similarity": 0.83,
                 "relevance": 0.0163,
             },
@@ -171,7 +171,7 @@ describe("lerRecuperadosDoTurno", () => {
         expect(retrieved["products"]).toEqual([
             {
                 "product": "prod-1",
-                nome: "Dedetização",
+                name: "Dedetização",
                 "priceText": "R$ 450,00 por visita",
                 "priceCents": 45000,
                 "unit": "por visita",
@@ -183,7 +183,7 @@ describe("lerRecuperadosDoTurno", () => {
     it("sem uso nenhum, ou com formato inesperado, devolve listas vazias", () => {
         expect(readTurnRetrieved([])).toEqual({ "excerpts": [], "products": [] });
         expect(readTurnRetrieved(null)).toEqual({ "excerpts": [], "products": [] });
-        expect(readTurnRetrieved({ "trechos": [] })).toEqual({ "excerpts": [], "products": [] });
+        expect(readTurnRetrieved({ "passages": [] })).toEqual({ "excerpts": [], "products": [] });
         expect(readTurnRetrieved(["texto solto", 3])).toEqual({ "excerpts": [], "products": [] });
     });
 });
@@ -193,8 +193,8 @@ describe("ferramentas e tempos", () => {
         const names = readTurnTools(["consultar_base", "buscar_produto", "consultar_base"]);
         expect(names).toEqual(["consultar_base", "buscar_produto", "consultar_base"]);
         expect(countTools(names)).toEqual([
-            { nome: "consultar_base", "times": 2 },
-            { nome: "buscar_produto", "times": 1 },
+            { name: "consultar_base", "times": 2 },
+            { name: "buscar_produto", "times": 1 },
         ]);
         expect(readTurnTools(null)).toEqual([]);
     });
@@ -202,13 +202,13 @@ describe("ferramentas e tempos", () => {
     it("lê os tempos por etapa e o motivo do fim", () => {
         expect(
             readTurnTimings({
-                "fila_ms": 3,
-                "montagem_ms": 40,
-                "primeiro_texto_ms": 480,
+                "queue_ms": 3,
+                "assembly_ms": 40,
+                "first_text_ms": 480,
                 total_ms: 920,
-                "rodadas_ferramenta": 1,
-                modelo: "gemini-3.8-flash-tiered",
-                motivo_fim: "concluido",
+                "tool_rounds": 1,
+                model: "gemini-3.8-flash-tiered",
+                end_reason: "concluido",
             }),
         ).toEqual({
             "queueMs": 3,
@@ -216,14 +216,14 @@ describe("ferramentas e tempos", () => {
             "firstTextMs": 480,
             totalMs: 920,
             "roundsTool": 1,
-            modelo: "gemini-3.8-flash-tiered",
+            model: "gemini-3.8-flash-tiered",
             "reasonEnd": "concluido",
         });
         expect(readTurnTimings(null)).toBeNull();
     });
 
     it("duração: o total medido pelo turno; sem ele, início e fim; em andamento, nada", () => {
-        expect(turnDuration(1000, 1500, { "queueMs": null, "buildMs": null, "firstTextMs": null, totalMs: 920, "roundsTool": null, modelo: null, "reasonEnd": null })).toBe(920);
+        expect(turnDuration(1000, 1500, { "queueMs": null, "buildMs": null, "firstTextMs": null, totalMs: 920, "roundsTool": null, model: null, "reasonEnd": null })).toBe(920);
         expect(turnDuration(1000, 1500, null)).toBe(500);
         expect(turnDuration(1000, null, null)).toBeNull();
     });
@@ -271,7 +271,7 @@ describe("intercalarTurnos", () => {
         ];
 
         const items = interleaveTurns(messages, turns).map((item) =>
-            item.tipo === "mensagem" ? item.mensagem.id : item.turno.id,
+            item.kind === "message" ? item.message.id : item.turn.id,
         );
 
         expect(items).toEqual(["m1", "t1", "m2", "t2", "m3"]);
@@ -280,55 +280,55 @@ describe("intercalarTurnos", () => {
     it("turno que começou depois da última mensagem vai para o fim; sem mensagens, só turnos", () => {
         expect(
             interleaveTurns([{ id: "m1", created_at: 100 }], [{ id: "t9", started_at: 999 }]).map((item) =>
-                item.tipo === "mensagem" ? item.mensagem.id : item.turno.id,
+                item.kind === "message" ? item.message.id : item.turn.id,
             ),
         ).toEqual(["m1", "t9"]);
-        expect(interleaveTurns([], [{ id: "t1", started_at: 1 }]).map((item) => item.tipo)).toEqual(["turno"]);
+        expect(interleaveTurns([], [{ id: "t1", started_at: 1 }]).map((item) => item.kind)).toEqual(["turn"]);
     });
 });
 
 describe("chamadas de ferramenta (HR-47c)", () => {
     it("lê as chamadas na ordem de rodada e de chamada, com estado e motivo", () => {
         const readCalls = readToolCalls([
-            { nome: "cart_add_item", "rodada": 1, ordem: 3, estado: "recusada", motivo: "nao_habilitada", "duracao_ms": 0, "argumentos": "{}", resultado: "erro" },
-            { nome: "enviar_arquivo", "rodada": 0, ordem: 2, estado: "executada", motivo: null, "duracao_ms": 7, "argumentos": "{}", resultado: "ok" },
-            { nome: "buscar_produto", "rodada": 0, ordem: 1, estado: "executada", motivo: null, "duracao_ms": 3, "argumentos": "{}", resultado: "ok" },
+            { name: "cart_add_item", "round": 1, order: 3, state: "recusada", reason: "nao_habilitada", "duration_ms": 0, "arguments": "{}", result: "erro" },
+            { name: "enviar_arquivo", "round": 0, order: 2, state: "executada", reason: null, "duration_ms": 7, "arguments": "{}", result: "ok" },
+            { name: "buscar_produto", "round": 0, order: 1, state: "executada", reason: null, "duration_ms": 3, "arguments": "{}", result: "ok" },
         ]);
-        expect(readCalls.map((c) => c.nome)).toEqual(["buscar_produto", "enviar_arquivo", "cart_add_item"]);
-        expect(readCalls[2]).toMatchObject({ estado: "recusada", motivo: "nao_habilitada", "durationMs": 0 });
-        expect(readCalls[0]).toMatchObject({ estado: "executada", motivo: null, "durationMs": 3 });
+        expect(readCalls.map((c) => c.name)).toEqual(["buscar_produto", "enviar_arquivo", "cart_add_item"]);
+        expect(readCalls[2]).toMatchObject({ state: "recusada", reason: "nao_habilitada", "durationMs": 0 });
+        expect(readCalls[0]).toMatchObject({ state: "executada", reason: null, "durationMs": 3 });
     });
 
     it("turno antigo, ausente, nulo ou com outro formato vira lista vazia, sem erro", () => {
         expect(readToolCalls(undefined)).toEqual([]);
         expect(readToolCalls(null)).toEqual([]);
-        expect(readToolCalls({ "nomes": ["x"] })).toEqual([]);
+        expect(readToolCalls({ "names": ["x"] })).toEqual([]);
         expect(readToolCalls([null, 3, "texto", { "no_name": true }])).toEqual([]);
     });
 
     it("estado desconhecido não vira executada nem recusada; motivo só existe quando recusada", () => {
         const readCalls = readToolCalls([
-            { nome: "x", estado: "talvez", motivo: "nao_habilitada", "argumentos": "a", resultado: "b" },
+            { name: "x", state: "talvez", reason: "nao_habilitada", "arguments": "a", result: "b" },
         ]);
         expect(readCalls).toEqual([
             expect.objectContaining({
-                estado: "nao_registrado",
-                motivo: null,
+                state: "nao_registrado",
+                reason: null,
                 round: null,
                 "durationMs": null,
             }),
         ]);
 
-        const executed = readToolCalls([{ nome: "y", estado: "executada", motivo: "nao_habilitada" }]);
-        expect(executed).toEqual([expect.objectContaining({ estado: "executada", motivo: null })]);
+        const executed = readToolCalls([{ name: "y", state: "executada", reason: "nao_habilitada" }]);
+        expect(executed).toEqual([expect.objectContaining({ state: "executada", reason: null })]);
     });
 
     it("campos ilegíveis viram null, nunca número ou texto inventado", () => {
         const readCalls = readToolCalls([
-            { nome: "z", estado: "executada", "rodada": "1", "duracao_ms": "9", "argumentos": "  ", resultado: 4 },
+            { name: "z", state: "executada", "round": "1", "duration_ms": "9", "arguments": "  ", result: 4 },
         ]);
         expect(readCalls).toEqual([
-            expect.objectContaining({ round: null, "durationMs": null, arguments: null, resultado: null }),
+            expect.objectContaining({ round: null, "durationMs": null, arguments: null, result: null }),
         ]);
     });
 
@@ -365,14 +365,14 @@ describe("formatarConteudoDeFerramenta (HR-49b)", () => {
     });
 
     it("não mexe em texto com escape ou com pontuação dentro de aspas", () => {
-        const texto = '{"frase":"aspas \\"x\\", chave: [valor]"}';
-        const saida = formatToolContent(texto);
-        expect(saida).toBe('{\n  "frase": "aspas \\"x\\", chave: [valor]"\n}');
-        expect(JSON.parse(saida)).toEqual(JSON.parse(texto));
+        const text = '{"frase":"aspas \\"x\\", chave: [valor]"}';
+        const output = formatToolContent(text);
+        expect(output).toBe('{\n  "frase": "aspas \\"x\\", chave: [valor]"\n}');
+        expect(JSON.parse(output)).toEqual(JSON.parse(text));
     });
 
     it("texto cortado, texto livre e JSON quebrado saem como vieram", () => {
-        for (const texto of [
+        for (const text of [
             '{"consulta":"abc…[cortado]',
             "Arquivo enfileirado para envio.",
             "[sem fechar",
@@ -381,19 +381,19 @@ describe("formatarConteudoDeFerramenta (HR-49b)", () => {
             "42",
             '"só um texto"',
         ]) {
-            expect(formatToolContent(texto)).toBe(texto);
+            expect(formatToolContent(text)).toBe(text);
         }
     });
 
     it("número com 16 ou mais dígitos sai como veio, para não perder precisão", () => {
-        const texto = '{"id":12345678901234567890}';
-        expect(formatToolContent(texto)).toBe(texto);
+        const text = '{"id":12345678901234567890}';
+        expect(formatToolContent(text)).toBe(text);
     });
 
     it("preserva todos os caracteres não-espaço, em ordem", () => {
-        const texto = '{"a":[1,{"b":"c d"}],"e":"f\\ng"}';
+        const text = '{"a":[1,{"b":"c d"}],"e":"f\\ng"}';
         const withoutSpaces = (value: string) => value.replace(/\s+/g, "");
-        expect(withoutSpaces(formatToolContent(texto))).toBe(withoutSpaces(texto));
+        expect(withoutSpaces(formatToolContent(text))).toBe(withoutSpaces(text));
     });
 });
 
@@ -443,10 +443,10 @@ describe("I18N-10: rótulos e formatação em en-US", () => {
     it("nome de reserva do produto e do trecho também trocam de idioma", () => {
         setLocale("en-US");
         const retrieved = readTurnRetrieved([
-            { tipo: "produto", "produto": "p1", "preco_centavos": null },
-            { tipo: "trecho", item: "i1" },
+            { kind: "produto", "product": "p1", "price_cents": null },
+            { kind: "trecho", item: "i1" },
         ]);
-        expect(retrieved["products"][0]?.nome).toBe("Product without a name");
+        expect(retrieved["products"][0]?.name).toBe("Product without a name");
         expect(retrieved["excerpts"][0]?.["title"]).toBe("Snippet without a title");
     });
 });

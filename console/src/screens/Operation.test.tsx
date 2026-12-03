@@ -24,42 +24,42 @@ const HEALTH_OK = {
 };
 
 const METRICS = [
-    "# HELP poph_fila_turnos Turnos esperando na fila.",
-    "poph_fila_turnos 4",
-    "poph_fila_saida 0",
-    "poph_conversas_ativas 2",
-    "poph_agentes_carregados 1",
-    "poph_memoria_processo_bytes 67108864",
+    "# HELP poph_turn_queue Turnos esperando na fila.",
+    "poph_turn_queue 4",
+    "poph_output_queue 0",
+    "poph_conversations_active 2",
+    "poph_agents_loaded 1",
+    "poph_process_memory_bytes 67108864",
     "poph_harness_db_bytes 2097152",
     "poph_rag_db_bytes 1048576",
-    "poph_chamadas_llm_total 15",
-    "poph_erros_llm_total 1",
-    "poph_chamadas_jev_total 9",
-    "poph_erros_jev_total 0",
-    "poph_chamadas_evolution_total 0",
-    "poph_erros_evolution_total 0",
+    "poph_calls_llm_total 15",
+    "poph_errors_llm_total 1",
+    "poph_calls_jev_total 9",
+    "poph_errors_jev_total 0",
+    "poph_calls_evolution_total 0",
+    "poph_errors_evolution_total 0",
     "poph_tokens_total 4800",
     "",
 ].join("\n");
 
 const LIST_TWO_PLUGINS = {
     items: [
-        { kind: "eco", situacao: "ok", nome: "Plugin Eco", versao: "0.1.0" },
+        { kind: "eco", situation: "ok", name: "Plugin Eco", version: "0.1.0" },
         {
             kind: "quebrado",
-            situacao: "indisponivel",
-            mensagem:
+            situation: "unavailable",
+            message:
                 "o plugin deste tipo não respondeu ao handshake; verifique o programa declarado em `[plugins].integracoes`",
         },
     ],
 };
 
 const MANIFEST_ECHO = {
-    nome: "Plugin Eco",
+    name: "Plugin Eco",
     kind: "eco",
-    versao: "0.1.0",
-    configuracao: { type: "object", properties: { remetente: {}, modo: {} } },
-    segredos: { type: "object", properties: { token: {} } },
+    version: "0.1.0",
+    configuration: { type: "object", properties: { sender: {}, mode: {} } },
+    secrets: { type: "object", properties: { token: {} } },
 };
 
 function build(path = "/orgs/org_1/operacao") {
@@ -85,7 +85,7 @@ function serverDefault(
 ) {
     return new FakeServer()
         .respond("GET", "/healthz", health)
-        .respond("GET", "/metrics", { status: 200, texto: METRICS })
+        .respond("GET", "/metrics", { status: 200, text: METRICS })
         .respond("GET", "/manifests", list)
         .install();
 }
@@ -125,14 +125,14 @@ describe("Operacao: saúde e métricas", () => {
         build();
 
         expect(await screen.findByRole("heading", { level: 1, name: "Saúde da instância" })).toBeInTheDocument();
-        const servidor = await waitFor(() => {
+        const server = await waitFor(() => {
             const block = section("Servidor");
             expect(within(block).getByText("No ar, com os bancos respondendo")).toBeInTheDocument();
             return block;
         });
-        expect(within(servidor).getByText("0.9.1")).toBeInTheDocument();
-        expect(within(servidor).getByText("1 dia e 1 h")).toBeInTheDocument();
-        expect(within(servidor).getByText("esquema 12")).toBeInTheDocument();
+        expect(within(server).getByText("0.9.1")).toBeInTheDocument();
+        expect(within(server).getByText("1 dia e 1 h")).toBeInTheDocument();
+        expect(within(server).getByText("esquema 12")).toBeInTheDocument();
 
         const queues = section("Filas e recursos");
         expect(within(queues).getByText("Turnos esperando na fila")).toBeInTheDocument();
@@ -152,7 +152,7 @@ describe("Operacao: saúde e métricas", () => {
     });
 
     it("erro no servidor mostra 'Tentar de novo' e não derruba as métricas", async () => {
-        serverDefault({ status: 500, body: { code: "interno", message: "falha" } });
+        serverDefault({ status: 500, body: { code: "interno", message: "failure" } });
 
         build();
 
@@ -166,9 +166,9 @@ describe("Operacao: saúde e métricas", () => {
     });
 
     it("'Tentar de novo' refaz a consulta da seção com erro", async () => {
-        const servidor = new FakeServer()
-            .respond("GET", "/healthz", apiError(500, "interno", "falha"))
-            .respond("GET", "/metrics", { status: 200, texto: METRICS })
+        const server = new FakeServer()
+            .respond("GET", "/healthz", apiError(500, "interno", "failure"))
+            .respond("GET", "/metrics", { status: 200, text: METRICS })
             .respond("GET", "/manifests", { status: 200, body: { items: [] } })
             .install();
         build();
@@ -178,16 +178,16 @@ describe("Operacao: saúde e métricas", () => {
             expect(within(b).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
             return b;
         });
-        const before = servidor.callsFor("GET", "/healthz").length;
+        const before = server.callsFor("GET", "/healthz").length;
         await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
 
-        await waitFor(() => expect(servidor.callsFor("GET", "/healthz").length).toBeGreaterThan(before));
+        await waitFor(() => expect(server.callsFor("GET", "/healthz").length).toBeGreaterThan(before));
     });
 
     it("métricas sem nenhum valor conhecido mostram 'não informado', sem zero inventado", async () => {
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, texto: "# só comentário\n" })
+            .respond("GET", "/metrics", { status: 200, text: "# só comentário\n" })
             .respond("GET", "/manifests", { status: 200, body: { items: [] } })
             .install();
 
@@ -204,7 +204,7 @@ describe("Operacao: saúde e métricas", () => {
     it("erro nas métricas mostra 'Tentar de novo' e segue com a saúde", async () => {
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", apiError(500, "interno", "falha"))
+            .respond("GET", "/metrics", apiError(500, "interno", "failure"))
             .respond("GET", "/manifests", { status: 200, body: { items: [] } })
             .install();
 
@@ -220,26 +220,26 @@ describe("Operacao: saúde e métricas", () => {
     });
 
     it("o botão Atualizar refaz as consultas", async () => {
-        const servidor = serverDefault();
+        const server = serverDefault();
         build();
         await screen.findByText("No ar, com os bancos respondendo");
-        const before = servidor.callsFor("GET", "/healthz").length;
+        const before = server.callsFor("GET", "/healthz").length;
 
         await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
 
-        await waitFor(() => expect(servidor.callsFor("GET", "/healthz").length).toBeGreaterThan(before));
-        expect(servidor.callsFor("GET", "/metrics").length).toBeGreaterThanOrEqual(2);
-        expect(servidor.callsFor("GET", "/manifests").length).toBeGreaterThanOrEqual(2);
+        await waitFor(() => expect(server.callsFor("GET", "/healthz").length).toBeGreaterThan(before));
+        expect(server.callsFor("GET", "/metrics").length).toBeGreaterThanOrEqual(2);
+        expect(server.callsFor("GET", "/manifests").length).toBeGreaterThanOrEqual(2);
     });
 
     it("atualiza sozinha a cada 15 s, e não quando a aba está escondida", async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         try {
             expect(REFRESH_INTERVAL_MS).toBe(15_000);
-            const servidor = serverDefault();
+            const server = serverDefault();
             build();
             await screen.findByText("No ar, com os bancos respondendo");
-            const start = servidor.callsFor("GET", "/healthz").length;
+            const start = server.callsFor("GET", "/healthz").length;
 
             let visible = "hidden";
             Object.defineProperty(document, "visibilityState", {
@@ -249,13 +249,13 @@ describe("Operacao: saúde e métricas", () => {
             await act(async () => {
                 await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
             });
-            expect(servidor.callsFor("GET", "/healthz").length).toBe(start);
+            expect(server.callsFor("GET", "/healthz").length).toBe(start);
 
             visible = "visible";
             await act(async () => {
                 await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
             });
-            expect(servidor.callsFor("GET", "/healthz").length).toBeGreaterThan(start);
+            expect(server.callsFor("GET", "/healthz").length).toBeGreaterThan(start);
         } finally {
             delete (document as unknown as Record<string, unknown>).visibilityState;
             vi.useRealTimers();
@@ -310,7 +310,7 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
         let calls = 0;
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, texto: METRICS })
+            .respond("GET", "/metrics", { status: 200, text: METRICS })
             .respond("GET", "/manifests", () => {
                 calls += 1;
                 return calls === 1
@@ -334,7 +334,7 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
     });
 
     it("erro na lista não derruba a saúde nem as métricas", async () => {
-        serverDefault(undefined, apiError(500, "interno", "falha"));
+        serverDefault(undefined, apiError(500, "interno", "failure"));
         build();
 
         await screen.findByText("No ar, com os bancos respondendo");
@@ -343,9 +343,9 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
     });
 
     it("o detalhe abre pela linha da lista e mostra nome, versão e a contagem de campos", async () => {
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, texto: METRICS })
+            .respond("GET", "/metrics", { status: 200, text: METRICS })
             .respond("GET", "/admin/v1/orgs/org_1/manifests/eco", { status: 200, body: MANIFEST_ECHO })
             .respond("GET", "/manifests", { status: 200, body: LIST_TWO_PLUGINS })
             .install();
@@ -362,7 +362,7 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
         expect(within(detail).getByText("0.1.0")).toBeInTheDocument();
         expect(within(detail).getByText("2")).toBeInTheDocument();
         expect(within(detail).getByText("1")).toBeInTheDocument();
-        expect(servidor.callsFor("GET", "/manifests/eco")).toHaveLength(1);
+        expect(server.callsFor("GET", "/manifests/eco")).toHaveLength(1);
         expect(
             screen.getByRole("button", { name: "Ver detalhes do plugin eco" }),
         ).toHaveAttribute("aria-pressed", "true");
@@ -371,8 +371,8 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
     it("plugin que não responde no detalhe (503) explica e oferece 'Tentar de novo'", async () => {
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, texto: METRICS })
-            .respond("GET", "/admin/v1/orgs/org_1/manifests/eco", apiError(503, "manifesto_indisponivel", "sem resposta"))
+            .respond("GET", "/metrics", { status: 200, text: METRICS })
+            .respond("GET", "/admin/v1/orgs/org_1/manifests/eco", apiError(503, "manifest_unavailable", "sem resposta"))
             .respond("GET", "/manifests", { status: 200, body: LIST_TWO_PLUGINS })
             .install();
         build();
@@ -388,74 +388,74 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
 
 describe("Operacao: exportar e importar a organização (HR-48e-2)", () => {
     it("a tela de operação mostra a seção, e a atualização automática não baixa nem envia nada", async () => {
-        const servidor = serverDefault(undefined, { status: 200, body: { items: [] } });
+        const server = serverDefault(undefined, { status: 200, body: { items: [] } });
         build();
 
         expect(await screen.findByRole("heading", { level: 2, name: "Exportar e importar a organização" })).toBeInTheDocument();
         await screen.findByText("No ar, com os bancos respondendo");
-        expect(servidor.callsFor("GET", "/backup")).toHaveLength(0);
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(0);
+        expect(server.callsFor("GET", "/backup")).toHaveLength(0);
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(0);
     });
 });
 
 describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
     const MAP_UNIQUE = {
-        modo: "instancia_unica",
+        mode: "instancia_unica",
         instance_id: "",
         default_instance: null,
-        segredo_configurado: false,
-        instancias: [],
+        secret_configured: false,
+        instances: [],
         orgs: {},
     };
     const MAP_TWO = {
-        modo: "cluster",
+        mode: "cluster",
         instance_id: "a",
         default_instance: "a",
-        segredo_configurado: true,
-        instancias: [
+        secret_configured: true,
+        instances: [
             { id: "a", url: "http://a.internal:8080", local: true },
             { id: "b", url: "http://b.internal:8080", local: false },
         ],
         orgs: { org_1: "b", org_2: "b" },
     };
     const REPORT_WITH_CHANGE = {
-        mudou: true,
-        fingerprint_antes: "1111aaaa2222bbbb3333",
-        fingerprint_depois: "9999cccc8888dddd7777",
-        antes: MAP_UNIQUE,
-        depois: MAP_TWO,
-        orgs_que_trocaram: [
-            { org: "org_2", de: null, para: "b" },
-            { org: "org_1", de: "a", para: "b" },
+        changed: true,
+        fingerprint_before: "1111aaaa2222bbbb3333",
+        fingerprint_after: "9999cccc8888dddd7777",
+        before: MAP_UNIQUE,
+        after: MAP_TWO,
+        orgs_that_swapped: [
+            { org: "org_2", from: null, to: "b" },
+            { org: "org_1", from: "a", to: "b" },
         ],
-        instancias_adicionadas: ["b"],
-        instancias_removidas: ["c"],
+        instances_added: ["b"],
+        instances_removed: ["c"],
     };
     const REPORT_NO_CHANGE = {
-        mudou: false,
-        fingerprint_antes: "5555",
-        fingerprint_depois: "5555",
-        antes: MAP_TWO,
-        depois: MAP_TWO,
-        orgs_que_trocaram: [],
-        instancias_adicionadas: [],
-        instancias_removidas: [],
+        changed: false,
+        fingerprint_before: "5555",
+        fingerprint_after: "5555",
+        before: MAP_TWO,
+        after: MAP_TWO,
+        orgs_that_swapped: [],
+        instances_added: [],
+        instances_removed: [],
     };
     const REPORT_SINGLE_INSTANCE = {
-        mudou: false,
-        fingerprint_antes: "0000",
-        fingerprint_depois: "0000",
-        antes: MAP_UNIQUE,
-        depois: MAP_UNIQUE,
-        orgs_que_trocaram: [],
-        instancias_adicionadas: [],
-        instancias_removidas: [],
+        changed: false,
+        fingerprint_before: "0000",
+        fingerprint_after: "0000",
+        before: MAP_UNIQUE,
+        after: MAP_UNIQUE,
+        orgs_that_swapped: [],
+        instances_added: [],
+        instances_removed: [],
     };
 
     function serverWithReload(response: Parameters<FakeServer["respond"]>[2]) {
         return new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, texto: METRICS })
+            .respond("GET", "/metrics", { status: 200, text: METRICS })
             .respond("GET", "/manifests", { status: 200, body: { items: [] } })
             .respond("POST", "/admin/v1/cluster/reload", response)
             .install();
@@ -474,18 +474,18 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
     }
 
     it("a seção aparece, e o botão só abre a confirmação: nada é enviado antes de confirmar", async () => {
-        const servidor = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
+        const server = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         build();
         await screen.findByText("No ar, com os bancos respondendo");
 
         const dialog = await openConfirmation();
 
         expect(within(dialog).getByText(/relê o arquivo de cluster/i)).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
+        expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
     });
 
     it("cancelar a confirmação não envia nada", async () => {
-        const servidor = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
+        const server = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         build();
         await screen.findByText("No ar, com os bancos respondendo");
         const dialog = await openConfirmation();
@@ -493,12 +493,12 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
         await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
 
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-        expect(servidor.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
+        expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
         expect(screen.getByText(/Nenhuma recarga feita nesta sessão ainda/)).toBeInTheDocument();
     });
 
     it("200 com mudança: mostra o que mudou, a impressão digital completa no title e as orgs que trocaram", async () => {
-        const servidor = serverWithReload({ status: 200, body: REPORT_WITH_CHANGE });
+        const server = serverWithReload({ status: 200, body: REPORT_WITH_CHANGE });
         build();
         await screen.findByText("No ar, com os bancos respondendo");
 
@@ -509,7 +509,7 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
             expect(within(b).getByText("Mapa recarregado: houve mudança")).toBeInTheDocument();
             return b;
         });
-        expect(servidor.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(1);
+        expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(1);
         expect(within(block).getByText("1111aaaa2222…")).toHaveAttribute("title", "1111aaaa2222bbbb3333");
         expect(within(block).getByText("9999cccc8888…")).toHaveAttribute("title", "9999cccc8888dddd7777");
         const table = within(block).getByRole("table", { name: "Mapa antes e depois da recarga" });
@@ -566,9 +566,9 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
 
     it("400 cluster_invalido: lista os problemas, diz que o mapa anterior segue, e mostra o arquivo", async () => {
         serverWithReload(
-            apiError(400, "cluster_invalido", "cluster.toml inválido: instância 'b' sem endereço", {
-                arquivo: "/etc/poph/cluster.toml",
-                problemas: ["instância 'b' sem endereço", "org 'org_9' aponta para instância inexistente"],
+            apiError(400, "invalid_cluster", "cluster.toml inválido: instância 'b' sem endereço", {
+                file: "/etc/poph/cluster.toml",
+                problems: ["instância 'b' sem endereço", "org 'org_9' aponta para instância inexistente"],
             }),
         );
         build();
@@ -594,7 +594,7 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
             calls += 1;
             return calls === 1
                 ? { status: 200, body: REPORT_WITH_CHANGE }
-                : apiError(400, "cluster_invalido", "cluster.toml inválido", { arquivo: "/x/cluster.toml", problemas: ["linha 3: erro"] });
+                : apiError(400, "invalid_cluster", "cluster.toml inválido", { file: "/x/cluster.toml", problems: ["linha 3: erro"] });
         });
         build();
         await screen.findByText("No ar, com os bancos respondendo");
@@ -628,7 +628,7 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
     });
 
     it("enquanto a recarga roda, o botão fica bloqueado e um segundo clique não envia outro pedido", async () => {
-        const servidor = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
+        const server = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         const fetchFake = fetch as unknown as Mock;
         const original = fetchFake.getMockImplementation();
         if (!original) throw new Error("fetch falso sem implementação");
@@ -652,17 +652,17 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
         });
         await userEvent.click(button);
         expect(within(section("Cluster")).getByText("Recarregando o mapa…")).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
+        expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
 
         release();
 
         await waitFor(() => expect(within(section("Cluster")).getByText("Mapa recarregado: nada mudou")).toBeInTheDocument());
-        expect(servidor.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(1);
+        expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(1);
         expect(within(section("Cluster")).getByRole("button", { name: /Recarregar mapa do cluster/ })).toBeEnabled();
     });
 
     it("falha de rede não quebra a tela: avisa que não sabe se foi aplicada e oferece 'Tentar de novo'", async () => {
-        const servidor = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
+        const server = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         const fetchFake = fetch as unknown as Mock;
         const original = fetchFake.getMockImplementation();
         if (!original) throw new Error("fetch falso sem implementação");
@@ -685,7 +685,7 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
 
         await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
         expect(await screen.findByRole("dialog")).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
+        expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
     });
 });
 
@@ -714,14 +714,14 @@ describe("Operacao em en-US", () => {
         build();
 
         expect(await screen.findByRole("heading", { level: 1, name: "Instance health" })).toBeInTheDocument();
-        const servidor = await waitFor(() => {
+        const server = await waitFor(() => {
             const block = section("Server");
             expect(within(block).getByText("Up, with the databases responding")).toBeInTheDocument();
             return block;
         });
-        expect(within(servidor).getByText("1 day and 1 h")).toBeInTheDocument();
-        expect(within(servidor).getByText("schema 12")).toBeInTheDocument();
-        expect(within(servidor).getByText("Conversations database")).toBeInTheDocument();
+        expect(within(server).getByText("1 day and 1 h")).toBeInTheDocument();
+        expect(within(server).getByText("schema 12")).toBeInTheDocument();
+        expect(within(server).getByText("Conversations database")).toBeInTheDocument();
 
         const queues = section("Queues and resources");
         expect(within(queues).getByText("Turns waiting in the queue")).toBeInTheDocument();
@@ -746,7 +746,7 @@ describe("Operacao em en-US", () => {
 
     it("erro de seção em inglês, com o botão de tentar de novo", async () => {
         setLocale("en-US");
-        serverDefault({ status: 500, body: { code: "interno", message: "falha" } });
+        serverDefault({ status: 500, body: { code: "interno", message: "failure" } });
         build();
 
         const block = await waitFor(() => {
@@ -762,7 +762,7 @@ describe("Operacao em en-US", () => {
         setLocale("en-US");
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, texto: METRICS })
+            .respond("GET", "/metrics", { status: 200, text: METRICS })
             .respond("GET", "/admin/v1/orgs/org_1/manifests/eco", { status: 200, body: MANIFEST_ECHO })
             .respond("GET", "/manifests", { status: 200, body: LIST_TWO_PLUGINS })
             .install();
@@ -789,37 +789,37 @@ describe("Operacao em en-US", () => {
     it("cluster em inglês: confirmação, relatório e orgs que trocaram", async () => {
         setLocale("en-US");
         const uniqueMap = {
-            modo: "instancia_unica",
+            mode: "instancia_unica",
             instance_id: "",
             default_instance: null,
-            segredo_configurado: false,
-            instancias: [],
+            secret_configured: false,
+            instances: [],
             orgs: {},
         };
         const mapTwo = {
-            modo: "cluster",
+            mode: "cluster",
             instance_id: "a",
             default_instance: "a",
-            segredo_configurado: true,
-            instancias: [
+            secret_configured: true,
+            instances: [
                 { id: "a", local: true },
                 { id: "b", local: false },
             ],
             orgs: { org_1: "b" },
         };
         const report = {
-            mudou: true,
-            fingerprint_antes: "1111aaaa2222bbbb",
-            fingerprint_depois: "9999cccc8888dddd",
-            antes: uniqueMap,
-            depois: mapTwo,
-            orgs_que_trocaram: [{ org: "org_1", de: null, para: "b" }],
-            instancias_adicionadas: ["b"],
-            instancias_removidas: [],
+            changed: true,
+            fingerprint_before: "1111aaaa2222bbbb",
+            fingerprint_after: "9999cccc8888dddd",
+            before: uniqueMap,
+            after: mapTwo,
+            orgs_that_swapped: [{ org: "org_1", from: null, to: "b" }],
+            instances_added: ["b"],
+            instances_removed: [],
         };
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, texto: METRICS })
+            .respond("GET", "/metrics", { status: 200, text: METRICS })
             .respond("GET", "/manifests", { status: 200, body: { items: [] } })
             .respond("POST", "/admin/v1/cluster/reload", { status: 200, body: report })
             .install();

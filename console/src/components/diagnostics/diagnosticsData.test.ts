@@ -34,8 +34,8 @@ describe("diagnostics failures", () => {
     it("classifies reload failures", () => {
         const invalid = failureReload(
             new ApiError(400, "invalid", "mapa inválido", {
-                arquivo: "cluster.toml",
-                problemas: ["linha 3"],
+                file: "cluster.toml",
+                problems: ["linha 3"],
             }),
         );
         expect(invalid).toEqual({
