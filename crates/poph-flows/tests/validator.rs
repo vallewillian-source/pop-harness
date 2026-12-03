@@ -15,7 +15,7 @@ fn golden(name: &str) -> Value {
 }
 
 fn ir(value: &Value) -> Ir {
-    Ir::from_json(&value.to_string()).expect("the mutated IR is still valid JSON")
+    Ir::from_json(&value.to_string()).expect("a IR mutada continua sendo JSON válido")
 }
 
 fn codes(diagnostics: &[Diagnostic]) -> BTreeSet<Code> {
@@ -28,7 +28,7 @@ fn three_golden_irs_have_no_diagnostic() {
         let diagnostic = validate(&ir(&golden(name)));
         assert!(
             diagnostic.is_empty(),
-            "{name} has a diagnostic: {diagnostic:?}"
+            "{name} tem diagnóstico: {diagnostic:?}"
         );
     }
 }
@@ -48,21 +48,21 @@ fn field(id: &str) -> Value {
 fn cases() -> Vec<Case> {
     vec![
         Case {
-            name: "two steps with the same id",
+            name: "duas steps com o mesmo id",
             base: "confirm_delivery",
             code: Code::DuplicateId,
             mutation: |v| v["steps"][1]["id"] = json!("identificacao"),
             passage: "steps[1]",
         },
         Case {
-            name: "two fields with the same id in the step",
+            name: "dois fields com o mesmo id na step",
             base: "confirm_delivery",
             code: Code::DuplicateId,
             mutation: |v| v["steps"][2]["fields"] = json!([field("extra"), field("extra")]),
             passage: "fields[1]",
         },
         Case {
-            name: "two ends with the same id",
+            name: "dois ends com o mesmo id",
             base: "confirm_delivery",
             code: Code::DuplicateId,
             mutation: |v| {
@@ -72,21 +72,21 @@ fn cases() -> Vec<Case> {
             passage: "ends[1]",
         },
         Case {
-            name: "action going to a missing step",
+            name: "ação que vai to step inexistente",
             base: "confirm_delivery",
             code: Code::UnknownDestination,
             mutation: |v| v["steps"][0]["actions"][0]["goes_to"]["id"] = json!("nao_existe"),
             passage: "> goes_to",
         },
         Case {
-            name: "a beginning that is not a step",
+            name: "início que não é step",
             base: "confirm_delivery",
             code: Code::UnknownDestination,
             mutation: |v| v["start"] = json!("nao_existe"),
             passage: "start",
         },
         Case {
-            name: "decision going to a missing decision",
+            name: "decisão que vai to decisão inexistente",
             base: "triage_support",
             code: Code::UnknownDestination,
             mutation: |v| {
@@ -95,66 +95,66 @@ fn cases() -> Vec<Case> {
             passage: "> then",
         },
         Case {
-            name: "destination to an end that is not declared in ends",
+            name: "destino to end que não está declarado em ends",
             base: "confirm_delivery",
             code: Code::UnknownDestination,
-            mutation: |v| v["steps"][1]["actions"][0]["goes_to"]["id"] = json!("other_end"),
+            mutation: |v| v["steps"][1]["actions"][0]["goes_to"]["id"] = json!("outro_end"),
             passage: "> goes_to",
         },
         Case {
-            name: "same end with a result different from the declared one",
+            name: "mesmo end com result different do declarado",
             base: "confirm_delivery",
             code: Code::DivergentEnd,
-            mutation: |v| v["ends"][0]["result"] = json!("Something else"),
+            mutation: |v| v["ends"][0]["result"] = json!("Outra coisa"),
             passage: "> goes_to",
         },
         Case {
-            name: "requires a field the step does not have",
+            name: "requires field que a step não tem",
             base: "confirm_delivery",
             code: Code::UnknownRequirement,
             mutation: |v| v["steps"][0]["actions"][0]["requires"] = json!(["cep"]),
             passage: "> requires",
         },
         Case {
-            name: "option field with a single option",
+            name: "field opcao com uma opção só",
             base: "confirm_delivery",
             code: Code::InvalidOptions,
             mutation: |v| v["steps"][1]["fields"][0]["options"] = json!(["sim"]),
             passage: "fields[0]",
         },
         Case {
-            name: "text field with options",
+            name: "field de text com opções",
             base: "confirm_delivery",
             code: Code::InvalidOptions,
             mutation: |v| v["steps"][0]["fields"][0]["options"] = json!(["sim", "nao"]),
             passage: "fields[0]",
         },
         Case {
-            name: "action from an actor the step does not allow",
+            name: "ação de actor que a step não permite",
             base: "confirm_delivery",
             code: Code::InvalidRuleOrActor,
             mutation: |v| v["steps"][0]["actions"][0]["actor"] = json!("atendente"),
             passage: "> actor",
         },
         Case {
-            name: "decision calling a missing def",
+            name: "decisão que chama def inexistente",
             base: "triage_support",
             code: Code::InvalidRuleOrActor,
             mutation: |v| v["decisions"][0]["condition"]["args"][1]["name"] = json!("nao_existe"),
             passage: "decisions[0] (id \"classificar\") > condition",
         },
         Case {
-            name: "rule comparing a field without a step",
+            name: "regra que compara field sem step",
             base: "triage_support",
             code: Code::MalformedCombinator,
             mutation: |v| {
                 v["decisions"][0]["condition"] =
-                    json!({"kind": "equal", "field": "without_dot", "value": "sim"})
+                    json!({"kind": "equal", "field": "sem_ponto", "value": "sim"})
             },
             passage: " > condition",
         },
         Case {
-            name: "rule comparing a missing field",
+            name: "regra que compara field inexistente",
             base: "triage_support",
             code: Code::UnknownField,
             mutation: |v| {
@@ -164,7 +164,7 @@ fn cases() -> Vec<Case> {
             passage: " > condition",
         },
         Case {
-            name: "decision pointing to itself",
+            name: "decisão que aponta to si mesma",
             base: "triage_support",
             code: Code::DecisionCycle,
             mutation: |v| {
@@ -173,12 +173,12 @@ fn cases() -> Vec<Case> {
             passage: "decisions[0] (id \"classificar\")",
         },
         Case {
-            name: "flow above the node cap",
+            name: "flow acima do teto de nós",
             base: "schedule_visit",
             code: Code::NodeLimit,
             mutation: |v| {
                 let modelo = v["steps"][0].clone();
-                let list = v["steps"].as_array_mut().expect("steps is a list");
+                let list = v["steps"].as_array_mut().expect("steps é lista");
                 for i in 0..60 {
                     let mut new_stage = modelo.clone();
                     new_stage["id"] = json!(format!("extra_{i}"));
@@ -188,14 +188,14 @@ fn cases() -> Vec<Case> {
             passage: "flow (id",
         },
         Case {
-            name: "step without an action",
+            name: "step sem ação",
             base: "confirm_delivery",
             code: Code::StageWithoutAction,
             mutation: |v| v["steps"][2]["actions"] = json!([]),
             passage: "steps[2]",
         },
         Case {
-            name: "unreachable step",
+            name: "step inalcançável",
             base: "confirm_delivery",
             code: Code::Unreachable,
             mutation: |v| {
@@ -209,14 +209,14 @@ fn cases() -> Vec<Case> {
             passage: "steps[3]",
         },
         Case {
-            name: "field nobody uses",
+            name: "field que ninguém usa",
             base: "confirm_delivery",
             code: Code::UnusedField,
             mutation: |v| v["steps"][2]["fields"] = json!([field("extra")]),
             passage: "fields[0]",
         },
         Case {
-            name: "comparison with a value outside the options",
+            name: "comparação com value fora das opções",
             base: "triage_support",
             code: Code::OutsideOptions,
             mutation: |v| {
@@ -226,7 +226,7 @@ fn cases() -> Vec<Case> {
             passage: " > condition",
         },
         Case {
-            name: "condition that always gives the same result",
+            name: "condição que sempre dá o mesmo result",
             base: "triage_support",
             code: Code::ContradictoryCondition,
             mutation: |v| {
@@ -241,7 +241,7 @@ fn cases() -> Vec<Case> {
             passage: " > condition",
         },
         Case {
-            name: "greater on a field that is not a number",
+            name: "greater em field que não é número",
             base: "triage_support",
             code: Code::TextComparison,
             mutation: |v| {
@@ -251,7 +251,7 @@ fn cases() -> Vec<Case> {
             passage: " > condition",
         },
         Case {
-            name: "def no decision uses",
+            name: "def que nenhuma decisão usa",
             base: "triage_support",
             code: Code::UnusedDef,
             mutation: |v| {
@@ -261,14 +261,14 @@ fn cases() -> Vec<Case> {
             passage: "defs[0] (name \"problema_grave\")",
         },
         Case {
-            name: "message with an invalid format variable",
+            name: "message com variável de formato inválido",
             base: "confirm_delivery",
             code: Code::InvalidVariable,
-            mutation: |v| v["steps"][1]["on_enter"][0]["text"] = json!("Hello {client.name}"),
+            mutation: |v| v["steps"][1]["on_enter"][0]["text"] = json!("Olá {client.name}"),
             passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
         },
         Case {
-            name: "message with a variable from a missing field",
+            name: "message com variável de field inexistente",
             base: "confirm_delivery",
             code: Code::VariableWithoutField,
             mutation: |v| {
@@ -278,7 +278,7 @@ fn cases() -> Vec<Case> {
             passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
         },
         Case {
-            name: "on_enter with a variable from the step itself",
+            name: "on_enter com variável do próprio passo",
             base: "confirm_delivery",
             code: Code::VariableFromOwnStep,
             mutation: |v| {
@@ -288,7 +288,7 @@ fn cases() -> Vec<Case> {
             passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
         },
         Case {
-            name: "combinator `nao` with two conditions",
+            name: "combinador `nao` com duas condições",
             base: "triage_support",
             code: Code::MalformedCombinator,
             mutation: |v| {
@@ -315,23 +315,23 @@ fn each_code_semantic_catches_ir_outside() {
         let diagnostic = validate(&ir(&value));
         let Some(finding) = diagnostic.iter().find(|d| d.code == case.code) else {
             failures.push(format!(
-                "{}: {} did not appear (it has {:?})",
+                "{}: {} não apareceu (tem {:?})",
                 case.name,
                 case.code,
                 codes(&diagnostic)
             ));
             continue;
         };
-        let path = finding.path().unwrap_or("<no path>");
+        let path = finding.path().unwrap_or("<sem caminho>");
         if !path.contains(case.passage) {
             failures.push(format!(
-                "{}: path `{path}` does not contain `{}`",
+                "{}: caminho `{path}` não contém `{}`",
                 case.name, case.passage
             ));
         }
         if finding.line().is_some() || finding.column().is_some() {
             failures.push(format!(
-                "{}: {} came with line {:?} and column {:?}",
+                "{}: {} veio com linha {:?} e coluna {:?}",
                 case.name,
                 case.code,
                 finding.line(),
@@ -365,7 +365,7 @@ fn each_code_semantic_catches_ir_outside() {
     ] {
         assert!(
             seen.contains(&required),
-            "{required} without a case of an outside IR"
+            "{required} sem caso de IR de fora"
         );
     }
 }
@@ -389,7 +389,7 @@ fn diagnostics_and_nodes_order_does_not_change_between_calls() {
             Code::InvalidOptions,
             Code::StageWithoutAction,
         ],
-        "the diagnostics come out in the order of the IR nodes: {first_pass:?}"
+        "os diagnósticos saem na ordem dos nós da IR: {first_pass:?}"
     );
     let paths: Vec<&str> = first_pass.iter().map(|d| d.path().unwrap_or("")).collect();
     assert!(paths[0].starts_with("steps[0]"), "{paths:?}");
@@ -416,7 +416,7 @@ fn validator_agrees_with_compiler_notices() {
             Code::OutsideOptions,
             [
                 script(
-                    "field(\"periodo\", \"Period\", kind = \"opcao\", options = [\"morning\", \"afternoon\"])",
+                    "field(\"periodo\", \"Período\", kind = \"opcao\", options = [\"manhã\", \"tarde\"])",
                     "[action(\"seguir\", \"Seguir\", goes_to = end(\"pronto\"))]",
                     "",
                 ),
@@ -428,12 +428,12 @@ fn validator_agrees_with_compiler_notices() {
             Code::ContradictoryCondition,
             [
                 script(
-                    "field(\"periodo\", \"Period\", kind = \"opcao\", options = [\"morning\", \"afternoon\"])",
+                    "field(\"periodo\", \"Período\", kind = \"opcao\", options = [\"manhã\", \"tarde\"])",
                     "[action(\"seguir\", \"Seguir\", goes_to = end(\"pronto\"))]",
                     "",
                 ),
                 decision(
-                    "all_of(equal(\"entrada.periodo\", \"morning\"), different(\"entrada.periodo\", \"morning\"))",
+                    "all_of(equal(\"entrada.periodo\", \"manhã\"), different(\"entrada.periodo\", \"manhã\"))",
                 ),
             ]
             .concat(),
@@ -474,7 +474,7 @@ fn validator_agrees_with_compiler_notices() {
             script(
                 "field(\"name\", \"Nome\")",
                 "[action(\"seguir\", \"Seguir\", requires = [\"name\"], goes_to = end(\"pronto\"))]",
-                "on_enter = [message_to_customer(\"Hello, {entrada.inexistente}.\")],",
+                "on_enter = [message_to_customer(\"Olá, {entrada.inexistente}.\")],",
             ),
         ),
         (
@@ -482,7 +482,7 @@ fn validator_agrees_with_compiler_notices() {
             script(
                 "field(\"name\", \"Nome\")",
                 "[action(\"seguir\", \"Seguir\", requires = [\"name\"], goes_to = end(\"pronto\"))]",
-                "on_enter = [message_to_customer(\"Hello, {entrada.name}.\")],",
+                "on_enter = [message_to_customer(\"Olá, {entrada.name}.\")],",
             ),
         ),
         (
@@ -501,18 +501,18 @@ fn validator_agrees_with_compiler_notices() {
         let compiled = compile(&source, &Limites::default());
         assert!(
             compiled.ir.is_some(),
-            "{code}: the test script must generate IR; diagnostics: {:?}",
+            "{code}: o script de teste tem de gerar IR; diagnósticos: {:?}",
             compiled.diagnostics
         );
         assert!(
             codes(&compiled.diagnostics).contains(&code),
-            "{code}: the compiler did not emit (it has {:?})",
+            "{code}: o compilador não emitiu (tem {:?})",
             codes(&compiled.diagnostics)
         );
         let of_ir = validate(compiled.ir.as_ref().expect("IR"));
         assert!(
             codes(&of_ir).contains(&code),
-            "{code}: the validator did not emit over the IR (it has {:?})",
+            "{code}: o validador não emitiu sobre a IR (tem {:?})",
             codes(&of_ir)
         );
     }
@@ -522,18 +522,18 @@ fn script(fields: &str, actions: &str, extra_step: &str) -> String {
     format!(
         r#"flow(
     id = "teste",
-    name = "Test",
+    name = "Teste",
     start = "entrada",
     trigger = trigger(
-        when = "The client wants to test.",
-        not_when = "The client does not want to test.",
-        examples = ["I want to test"],
+        when = "O client quer testar.",
+        not_when = "O client nao quer testar.",
+        examples = ["quero testar"],
     ),
 )
 
 step(
     id = "entrada",
-    name = "Entry",
+    name = "Entrada",
     {extra_step}
     fields = [{fields}],
     actions = {actions},
@@ -587,10 +587,7 @@ fn department_org_lacks_becomes_flx65_notice_without_id() {
     assert_eq!(resolutions[0].department_id, None);
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].code, Code::UnknownDepartment);
-    assert!(
-        !diagnostics[0].is_error(),
-        "FLX65 is a warning, not an error"
-    );
+    assert!(!diagnostics[0].is_error(), "FLX65 é aviso, não erro");
     assert!(
         diagnostics[0].path().is_some_and(
             |path| path.contains("steps[2] (id \"extravio\") > actions[0] > effects[0]")
@@ -696,40 +693,40 @@ fn all_codes_are_documented() {
         .collect();
     assert!(
         missing.is_empty(),
-        "code outside §10 of FLOW_LANGUAGE.md: {missing:?}"
+        "código fora do §10 do FLUXOS_LINGUAGEM.md: {missing:?}"
     );
 }
 
 fn schedule_script() -> &'static str {
     r#"flow(
     id = "agenda",
-    name = "Schedule",
+    name = "Agenda",
     start = "entrada",
     trigger = trigger(
-        when = "The client wants to schedule.",
-        not_when = "The client does not want to schedule.",
-        examples = ["I want to schedule"],
+        when = "O client quer agendar.",
+        not_when = "O client nao quer agendar.",
+        examples = ["quero agendar"],
     ),
 )
 
 step(
     id = "entrada",
-    name = "Entry",
+    name = "Entrada",
     fields = [
-        field("data", "Date", required = True),
-        field("end", "End"),
-        field("endereco", "Address"),
+        field("data", "Data", required = True),
+        field("end", "Fim"),
+        field("endereco", "Endereço"),
         field("executor", "Executor"),
     ],
     actions = [action(
         "seguir",
-        "Follow",
+        "Seguir",
         requires = ["data", "end", "endereco", "executor"],
         effects = [sync_calendar(
             "create",
             start = "{entrada.data}",
             end = "{entrada.end}",
-            title = "Visit {case.id}",
+            title = "Visita {case.id}",
             location = "{entrada.endereco}",
             executor = "{entrada.executor}",
         )],
@@ -739,9 +736,9 @@ step(
 
 step(
     id = "remarcar",
-    name = "Reschedule",
+    name = "Remarcar",
     on_enter = [sync_calendar("update", start = "{entrada.data}")],
-    actions = [action("fechar", "Close", effects = [sync_calendar("remove")], goes_to = end("pronto"))],
+    actions = [action("fechar", "Fechar", effects = [sync_calendar("remove")], goes_to = end("pronto"))],
 )
 "#
 }
@@ -764,12 +761,12 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
     type Mutation = fn(&mut Value);
     let mutations: Vec<(&str, Mutation, Code)> = vec![
         (
-            "unknown operation",
+            "operação desconhecida",
             |v| v["steps"][0]["actions"][0]["effects"][0]["operation"] = json!("delete"),
             Code::InvalidEffect,
         ),
         (
-            "create without start",
+            "create sem start",
             |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = Value::Null,
             Code::InvalidEffect,
         ),
@@ -779,7 +776,7 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
             Code::InvalidEffect,
         ),
         (
-            "start without a zone",
+            "start sem fuso",
             |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = json!("2027-01-10T18:00:00"),
             Code::InvalidEffect,
         ),
@@ -794,7 +791,7 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
             Code::InvalidEffect,
         ),
         (
-            "remove with an argument",
+            "remove com argumento",
             |v| {
                 v["steps"][0]["actions"][0]["effects"][0]["operation"] = json!("remove");
                 v["steps"][0]["actions"][0]["effects"][0]["title"] = json!("Visita");
@@ -802,12 +799,12 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
             Code::InvalidEffect,
         ),
         (
-            "missing variable in start",
+            "variável inexistente no start",
             |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = json!("{entrada.nao_existe}"),
             Code::VariableWithoutField,
         ),
         (
-            "variable with an invalid format",
+            "variável com formato inválido",
             |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = json!("{client.name}"),
             Code::InvalidVariable,
         ),

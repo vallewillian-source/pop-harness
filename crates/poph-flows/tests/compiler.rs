@@ -739,13 +739,13 @@ fn load_accepts_ir_that_came_from_own_text() {
 fn load_refuses_tampered_ir_with_divergent_ir() {
     let source = example("schedule_visit.star");
     let mut ir = compiles(&source).ir.expect("IR");
-    ir.steps[1].actions[0].label = "Visit arranged (tampered)".to_owned();
+    ir.steps[1].actions[0].label = "Visita combinada (adulterado)".to_owned();
     match load(&ir, &source, &limites()) {
         Err(LoadFailure::Divergent { flow, motivo }) => {
-            assert_eq!(flow, "schedule_visit");
+            assert_eq!(flow, "agendar_visita");
             assert!(
                 motivo.contains("the steps"),
-                "the reason must say what diverged: {motivo}"
+                "o motivo tem de dizer o que divergiu: {motivo}"
             );
         }
         other => panic!("devia falhar com ir_divergent, e voltou {other:?}"),
@@ -756,7 +756,7 @@ fn load_refuses_tampered_ir_with_divergent_ir() {
 fn load_refuses_text_that_does_not_compile() {
     let source = example("schedule_visit.star");
     let ir = compiles(&source).ir.expect("IR");
-    let quebrado = source.replace("start = \"collect\",", "");
+    let quebrado = source.replace("start = \"coleta\",", "");
     match load(&ir, &quebrado, &limites()) {
         Err(LoadFailure::Form(diagnostics)) => {
             assert!(

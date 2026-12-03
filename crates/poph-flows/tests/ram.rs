@@ -11,7 +11,7 @@ fn rss_kb() -> u64 {
         .nth(1)
         .expect("segundo field do statm")
         .parse()
-        .expect("resident pages");
+        .expect("páginas residentes");
     pages * 4
 }
 
@@ -24,7 +24,7 @@ fn script(flow: &str, steps: usize, enchimento: usize) -> String {
         let target = if index + 1 < steps {
             format!("\"e{}\"", index + 1)
         } else {
-            "end(\"ready\", result = \"Done\")".to_owned()
+            "end(\"pronto\", result = \"Feito\")".to_owned()
         };
         text.push_str(&format!(
             "step(\n    id = \"e{index}\",\n    name = \"Etapa {index}\",\n    instruction = \"{recheio}\",\n    actions = [action(\"seguir\", \"Seguir\", goes_to = {target})],\n)\n\n"
@@ -37,11 +37,11 @@ fn ir_do_script(source: &str) -> Ir {
     compile(source, &Limites::default())
         .ir()
         .cloned()
-        .unwrap_or_else(|diagnostics| panic!("the test script does not compile: {diagnostics:?}"))
+        .unwrap_or_else(|diagnostics| panic!("script do teste não compila: {diagnostics:?}"))
 }
 
 #[test]
-#[ignore = "measures real RSS (/proc/self/statm): run by hand with --ignored --nocapture"]
+#[ignore = "mede RSS real (/proc/self/statm): rodar à mão com --ignored --nocapture"]
 fn ram_with_0_100_and_1000_revisions_loaded() {
     let cap_mb = std::env::var("POPH_RAM_CAP_MB")
         .ok()
@@ -61,7 +61,7 @@ fn ram_with_0_100_and_1000_revisions_loaded() {
         let key = RevisionKey::new(format!("flow{numero}"), 1, &source);
         cache
             .load(&key, &ir, &source, &Limites::default())
-            .unwrap_or_else(|failure| panic!("revision {numero} did not load: {failure:?}"));
+            .unwrap_or_else(|failure| panic!("revisão {numero} não carregou: {failure:?}"));
         if numero == 100 {
             rss_100 = rss_kb();
         }
@@ -70,28 +70,28 @@ fn ram_with_0_100_and_1000_revisions_loaded() {
     let metrics = cache.metrics();
 
     println!(
-        "cap {cap_mb} MB · estimated weight {weight} B per revision · {REVISIONS} revisions loaded, \\n         {} kept, {} evicted, {} not cached, {} B kept",
+        "teto {cap_mb} MB · peso estimado {weight} B por revisão · {REVISIONS} revisões carregadas, \\n         {} guardadas, {} expulsas, {} não cacheadas, {} B guardados",
         metrics.entries, metrics.evictions, metrics.not_cached, metrics.bytes
     );
-    println!("RSS with 0 revisions: {without_revision} KB");
+    println!("RSS com 0 revisões: {without_revision} KB");
     println!(
-        "RSS with 100 revisions: {rss_100} KB (+{} KB, {:.0} B per revision)",
+        "RSS com 100 revisões: {rss_100} KB (+{} KB, {:.0} B por revisão)",
         rss_100.saturating_sub(without_revision),
         rss_100.saturating_sub(without_revision) as f64 * 1024.0 / 100.0
     );
     println!(
-        "RSS with {REVISIONS} revisions: {with_thousand} KB (+{} KB, {:.0} B per revision)",
+        "RSS com {REVISIONS} revisões: {with_thousand} KB (+{} KB, {:.0} B por revisão)",
         with_thousand.saturating_sub(without_revision),
         with_thousand.saturating_sub(without_revision) as f64 * 1024.0 / REVISIONS as f64
     );
 
     assert!(
         metrics.bytes <= cap_mb * 1024 * 1024,
-        "the cache says it holds {} B and the cap is {cap_mb} MB",
+        "o cache diz ter {} B guardados e o teto é {cap_mb} MB",
         metrics.bytes
     );
     assert!(
         weight < 300 * 1024,
-        "the 8-step revision weighs {weight} B and the FX-01 target is 300 KB"
+        "a revisão de 8 steps pesa {weight} B e a meta da FX-01 é 300 KB"
     );
 }

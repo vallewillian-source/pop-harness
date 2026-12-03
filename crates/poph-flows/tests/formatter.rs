@@ -41,7 +41,7 @@ fn compiles(source: &str) -> Ir {
         "o script tem erro:\n{}",
         errors.join("\n")
     );
-    compiled.ir.expect("without an error, the IR exists")
+    compiled.ir.expect("sem erro, a IR existe")
 }
 
 #[test]
@@ -55,10 +55,10 @@ fn the_three_examples_come_back_to_the_same_ir() {
             first, second,
             "a ida e volta de {name} mudou a IR:\n--- impresso ---\n{printed}"
         );
-        let formatted = format(&printed).expect("the canonical text compiles");
+        let formatted = format(&printed).expect("o text canônico compila");
         assert_eq!(
             formatted, printed,
-            "the printed text of {name} is not a fixed point of the formatter"
+            "o text impresso de {name} não é ponto fixo do formatador"
         );
     }
 }
@@ -67,8 +67,8 @@ fn the_three_examples_come_back_to_the_same_ir() {
 fn format_is_idempotent_on_the_three_examples() {
     for name in EXAMPLES {
         let source = example(name);
-        let once = format(&source).expect("the example compiles");
-        let twice = format(&once).expect("the canonical form compiles");
+        let once = format(&source).expect("o exemplo compila");
+        let twice = format(&once).expect("a forma canônica compila");
         assert_eq!(once, twice, "formatar duas vezes mudou {name}");
     }
 }
@@ -78,7 +78,7 @@ fn format_preserves_the_ir_of_the_three_examples() {
     for name in EXAMPLES {
         let source = example(name);
         let before = compiles(&source);
-        let after = compiles(&format(&source).expect("the example compiles"));
+        let after = compiles(&format(&source).expect("o exemplo compila"));
         assert_eq!(before, after, "formatar {name} mudou a estrutura");
     }
 }
@@ -88,9 +88,9 @@ fn examples_without_misplaced_def_are_already_canonical() {
     for name in ["schedule_visit.star", "confirm_delivery.star"] {
         let source = example(name);
         assert_eq!(
-            format(&source).expect("the example compiles"),
+            format(&source).expect("o exemplo compila"),
             source,
-            "{name} is not in the canonical form"
+            "{name} não está na forma canônica"
         );
     }
 }
@@ -98,30 +98,28 @@ fn examples_without_misplaced_def_are_already_canonical() {
 #[test]
 fn def_goes_before_its_users() {
     let source = example("triage_support.star");
-    let canonical = format(&source).expect("the example compiles");
+    let canonical = format(&source).expect("o exemplo compila");
     let def_position = canonical
         .find("def problema_grave")
-        .expect("the def is in the text");
-    let flow_position = canonical.find("flow(").expect("the flow is in the text");
-    let decision_position = canonical
-        .find("decision(")
-        .expect("the decision is in the text");
+        .expect("a def está no text");
+    let flow_position = canonical.find("flow(").expect("o flow está no text");
+    let decision_position = canonical.find("decision(").expect("a decisão está no text");
     assert!(flow_position < def_position, "a def veio antes do flow");
     assert!(
         def_position < decision_position,
-        "the def did not come before the decision"
+        "a def não veio antes da decisão"
     );
     assert!(
         canonical
             .contains("    # Regra avançada: recebe os dados do fluxo e devolve True ou False."),
-        "the comment inside the def was lost"
+        "o comentário de dentro da def se perdeu"
     );
     assert_eq!(compiles(&canonical), compiles(&source));
 }
 
 #[test]
 fn composed_rule_stays_open_even_when_it_fits() {
-    let mut ir = minimal_ir_with_instruction("do");
+    let mut ir = minimal_ir_with_instruction("faça");
     ir.decisions.push(Decision {
         id: "escolha".to_owned(),
         condition: Rule::AllOf {
@@ -144,13 +142,13 @@ fn composed_rule_stays_open_even_when_it_fits() {
     let printed = print(&ir);
     assert!(
         printed.contains("    condition = all_of(\n        empty(\"aa\"),\n"),
-        "the composed rule came out on a single line:\n{printed}"
+        "a regra composta saiu em linha única:\n{printed}"
     );
 }
 
 #[test]
 fn defs_keep_the_ir_order() {
-    let mut ir = minimal_ir_with_instruction("do");
+    let mut ir = minimal_ir_with_instruction("faça");
     ir.defs = vec![
         Def {
             name: "zeta".to_owned(),
@@ -164,32 +162,32 @@ fn defs_keep_the_ir_order() {
     let printed = print(&ir);
     let zeta = printed.find("def zeta").expect("a def zeta saiu");
     let alpha = printed.find("def alfa").expect("a def alfa saiu");
-    assert!(zeta < alpha, "the order of the defs changed:\n{printed}");
+    assert!(zeta < alpha, "a ordem das defs mudou:\n{printed}");
     assert_eq!(compiles(&printed), ir);
 }
 
 #[test]
 fn comment_attached_to_declaration_is_preserved() {
-    let source = "# Flow header\nflow(\n    id = \"ff\",\n    name = \"Flow\",\n    start = \"aa\",\n)\n\n# This step collects\nstep(\n    id = \"aa\",\n    name = \"Stage\",\n    actions = [action(\"seguir\", \"Seguir\", goes_to = end(\"end\"))],\n)\n";
+    let source = "# Cabeçalho do flow\nflow(\n    id = \"ff\",\n    name = \"Fluxo\",\n    start = \"aa\",\n)\n\n# Esta step recolhe\nstep(\n    id = \"aa\",\n    name = \"Etapa\",\n    actions = [action(\"seguir\", \"Seguir\", goes_to = end(\"end\"))],\n)\n";
     let canonical = format(source).expect("compila");
     assert!(
-        canonical.starts_with("# Flow header\nflow("),
-        "the flow comment was lost:\n{canonical}"
+        canonical.starts_with("# Cabeçalho do flow\nflow("),
+        "o comentário do flow se perdeu:\n{canonical}"
     );
     assert!(
-        canonical.contains("\n\n# This step collects\nstep("),
-        "the step comment was lost:\n{canonical}"
+        canonical.contains("\n\n# Esta step recolhe\nstep("),
+        "o comentário da step se perdeu:\n{canonical}"
     );
     assert_eq!(format(&canonical).expect("compila"), canonical);
 }
 
 #[test]
 fn loose_comment_is_discarded() {
-    let source = "# alone, separated by a blank line\n\nflow(\n    # inside the declaration\n    id = \"ff\", # at the end of the line\n    name = \"Flow\",\n    start = \"aa\",\n)\n\nstep(\n    id = \"aa\",\n    name = \"Stage\",\n    actions = [action(\"seguir\", \"Seguir\", goes_to = end(\"end\"))],\n)\n\n# at the end of the file\n";
+    let source = "# sozinho, separado por linha em branco\n\nflow(\n    # dentro da declaração\n    id = \"ff\", # no end da linha\n    name = \"Fluxo\",\n    start = \"aa\",\n)\n\nstep(\n    id = \"aa\",\n    name = \"Etapa\",\n    actions = [action(\"seguir\", \"Seguir\", goes_to = end(\"end\"))],\n)\n\n# no end do arquivo\n";
     let canonical = format(source).expect("compila");
     assert!(
         !canonical.contains('#'),
-        "a loose comment remained:\n{canonical}"
+        "sobrou comentário solto:\n{canonical}"
     );
     assert_eq!(format(&canonical).expect("compila"), canonical);
 }
@@ -216,7 +214,7 @@ fn no_canonical_line_exceeds_the_width() {
         for line in canonical.lines() {
             assert!(
                 line.chars().count() <= WIDTH,
-                "{name} has a line with {} columns: {line}",
+                "{name} tem linha com {} colunas: {line}",
                 line.chars().count()
             );
         }
@@ -225,7 +223,7 @@ fn no_canonical_line_exceeds_the_width() {
 
 #[test]
 fn text_with_quotes_backslash_and_newline_round_trips() {
-    let complicated = "He said: \"no\" \\ and broke\nthe line\twith a tab — action";
+    let complicated = "Ele disse: \"não\" \\ e quebrou\na linha\tcom tabulação — ação";
     let ir = with_complicated_texts(complicated);
     let printed = print(&ir);
     let plain = print(&with_complicated_texts(&complicated.replace('\n', " ")));
@@ -236,7 +234,7 @@ fn text_with_quotes_backslash_and_newline_round_trips() {
     );
     assert!(
         printed.contains("\\n") && printed.contains("\\t"),
-        "the data did not come out escaped:\n{printed}"
+        "o dado não saiu escapado:\n{printed}"
     );
     assert_eq!(
         compiles(&printed),
@@ -250,11 +248,7 @@ fn canonical_form_has_no_trailing_space_nor_double_blank_line() {
     for name in EXAMPLES {
         let canonical = format(&example(name)).expect("compila");
         for line in canonical.lines() {
-            assert_eq!(
-                line,
-                line.trim_end(),
-                "{name} has a space at the end: {line:?}"
-            );
+            assert_eq!(line, line.trim_end(), "{name} tem espaço no end: {line:?}");
         }
         assert!(
             !canonical.contains("\n\n\n"),
@@ -263,15 +257,15 @@ fn canonical_form_has_no_trailing_space_nor_double_blank_line() {
         assert!(!canonical.contains("\n\n\n"));
         assert!(
             canonical.ends_with('\n'),
-            "{name} does not end with a line break"
+            "{name} não termina com quebra de linha"
         );
         assert!(
             !canonical.ends_with("\n\n"),
-            "{name} ends with an extra blank line"
+            "{name} termina com linha em branco a mais"
         );
         assert!(
             !canonical.starts_with('\n'),
-            "{name} starts with a blank line"
+            "{name} começa com linha em branco"
         );
     }
 }
@@ -290,11 +284,11 @@ fn script_with_error_returns_error_and_no_text() {
     let cases: Vec<(&str, Code)> = vec![
         ("flow(\n    id = \"f\",\n", Code::Syntax),
         (
-            "flow(\n    id = \"ff\",\n    name = \"Flow\",\n    start = \"aa\",\n    cor = \"azul\",\n)\n",
+            "flow(\n    id = \"ff\",\n    name = \"Fluxo\",\n    start = \"aa\",\n    cor = \"azul\",\n)\n",
             Code::UnknownArgument,
         ),
         (
-            "flow(\n    id = \"FF\",\n    name = \"Flow\",\n    start = \"aa\",\n)\n",
+            "flow(\n    id = \"FF\",\n    name = \"Fluxo\",\n    start = \"aa\",\n)\n",
             Code::InvalidId,
         ),
     ];
@@ -312,12 +306,12 @@ fn script_with_error_returns_error_and_no_text() {
                 .iter()
                 .filter(|d| d.is_error())
                 .all(|d| d.severity == Severity::Error),
-            "error diagnostic with the severity swapped"
+            "diagnóstico de erro com severidade trocada"
         );
         let display = format!("{failure}");
         assert!(
             !display.contains('\n'),
-            "the message should be one line: {display}"
+            "a message devia ser uma linha: {display}"
         );
     }
 }
@@ -326,7 +320,7 @@ fn script_with_error_returns_error_and_no_text() {
 fn source_above_the_limit_is_also_an_error() {
     let huge_text = "x".repeat(40 * 1024);
     let source = format!(
-        "flow(\n    id = \"ff\",\n    name = \"Flow\",\n    start = \"aa\",\n    description = \"{huge_text}\",\n)\n"
+        "flow(\n    id = \"ff\",\n    name = \"Fluxo\",\n    start = \"aa\",\n    description = \"{huge_text}\",\n)\n"
     );
     let failure = format(&source).expect_err("a source passa do teto");
     assert_eq!(failure.diagnostics[0].code, Code::SourceTooLarge);
@@ -347,12 +341,12 @@ fn random_sampling_comes_back_to_the_same_ir() {
             .collect();
         assert!(
             errors.is_empty(),
-            "case {case_index} generated a script with an error: {errors:?}\n{printed}"
+            "o caso {case_index} gerou script com erro: {errors:?}\n{printed}"
         );
         assert_eq!(
-            compiled.ir.expect("without an error, the IR exists"),
+            compiled.ir.expect("sem erro, a IR existe"),
             ir,
-            "case {case_index} did not come back equal:\n{printed}"
+            "o caso {case_index} não voltou equal:\n{printed}"
         );
         assert_eq!(format(&printed).expect("compila"), printed);
     }
@@ -413,17 +407,17 @@ impl Generator {
                     3 => (poph_types::FieldKind::Boolean, Vec::new()),
                     _ => (
                         poph_types::FieldKind::Option,
-                        vec!["yes".to_owned(), "no".to_owned()],
+                        vec!["sim".to_owned(), "nao".to_owned()],
                     ),
                 };
                 fields.push(Field {
                     id: format!("c{c}"),
-                    label: format!("Field {c} of step {index}"),
+                    label: format!("Campo {c} da step {index}"),
                     kind,
                     required: self.yes(),
                     options,
                     help: if self.yes() {
-                        Some(format!("hint {marker}-{index}-{c}"))
+                        Some(format!("dica {marker}-{index}-{c}"))
                     } else {
                         None
                     },
@@ -486,7 +480,7 @@ impl Generator {
                 }
                 actions.push(Action {
                     id: format!("a{a}"),
-                    label: format!("Action {a} of step {index}"),
+                    label: format!("Ação {a} da step {index}"),
                     requires,
                     actor,
                     goes_to: destination,
@@ -504,7 +498,7 @@ impl Generator {
                 id: id.clone(),
                 name: format!("Etapa {index}"),
                 instruction: if self.yes() {
-                    Some(format!("do {index}"))
+                    Some(format!("faça {index}"))
                 } else {
                     None
                 },
@@ -523,7 +517,7 @@ impl Generator {
                 let rule = match self.draw() % 4 {
                     0 => Rule::Equal {
                         field: format!("{}.{}", step.id, field.id),
-                        value: "yes".to_owned(),
+                        value: "sim".to_owned(),
                     },
                     1 => Rule::Empty {
                         field: format!("{}.{}", step.id, field.id),
@@ -531,7 +525,7 @@ impl Generator {
                     2 => Rule::Not {
                         args: vec![Rule::Equal {
                             field: format!("{}.{}", step.id, field.id),
-                            value: "no".to_owned(),
+                            value: "nao".to_owned(),
                         }],
                     },
                     _ => Rule::AllOf {
@@ -541,18 +535,18 @@ impl Generator {
                             },
                             Rule::Equal {
                                 field: format!("{}.{}", step.id, field.id),
-                                value: "yes".to_owned(),
+                                value: "sim".to_owned(),
                             },
                         ],
                     },
                 };
-                let def_name = format!("rule{marker}");
+                let def_name = format!("regra{marker}");
                 let with_def = self.yes();
                 let rule = if with_def {
                     defs.push(Def {
                         name: def_name.clone(),
                         source: format!(
-                            "def {def_name}(dados):\n    # rule generated on case {marker}\n    return True"
+                            "def {def_name}(dados):\n    # regra gerada no caso {marker}\n    return True"
                         ),
                     });
                     Rule::Function { name: def_name }
@@ -586,7 +580,7 @@ impl Generator {
                 id: format!("flow{marker}"),
                 name: format!("Fluxo {marker}"),
                 description: if self.yes() {
-                    Some(format!("flow description {marker}"))
+                    Some(format!("descrição do flow {marker}"))
                 } else {
                     None
                 },
@@ -594,7 +588,7 @@ impl Generator {
             trigger: Trigger {
                 when: format!("when {marker}"),
                 not_when: if self.yes() {
-                    Some(format!("not when {marker}"))
+                    Some(format!("não when {marker}"))
                 } else {
                     None
                 },
@@ -620,7 +614,7 @@ fn with_complicated_texts(text: &str) -> Ir {
     Ir {
         schema_version: SCHEMA_VERSION,
         flow: Flow {
-            id: "with_quotes".to_owned(),
+            id: "com_aspas".to_owned(),
             name: text.to_owned(),
             description: Some(text.to_owned()),
         },
@@ -674,7 +668,7 @@ fn minimal_ir_with_instruction(instruction: &str) -> Ir {
         schema_version: SCHEMA_VERSION,
         flow: Flow {
             id: "longo".to_owned(),
-            name: "Flow with long text".to_owned(),
+            name: "Fluxo com text longo".to_owned(),
             description: None,
         },
         trigger: Trigger {
@@ -685,13 +679,13 @@ fn minimal_ir_with_instruction(instruction: &str) -> Ir {
         start: "unica".to_owned(),
         steps: vec![Step {
             id: "unica".to_owned(),
-            name: "Only".to_owned(),
+            name: "Única".to_owned(),
             instruction: Some(instruction.to_owned()),
             action_actors: vec![ActionActor::Agent],
             fields: Vec::new(),
             actions: vec![Action {
                 id: "seguir".to_owned(),
-                label: "Follow".to_owned(),
+                label: "Seguir".to_owned(),
                 requires: Vec::new(),
                 actor: None,
                 goes_to: Destination::End {
@@ -715,34 +709,34 @@ fn minimal_ir_with_instruction(instruction: &str) -> Ir {
 
 const SCHEDULE: &str = r#"flow(
     id = "agenda",
-    name = "Schedule",
+    name = "Agenda",
     start = "entrada",
     trigger = trigger(
-        when = "The client wants to schedule.",
-        not_when = "The client does not want to schedule.",
-        examples = ["I want to schedule"],
+        when = "O client quer agendar.",
+        not_when = "O client nao quer agendar.",
+        examples = ["quero agendar"],
     ),
 )
 
 step(
     id = "entrada",
-    name = "Entry",
+    name = "Entrada",
     fields = [
-        field("data", "Date", required = True),
-        field("end", "End"),
-        field("endereco", "Address"),
+        field("data", "Data", required = True),
+        field("end", "Fim"),
+        field("endereco", "Endereço"),
         field("executor", "Executor"),
     ],
     on_enter = [sync_calendar("update", start = "{entrada.data}")],
     actions = [action(
         "seguir",
-        "Follow",
+        "Seguir",
         requires = ["data", "end", "endereco", "executor"],
         effects = [sync_calendar(
             "create",
             start = "{entrada.data}",
             end = "{entrada.end}",
-            title = "Visit {case.id}",
+            title = "Visita {case.id}",
             location = "{entrada.endereco}",
             executor = "{entrada.executor}",
         )],
@@ -752,8 +746,8 @@ step(
 
 step(
     id = "end_visita",
-    name = "End of visit",
-    actions = [action("fechar", "Close", effects = [sync_calendar("remove")], goes_to = end("pronto"))],
+    name = "Fim da visita",
+    actions = [action("fechar", "Fechar", effects = [sync_calendar("remove")], goes_to = end("pronto"))],
 )
 "#;
 
@@ -764,16 +758,16 @@ fn calendar_effect_round_trips_through_the_canonical_form() {
     let second = compiles(&printed);
     assert_eq!(first, second, "a ida e volta mudou a IR:\n{printed}");
     assert_eq!(
-        format(&printed).expect("the canonical text compiles"),
+        format(&printed).expect("o text canônico compila"),
         printed,
-        "the printed text is not a fixed point"
+        "o text impresso não é ponto fixo"
     );
     assert!(
         printed.contains("sync_calendar(\"remove\")"),
-        "the removal must come out in the short form:\n{printed}"
+        "a remoção tem de sair com a forma curta:\n{printed}"
     );
     assert!(
         !printed.contains("operation ="),
-        "the operation comes out positional, without the argument name:\n{printed}"
+        "a operação sai posicional, sem o name do argumento:\n{printed}"
     );
 }

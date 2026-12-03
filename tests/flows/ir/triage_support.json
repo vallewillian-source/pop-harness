@@ -1,72 +1,72 @@
 {
   "schema_version": 1,
   "flow": {
-    "id": "support_triage",
-    "name": "Support triage",
-    "description": "Finds the problem, classifies the urgency and forwards the service."
+    "id": "triagem_suporte",
+    "name": "Triagem de suporte",
+    "description": "Descobre o problema, classifica a urgência e encaminha o atendimento."
   },
   "trigger": {
-    "when": "The client reports a technical problem and needs help to solve it.",
-    "not_when": "The client wants to buy, schedule a visit or talk about a charge.",
+    "when": "O cliente relata um problema técnico e precisa de ajuda para resolver.",
+    "not_when": "O cliente quer comprar, agendar visita ou falar de cobrança.",
     "examples": [
-      "my system does not open",
-      "it failed when issuing the invoice"
+      "meu sistema não abre",
+      "deu erro ao emitir a nota"
     ]
   },
-  "start": "report",
+  "start": "relato",
   "steps": [
     {
-      "id": "report",
-      "name": "Hear the report",
-      "instruction": "Ask what happened and whether the work is stopped right now. One question at a time.",
+      "id": "relato",
+      "name": "Ouvir o relato",
+      "instruction": "Peça o que aconteceu e se o trabalho está parado agora. Uma pergunta por vez.",
       "action_actors": [
         "agente"
       ],
       "fields": [
         {
-          "id": "summary",
-          "label": "What happened",
+          "id": "resumo",
+          "label": "O que aconteceu",
           "kind": "texto",
           "required": true,
           "options": [],
           "help": null
         },
         {
-          "id": "affects_now",
-          "label": "Is it stopped right now?",
+          "id": "afeta_agora",
+          "label": "Está parado agora?",
           "kind": "opcao",
           "required": true,
           "options": [
-            "yes",
-            "no"
+            "sim",
+            "nao"
           ],
           "help": null
         }
       ],
       "actions": [
         {
-          "id": "recorded",
-          "label": "Report recorded",
+          "id": "registrado",
+          "label": "Relato registrado",
           "requires": [
-            "summary",
-            "affects_now"
+            "resumo",
+            "afeta_agora"
           ],
           "actor": null,
           "goes_to": {
             "kind": "decision",
-            "id": "classify"
+            "id": "classificar"
           },
           "effects": []
         },
         {
-          "id": "not_support",
-          "label": "Not support",
+          "id": "nao_e_suporte",
+          "label": "Não é suporte",
           "requires": [],
           "actor": null,
           "goes_to": {
             "kind": "end",
-            "id": "out_of_scope",
-            "result": "Outside support",
+            "id": "fora_de_escopo",
+            "result": "Fora do suporte",
             "ends_service": false
           },
           "effects": []
@@ -75,23 +75,23 @@
       "on_enter": []
     },
     {
-      "id": "urgent",
-      "name": "Urgent service",
-      "instruction": "Say that the team has been called and that we answer within 30 minutes.",
+      "id": "urgente",
+      "name": "Atendimento urgente",
+      "instruction": "Avise que o time foi acionado e que respondemos em até 30 minutos.",
       "action_actors": [
         "agente"
       ],
       "fields": [],
       "actions": [
         {
-          "id": "forwarded",
-          "label": "Forwarded to the team",
+          "id": "encaminhado",
+          "label": "Encaminhado ao time",
           "requires": [],
           "actor": null,
           "goes_to": {
             "kind": "end",
-            "id": "finished_urgent",
-            "result": "Urgent",
+            "id": "concluido_urgente",
+            "result": "Urgente",
             "ends_service": false
           },
           "effects": []
@@ -101,21 +101,21 @@
     },
     {
       "id": "normal",
-      "name": "Normal queue",
-      "instruction": "State the deadline of one business day and record the client contact.",
+      "name": "Fila normal",
+      "instruction": "Informe o prazo de um dia útil e registre o contato do cliente.",
       "action_actors": [
         "agente"
       ],
       "fields": [],
       "actions": [
         {
-          "id": "forwarded",
-          "label": "Forwarded to the team",
+          "id": "encaminhado",
+          "label": "Encaminhado ao time",
           "requires": [],
           "actor": null,
           "goes_to": {
             "kind": "end",
-            "id": "finished_normal",
+            "id": "concluido_normal",
             "result": "Normal",
             "ends_service": false
           },
@@ -127,24 +127,24 @@
   ],
   "decisions": [
     {
-      "id": "classify",
+      "id": "classificar",
       "condition": {
         "kind": "all_of",
         "args": [
           {
             "kind": "equal",
-            "field": "report.affects_now",
-            "value": "yes"
+            "field": "relato.afeta_agora",
+            "value": "sim"
           },
           {
             "kind": "function",
-            "name": "serious_problem"
+            "name": "problema_grave"
           }
         ]
       },
       "then": {
         "kind": "step",
-        "id": "urgent"
+        "id": "urgente"
       },
       "otherwise": {
         "kind": "step",
@@ -154,25 +154,25 @@
   ],
   "ends": [
     {
-      "id": "out_of_scope",
-      "result": "Outside support",
+      "id": "fora_de_escopo",
+      "result": "Fora do suporte",
       "ends_service": false
     },
     {
-      "id": "finished_urgent",
-      "result": "Urgent",
+      "id": "concluido_urgente",
+      "result": "Urgente",
       "ends_service": false
     },
     {
-      "id": "finished_normal",
+      "id": "concluido_normal",
       "result": "Normal",
       "ends_service": false
     }
   ],
   "defs": [
     {
-      "name": "serious_problem",
-      "source": "def serious_problem(dados):\n    # Advanced rule: receives the flow data and returns True or False.\n    # It only reads what is in the case; it has no clock, network, file or randomness.\n    summary = dados.get(\"report\", {}).get(\"summary\", \"\").lower()\n    for word in [\"stopped\", \"not opening\", \"lost\", \"urgent\"]:\n        if word in summary:\n            return True\n    return len(summary) > 200"
+      "name": "problema_grave",
+      "source": "def problema_grave(dados):\n    # Regra avançada: recebe os dados do fluxo e devolve True ou False.\n    # Só lê o que está na ficha; não tem relógio, rede, arquivo nem aleatório.\n    resumo = dados.get(\"relato\", {}).get(\"resumo\", \"\").lower()\n    for palavra in [\"parado\", \"não abre\", \"nao abre\", \"perdi\", \"urgente\"]:\n        if palavra in resumo:\n            return True\n    return len(resumo) > 200"
     }
   ]
 }

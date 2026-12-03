@@ -12,7 +12,7 @@ fn script_size(size: usize) -> String {
 fn nodes_of_example() -> usize {
     let ir = compile(EXAMPLE, &Limites::default())
         .ir
-        .expect("the example compiles with the default");
+        .expect("o exemplo compila com o padrão");
     ir.steps.len() + ir.decisions.len() + ir.ends.len()
 }
 
@@ -29,11 +29,11 @@ fn compiler_defaults_follow_default_configuration() {
     let limites = Limites::default();
     assert_eq!(
         limites.max_source_bytes as u64, default.max_source_bytes,
-        "script size: compiler and configuration default"
+        "tamanho do script: padrão do compilador e da configuração"
     );
     assert_eq!(
         limites.max_nodes as u32, default.max_nodes,
-        "nodes per flow: compiler and configuration default"
+        "nós por flow: padrão do compilador e da configuração"
     );
     let rule = RuleLimits::default();
     assert_eq!(rule.max_ticks, default.max_rule_ticks);
@@ -83,7 +83,7 @@ fn script_of_40_kib_passes_when_configuration_raises_cap_to_64_kib() {
     let limites = Limites::from_config(&cfg);
     assert!(
         compile(&source, &limites).ir.is_some(),
-        "40 KiB with the 64 KiB cap must compile"
+        "40 KiB com o teto de 64 KiB tem de compilar"
     );
 }
 
@@ -104,7 +104,7 @@ fn script_of_40_kib_refused_with_cap_of_32_kib() {
     let limites = Limites::from_config(&cfg);
     assert!(
         errors_with_code(&source, &limites, Code::SourceTooLarge),
-        "40 KiB with a 32 KiB cap must fall into FLX02"
+        "40 KiB com teto de 32 KiB tem de cair em FLX02"
     );
     assert!(compile(&source, &limites).ir.is_none());
 }
@@ -118,7 +118,7 @@ fn node_cap_from_configuration_refuses_what_exceeds_it() {
     });
     assert!(
         errors_with_code(EXAMPLE, &aperto, Code::NodeLimit),
-        "one node above the cap must fall into FLX27"
+        "um nó a mais que o teto tem de cair em FLX27"
     );
     let limit = Limites::from_config(&FlowsConfig {
         max_nodes: u32::try_from(nodes).unwrap(),

@@ -1,65 +1,65 @@
-# Example 2: a decision in both forms, the declarative combinator and a `def` function.
-# The "classify" node is not a step, it is a decision. It reads the data already
-# recorded and goes to a step or to an end.
+# Exemplo 2 — decisão nas duas formas: combinador declarativo e função `def`.
+# A etapa "classificar" não é uma etapa: é uma decisão. Ela lê os dados já
+# registrados e segue para uma etapa ou para um fim.
 flow(
-    id = "support_triage",
-    name = "Support triage",
-    description = "Finds the problem, classifies the urgency and forwards the service.",
-    start = "report",
+    id = "triagem_suporte",
+    name = "Triagem de suporte",
+    description = "Descobre o problema, classifica a urgência e encaminha o atendimento.",
+    start = "relato",
     trigger = trigger(
-        when = "The client reports a technical problem and needs help to solve it.",
-        not_when = "The client wants to buy, schedule a visit or talk about a charge.",
-        examples = ["my system does not open", "it failed when issuing the invoice"],
+        when = "O cliente relata um problema técnico e precisa de ajuda para resolver.",
+        not_when = "O cliente quer comprar, agendar visita ou falar de cobrança.",
+        examples = ["meu sistema não abre", "deu erro ao emitir a nota"],
     ),
 )
 
 step(
-    id = "report",
-    name = "Hear the report",
-    instruction = "Ask what happened and whether the work is stopped right now. One question at a time.",
+    id = "relato",
+    name = "Ouvir o relato",
+    instruction = "Peça o que aconteceu e se o trabalho está parado agora. Uma pergunta por vez.",
     fields = [
-        field("summary", "What happened", kind = "texto", required = True),
-        field("affects_now", "Is it stopped right now?", kind = "opcao", options = ["yes", "no"], required = True),
+        field("resumo", "O que aconteceu", kind = "texto", required = True),
+        field("afeta_agora", "Está parado agora?", kind = "opcao", options = ["sim", "nao"], required = True),
     ],
     actions = [
-        action("recorded", "Report recorded", requires = ["summary", "affects_now"], goes_to = "classify"),
-        action("not_support", "Not support", goes_to = end("out_of_scope", result = "Outside support")),
+        action("registrado", "Relato registrado", requires = ["resumo", "afeta_agora"], goes_to = "classificar"),
+        action("nao_e_suporte", "Não é suporte", goes_to = end("fora_de_escopo", result = "Fora do suporte")),
     ],
 )
 
 decision(
-    id = "classify",
+    id = "classificar",
     condition = all_of(
-        equal("report.affects_now", "yes"),
-        function("serious_problem"),
+        equal("relato.afeta_agora", "sim"),
+        function("problema_grave"),
     ),
-    then = "urgent",
+    then = "urgente",
     otherwise = "normal",
 )
 
 step(
-    id = "urgent",
-    name = "Urgent service",
-    instruction = "Say that the team has been called and that we answer within 30 minutes.",
+    id = "urgente",
+    name = "Atendimento urgente",
+    instruction = "Avise que o time foi acionado e que respondemos em até 30 minutos.",
     actions = [
-        action("forwarded", "Forwarded to the team", goes_to = end("finished_urgent", result = "Urgent")),
+        action("encaminhado", "Encaminhado ao time", goes_to = end("concluido_urgente", result = "Urgente")),
     ],
 )
 
 step(
     id = "normal",
-    name = "Normal queue",
-    instruction = "State the deadline of one business day and record the client contact.",
+    name = "Fila normal",
+    instruction = "Informe o prazo de um dia útil e registre o contato do cliente.",
     actions = [
-        action("forwarded", "Forwarded to the team", goes_to = end("finished_normal", result = "Normal")),
+        action("encaminhado", "Encaminhado ao time", goes_to = end("concluido_normal", result = "Normal")),
     ],
 )
 
-def serious_problem(dados):
-    # Advanced rule: receives the flow data and returns True or False.
-    # It only reads what is in the case; it has no clock, network, file or randomness.
-    summary = dados.get("report", {}).get("summary", "").lower()
-    for word in ["stopped", "not opening", "lost", "urgent"]:
-        if word in summary:
+def problema_grave(dados):
+    # Regra avançada: recebe os dados do fluxo e devolve True ou False.
+    # Só lê o que está na ficha; não tem relógio, rede, arquivo nem aleatório.
+    resumo = dados.get("relato", {}).get("resumo", "").lower()
+    for palavra in ["parado", "não abre", "nao abre", "perdi", "urgente"]:
+        if palavra in resumo:
             return True
-    return len(summary) > 200
+    return len(resumo) > 200

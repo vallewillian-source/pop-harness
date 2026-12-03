@@ -44,7 +44,7 @@ fn action_for_end(id: &str, actor: Option<ActionActor>) -> Action {
         actor,
         goes_to: Destination::End {
             id: "concluido".to_owned(),
-            result: Some("Finished".to_owned()),
+            result: Some("Concluído".to_owned()),
             ends_service: false,
         },
         effects: Vec::new(),
@@ -85,7 +85,7 @@ fn flow(steps: Vec<Step>) -> Ir {
         decisions: Vec::new(),
         ends: vec![End {
             id: "concluido".to_owned(),
-            result: Some("Finished".to_owned()),
+            result: Some("Concluído".to_owned()),
             ends_service: false,
         }],
         defs: Vec::new(),
@@ -164,7 +164,7 @@ fn kinds(result: &poph_flows::engine::Resultado) -> Vec<RecordEventKind> {
 #[test]
 fn start_begins_at_start_step_with_empty_state() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("the start step exists");
+    let estado = start(&ir).expect("a step de início existe");
 
     assert_eq!(estado.flow_id, "teste");
     assert_eq!(estado.status, ExecutionStatus::Active);
@@ -174,7 +174,7 @@ fn start_begins_at_start_step_with_empty_state() {
             id: "coleta".to_owned()
         }
     );
-    assert!(estado.data.is_empty(), "the new execution has no data");
+    assert!(estado.data.is_empty(), "a execução nova não tem dado");
     assert!(estado.actors_who_acted.is_empty());
     assert!(estado.keys.is_empty());
     assert_eq!(estado.result, None);
@@ -185,7 +185,7 @@ fn start_refuses_ir_pointing_to_missing_step() {
     let mut ir = flow_simple();
     ir.start = "nao_existe".to_owned();
 
-    let error = start(&ir).expect_err("the start step does not exist");
+    let error = start(&ir).expect_err("a step de início não existe");
     assert!(
         matches!(error, DomainError::IrDivergent { .. }),
         "esperava ir_divergent e veio {error:?}"
@@ -196,18 +196,18 @@ fn start_refuses_ir_pointing_to_missing_step() {
 #[test]
 fn action_validates_records_fields_and_advances_for_step_target() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let result = execute_action(
         &ir,
         &estado,
         "confirmar",
-        &fields(json!({ "endereco": "10 Flower Street" })),
+        &fields(json!({ "endereco": "Rua das Flores, 10" })),
         ActionActor::Agent,
         None,
         &context(),
     )
-    .expect("the action is valid");
+    .expect("a ação é válida");
 
     assert_eq!(
         result.new_state.no_atual,
@@ -217,16 +217,16 @@ fn action_validates_records_fields_and_advances_for_step_target() {
     );
     assert_eq!(
         result.new_state.data.get("coleta"),
-        Some(&json!({ "endereco": "10 Flower Street" })),
+        Some(&json!({ "endereco": "Rua das Flores, 10" })),
         "os fields ficam em dados[step][field]"
     );
     assert!(
         result.new_state.actors_who_acted.is_empty(),
-        "the new step starts without an actor who acted"
+        "a step nova começa sem actor que agiu"
     );
     assert!(result.waiting.is_empty());
     assert!(!result.repeated);
-    assert!(result.effects.is_empty(), "effects belong to FX-14");
+    assert!(result.effects.is_empty(), "effects são da FX-14");
     assert_eq!(
         kinds(&result),
         vec![
@@ -246,7 +246,7 @@ fn action_validates_records_fields_and_advances_for_step_target() {
 #[test]
 fn data_from_previous_steps_remains_in_execution() {
     let ir = flow_simple();
-    let mut estado = start(&ir).expect("beginning");
+    let mut estado = start(&ir).expect("início");
     estado = execute_action(
         &ir,
         &estado,
@@ -256,7 +256,7 @@ fn data_from_previous_steps_remains_in_execution() {
         None,
         &context(),
     )
-    .expect("first action")
+    .expect("primeira ação")
     .new_state;
 
     let result = execute_action(
@@ -268,28 +268,28 @@ fn data_from_previous_steps_remains_in_execution() {
         None,
         &context(),
     )
-    .expect("second action");
+    .expect("segunda ação");
 
     assert_eq!(
         result.new_state.data.get("coleta"),
         Some(&json!({ "endereco": "Rua A" })),
-        "the previous step data is not lost"
+        "o dado da step anterior não é perdido"
     );
     assert_eq!(
         result.new_state.no_atual,
         Destination::End {
             id: "concluido".to_owned(),
-            result: Some("Finished".to_owned()),
+            result: Some("Concluído".to_owned()),
             ends_service: false,
         },
-        "an action going to end leaves the state at the end node (FX-14 finishes it)"
+        "ação que vai to end deixa o estado no nó do end (a FX-14 conclui)"
     );
 }
 
 #[test]
 fn field_text_stored_without_edge_spaces() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let result = execute_action(
         &ir,
@@ -300,7 +300,7 @@ fn field_text_stored_without_edge_spaces() {
         None,
         &context(),
     )
-    .expect("the action is valid");
+    .expect("a ação é válida");
 
     assert_eq!(
         result.new_state.data.get("coleta"),
@@ -311,7 +311,7 @@ fn field_text_stored_without_edge_spaces() {
 #[test]
 fn required_field_missing_returns_list_of_what_is_missing() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -322,7 +322,7 @@ fn required_field_missing_returns_list_of_what_is_missing() {
         None,
         &context(),
     )
-    .expect_err("`endereco` is required");
+    .expect_err("`endereco` é exigido");
 
     let errors = errors_fields(&error);
     assert_eq!(error.api_code(), "invalid_fields");
@@ -330,7 +330,7 @@ fn required_field_missing_returns_list_of_what_is_missing() {
         errors
             .iter()
             .any(|error| error.contains("`confirmar`") && error.contains("`endereco`")),
-        "the message says the action and the field: {errors:?}"
+        "a message diz a ação e o field: {errors:?}"
     );
 }
 
@@ -350,7 +350,7 @@ fn requires_field_step_does_not_declare_warns_that() {
             vec![action_for_end("ok", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -361,12 +361,12 @@ fn requires_field_step_does_not_declare_warns_that() {
         None,
         &context(),
     )
-    .expect_err("`cep` does not exist in the step");
+    .expect_err("`cep` não existe na step");
 
     let errors = errors_fields(&error);
     assert!(
         errors[0].contains("`cep`") && errors[0].contains("does not have"),
-        "the message says the step does not declare the field: {errors:?}"
+        "a message diz que a step não declara o field: {errors:?}"
     );
 }
 
@@ -389,7 +389,7 @@ fn field_informed_before_counts_for_requires_of_next_action() {
             vec![action_for_end("ok", None)],
         ),
     ]);
-    let mut estado = start(&ir).expect("beginning");
+    let mut estado = start(&ir).expect("início");
 
     estado = execute_action(
         &ir,
@@ -412,7 +412,7 @@ fn field_informed_before_counts_for_requires_of_next_action() {
         None,
         &context(),
     )
-    .expect("the field was already recorded");
+    .expect("o field já estava gravado");
     assert_eq!(
         result.new_state.no_atual,
         Destination::Step {
@@ -437,7 +437,7 @@ fn field_with_wrong_kind_refused_with_what_came() {
             vec![action_for_end("end", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -448,7 +448,7 @@ fn field_with_wrong_kind_refused_with_what_came() {
         None,
         &context(),
     )
-    .expect_err("a number received text");
+    .expect_err("número recebeu text");
 
     let errors = errors_fields(&error);
     assert_eq!(errors.len(), 1);
@@ -479,7 +479,7 @@ fn each_field_kind_refuses_value_not_its_own() {
             vec![action_for_end("end", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -495,7 +495,7 @@ fn each_field_kind_refuses_value_not_its_own() {
         None,
         &context(),
     )
-    .expect_err("all values are in the wrong kind");
+    .expect_err("todos os valores estão no kind errado");
 
     let errors = errors_fields(&error);
     assert_eq!(errors.len(), 4, "{errors:?}");
@@ -527,7 +527,7 @@ fn valid_values_of_each_kind_are_stored() {
             vec![action_for_end("end", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
     let attachment = json!({ "name": "laudo.pdf", "kind": "application/pdf", "tamanho": 1024 });
 
     let result = execute_action(
@@ -545,7 +545,7 @@ fn valid_values_of_each_kind_are_stored() {
         None,
         &context(),
     )
-    .expect("all values are in the right kind");
+    .expect("todos os valores são do kind certo");
 
     assert_eq!(
         result.new_state.data.get("cadastro"),
@@ -569,7 +569,7 @@ fn option_outside_list_refused_with_options() {
                 "periodo",
                 FieldKind::Option,
                 false,
-                &["morning", "tarde"],
+                &["manhã", "tarde"],
             )],
             vec![action("ok", None, &[], "depois")],
         ),
@@ -580,7 +580,7 @@ fn option_outside_list_refused_with_options() {
             vec![action_for_end("end", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -591,19 +591,19 @@ fn option_outside_list_refused_with_options() {
         None,
         &context(),
     )
-    .expect_err("`noite` is not in the list");
+    .expect_err("`noite` não está na lista");
 
     let errors = errors_fields(&error);
     assert!(
-        errors[0].contains("`morning`") && errors[0].contains("`tarde`"),
-        "the message lists the options: {errors:?}"
+        errors[0].contains("`manhã`") && errors[0].contains("`tarde`"),
+        "a message lista as opções: {errors:?}"
     );
 }
 
 #[test]
 fn field_other_step_and_refused_with_fields_step() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -614,20 +614,20 @@ fn field_other_step_and_refused_with_fields_step() {
         None,
         &context(),
     )
-    .expect_err("`cep` is not a field of `coleta`");
+    .expect_err("`cep` não é field de `coleta`");
 
     let errors = errors_fields(&error);
     assert_eq!(errors.len(), 1);
     assert!(
         errors[0].contains("`cep`") && errors[0].contains("`endereco`"),
-        "the message names the refused field and the valid ones: {errors:?}"
+        "a message cita o field recusado e os válidos: {errors:?}"
     );
 }
 
 #[test]
 fn field_with_prefix_step_and_refused_with_hint() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -638,7 +638,7 @@ fn field_with_prefix_step_and_refused_with_hint() {
         None,
         &context(),
     )
-    .expect_err("the value comes by field id, without a prefix");
+    .expect_err("o value vem por id de field, sem prefixo");
 
     let errors = errors_fields(&error);
     assert!(
@@ -650,7 +650,7 @@ fn field_with_prefix_step_and_refused_with_hint() {
 #[test]
 fn field_required_not_accepts_value_empty() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -661,7 +661,7 @@ fn field_required_not_accepts_value_empty() {
         None,
         &context(),
     )
-    .expect_err("a required field came empty");
+    .expect_err("field obrigatório veio empty");
 
     assert!(errors_fields(&error)[0].contains("required"));
 }
@@ -685,7 +685,7 @@ fn field_optional_accepts_null_and_field_counts_as_empty() {
             vec![action_for_end("end", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let with_null = execute_action(
         &ir,
@@ -711,14 +711,14 @@ fn field_optional_accepts_null_and_field_counts_as_empty() {
         None,
         &context(),
     )
-    .expect_err("null does not fill");
+    .expect_err("nulo não preenche");
     assert!(errors_fields(&error)[0].contains("`bairro`"));
 }
 
 #[test]
 fn actor_outside_actors_step_and_refused() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -729,19 +729,19 @@ fn actor_outside_actors_step_and_refused() {
         None,
         &context(),
     )
-    .expect_err("the step only allows the agent");
+    .expect_err("a step só permite o agente");
 
     let text = motivo(&error);
     assert!(
         text.contains("`atendente`") && text.contains("`agente`"),
-        "the message says who tried and who can: {text}"
+        "a message diz quem tentou e quem pode: {text}"
     );
 }
 
 #[test]
 fn action_restricted_attendant_refused_for_agent() {
     let ir = flow_with_two_actors();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -752,19 +752,19 @@ fn action_restricted_attendant_refused_for_agent() {
         None,
         &context(),
     )
-    .expect_err("`assumir` belongs to the attendant");
+    .expect_err("`assumir` é do atendente");
 
     let text = motivo(&error);
     assert!(
         text.contains("`assumir`") && text.contains("`atendente`"),
-        "the message says the action and the owner: {text}"
+        "a message diz a ação e o dono: {text}"
     );
 }
 
 #[test]
 fn step_with_two_actors_stays_partial_and_says_who_missing() {
     let ir = flow_with_two_actors();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let result = execute_action(
         &ir,
@@ -775,14 +775,14 @@ fn step_with_two_actors_stays_partial_and_says_who_missing() {
         None,
         &context(),
     )
-    .expect("the action is valid");
+    .expect("a ação é válida");
 
     assert_eq!(
         result.new_state.no_atual,
         Destination::Step {
             id: "triagem".to_owned()
         },
-        "the step does not advance while the attendant does not act"
+        "a step não avança enquanto o atendente não agir"
     );
     assert_eq!(result.waiting, vec![ActionActor::Attendant]);
     assert_eq!(result.new_state.actors_who_acted, vec![ActionActor::Agent]);
@@ -792,19 +792,19 @@ fn step_with_two_actors_stays_partial_and_says_who_missing() {
             RecordEventKind::FieldsFilled,
             RecordEventKind::ActionExecuted,
         ],
-        "a partial step has no completion or entry event"
+        "step parcial não tem evento de conclusão nem de entrada"
     );
     assert_eq!(
         result.events[1].payload["parcial"],
         json!(true),
-        "the action event records that the step became partial"
+        "o evento da ação registra que a step ficou parcial"
     );
 }
 
 #[test]
 fn step_advances_when_second_actor_acts() {
     let ir = flow_with_two_actors();
-    let mut estado = start(&ir).expect("beginning");
+    let mut estado = start(&ir).expect("início");
     estado = execute_action(
         &ir,
         &estado,
@@ -837,7 +837,7 @@ fn step_advances_when_second_actor_acts() {
     assert!(result.waiting.is_empty());
     assert!(
         result.new_state.actors_who_acted.is_empty(),
-        "the new step does not inherit who acted in the previous one"
+        "a step nova não herda quem agiu na anterior"
     );
     assert_eq!(
         kinds(&result),
@@ -846,7 +846,7 @@ fn step_advances_when_second_actor_acts() {
             RecordEventKind::StepCompleted,
             RecordEventKind::StepEntered,
         ],
-        "the second actor finishes the step and enters the next one"
+        "o segundo actor conclui a step e entra na próxima"
     );
 }
 
@@ -854,7 +854,7 @@ fn step_advances_when_second_actor_acts() {
 fn both_actors_arrive_same_target_in_any_order() {
     let ir = flow_with_two_actors();
 
-    let mut agent_first = start(&ir).expect("beginning");
+    let mut agent_first = start(&ir).expect("início");
     agent_first = execute_action(
         &ir,
         &agent_first,
@@ -877,7 +877,7 @@ fn both_actors_arrive_same_target_in_any_order() {
     )
     .expect("atendente depois");
 
-    let mut attendant_first = start(&ir).expect("beginning");
+    let mut attendant_first = start(&ir).expect("início");
     attendant_first = execute_action(
         &ir,
         &attendant_first,
@@ -920,18 +920,18 @@ fn unrestricted_action_advances_alone() {
             &[ActionActor::Agent, ActionActor::Attendant],
             Vec::new(),
             vec![
-                action("resolver", None, &[], "other"),
+                action("resolver", None, &[], "outro"),
                 action_for_end("forward", Some(ActionActor::Attendant)),
             ],
         ),
         step(
-            "other",
+            "outro",
             &[ActionActor::Agent],
             Vec::new(),
             vec![action_for_end("ok", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let result = execute_action(
         &ir,
@@ -942,12 +942,12 @@ fn unrestricted_action_advances_alone() {
         None,
         &context(),
     )
-    .expect("the unrestricted action is valid");
+    .expect("a ação irrestrita é válida");
 
     assert_eq!(
         result.new_state.no_atual,
         Destination::Step {
-            id: "other".to_owned()
+            id: "outro".to_owned()
         }
     );
     assert!(result.waiting.is_empty());
@@ -962,7 +962,7 @@ fn unrestricted_action_still_waits_restricted_action_other_actor() {
             Vec::new(),
             vec![
                 action("forward", Some(ActionActor::Attendant), &[], "depois"),
-                action("resolver", None, &[], "other"),
+                action("resolver", None, &[], "outro"),
             ],
         ),
         step(
@@ -972,13 +972,13 @@ fn unrestricted_action_still_waits_restricted_action_other_actor() {
             vec![action_for_end("ok", None)],
         ),
         step(
-            "other",
+            "outro",
             &[ActionActor::Agent],
             Vec::new(),
             vec![action_for_end("ok", None)],
         ),
     ]);
-    let mut estado = start(&ir).expect("beginning");
+    let mut estado = start(&ir).expect("início");
 
     let partial = execute_action(
         &ir,
@@ -989,13 +989,13 @@ fn unrestricted_action_still_waits_restricted_action_other_actor() {
         None,
         &context(),
     )
-    .expect("the unrestricted action is valid");
+    .expect("a ação irrestrita é válida");
     assert_eq!(
         partial.new_state.no_atual,
         Destination::Step {
             id: "triagem".to_owned()
         },
-        "the attendant has not acted yet"
+        "o atendente ainda não agiu"
     );
     assert_eq!(partial.waiting, vec![ActionActor::Attendant]);
 
@@ -1015,7 +1015,7 @@ fn unrestricted_action_still_waits_restricted_action_other_actor() {
         Destination::Step {
             id: "depois".to_owned()
         },
-        "the route is that of the last executed action"
+        "a rota é a da última ação executada"
     );
 }
 
@@ -1038,7 +1038,7 @@ fn action_that_goes_for_end_and_decisive_same_with_other_actor_pending() {
             vec![action_for_end("ok", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let result = execute_action(
         &ir,
@@ -1049,16 +1049,16 @@ fn action_that_goes_for_end_and_decisive_same_with_other_actor_pending() {
         None,
         &context(),
     )
-    .expect("the action is valid");
+    .expect("a ação é válida");
 
     assert!(
         matches!(result.new_state.no_atual, Destination::End { .. }),
-        "the exit action leads to end: {:?}",
+        "a ação de saída leva ao end: {:?}",
         result.new_state.no_atual
     );
     assert!(
         result.waiting.is_empty(),
-        "there is no one to wait for after end"
+        "não há ninguém a esperar depois do end"
     );
     assert_eq!(
         kinds(&result),
@@ -1067,14 +1067,14 @@ fn action_that_goes_for_end_and_decisive_same_with_other_actor_pending() {
             RecordEventKind::StepCompleted,
             RecordEventKind::ExecutionCompleted,
         ],
-        "without `step_entrou`: the destination is end, which finishes the execution"
+        "sem `step_entrou`: o destino é o end, que conclui a execução"
     );
     assert_eq!(
         result.new_state.status,
         ExecutionStatus::Completed,
-        "the end finishes the execution in the same passage"
+        "o end conclui a execução na mesma passagem"
     );
-    assert!(!result.ends_service, "this end does not close the service");
+    assert!(!result.ends_service, "este end não encerra o atendimento");
 }
 
 #[test]
@@ -1096,7 +1096,7 @@ fn step_with_restricted_action_single_actor_does_not_wait_other() {
             vec![action_for_end("ok", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let result = execute_action(
         &ir,
@@ -1107,7 +1107,7 @@ fn step_with_restricted_action_single_actor_does_not_wait_other() {
         None,
         &context(),
     )
-    .expect("the action is valid");
+    .expect("a ação é válida");
 
     assert_eq!(
         result.new_state.no_atual,
@@ -1136,7 +1136,7 @@ fn required_actors_come_from_actions_in_text_order() {
     assert_eq!(
         required_actors(&step),
         vec![ActionActor::Agent, ActionActor::Attendant],
-        "without repetition, without the end action actor, in the alphabetical order of the text"
+        "sem repetição, sem o actor da ação de end, na ordem alfabética do text"
     );
 }
 
@@ -1148,7 +1148,7 @@ fn missing_fields_lists_only_required_in_script_order() {
         vec![
             field("endereco", FieldKind::Text, true, &[]),
             field("bairro", FieldKind::Text, false, &[]),
-            field("periodo", FieldKind::Option, true, &["morning", "tarde"]),
+            field("periodo", FieldKind::Option, true, &["manhã", "tarde"]),
         ],
         Vec::new(),
     );
@@ -1170,7 +1170,7 @@ fn missing_fields_lists_only_required_in_script_order() {
 #[test]
 fn repeating_key_generates_no_second_event() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
     let entry = fields(json!({ "endereco": "Rua H" }));
 
     let first_pass = execute_action(
@@ -1195,17 +1195,14 @@ fn repeating_key_generates_no_second_event() {
         Some("chave-1"),
         &context(),
     )
-    .expect("repetition is not an error");
+    .expect("a repetição não é erro");
 
     assert!(second_pass.repeated);
-    assert!(
-        second_pass.events.is_empty(),
-        "repeating does not record an event"
-    );
+    assert!(second_pass.events.is_empty(), "repetir não grava evento");
     assert!(second_pass.effects.is_empty());
     assert_eq!(
         second_pass.new_state, first_pass.new_state,
-        "the state does not change on repetition"
+        "o estado não muda na repetição"
     );
 
     let third = execute_action(
@@ -1225,7 +1222,7 @@ fn repeating_key_generates_no_second_event() {
 #[test]
 fn repeated_key_returns_who_was_missing_when_step_became_partial() {
     let ir = flow_with_two_actors();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
     let first_pass = execute_action(
         &ir,
         &estado,
@@ -1247,13 +1244,13 @@ fn repeated_key_returns_who_was_missing_when_step_became_partial() {
         Some("chave-triagem"),
         &context(),
     )
-    .expect("repetition");
+    .expect("repetição");
 
     assert!(repeated.repeated);
     assert_eq!(
         repeated.waiting,
         vec![ActionActor::Attendant],
-        "repetition returns the same outcome"
+        "a repetição devolve o mesmo desfecho"
     );
     assert!(repeated.events.is_empty());
 }
@@ -1261,7 +1258,7 @@ fn repeated_key_returns_who_was_missing_when_step_became_partial() {
 #[test]
 fn missing_action_returns_valid_ones_and_changes_nothing() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -1272,12 +1269,12 @@ fn missing_action_returns_valid_ones_and_changes_nothing() {
         None,
         &context(),
     )
-    .expect_err("`concluir` does not exist");
+    .expect_err("`concluir` não existe");
 
     let text = motivo(&error);
     assert!(
         text.contains("`confirmar`") && text.contains("`desistir`"),
-        "the message lists the valid actions: {text}"
+        "a message lista as ações válidas: {text}"
     );
     assert_eq!(error.http_status(), 409);
     assert!(estado.data.is_empty());
@@ -1300,7 +1297,7 @@ fn step_without_action_warns_it_has_no_exit() {
             vec![action_for_end("ok", None)],
         ),
     ]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -1311,14 +1308,14 @@ fn step_without_action_warns_it_has_no_exit() {
         None,
         &context(),
     )
-    .expect_err("the step has no action");
+    .expect_err("a step não tem ação");
     assert!(motivo(&error).contains("none (the step has no exit)"));
 }
 
 #[test]
 fn already_closed_execution_refuses_action() {
     let ir = flow_simple();
-    let mut estado = start(&ir).expect("beginning");
+    let mut estado = start(&ir).expect("início");
     estado.status = ExecutionStatus::Completed;
 
     let error = execute_action(
@@ -1330,7 +1327,7 @@ fn already_closed_execution_refuses_action() {
         None,
         &context(),
     )
-    .expect_err("a finished execution does not accept an action");
+    .expect_err("execução concluída não aceita ação");
     assert!(motivo(&error).contains("concluida"));
 }
 
@@ -1349,7 +1346,7 @@ fn execution_stopped_at_decision_settles_before_running_action() {
             id: "confirmacao".to_owned(),
         },
     }];
-    let mut estado = start(&ir).expect("beginning");
+    let mut estado = start(&ir).expect("início");
     estado.no_atual = Destination::Decision {
         id: "escolher_rota".to_owned(),
     };
@@ -1358,12 +1355,12 @@ fn execution_stopped_at_decision_settles_before_running_action() {
         &ir,
         &estado,
         "confirmar",
-        &fields(json!({ "endereco": "10 Flower Street" })),
+        &fields(json!({ "endereco": "Rua das Flores, 10" })),
         ActionActor::Agent,
         None,
         &context(),
     )
-    .expect("the decision is resolved and the action counts in the target step");
+    .expect("a decisão é resolvida e a ação vale na step de destino");
 
     assert_eq!(
         kinds(&result),
@@ -1375,7 +1372,7 @@ fn execution_stopped_at_decision_settles_before_running_action() {
             RecordEventKind::StepCompleted,
             RecordEventKind::StepEntered,
         ],
-        "the decision is resolved before the action"
+        "a decisão é resolvida antes da ação"
     );
     assert_eq!(
         result.new_state.no_atual,
@@ -1391,9 +1388,9 @@ fn action_for_step_missing_and_ir_divergent() {
         "coleta",
         &[ActionActor::Agent],
         Vec::new(),
-        vec![action("ok", None, &[], "step_that_does_not_exist")],
+        vec![action("ok", None, &[], "step_que_nao_existe")],
     )]);
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
 
     let error = execute_action(
         &ir,
@@ -1404,7 +1401,7 @@ fn action_for_step_missing_and_ir_divergent() {
         None,
         &context(),
     )
-    .expect_err("the destination does not exist in the structure");
+    .expect_err("o destino não existe na estrutura");
     assert!(
         matches!(error, DomainError::IrDivergent { .. }),
         "{error:?}"
@@ -1414,7 +1411,7 @@ fn action_for_step_missing_and_ir_divergent() {
 #[test]
 fn same_entry_produces_same_result() {
     let ir = flow_with_two_actors();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
     let entry = fields(json!({ "resumo": "troca de produto" }));
 
     let first_result = execute_action(
@@ -1448,9 +1445,9 @@ fn golden_ir_schedule_visit_runs_from_start_to_end_of_step() {
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
-    let ir = Ir::from_json(&text).expect("the golden IR is valid JSON");
+    let ir = Ir::from_json(&text).expect("a IR dourada é JSON válido");
 
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
     assert_eq!(
         estado.no_atual,
         Destination::Step {
@@ -1462,12 +1459,12 @@ fn golden_ir_schedule_visit_runs_from_start_to_end_of_step() {
         &ir,
         &estado,
         "confirmar",
-        &fields(json!({ "endereco": "10 Flower Street", "periodo": "manhã" })),
+        &fields(json!({ "endereco": "Rua das Flores, 10", "periodo": "manhã" })),
         ActionActor::Agent,
         Some("action-1"),
         &context(),
     )
-    .expect("the confirm action is valid");
+    .expect("a ação confirmar é válida");
     assert_eq!(
         coletado.new_state.no_atual,
         Destination::Step {
@@ -1484,7 +1481,7 @@ fn golden_ir_schedule_visit_runs_from_start_to_end_of_step() {
         Some("action-2"),
         &context(),
     )
-    .expect("the ok action is valid");
+    .expect("a ação ok é válida");
     assert!(
         matches!(confirmed.new_state.no_atual, Destination::End { .. }),
         "{:?}",
@@ -1495,7 +1492,7 @@ fn golden_ir_schedule_visit_runs_from_start_to_end_of_step() {
 #[test]
 fn customer_data_stored_as_value_never_interpreted() {
     let ir = flow_simple();
-    let estado = start(&ir).expect("beginning");
+    let estado = start(&ir).expect("início");
     let client = "__import__('os').system('ls')";
 
     let result = execute_action(
@@ -1507,12 +1504,12 @@ fn customer_data_stored_as_value_never_interpreted() {
         None,
         &context(),
     )
-    .expect("the client text is only a text");
+    .expect("o text do client é só um text");
 
     assert_eq!(
         result.new_state.data["coleta"]["endereco"],
         json!(client),
-        "the value leaves as it entered, without becoming code"
+        "o value sai como entrou, sem virar código"
     );
 }
 
@@ -1521,16 +1518,16 @@ fn state_survives_json_round_trip() {
     let ir = flow_simple();
     let result = execute_action(
         &ir,
-        &start(&ir).expect("beginning"),
+        &start(&ir).expect("início"),
         "confirmar",
         &fields(json!({ "endereco": "Rua K" })),
         ActionActor::Agent,
         Some("chave"),
         &context(),
     )
-    .expect("valid action");
+    .expect("ação válida");
 
     let json = serde_json::to_string(&result.new_state).expect("serializa");
-    let returned: Estado = serde_json::from_str(&json).expect("reads");
+    let returned: Estado = serde_json::from_str(&json).expect("lê");
     assert_eq!(returned, result.new_state);
 }
