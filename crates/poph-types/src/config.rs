@@ -1091,34 +1091,34 @@ fn validate_auth(auth: &AuthConfig, admin: &AdminConfig) -> DomainResult<()> {
     if auth.mode == AuthMode::External && !admin.tokens_globais.is_empty() {
         return Err(invalid(
             "auth.mode",
-            "o modo `external` conflita com [admin].tokens_globais: remova os tokens globais ou \
-             use o modo `token+external`",
+            "`external` mode conflicts with [admin].global_tokens: remove the global tokens or \
+             use `token+external` mode",
         ));
     }
     let external = &auth.external;
     validate_url("auth.external.issuer", &external.issuer)?;
     if external.audience.trim().is_empty() {
-        return Err(invalid("auth.external.audience", "a audiência está vazia"));
+        return Err(invalid("auth.external.audience", "audience is empty"));
     }
     match (&external.jwks_url, &external.jwks_file) {
         (Some(url), None) => validate_url("auth.external.jwks_url", url)?,
         (None, Some(file)) if file.as_os_str().is_empty() => {
             return Err(invalid(
                 "auth.external.jwks_file",
-                "o caminho de jwks_file está vazio",
+                "jwks_file path is empty",
             ));
         }
         (None, Some(_)) => {}
         (Some(_), Some(_)) => {
             return Err(invalid(
                 "auth.external.jwks_url",
-                "informe apenas um entre jwks_url e jwks_file",
+                "provide only one of jwks_url and jwks_file",
             ));
         }
         (None, None) => {
             return Err(invalid(
                 "auth.external.jwks_url",
-                "informe jwks_url ou jwks_file",
+                "provide jwks_url or jwks_file",
             ));
         }
     }
@@ -1130,7 +1130,7 @@ fn validate_auth(auth: &AuthConfig, admin: &AdminConfig) -> DomainResult<()> {
         if !valid_claim_name(claim) {
             return Err(invalid(
                 field,
-                "use um nome de claim com letras, números, `.`, `_` ou `-`",
+                "claim name may contain only letters, digits, `.`, `_` or `-`",
             ));
         }
     }
@@ -1141,19 +1141,19 @@ fn validate_auth(auth: &AuthConfig, admin: &AdminConfig) -> DomainResult<()> {
     {
         return Err(invalid(
             "auth.external.platform_scopes",
-            "a lista contém um escopo vazio",
+            "the list contains an empty scope",
         ));
     }
     if external.clock_skew_seconds > 300 {
         return Err(invalid(
             "auth.external.clock_skew_seconds",
-            "deve estar entre 0 e 300 segundos",
+            "must be between 0 and 300 seconds",
         ));
     }
     if external.levels.keys().any(|role| role.trim().is_empty()) {
         return Err(invalid(
             "auth.external.levels",
-            "o mapa contém um papel vazio",
+            "the map contains an empty role",
         ));
     }
     Ok(())
@@ -2005,9 +2005,9 @@ mod tests {
         AuthConfig {
             mode: AuthMode::External,
             external: ExternalAuthConfig {
-                issuer: "https://auth.exemplo.com".to_owned(),
+                issuer: "https://auth.example.com".to_owned(),
                 audience: "pop-harness".to_owned(),
-                jwks_url: Some("https://auth.exemplo.com/.well-known/jwks.json".to_owned()),
+                jwks_url: Some("https://auth.example.com/.well-known/jwks.json".to_owned()),
                 platform_scopes: ["poph:platform".to_owned()].into_iter().collect(),
                 levels: [
                     ("viewer".to_owned(), AuthLevel::Read),
@@ -2041,7 +2041,7 @@ mod tests {
         assert_eq!(cfg.auth.mode, AuthMode::Token);
         assert!(cfg.auth.is_default());
         assert_eq!(cfg.validar(), Ok(()));
-        let json = serde_json::to_string(&cfg).expect("serializa");
+        let json = serde_json::to_string(&cfg).expect("serialize");
         assert!(!json.contains("\"auth\""), "json: {json}");
     }
 
@@ -2067,7 +2067,7 @@ mod tests {
             Err(DomainError::Validation { field, reason }) => {
                 assert_eq!(field, "auth.mode");
                 assert!(reason.contains("external"), "{reason}");
-                assert!(reason.contains("tokens_globais"), "{reason}");
+                assert!(reason.contains("global_tokens"), "{reason}");
             }
             other => panic!("expected a validation error, got {other:?}"),
         }

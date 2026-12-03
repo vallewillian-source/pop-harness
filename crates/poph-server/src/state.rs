@@ -112,8 +112,8 @@ impl ServerState {
         let auth = AuthSettings::from_config(&config);
         if auth.accepts_tokens() && auth.accepts_external() && !global_tokens.is_empty() {
             tracing::warn!(
-                "[auth].mode = \"token+external\" mantém os tokens globais ao lado das \
-                 identidades externas; esse modo é só para migração"
+                "[auth].mode = \"token+external\" keeps global tokens alongside external \
+                 identities; this mode is for migration only"
             );
         }
         let manifests = Arc::new(ManifestCatalog::new(&config.plugins));
