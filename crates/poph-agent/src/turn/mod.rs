@@ -2503,7 +2503,7 @@ impl TurnEngine {
         let Some(record) = desfecho.outcome_record.as_ref() else {
             return;
         };
-        match record.get("resultado").and_then(serde_json::Value::as_str) {
+        match record.get("result").and_then(serde_json::Value::as_str) {
             Some("iniciou" | "iniciou_sem_bloco") => self.g9_metrics.start.increment(1),
             Some("nenhum") => self.g9_metrics.none.increment(1),
             Some("abaixo_do_limiar") => self.g9_metrics.below_threshold.increment(1),

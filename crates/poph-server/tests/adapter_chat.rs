@@ -226,9 +226,9 @@ async fn popbot_defaults_to_no_case_and_honors_an_explicit_override() {
         assert_eq!(conversation["channel"], channel);
         assert_eq!(conversation["create_case"], expected_case, "{reference}");
         if expected_case {
-            assert!(conversation["ficha_id"].is_string(), "{reference}");
+            assert!(conversation["case_id"].is_string(), "{reference}");
         } else {
-            assert_eq!(conversation.get("ficha_id"), Some(&Value::Null));
+            assert_eq!(conversation.get("case_id"), Some(&Value::Null));
         }
     }
 }
@@ -256,7 +256,7 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
     assert_eq!(created["create_case"], true);
     assert_eq!(created["status"], "open");
     let conversation = created["id"].as_str().expect("conversation").to_owned();
-    let case_id = created["ficha_id"].as_str().expect("case").to_owned();
+    let case_id = created["case_id"].as_str().expect("case").to_owned();
 
     let stored = fixture
         .store
@@ -501,7 +501,7 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
         )
         .await;
     assert_eq!(without_case["create_case"], false);
-    assert!(without_case["ficha_id"].is_null());
+    assert!(without_case["case_id"].is_null());
     let without_case_id: ConversationId = without_case["id"].as_str().unwrap().parse().unwrap();
     assert!(
         fixture
@@ -692,7 +692,7 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
         )
         .await;
     assert_ne!(reopened["id"], created["id"]);
-    assert_ne!(reopened["ficha_id"], created["ficha_id"]);
+    assert_ne!(reopened["case_id"], created["case_id"]);
     let previous_case = fixture
         .store
         .cases()

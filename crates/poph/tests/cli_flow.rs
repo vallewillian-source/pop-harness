@@ -573,8 +573,8 @@ fn case_with_filter_and_detail_appear_in_the_cli() {
     let value = json(&detail);
     assert_eq!(value["id"], ficha.to_string());
     assert_eq!(value["status"], "open");
-    assert!(value["execucoes"].is_array());
-    assert!(value["permissoes"]["fluxos_liberados_ao_agente"].is_array());
+    assert!(value["executions"].is_array());
+    assert!(value["permissions"]["flows_released_to_agent"].is_array());
 }
 
 fn fluxo_id(scenario: &Scenario, org: &str) -> FlowId {

@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 #[derive(Deserialize)]
 pub struct ProductsQuery {
     #[serde(flatten)]
-    #[serde(rename = "pagina")]
+    #[serde(rename = "page")]
     page: PageQuery,
     all: Option<bool>,
 }
@@ -38,7 +38,7 @@ fn product_json(p: &poph_store::Product) -> Value {
         "status":p.status.as_text(), "version":p.version, "created_at":p.created_at, "updated_at":p.updated_at})
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/products", tag="products", operation_id="produtos_listar", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("all"=Option<bool>, Query)), responses((status=200, description="Produtos", body=ListJson<Value>)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/products", tag="products", operation_id="products_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("all"=Option<bool>, Query)), responses((status=200, description="Produtos", body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -61,7 +61,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/products/{product_id}", tag="products", operation_id="produtos_mostrar", security(("bearer"=[])), params(("org_id"=String, Path), ("product_id"=String, Path)), responses((status=200, description="Produto", body=Value), (status=404, description="Não encontrado", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/products/{product_id}", tag="products", operation_id="products_show", security(("bearer"=[])), params(("org_id"=String, Path), ("product_id"=String, Path)), responses((status=200, description="Produto", body=Value), (status=404, description="Não encontrado", body=crate::error::ErrorResponse)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -75,7 +75,7 @@ pub async fn show(
 
 #[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(as = DadosProduto)]
+#[schema(as = ProductData)]
 pub struct ProductData {
     category_id: Option<String>,
     name: Option<String>,
@@ -92,7 +92,7 @@ pub struct ProductData {
     status: Option<String>,
 }
 
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/products",tag="products",security(("bearer"=[])),params(("org_id"=String,Path)),request_body=ProductData,responses((status=201,description="Produto criado",body=Value)))]
+#[utoipa::path(operation_id = "products_create", post,path="/admin/v1/orgs/{org_id}/products",tag="products",security(("bearer"=[])),params(("org_id"=String,Path)),request_body=ProductData,responses((status=201,description="Produto criado",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
@@ -132,7 +132,7 @@ pub async fn create(
     Ok((axum::http::StatusCode::CREATED, Json(response)))
 }
 
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/products/{product_id}",tag="products",security(("bearer"=[])),params(("org_id"=String,Path),("product_id"=String,Path),("If-Match"=String,Header)),request_body=ProductData,responses((status=200,description="Produto alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "products_update", patch,path="/admin/v1/orgs/{org_id}/products/{product_id}",tag="products",security(("bearer"=[])),params(("org_id"=String,Path),("product_id"=String,Path),("If-Match"=String,Header)),request_body=ProductData,responses((status=200,description="Produto alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
@@ -189,7 +189,7 @@ pub struct ExclusionProduct {
     delete,
     path = "/admin/v1/orgs/{org_id}/products/{product_id}",
     tag = "products",
-    operation_id = "produtos_excluir",
+    operation_id = "products_delete",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -222,8 +222,8 @@ pub async fn delete(
                 refs.cart_items, refs.carts
             ))
             .with_details(json!({
-                "itens_de_carrinho": refs.cart_items,
-                "carrinhos": refs.carts
+                "cart_items": refs.cart_items,
+                "carts": refs.carts
             })));
         }
     }

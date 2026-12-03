@@ -32,7 +32,7 @@ pub struct HealthJson {
 
 #[doc = " Versões de esquema lidas do disco."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = VersaoBancos)]
+#[schema(as = DatabasesVersion)]
 pub struct DatabaseVersions {
     #[doc = " Versão do `harness.db`."]
     pub harness: u32,
@@ -42,7 +42,7 @@ pub struct DatabaseVersions {
 
 #[doc = " Resumo de métricas (forma JSON; o `/metrics` devolve texto Prometheus)."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = MetricasJson)]
+#[schema(as = MetricsJson)]
 pub struct MetricsJson {
     #[doc = " RAM residente do processo, em bytes."]
     pub memory_bytes: i64,
@@ -60,8 +60,8 @@ pub struct MetricsJson {
 #[utoipa::path(
     get,
     path = "/healthz",
-    tag = "operacao",
-    operation_id = "operacao_healthz",
+    tag = "operation",
+    operation_id = "operation_healthz",
     responses(
         (status = 200, description = "Servidor e bancos ok", body = HealthJson),
         (status = 503, description = "Banco indisponível", body = HealthJson)
@@ -106,8 +106,8 @@ pub async fn healthz(State(state): State<ServerState>) -> Response {
 #[utoipa::path(
     get,
     path = "/metrics",
-    tag = "operacao",
-    operation_id = "operacao_metrics",
+    tag = "operation",
+    operation_id = "operation_metrics",
     responses((status = 200, description = "Métricas em texto Prometheus", body = String))
 )]
 pub async fn metrics(State(state): State<ServerState>) -> Response {
@@ -128,15 +128,15 @@ pub async fn metrics(State(state): State<ServerState>) -> Response {
 #[utoipa::path(
     get,
     path = "/openapi.json",
-    tag = "operacao",
-    operation_id = "operacao_openapi",
+    tag = "operation",
+    operation_id = "operation_openapi",
     responses((status = 200, description = "Documento OpenAPI 3.1", body = Object))
 )]
 pub async fn openapi() -> Response {
     let document = super::document();
     let json = serde_json::to_value(&document).unwrap_or_else(|error| {
         tracing::error!(error = %error, "falha ao serializar o OpenAPI");
-        serde_json::json!({ "erro": "não consegui serializar o OpenAPI" })
+        serde_json::json!({ "error": "não consegui serializar o OpenAPI" })
     });
     (StatusCode::OK, Json(json)).into_response()
 }

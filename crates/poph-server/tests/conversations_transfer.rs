@@ -233,8 +233,8 @@ async fn transfer_marks_conversation_and_audits_reason() {
     assert_eq!(
         registration.detail_json,
         json!({
-            "motivo": "rotina",
-            "ator": "administrador",
+            "reason": "rotina",
+            "actor": "administrador",
             "department_id": destination.to_string(),
         })
         .to_string()
@@ -294,7 +294,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
     )
     .await;
     assert_eq!(response.status, StatusCode::CONFLICT, "{}", response.texto);
-    assert_eq!(response.json["code"], "conversa_encerrada");
+    assert_eq!(response.json["code"], "conversation_closed");
 
     for (label, bad_body) in [
         (

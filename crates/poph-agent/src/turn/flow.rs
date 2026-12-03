@@ -552,13 +552,13 @@ pub(crate) fn reason_without_beginning(jev: Option<&JevResult>, g9_linked: bool)
 }
 
 fn outcome_record(resultado: &str) -> Value {
-    json!({ "resultado": resultado })
+    json!({ "result": resultado })
 }
 
 fn record_started(execution: &Execution, ir: &Ir) -> Value {
     json!({
-        "resultado": "iniciou",
-        "fluxo": ir.flow.id,
+        "result": "iniciou",
+        "flow": ir.flow.id,
         "execucao": execution.id.to_string(),
         "etapa": execution.no_atual,
     })
@@ -581,8 +581,8 @@ pub(crate) fn decide(
             Some((block, ir)) => FlowOutcome {
                 texto: Some(block),
                 outcome_record: Some(json!({
-                    "resultado": "execucao_ativa",
-                    "fluxo": ir.flow.id,
+                    "result": "execution_active",
+                    "flow": ir.flow.id,
                     "execucao": active.id.to_string(),
                     "etapa": active.no_atual,
                 })),
@@ -591,7 +591,7 @@ pub(crate) fn decide(
             .in_progress(),
             None => FlowOutcome {
                 outcome_record: Some(json!({
-                    "resultado": "execucao_ativa_sem_bloco",
+                    "result": "execution_active_without_block",
                     "execucao": active.id.to_string(),
                 })),
                 ..FlowOutcome::default()
@@ -631,8 +631,8 @@ pub(crate) fn decide(
                     .in_progress(),
                     None => FlowOutcome {
                         outcome_record: Some(json!({
-                            "resultado": "iniciou_sem_bloco",
-                            "fluxo": slug,
+                            "result": "iniciou_sem_bloco",
+                            "flow": slug,
                             "execucao": execution.id.to_string(),
                         })),
                         ..FlowOutcome::default()
@@ -652,8 +652,8 @@ pub(crate) fn decide(
                         FlowOutcome {
                             texto: block.map(|(texto, _)| texto),
                             outcome_record: Some(json!({
-                                "resultado": "execucao_ativa",
-                                "fluxo": slug,
+                                "result": "execution_active",
+                                "flow": slug,
                                 "execucao": active.id.to_string(),
                                 "motivo": "a Ficha já tinha execução ativa quando o Jev escolheu",
                             })),
@@ -663,8 +663,8 @@ pub(crate) fn decide(
                     }
                     _ => FlowOutcome {
                         outcome_record: Some(json!({
-                            "resultado": "nao_iniciou",
-                            "fluxo": slug,
+                            "result": "nao_iniciou",
+                            "flow": slug,
                             "motivo": "a Ficha já tinha execução ativa quando o Jev escolheu",
                         })),
                         ..FlowOutcome::default()
@@ -682,8 +682,8 @@ pub(crate) fn decide(
                 FlowOutcome {
                     texto: block_catalog(&preparation.released, tool_of_beginning),
                     outcome_record: Some(json!({
-                        "resultado": "nao_iniciou",
-                        "fluxo": slug,
+                        "result": "nao_iniciou",
+                        "flow": slug,
                         "motivo": motivo,
                     })),
                     ..FlowOutcome::default()
@@ -695,8 +695,8 @@ pub(crate) fn decide(
                 FlowOutcome {
                     texto: block_catalog(&preparation.released, tool_of_beginning),
                     outcome_record: Some(json!({
-                        "resultado": "falhou",
-                        "fluxo": slug,
+                        "result": "falhou",
+                        "flow": slug,
                         "motivo": "erro de armazenamento ao iniciar a execução",
                     })),
                     ..FlowOutcome::default()

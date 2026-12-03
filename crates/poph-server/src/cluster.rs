@@ -156,13 +156,13 @@ fn key_from_serde_error(message: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ClusterSummary {
-    #[serde(rename = "modo")]
+    #[serde(rename = "mode")]
     pub mode: &'static str,
     pub instance_id: String,
     pub default_instance: Option<String>,
-    #[serde(rename = "segredo_configurado")]
+    #[serde(rename = "secret_configured")]
     pub secret_configured: bool,
-    #[serde(rename = "instancias")]
+    #[serde(rename = "instances")]
     pub instances: Vec<InstanceSummary>,
     pub orgs: BTreeMap<String, String>,
 }
@@ -213,29 +213,29 @@ impl ClusterSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OrgMove {
     pub org: String,
-    #[serde(rename = "de")]
+    #[serde(rename = "from")]
     pub from: Option<String>,
-    #[serde(rename = "para")]
+    #[serde(rename = "to")]
     pub to: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReloadReport {
-    #[serde(rename = "mudou")]
+    #[serde(rename = "changed")]
     pub changed: bool,
-    #[serde(rename = "fingerprint_antes")]
+    #[serde(rename = "fingerprint_before")]
     pub previous_fingerprint: String,
-    #[serde(rename = "fingerprint_depois")]
+    #[serde(rename = "fingerprint_after")]
     pub new_fingerprint: String,
-    #[serde(rename = "antes")]
+    #[serde(rename = "before")]
     pub before: ClusterSummary,
-    #[serde(rename = "depois")]
+    #[serde(rename = "after")]
     pub after: ClusterSummary,
-    #[serde(rename = "orgs_que_trocaram")]
+    #[serde(rename = "orgs_that_swapped")]
     pub moved_orgs: Vec<OrgMove>,
-    #[serde(rename = "instancias_adicionadas")]
+    #[serde(rename = "instances_added")]
     pub added_instances: Vec<String>,
-    #[serde(rename = "instancias_removidas")]
+    #[serde(rename = "instances_removed")]
     pub removed_instances: Vec<String>,
 }
 
@@ -312,16 +312,16 @@ pub const REMOTE_CHECK_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RemoteDiagnostic {
-    #[serde(rename = "instancia")]
+    #[serde(rename = "instance")]
     pub instance: String,
     pub url: String,
-    #[serde(rename = "situacao")]
+    #[serde(rename = "situation")]
     pub status: &'static str,
-    #[serde(rename = "mensagem")]
+    #[serde(rename = "message")]
     pub message: Option<String>,
-    #[serde(rename = "fingerprint_mapa")]
+    #[serde(rename = "map_fingerprint")]
     pub map_fingerprint: Option<String>,
-    #[serde(rename = "instancia_declarada")]
+    #[serde(rename = "declared_instance")]
     pub declared_instance: Option<String>,
 }
 
@@ -336,11 +336,11 @@ impl RemoteDiagnostic {
                 "ok (mapa {})",
                 self.map_fingerprint.as_deref().unwrap_or("não informado")
             ),
-            "inacessivel" => format!(
+            "unreachable" => format!(
                 "inacessível — {}",
                 self.message.as_deref().unwrap_or("sem resposta")
             ),
-            "mapa_divergente" => format!(
+            "map_divergent" => format!(
                 "mapa divergente — ela usa {}",
                 self.map_fingerprint.as_deref().unwrap_or("(não informado)")
             ),
@@ -371,7 +371,7 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                 .map(|instance| RemoteDiagnostic {
                     instance: instance.id.trim().to_owned(),
                     url: instance.url.trim().to_owned(),
-                    status: "inacessivel",
+                    status: "unreachable",
                     message: Some(format!("não consegui montar o cliente HTTP: {error}")),
                     map_fingerprint: None,
                     declared_instance: None,
@@ -403,7 +403,7 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                         return RemoteDiagnostic {
                             instance: id,
                             url,
-                            status: "inacessivel",
+                            status: "unreachable",
                             message: Some(format!(
                                 "o /healthz respondeu {}",
                                 response.status().as_u16()
@@ -416,7 +416,7 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                         return RemoteDiagnostic {
                             instance: id,
                             url,
-                            status: "inacessivel",
+                            status: "unreachable",
                             message: Some(error.to_string()),
                             map_fingerprint: None,
                             declared_instance: None,
@@ -437,7 +437,7 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                     return RemoteDiagnostic {
                         instance: id,
                         url,
-                        status: "inacessivel",
+                        status: "unreachable",
                         message: Some(
                             "a instância respondeu sem dizer o mapa (versão anterior a HR-50b-2?)"
                                 .to_owned(),
@@ -447,14 +447,14 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                     };
                 };
                 let status = if remote_fingerprint != local_fingerprint {
-                    "mapa_divergente"
+                    "map_divergent"
                 } else if declared.as_deref() != Some(id.as_str()) {
                     "identidade_divergente"
                 } else {
                     "ok"
                 };
                 let message = match status {
-                    "mapa_divergente" => Some(format!(
+                    "map_divergent" => Some(format!(
                         "o mapa desta instância é {local_fingerprint} e o dela é {remote_fingerprint}; atualize \
                          o cluster.toml dos dois lados e recarregue"
                     )),
@@ -622,7 +622,7 @@ org_02 = "b"
             secret: Some(secret()),
         };
         let text = serde_json::to_string(&running.summary()).expect("json do resumo");
-        assert!(text.contains("\"segredo_configurado\":true"));
+        assert!(text.contains("\"secret_configured\":true"));
         assert!(!text.contains("segredo-compartilhado-de-teste"));
         assert!(!format!("{running:?}").contains("segredo-compartilhado-de-teste"));
     }

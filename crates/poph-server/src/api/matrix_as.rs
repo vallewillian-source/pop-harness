@@ -321,7 +321,7 @@ pub(crate) async fn handle_transaction(
             );
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "matrix_indisponivel",
+                "matrix_unavailable",
                 "não consegui processar a transação agora; o Synapse vai reenviar",
             )
             .into_response()

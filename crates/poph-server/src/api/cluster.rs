@@ -10,7 +10,7 @@ use crate::state::ServerState;
 
 #[utoipa::path(
     post,
-    operation_id = "recarregar_cluster",
+    operation_id = "reload_cluster",
     path = "/admin/v1/cluster/reload",
     tag = "cluster",
     security(("bearer" = [])),
@@ -37,12 +37,12 @@ pub async fn reload(
                 .unwrap_or_else(|| error.to_string());
             Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "cluster_invalido",
+                "invalid_cluster",
                 format!("cluster.toml inválido: {first}"),
             )
             .with_details(json!({
-                "arquivo": state.cluster().path.display().to_string(),
-                "problemas": problem,
+                "file": state.cluster().path.display().to_string(),
+                "problems": problem,
             })))
         }
     }

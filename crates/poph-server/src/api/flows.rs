@@ -45,7 +45,7 @@ pub struct RevisionPath {
 #[doc = " Corpo com um script: `validate` e `format`."]
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(as = DadosScript)]
+#[schema(as = ScriptData)]
 pub struct ScriptData {
     #[doc = " Texto do script de fluxo."]
     source: String,
@@ -54,7 +54,7 @@ pub struct ScriptData {
 #[doc = " Corpo do `POST /flows`: o script e se a revisão 1 sai junto."]
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(as = DadosCriacao)]
+#[schema(as = CreationData)]
 pub struct CreationData {
     #[doc = " Texto do script. O `id`, o `nome` e a `descricao` do fluxo vêm dele."]
     source: String,
@@ -66,7 +66,7 @@ pub struct CreationData {
 #[doc = " Corpo do `POST /flows/{flow_id}/publish`. Ausente, publica o rascunho."]
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(as = DadosPublicacao)]
+#[schema(as = PublicationData)]
 pub struct PublicationData {
     #[doc = " Texto a publicar em vez do rascunho gravado."]
     source: Option<String>,
@@ -75,7 +75,7 @@ pub struct PublicationData {
 #[doc = " Corpo do `PATCH /flows/{flow_id}`: só o que veio muda."]
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(as = DadosPatch)]
+#[schema(as = PatchData)]
 pub struct PatchData {
     #[doc = " Novo nome (não muda o `id` do script)."]
     name: Option<String>,
@@ -102,15 +102,15 @@ pub struct RevisionsQuery {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct DiffQuery {
-    #[serde(rename = "de")]
+    #[serde(rename = "from")]
     from: Option<String>,
-    #[serde(rename = "para")]
+    #[serde(rename = "to")]
     to: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 pub struct PreviewQuery {
-    #[serde(rename = "etapa")]
+    #[serde(rename = "step")]
     step: Option<String>,
 }
 
@@ -123,7 +123,7 @@ fn flow_refusal(diagnostic: &[Diagnostic]) -> ApiError {
     let errors = diagnostic.iter().filter(|d| d.is_error()).count();
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
-        "fluxo_invalido",
+        "invalid_flow",
         format!("o script não passa na validação: {errors} erro(s) a corrigir; nada foi gravado"),
     )
     .with_details(json!({ "diagnostics": diagnostic }))
@@ -143,7 +143,7 @@ impl From<FlowError> for ApiError {
             FlowError::InvalidScript(diagnostic) => flow_refusal(&diagnostic),
             FlowError::MissingRevision => ApiError::new(
                 StatusCode::CONFLICT,
-                "fluxo_nao_publicado",
+                "flow_not_published",
                 "o fluxo ainda não tem revisão publicada: publique o rascunho antes",
             ),
             FlowError::DivergentIr(code) => ApiError::new(
@@ -157,7 +157,7 @@ impl From<FlowError> for ApiError {
                 cap: limit,
             } => ApiError::new(
                 StatusCode::CONFLICT,
-                "teto_de_fluxos_por_org",
+                "max_flows_per_org",
                 format!("a organização já tem {count} fluxos e o teto é {limit}"),
             )
             .with_details(json!({ "flows": count, "limit": limit })),
@@ -171,7 +171,7 @@ impl From<FlowError> for ApiError {
     post,
     path = "/admin/v1/orgs/{org_id}/flows/validate",
     tag = "flows",
-    operation_id = "fluxos_validar",
+    operation_id = "flows_validate",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -209,7 +209,7 @@ pub async fn validate_script(
     get,
     path = "/admin/v1/orgs/{org_id}/flows",
     tag = "flows",
-    operation_id = "fluxos_listar",
+    operation_id = "flows_list",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -251,7 +251,7 @@ pub async fn list(
     post,
     path = "/admin/v1/orgs/{org_id}/flows",
     tag = "flows",
-    operation_id = "fluxos_criar",
+    operation_id = "flows_create",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -259,8 +259,8 @@ pub async fn list(
     request_body = CreationData,
     responses(
         (status = 201, description = "Fluxo criado com o rascunho; com `publish: true`, a revisão 1 sai junto", body = Value),
-        (status = 409, description = "Teto de fluxos da org atingido (`teto_de_fluxos_por_org`), com `details.flows` e `details.limit`", body = crate::error::ErrorResponse),
-        (status = 422, description = "Script não passa na validação (`fluxo_invalido`), com a lista de diagnósticos; nada é gravado", body = crate::error::ErrorResponse),
+        (status = 409, description = "Teto de fluxos da org atingido (`max_flows_per_org`), com `details.flows` e `details.limit`", body = crate::error::ErrorResponse),
+        (status = 422, description = "Script não passa na validação (`invalid_flow`), com a lista de diagnósticos; nada é gravado", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn create(
@@ -302,7 +302,7 @@ pub async fn create(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}",
     tag = "flows",
-    operation_id = "fluxos_mostrar",
+    operation_id = "flows_show",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -335,7 +335,7 @@ pub async fn show(
     patch,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}",
     tag = "flows",
-    operation_id = "fluxos_atualizar",
+    operation_id = "flows_update",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -391,7 +391,7 @@ pub async fn update(
     delete,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}",
     tag = "flows",
-    operation_id = "fluxos_excluir",
+    operation_id = "flows_delete",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -457,7 +457,7 @@ pub async fn delete(
     post,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/publish",
     tag = "flows",
-    operation_id = "fluxos_publicar",
+    operation_id = "flows_publish",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -470,7 +470,7 @@ pub async fn delete(
         (status = 400, description = "`source` em branco", body = crate::error::ErrorResponse),
         (status = 404, description = "Fluxo inexistente ou de outra org", body = crate::error::ErrorResponse),
         (status = 412, description = "Versão do fluxo diferente da atual; nada é gravado", body = crate::error::ErrorResponse),
-        (status = 422, description = "Script não passa na validação (`fluxo_invalido`), com a lista de diagnósticos; nada é gravado", body = crate::error::ErrorResponse),
+        (status = 422, description = "Script não passa na validação (`invalid_flow`), com a lista de diagnósticos; nada é gravado", body = crate::error::ErrorResponse),
         (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
     )
 )]
@@ -514,7 +514,7 @@ pub async fn publish(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions",
     tag = "flows",
-    operation_id = "fluxos_listar_revisoes",
+    operation_id = "flows_list_revisions",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -563,7 +563,7 @@ pub async fn list_revisions(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions/{number}",
     tag = "flows",
-    operation_id = "fluxos_mostrar_revisao",
+    operation_id = "flows_show_revision",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -601,19 +601,19 @@ pub async fn show_revision(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/diff",
     tag = "flows",
-    operation_id = "fluxos_diff",
+    operation_id = "flows_diff",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("de" = Option<String>, Query, description = "Número da revisão antiga (padrão: a atual menos 1)"),
-        ("para" = Option<String>, Query, description = "Número da revisão nova (padrão: a atual)"),
+        ("from" = Option<String>, Query, description = "Número da revisão antiga (padrão: a atual menos 1)"),
+        ("to" = Option<String>, Query, description = "Número da revisão nova (padrão: a atual)"),
     ),
     responses(
         (status = 200, description = "Frases do que mudou e, para cada revisão, quantas execuções ativas estão nela", body = Value),
         (status = 400, description = "`de` ou `para` que não são números de revisão", body = crate::error::ErrorResponse),
         (status = 404, description = "Revisão inexistente ou fluxo de outra org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Fluxo sem revisão publicada (`fluxo_nao_publicado`) ou IR que não confere com o texto (`ir_divergente`)", body = crate::error::ErrorResponse),
+        (status = 409, description = "Fluxo sem revisão publicada (`flow_not_published`) ou IR que não confere com o texto (`ir_divergent`)", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn diff(
@@ -650,17 +650,17 @@ pub async fn diff(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/preview",
     tag = "flows",
-    operation_id = "fluxos_preview",
+    operation_id = "flows_preview",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("etapa" = Option<String>, Query, description = "Id da etapa; padrão: a etapa de início"),
+        ("step" = Option<String>, Query, description = "Id da etapa; padrão: a etapa de início"),
     ),
     responses(
         (status = 200, description = "Bloco do prompt que o agente veria naquela etapa, com a revisão usada", body = Value),
         (status = 404, description = "Etapa inexistente no fluxo, ou fluxo de outra org", body = crate::error::ErrorResponse),
-        (status = 409, description = "IR que não confere com o texto publicado (`ir_divergente`)", body = crate::error::ErrorResponse),
+        (status = 409, description = "IR que não confere com o texto publicado (`ir_divergent`)", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn preview(
@@ -683,7 +683,7 @@ pub async fn preview(
     post,
     path = "/admin/v1/orgs/{org_id}/flows/format",
     tag = "flows",
-    operation_id = "fluxos_formatar",
+    operation_id = "flows_format",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -692,7 +692,7 @@ pub async fn preview(
     responses(
         (status = 200, description = "Script na forma canônica (`source`)", body = Value),
         (status = 400, description = "Corpo sem `source`", body = crate::error::ErrorResponse),
-        (status = 422, description = "Script não compila (`fluxo_invalido`), com a lista de diagnósticos", body = crate::error::ErrorResponse),
+        (status = 422, description = "Script não compila (`invalid_flow`), com a lista de diagnósticos", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn format(

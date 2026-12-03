@@ -1120,12 +1120,12 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
         )
         .expect("conversation")
         .0;
-    let ficha = fixture
+    let case = fixture
         .store
         .adapter_chat()
         .get(account.org, conversation)
         .expect("detail")
-        .ficha_id
+        .case_id
         .expect("adapter conversation keeps its Case");
     let (flow, revision) = published_flow(&fixture.store, account.org);
     fixture
@@ -1149,7 +1149,7 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
             account.org,
             ExecutionStart {
                 chave_idempotencia: None,
-                case: ficha,
+                case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
@@ -1219,7 +1219,7 @@ async fn record_order(
     axum::Json(body): axum::Json<Value>,
 ) -> axum::Json<Value> {
     calls.send((headers, body)).expect("chamada HTTP");
-    axum::Json(json!({"pedido": {"estado": "enviado"}}))
+    axum::Json(json!({"pedido": {"state": "enviado"}}))
 }
 
 #[tokio::test]

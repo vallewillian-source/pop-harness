@@ -425,7 +425,7 @@ async fn without_embedding_model_turn_offers_file_tool_and_file_is_sent() {
     assert_eq!(turno["state"], "done");
     let files = turno["files_out"].as_array().expect("files_out");
     assert_eq!(files.len(), 1, "files_out: {files:?}");
-    assert_eq!(files[0]["arquivo_id"], scenario.file_id.as_str());
+    assert_eq!(files[0]["file_id"], scenario.file_id.as_str());
     assert_eq!(files[0]["mime"], "application/pdf");
 
     for forbidden in ["blob_ref", "blobs/", "conteudo_json"] {

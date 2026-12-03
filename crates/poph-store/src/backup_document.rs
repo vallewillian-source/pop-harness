@@ -45,20 +45,20 @@ pub fn document(
     let mut tables = snapshot.tables.clone();
     mark_secrets(&mut tables, &snapshot.encrypted_secrets, secret_names);
     json!({
-        "formato": BACKUP_FORMAT,
-        "versao_formato": VERSAO_FORMATO,
-        "exportado_em": exportado_em,
-        "org_origem": {
+        "format": BACKUP_FORMAT,
+        "format_version": VERSAO_FORMATO,
+        "exported_at": exportado_em,
+        "source_org": {
             "id": snapshot.org.get("id").cloned().unwrap_or(Value::Null),
             "slug": snapshot.org.get("slug").cloned().unwrap_or(Value::Null),
-            "nome": snapshot.org.get("nome").cloned().unwrap_or(Value::Null),
+            "name": snapshot.org.get("name").cloned().unwrap_or(Value::Null),
         },
-        "com_conversas": com_conversas,
+        "with_conversations": com_conversas,
         "org": snapshot.org,
-        "tabelas": tables,
+        "tables": tables,
         "blobs": blobs
             .iter()
-            .map(|(sha, bytes)| json!({"sha256": sha, "conteudo_base64": encode(bytes)}))
+            .map(|(sha, bytes)| json!({"sha256": sha, "content_base64": encode(bytes)}))
             .collect::<Vec<_>>(),
     })
 }
@@ -69,7 +69,7 @@ pub fn read_document(bytes: &[u8]) -> Result<BackupDocument, DocumentError> {
     let snapshot = document_snapshot(&document)?;
     let blobs = document_blobs(&document)?;
     let com_conversas = document
-        .get("com_conversas")
+        .get("with_conversations")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     Ok(BackupDocument {
@@ -80,17 +80,14 @@ pub fn read_document(bytes: &[u8]) -> Result<BackupDocument, DocumentError> {
 }
 
 pub fn document_snapshot(document: &Value) -> Result<OrgSnapshot, DocumentError> {
-    let formato = document
-        .get("formato")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let formato = document.get("format").and_then(Value::as_str).unwrap_or("");
     if formato != BACKUP_FORMAT {
         return Err(DocumentError::Formato(format!(
             "este arquivo não é um backup do POP Harness (formato `{formato}`)"
         )));
     }
     let version = document
-        .get("versao_formato")
+        .get("format_version")
         .and_then(Value::as_u64)
         .unwrap_or(0);
     if !(1..=u64::from(VERSAO_FORMATO)).contains(&version) {
@@ -105,7 +102,7 @@ pub fn document_snapshot(document: &Value) -> Result<OrgSnapshot, DocumentError>
         .filter(Value::is_object)
         .ok_or_else(|| DocumentError::Formato("o arquivo não traz a linha da org".to_owned()))?;
     let tables = document
-        .get("tabelas")
+        .get("tables")
         .and_then(Value::as_object)
         .ok_or_else(|| DocumentError::Formato("o arquivo não traz as tabelas da org".to_owned()))?;
     let mut snapshot = BTreeMap::new();
@@ -143,7 +140,7 @@ pub fn document_blobs(document: &Value) -> Result<BTreeMap<String, Vec<u8>>, Doc
             )));
         }
         let texto = item
-            .get("conteudo_base64")
+            .get("content_base64")
             .and_then(Value::as_str)
             .ok_or_else(|| {
                 DocumentError::Formato(format!("o blob {sha} do arquivo não tem conteúdo"))
@@ -182,7 +179,7 @@ pub fn mark_secrets(
             .map(|names| names.into_iter().map(Value::String).collect::<Vec<_>>());
         if let Some(object) = row.as_object_mut() {
             object.insert(
-                "segredos_campos".to_owned(),
+                "secret_fields".to_owned(),
                 campos.map(Value::Array).unwrap_or(Value::Null),
             );
         }
@@ -285,13 +282,13 @@ mod tests {
         );
         tables.insert(
             "integrations".to_owned(),
-            vec![json!({"id": "integ-1", "tem_segredo": true})],
+            vec![json!({"id": "integ-1", "has_secret": true})],
         );
         OrgSnapshot {
             org: json!({
                 "id": "0192f4b0-0000-7000-8000-0000000000aa",
                 "slug": "org-teste",
-                "nome": "Org de teste",
+                "name": "Org de teste",
             }),
             tables,
             encrypted_secrets: BTreeMap::from([("integ-1".to_owned(), b"cifrado".to_vec())]),
@@ -304,12 +301,12 @@ mod tests {
         let blobs = BTreeMap::from([("a".repeat(64), b"conteudo".to_vec())]);
         let names = |_blob: &[u8]| Some(vec!["token".to_owned()]);
         let doc = document(&snapshot, true, 1_700_000_000_000, &blobs, &names);
-        assert_eq!(doc["formato"], BACKUP_FORMAT);
-        assert_eq!(doc["versao_formato"], VERSAO_FORMATO);
-        assert_eq!(doc["org_origem"]["slug"], "org-teste");
-        assert_eq!(doc["com_conversas"], true);
+        assert_eq!(doc["format"], BACKUP_FORMAT);
+        assert_eq!(doc["format_version"], VERSAO_FORMATO);
+        assert_eq!(doc["source_org"]["slug"], "org-teste");
+        assert_eq!(doc["with_conversations"], true);
         assert_eq!(
-            doc["tabelas"]["integrations"][0]["segredos_campos"],
+            doc["tables"]["integrations"][0]["secret_fields"],
             json!(["token"])
         );
         assert!(!doc.to_string().contains("cifrado"));
@@ -320,20 +317,20 @@ mod tests {
         let error = read_document(b"nao e json").expect_err("json invalido");
         assert!(matches!(error, DocumentError::Json(_)), "{error}");
 
-        let doc = json!({"formato": "outra-coisa", "versao_formato": 1});
-        let error = read_document(doc.to_string().as_bytes()).expect_err("formato");
+        let doc = json!({"format": "outra-coisa", "format_version": 1});
+        let error = read_document(doc.to_string().as_bytes()).expect_err("format");
         assert!(matches!(error, DocumentError::Formato(_)), "{error}");
 
-        let doc = json!({"formato": BACKUP_FORMAT, "versao_formato": 99, "org": {}});
+        let doc = json!({"format": BACKUP_FORMAT, "format_version": 99, "org": {}});
         let error = read_document(doc.to_string().as_bytes()).expect_err("versao");
         assert!(error.to_string().contains("versão de formato"), "{error}");
 
         let doc = json!({
-            "formato": BACKUP_FORMAT,
-            "versao_formato": VERSAO_FORMATO,
+            "format": BACKUP_FORMAT,
+            "format_version": VERSAO_FORMATO,
             "org": {"id": "0192f4b0-0000-7000-8000-0000000000aa"},
-            "tabelas": {},
-            "blobs": [{"sha256": "0".repeat(64), "conteudo_base64": encode(b"conteudo")}],
+            "tables": {},
+            "blobs": [{"sha256": "0".repeat(64), "content_base64": encode(b"conteudo")}],
         });
         let error = read_document(doc.to_string().as_bytes()).expect_err("blob adulterado");
         assert!(error.to_string().contains("não confere"), "{error}");
@@ -360,8 +357,8 @@ mod tests {
         assert!(!read.com_conversas);
         assert_eq!(read.snapshot.tables["agents"], snapshot.tables["agents"]);
         let integration = &read.snapshot.tables["integrations"][0];
-        assert_eq!(integration["tem_segredo"], true);
-        assert!(integration["segredos_campos"].is_null());
+        assert_eq!(integration["has_secret"], true);
+        assert!(integration["secret_fields"].is_null());
         assert!(read.snapshot.encrypted_secrets.is_empty());
     }
 

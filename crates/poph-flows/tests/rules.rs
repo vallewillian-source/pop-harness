@@ -287,7 +287,7 @@ fn compare_with_non_numeric_literal_is_invalid_rule() {
         &base,
     )
     .expect_err("literal não numérico tem de ser recusado");
-    assert_eq!(code(&error), "regra_invalida");
+    assert_eq!(code(&error), "invalid_rule");
     assert!(error.to_string().contains("dez"), "{error}");
 }
 
@@ -456,7 +456,7 @@ fn and_or_not_nested() {
     };
     assert_eq!(
         code(&evaluate(&malformed, &base).unwrap_err()),
-        "regra_invalida"
+        "invalid_rule"
     );
 }
 
@@ -539,7 +539,7 @@ fn nested_rule_beyond_cap_refused_without_crashing_stack() {
     }
     let error = evaluate(&rule, &data(r#"{"relato": {"x": "1"}}"#))
         .expect_err("aninhamento acima do teto tem de ser recusado");
-    assert_eq!(code(&error), "regra_invalida");
+    assert_eq!(code(&error), "invalid_rule");
     assert!(error.to_string().contains("nesting"), "{error}");
 }
 
@@ -588,7 +588,7 @@ fn function_that_returns_text_and_rule_invalid() {
             &data("{}"),
         )
         .expect_err("devolver text tem de ser erro");
-    assert_eq!(code(&error), "regra_invalida");
+    assert_eq!(code(&error), "invalid_rule");
     assert!(error.to_string().contains("True"), "{error}");
 }
 
@@ -603,7 +603,7 @@ fn function_returning_none_is_invalid_rule() {
             &data("{}"),
         )
         .expect_err("devolver None tem de ser erro");
-    assert_eq!(code(&error), "regra_invalida");
+    assert_eq!(code(&error), "invalid_rule");
 }
 
 #[test]
@@ -617,7 +617,7 @@ fn function_reading_missing_value_fails_without_panic() {
             &data(r#"{"relato": {}}"#),
         )
         .expect_err("chave ausente tem de virar erro tipado");
-    assert_eq!(code(&error), "regra_invalida");
+    assert_eq!(code(&error), "invalid_rule");
 }
 
 #[test]
@@ -633,7 +633,7 @@ fn function_exceeding_ticks_is_rule_limit() {
         )
         .expect_err("laço longo tem de ser cortado");
     let gasto = beginning.elapsed();
-    assert_eq!(code(&error), "regra_limite", "{error}");
+    assert_eq!(code(&error), "rule_limit", "{error}");
     assert!(gasto < RULE_DEADLINE, "levou {gasto:?}");
 }
 
@@ -650,7 +650,7 @@ fn function_recursive_and_rule_limit() {
         )
         .expect_err("recursão tem de ser cortada");
     let gasto = beginning.elapsed();
-    assert_eq!(code(&error), "regra_limite", "{error}");
+    assert_eq!(code(&error), "rule_limit", "{error}");
     assert!(gasto < RULE_DEADLINE, "levou {gasto:?}");
 }
 
@@ -669,7 +669,7 @@ fn function_allocating_huge_answers_within_deadline() {
             )
             .expect_err("alocação gigante tem de ser cortada");
         let gasto = beginning.elapsed();
-        assert_eq!(code(&error), "regra_limite", "n={n}: {error}");
+        assert_eq!(code(&error), "rule_limit", "n={n}: {error}");
         assert!(
             gasto <= RULE_DEADLINE + DEADLINE_TOLERANCE + Duration::from_millis(250),
             "n={n}: a regra respondeu em {gasto:?}, acima do prazo"
@@ -701,7 +701,7 @@ def aloca_gigante(dados):
     let error =
         RuleEvaluator::new(source).expect_err("carga com constante gigante tem de ser cortada");
     let gasto = beginning.elapsed();
-    assert_eq!(code(&error), "regra_limite", "{error}");
+    assert_eq!(code(&error), "rule_limit", "{error}");
     assert!(
         gasto <= Duration::from_secs(2),
         "a carga respondeu em {gasto:?}, acima do prazo da carga mais a margem"
@@ -716,7 +716,7 @@ fn limits_load_become_rule_limit() {
     };
     let error = RuleEvaluator::new_with(SCRIPT, &tight, RuleLimits::default())
         .expect_err("heap de 1 byte não carrega o script");
-    assert_eq!(code(&error), "regra_limite", "{error}");
+    assert_eq!(code(&error), "rule_limit", "{error}");
 }
 
 #[test]
@@ -730,7 +730,7 @@ fn function_without_def_and_rule_invalid() {
             &data("{}"),
         )
         .expect_err("def ausente tem de ser erro");
-    assert_eq!(code(&error), "regra_invalida");
+    assert_eq!(code(&error), "invalid_rule");
     assert!(error.to_string().contains("nao_existe"), "{error}");
 }
 
@@ -743,7 +743,7 @@ fn function_without_loaded_module_is_invalid_rule() {
         &data("{}"),
     )
     .expect_err("sem módulo não há como rodar def");
-    assert_eq!(code(&error), "regra_invalida");
+    assert_eq!(code(&error), "invalid_rule");
     assert!(error.to_string().contains("Avaliador::novo"), "{error}");
 }
 
@@ -763,7 +763,7 @@ fn rule_limits_are_really_enabled() {
             &data("{}"),
         )
         .expect_err("o laço não cabe em 100 ticks");
-    assert_eq!(code(&error), "regra_limite", "{error}");
+    assert_eq!(code(&error), "rule_limit", "{error}");
 
     let without_heap = RuleLimits {
         max_heap_bytes: 1,
@@ -779,7 +779,7 @@ fn rule_limits_are_really_enabled() {
             &data("{}"),
         )
         .expect_err("heap de 1 byte não dá to nada");
-    assert_eq!(code(&error), "regra_limite", "{error}");
+    assert_eq!(code(&error), "rule_limit", "{error}");
 
     let without_stack = RuleLimits {
         max_callstack: 2,
@@ -795,13 +795,13 @@ fn rule_limits_are_really_enabled() {
             &data("{}"),
         )
         .expect_err("recursão com pilha de 2 tem de ser cortada");
-    assert_eq!(code(&error), "regra_limite", "{error}");
+    assert_eq!(code(&error), "rule_limit", "{error}");
 }
 
 #[test]
 fn script_that_does_not_load_is_invalid_rule() {
     let error = RuleEvaluator::new("flow(\n  id = \n").expect_err("sintaxe quebrada não carrega");
-    assert_eq!(code(&error), "regra_invalida");
+    assert_eq!(code(&error), "invalid_rule");
 }
 
 #[test]
@@ -938,12 +938,12 @@ fn each_error_rule_has_code_api() {
         &base,
     )
     .unwrap_err();
-    assert_eq!(invalid.api_code(), "regra_invalida");
+    assert_eq!(invalid.api_code(), "invalid_rule");
     assert_eq!(invalid.http_status(), 400);
 
     let limit_error = DomainError::RuleLimit {
         reason: "a função passou do prazo".to_owned(),
     };
-    assert_eq!(limit_error.api_code(), "regra_limite");
+    assert_eq!(limit_error.api_code(), "rule_limit");
     assert_eq!(limit_error.http_status(), 400);
 }

@@ -32,7 +32,7 @@ pub struct SummaryJson {
     transferred: i64,
     closed: i64,
     avg_messages_per_conversation: Option<f64>,
-    conversation_to_ficha_rate: Option<f64>,
+    conversation_to_case_rate: Option<f64>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct DayJson {
@@ -103,7 +103,7 @@ pub async fn report(
             transferred: counts.transferred,
             closed: counts.closed,
             avg_messages_per_conversation: result.summary.avg_messages_per_conversation,
-            conversation_to_ficha_rate: result.summary.conversation_to_ficha_rate,
+            conversation_to_case_rate: result.summary.conversation_to_ficha_rate,
         },
         by_day: result
             .by_day

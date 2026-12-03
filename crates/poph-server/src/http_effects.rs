@@ -223,7 +223,7 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
         "context".to_owned(),
         json!({
             "org_id": context.org.to_string(),
-            "ficha_id": context.ficha.to_string(),
+            "case_id": context.ficha.to_string(),
             "execution_id": context.execution.to_string(),
             "effect_id": context.effect.to_string(),
             "effect_key": context.key,

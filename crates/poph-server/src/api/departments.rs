@@ -15,7 +15,7 @@ use crate::state::ServerState;
 
 #[doc = " Departamento na resposta da API."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = DepartamentoJson)]
+#[schema(as = DepartmentJson)]
 pub struct DepartmentJson {
     #[doc = " Id (UUID v7)."]
     pub id: String,
@@ -52,7 +52,7 @@ impl DepartmentJson {
 
 #[doc = " Corpo de criação de departamento."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = CriarDepartamento)]
+#[schema(as = CreateDepartment)]
 pub struct CreateDepartment {
     #[doc = " Nome (único na org, sem diferenciar maiúsculas)."]
     pub name: String,
@@ -62,7 +62,7 @@ pub struct CreateDepartment {
 
 #[doc = " Corpo de alteração de departamento."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
-#[schema(as = AtualizarDepartamento)]
+#[schema(as = UpdateDepartment)]
 pub struct UpdateDepartment {
     #[doc = " Novo nome."]
     pub name: Option<String>,
@@ -83,7 +83,7 @@ pub struct DepartmentPath {
     get,
     path = "/admin/v1/orgs/{org_id}/departments",
     tag = "departments",
-    operation_id = "departamentos_listar",
+    operation_id = "departments_list",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -118,7 +118,7 @@ pub async fn list(
     post,
     path = "/admin/v1/orgs/{org_id}/departments",
     tag = "departments",
-    operation_id = "departamentos_criar",
+    operation_id = "departments_create",
     security(("bearer" = [])),
     params(("org_id" = String, Path, description = "Id da org")),
     request_body = CreateDepartment,
@@ -162,7 +162,7 @@ pub async fn create(
     get,
     path = "/admin/v1/orgs/{org_id}/departments/{department_id}",
     tag = "departments",
-    operation_id = "departamentos_mostrar",
+    operation_id = "departments_show",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -190,7 +190,7 @@ pub async fn show(
     patch,
     path = "/admin/v1/orgs/{org_id}/departments/{department_id}",
     tag = "departments",
-    operation_id = "departamentos_atualizar",
+    operation_id = "departments_update",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -243,7 +243,7 @@ pub async fn update(
     delete,
     path = "/admin/v1/orgs/{org_id}/departments/{department_id}",
     tag = "departments",
-    operation_id = "departamentos_excluir",
+    operation_id = "departments_delete",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),

@@ -69,9 +69,9 @@ fn value(v: AdminIntegration, key: Option<&CipherKey>) -> Value {
         "status": v.status,
         "connection_state": v.connection_state,
         "version": v.version,
-        "tem_segredo": v.has_secret,
-        "configuracao": v.configuracao,
-        "segredos_preenchidos": filled,
+        "has_secret": v.has_secret,
+        "configuration": v.configuracao,
+        "secrets_filled": filled,
     })
 }
 
@@ -109,7 +109,7 @@ async fn kind_manifest(e: &ServerState, kind: &str) -> Result<Option<Manifest>, 
         Err(ManifestFailure::Undeclared) => Ok(None),
         Err(failure @ ManifestFailure::Unavailable { .. }) => Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "manifesto_indisponivel",
+            "manifest_unavailable",
             failure.message(),
         )
         .with_details(json!({ "kind": kind }))),
@@ -119,7 +119,7 @@ async fn kind_manifest(e: &ServerState, kind: &str) -> Result<Option<Manifest>, 
 fn without_manifest() -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
-        "manifest_indisponivel",
+        "manifest_unavailable",
         "configuração de integração exige o manifesto do plugin, disponível na entrega de \
          hospedagem de plugins",
     )
@@ -227,7 +227,7 @@ fn prepare(
     let key = e.encryption_key.as_deref().ok_or_else(|| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "cifra_indisponivel",
+            "cipher_unavailable",
             "o servidor está sem a chave de cifra (`POPH_CHAVE_CIFRA`): segredo de integração não \
              é gravado em claro",
         )
@@ -236,7 +236,7 @@ fn prepare(
         tracing::error!(%failure, "falha ao cifrar segredo de integração");
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "cifra_falhou",
+            "cipher_failed",
             "não consegui cifrar o segredo da integração",
         )
     })?;
@@ -257,7 +257,7 @@ fn merge_secrets(
             let key = e.encryption_key.as_deref().ok_or_else(|| {
                 ApiError::new(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "cifra_indisponivel",
+                    "cipher_unavailable",
                     "o servidor está sem a chave de cifra (`POPH_CHAVE_CIFRA`): não consigo ler os \
                      segredos já gravados para mesclar os novos",
                 )
@@ -266,7 +266,7 @@ fn merge_secrets(
                 tracing::error!(%failure, "segredo de integração ilegível com a chave atual");
                 ApiError::new(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "cifra_indisponivel",
+                    "cipher_unavailable",
                     format!("os segredos gravados não abrem com a chave atual: {failure}"),
                 )
             })?
@@ -282,7 +282,7 @@ fn merge_secrets(
     Ok(merged)
 }
 
-#[utoipa::path(operation_id = "listar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrações",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "integrations_list", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrações",body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -304,7 +304,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(operation_id = "mostrar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integração",body=Value)))]
+#[utoipa::path(operation_id = "integrations_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integração",body=Value)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -318,7 +318,7 @@ pub async fn show(
     )))
 }
 
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Integração criada",body=Value)))]
+#[utoipa::path(operation_id = "integrations_create", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Integração criada",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
@@ -380,7 +380,7 @@ pub async fn create(
     ))
 }
 
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Integração alterada",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "integrations_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Integração alterada",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
@@ -454,7 +454,7 @@ pub async fn update(
     Ok(Json(value(v, e.encryption_key.as_deref())))
 }
 
-#[utoipa::path(operation_id = "excluir", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integração excluída",body=Value)))]
+#[utoipa::path(operation_id = "integrations_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integração excluída",body=Value)))]
 pub async fn delete(
     State(e): State<ServerState>,
     ident: Identity,

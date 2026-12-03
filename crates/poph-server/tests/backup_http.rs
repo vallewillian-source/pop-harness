@@ -349,7 +349,7 @@ async fn build_org(c: &Scenario, slug: &str) -> (String, String, Value) {
             agent_id.parse().expect("agent id"),
             "eco".to_owned(),
             "active".to_owned(),
-            json!({"instancia": "bia"}),
+            json!({"instance": "bia"}),
             Some(cifrado),
         )
         .expect("integração com segredo");
@@ -389,11 +389,11 @@ async fn export_returns_org_file_without_secret_or_path() {
     );
 
     let document = downloaded_file.json();
-    assert_eq!(document["formato"], "poph-backup-org");
-    assert_eq!(document["versao_formato"], 2);
-    assert_eq!(document["org_origem"]["id"], org.as_str());
-    assert_eq!(document["org_origem"]["slug"], "origem");
-    assert_eq!(document["com_conversas"], false);
+    assert_eq!(document["format"], "poph-backup-org");
+    assert_eq!(document["format_version"], 2);
+    assert_eq!(document["source_org"]["id"], org.as_str());
+    assert_eq!(document["source_org"]["slug"], "origem");
+    assert_eq!(document["with_conversations"], false);
     for table in [
         "conversations",
         "messages",
@@ -405,17 +405,17 @@ async fn export_returns_org_file_without_secret_or_path() {
         "cart_items",
     ] {
         assert!(
-            document["tabelas"].get(table).is_none(),
+            document["tables"].get(table).is_none(),
             "tabela `{table}` não deveria estar no arquivo sem com_conversas"
         );
     }
-    assert_eq!(document["tabelas"]["agents"].as_array().unwrap().len(), 1);
-    assert_eq!(document["tabelas"]["products"].as_array().unwrap().len(), 1);
-    let integracao = &document["tabelas"]["integrations"][0];
-    assert_eq!(integracao["tem_segredo"], true);
-    assert_eq!(integracao["segredos_campos"], json!(["token"]));
+    assert_eq!(document["tables"]["agents"].as_array().unwrap().len(), 1);
+    assert_eq!(document["tables"]["products"].as_array().unwrap().len(), 1);
+    let integracao = &document["tables"]["integrations"][0];
+    assert_eq!(integracao["has_secret"], true);
+    assert_eq!(integracao["secret_fields"], json!(["token"]));
     assert_eq!(
-        document["tabelas"]["file_library"][0]["sha256"],
+        document["tables"]["file_library"][0]["sha256"],
         file["sha256"]
     );
     assert!(!document["blobs"].as_array().unwrap().is_empty());
@@ -440,7 +440,7 @@ async fn export_returns_org_file_without_secret_or_path() {
         .create(
             org.parse().expect("org id"),
             poph_store::NewConversation {
-                agent_id: document["tabelas"]["agents"][0]["id"]
+                agent_id: document["tables"]["agents"][0]["id"]
                     .as_str()
                     .unwrap()
                     .parse()
@@ -469,23 +469,25 @@ async fn export_returns_org_file_without_secret_or_path() {
             },
         )
         .expect("mensagem");
-    let (status, com_conversas) = c.download_backup(&org, &token, "?com_conversas=true").await;
+    let (status, com_conversas) = c
+        .download_backup(&org, &token, "?with_conversations=true")
+        .await;
     assert_eq!(status, StatusCode::OK);
     let document = com_conversas.json();
-    assert_eq!(document["com_conversas"], true);
+    assert_eq!(document["with_conversations"], true);
     assert_eq!(
-        document["tabelas"]["conversations"]
+        document["tables"]["conversations"]
             .as_array()
             .unwrap()
             .len(),
         1
     );
-    assert_eq!(document["tabelas"]["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(document["tables"]["messages"].as_array().unwrap().len(), 1);
 
     let (status, error) = c
         .send(
             Method::GET,
-            &format!("/admin/v1/orgs/{org}/backup?com_conversas=talvez"),
+            &format!("/admin/v1/orgs/{org}/backup?with_conversations=talvez"),
             &token,
             None,
         )
@@ -499,7 +501,7 @@ async fn export_source(label: &str) -> (Vec<u8>, String) {
     let (org, token, _) = build_org(&source, "origem").await;
     let (status, file) = source.download_backup(&org, &token, "").await;
     assert_eq!(status, StatusCode::OK, "{}", file.texto());
-    let sha = file.json()["tabelas"]["file_library"][0]["sha256"]
+    let sha = file.json()["tables"]["file_library"][0]["sha256"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -529,21 +531,21 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
     let (status, report) = c.import(&target_id, &target_token, &bytes).await;
     assert_eq!(status, StatusCode::OK, "{report}");
     assert_eq!(report["org"]["id"], target_id.as_str());
-    assert_eq!(report["org"]["criada"], false);
-    assert_eq!(report["com_conversas"], false);
+    assert_eq!(report["org"]["created"], false);
+    assert_eq!(report["with_conversations"], false);
     assert!(
         report["total"].as_u64().unwrap_or(0) > 0,
         "relatório sem total: {report}"
     );
-    assert_eq!(report["segredos_a_redigitar"], 1);
+    assert_eq!(report["secrets_to_reenter"], 1);
     if !model_installed() {
         assert!(
-            report["aviso"]
+            report["notice"]
                 .as_str()
                 .is_some_and(|a| a.contains("poph kb reindex")),
             "faltou o aviso de reindexação: {report}"
         );
-        assert_eq!(report["indice"]["base_conhecimento"]["trechos"], 0);
+        assert_eq!(report["index"]["knowledge_base"]["passages"], 0);
     }
 
     let (_, agents) = c
@@ -607,22 +609,18 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
         )
         .await;
     let integracao = &integrations["items"][0];
-    assert_eq!(
-        integracao["segredos_preenchidos"],
-        json!([]),
-        "{integracao}"
-    );
-    assert_eq!(integracao["configuracao"]["instancia"], "bia");
+    assert_eq!(integracao["secrets_filled"], json!([]), "{integracao}");
+    assert_eq!(integracao["configuration"]["instance"], "bia");
 
     let (status, refusal) = c.import(&target_id, &target_token, &bytes).await;
     assert_eq!(status, StatusCode::CONFLICT, "{refusal}");
-    assert_eq!(code(&refusal), "importacao_sobrescreve");
+    assert_eq!(code(&refusal), "import_overwrites");
     assert!(
-        refusal["details"]["linhas"].as_u64().unwrap_or(0) > 0,
+        refusal["details"]["lines"].as_u64().unwrap_or(0) > 0,
         "{refusal}"
     );
     assert!(
-        !refusal["details"]["exemplos"]
+        !refusal["details"]["examples"]
             .as_array()
             .expect("exemplos")
             .is_empty(),
@@ -639,14 +637,14 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
     assert_eq!(agents_after_refusal["items"].as_array().unwrap().len(), 1);
 
     let (status, second) = c
-        .import_with(&target_id, &target_token, &bytes, "?sobrescrever=true")
+        .import_with(&target_id, &target_token, &bytes, "?overwrite=true")
         .await;
     assert_eq!(status, StatusCode::OK, "{second}");
-    let inserted: u64 = second["tabelas"]
+    let inserted: u64 = second["tables"]
         .as_object()
         .unwrap()
         .values()
-        .map(|t| t["inseridas"].as_u64().unwrap_or(0))
+        .map(|t| t["inserted"].as_u64().unwrap_or(0))
         .sum();
     assert_eq!(inserted, 0, "a segunda importação inseriu linha: {second}");
     let (_, agents_after) = c
@@ -698,7 +696,7 @@ async fn slug_conflict_is_409_and_writes_nothing() {
     );
 
     let (status, with_flag) = c
-        .import_with(&target_id, &target_token, &bytes, "?sobrescrever=true")
+        .import_with(&target_id, &target_token, &bytes, "?overwrite=true")
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{with_flag}");
     assert_eq!(code(&with_flag), "conflict", "{with_flag}");
@@ -788,16 +786,16 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
 
     let (status, error) = c.import(&org, &token, &bytes).await;
     assert_eq!(status, StatusCode::CONFLICT, "{error}");
-    assert_eq!(code(&error), "importacao_sobrescreve", "{error}");
-    let rows = error["details"]["linhas"].as_u64().unwrap_or(0);
+    assert_eq!(code(&error), "import_overwrites", "{error}");
+    let rows = error["details"]["lines"].as_u64().unwrap_or(0);
     assert!(rows > 0, "{error}");
-    let tabelas = error["details"]["tabelas"].as_object().expect("tabelas");
+    let tabelas = error["details"]["tables"].as_object().expect("tabelas");
     assert_eq!(
         tabelas.get("agents").and_then(Value::as_u64),
         Some(1),
         "{error}"
     );
-    let examples = error["details"]["exemplos"].as_array().expect("exemplos");
+    let examples = error["details"]["examples"].as_array().expect("exemplos");
     assert!(!examples.is_empty() && examples.len() <= 5, "{error}");
     assert!(
         examples
@@ -824,29 +822,25 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         "a recusa não pode ter revertido o agente: {after}"
     );
 
-    let (status, invalid) = c
-        .import_with(&org, &token, &bytes, "?sobrescrever=xyz")
-        .await;
+    let (status, invalid) = c.import_with(&org, &token, &bytes, "?overwrite=xyz").await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid}");
     assert_eq!(code(&invalid), "validation_error", "{invalid}");
 
-    let (status, report) = c
-        .import_with(&org, &token, &bytes, "?sobrescrever=true")
-        .await;
+    let (status, report) = c.import_with(&org, &token, &bytes, "?overwrite=true").await;
     assert_eq!(status, StatusCode::OK, "{report}");
     assert_eq!(report["org"]["id"], org.as_str());
-    let inserted: u64 = report["tabelas"]
+    let inserted: u64 = report["tables"]
         .as_object()
         .unwrap()
         .values()
-        .map(|t| t["inseridas"].as_u64().unwrap_or(0))
+        .map(|t| t["inserted"].as_u64().unwrap_or(0))
         .sum();
     assert_eq!(inserted, 0, "reimportar não insere: {report}");
-    let updated: u64 = report["tabelas"]
+    let updated: u64 = report["tables"]
         .as_object()
         .unwrap()
         .values()
-        .map(|t| t["atualizadas"].as_u64().unwrap_or(0))
+        .map(|t| t["updated"].as_u64().unwrap_or(0))
         .sum();
     assert_eq!(
         updated,
@@ -889,10 +883,10 @@ async fn corrupt_file_and_unknown_version_are_400_without_writing() {
     assert_eq!(code(&error), "invalid_backup");
 
     let new_version = json!({
-        "formato": "poph-backup-org",
-        "versao_formato": 99,
+        "format": "poph-backup-org",
+        "format_version": 99,
         "org": {"id": target_id},
-        "tabelas": {},
+        "tables": {},
         "blobs": [],
     });
     let (status, error) = c
@@ -971,9 +965,9 @@ async fn with_model_installed_imported_base_is_searchable() {
     let target_token = c.create_token(&target_id, "destino").await;
     let (status, report) = c.import(&target_id, &target_token, &file.bytes).await;
     assert_eq!(status, StatusCode::OK, "{report}");
-    assert!(report["aviso"].is_null(), "aviso inesperado: {report}");
+    assert!(report["notice"].is_null(), "aviso inesperado: {report}");
     assert!(
-        report["indice"]["base_conhecimento"]["trechos"]
+        report["index"]["knowledge_base"]["passages"]
             .as_u64()
             .unwrap_or(0)
             > 0,

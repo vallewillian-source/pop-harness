@@ -30,7 +30,7 @@ pub struct AdapterConversation {
     pub created_at: i64,
     pub updated_at: i64,
     pub last_message_at: Option<i64>,
-    pub ficha_id: Option<RecordId>,
+    pub case_id: Option<RecordId>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -394,7 +394,7 @@ fn load(conn: &Connection, org: OrgId, id: ConversationId) -> Resultado<AdapterC
                     created_at: row.get(8)?,
                     updated_at: row.get(9)?,
                     last_message_at: row.get(10)?,
-                    ficha_id: id_optional(row, 11)?,
+                    case_id: id_optional(row, 11)?,
                 })
             },
         )

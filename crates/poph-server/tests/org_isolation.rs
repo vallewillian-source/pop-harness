@@ -239,10 +239,10 @@ impl TestServer {
             format!("/admin/v1/orgs/{}/flows", org.id),
             format!("/admin/v1/orgs/{}/flows/{}", org.id, org.flow),
             format!("/admin/v1/orgs/{}/flows/{}/revisions", org.id, org.flow),
-            format!("/admin/v1/orgs/{}/fichas", org.id),
-            format!("/admin/v1/orgs/{}/fichas/{}", org.id, org.service_case),
+            format!("/admin/v1/orgs/{}/cases", org.id),
+            format!("/admin/v1/orgs/{}/cases/{}", org.id, org.service_case),
             format!(
-                "/admin/v1/orgs/{}/fichas/{}/events",
+                "/admin/v1/orgs/{}/cases/{}/events",
                 org.id, org.service_case
             ),
         ];
@@ -346,7 +346,7 @@ impl Org {
             ("attachment_id", self.attachment.clone()),
             ("token_id", self.token_id.clone()),
             ("flow_id", self.flow.clone()),
-            ("ficha_id", self.service_case.clone()),
+            ("case_id", self.service_case.clone()),
             ("run_id", self.execution.clone()),
             ("id", self.site.clone()),
             ("turn_id", self.site_turn.clone()),
@@ -595,7 +595,7 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
     let service_case = s
         .call(
             Method::GET,
-            &format!("{root}/fichas"),
+            &format!("{root}/cases"),
             &token,
             RequestBody::NoneExpected,
             None,
@@ -608,7 +608,7 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
     let version_case = s
         .call(
             Method::GET,
-            &format!("{root}/fichas/{service_case}"),
+            &format!("{root}/cases/{service_case}"),
             &token,
             RequestBody::NoneExpected,
             None,
@@ -620,9 +620,9 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
     let opening = s
         .call(
             Method::POST,
-            &format!("{root}/fichas/{service_case}/flow-runs"),
+            &format!("{root}/cases/{service_case}/flow-runs"),
             &token,
-            RequestBody::Json(json!({"fluxo_id": flow, "chave_idempotencia": "montagem-vitima"})),
+            RequestBody::Json(json!({"flow_id": flow, "idempotency_key": "montagem-vitima"})),
             Some(version_case),
         )
         .await;
@@ -742,8 +742,8 @@ fn cases() -> Vec<IsolationCase> {
     const MX: &str = "/admin/v1/orgs/{org_id}/matrix";
     const MXESP: &str = "/admin/v1/orgs/{org_id}/matrix/spaces";
     const FL: &str = "/admin/v1/orgs/{org_id}/flows/{flow_id}";
-    const FI: &str = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}";
-    const FR: &str = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}";
+    const FI: &str = "/admin/v1/orgs/{org_id}/cases/{case_id}";
+    const FR: &str = "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}";
     vec![
         isolation_case("get", "/admin/v1/orgs", Empty),
         isolation_case("post", "/admin/v1/orgs", Json(r#"{"name":"Invadido"}"#)),
@@ -812,7 +812,7 @@ fn cases() -> Vec<IsolationCase> {
             "post",
             "/admin/v1/orgs/{org_id}/backup/import",
             Json(
-                r#"{"formato":"poph-backup-org","versao_formato":1,"org":{},"tabelas":{},"blobs":[]}"#,
+                r#"{"format":"poph-backup-org","format_version":1,"org":{},"tables":{},"blobs":[]}"#,
             ),
         ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/manifests", Empty),
@@ -953,25 +953,25 @@ fn cases() -> Vec<IsolationCase> {
         isolation_case("get", &format!("{FL}/revisions/{{number}}"), Empty),
         isolation_case("get", &format!("{FL}/diff"), Empty),
         isolation_case("get", &format!("{FL}/preview"), Empty),
-        isolation_case("get", "/admin/v1/orgs/{org_id}/fichas", Empty),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/cases", Empty),
         isolation_case("get", FI, Empty),
         isolation_case("get", &format!("{FI}/events"), Empty),
         isolation_case(
             "post",
             &format!("{FI}/flow-runs"),
             Json(
-                r#"{"fluxo_id":"018f0000-0000-7000-8000-000000000001","chave_idempotencia":"Invadido"}"#,
+                r#"{"flow_id":"018f0000-0000-7000-8000-000000000001","idempotency_key":"Invadido"}"#,
             ),
         ),
         isolation_case(
             "post",
             &format!("{FR}/actions"),
-            Json(r#"{"acao":"Invadido","chave_idempotencia":"Invadido"}"#),
+            Json(r#"{"action":"Invadido","idempotency_key":"Invadido"}"#),
         ),
         isolation_case(
             "post",
             &format!("{FR}/abandon"),
-            Json(r#"{"motivo":"Invadido","chave_idempotencia":"Invadido"}"#),
+            Json(r#"{"reason":"Invadido","idempotency_key":"Invadido"}"#),
         ),
         isolation_case("post", &format!("{FI}/close"), Empty),
         isolation_case(

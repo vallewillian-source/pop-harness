@@ -231,15 +231,15 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
 
     let first = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
-    assert_eq!(first.body["mudou"], json!(false));
+    assert_eq!(first.body["changed"], json!(false));
     assert_eq!(
-        first.body["fingerprint_antes"],
-        first.body["fingerprint_depois"]
+        first.body["fingerprint_before"],
+        first.body["fingerprint_after"]
     );
-    assert_eq!(first.body["depois"]["modo"], json!("cluster"));
-    assert_eq!(first.body["depois"]["instance_id"], json!("a"));
-    assert_eq!(first.body["depois"]["segredo_configurado"], json!(true));
-    let fingerprint_original = first.body["fingerprint_depois"]
+    assert_eq!(first.body["after"]["mode"], json!("cluster"));
+    assert_eq!(first.body["after"]["instance_id"], json!("a"));
+    assert_eq!(first.body["after"]["secret_configured"], json!(true));
+    let fingerprint_original = first.body["fingerprint_after"]
         .as_str()
         .expect("fingerprint")
         .to_owned();
@@ -247,22 +247,22 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     c.write_map(MAP_SWAPPED);
     let second = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
-    assert_eq!(second.body["mudou"], json!(true));
+    assert_eq!(second.body["changed"], json!(true));
     assert_eq!(
-        second.body["fingerprint_antes"],
+        second.body["fingerprint_before"],
         json!(fingerprint_original),
         "a impressão anterior é a do mapa que estava em uso"
     );
     assert_ne!(
-        second.body["fingerprint_depois"],
+        second.body["fingerprint_after"],
         json!(fingerprint_original)
     );
-    let trocas = second.body["orgs_que_trocaram"].as_array().expect("trocas");
+    let trocas = second.body["orgs_that_swapped"].as_array().expect("trocas");
     assert_eq!(trocas.len(), 1, "só org_01 trocou: {trocas:?}");
     assert_eq!(trocas[0]["org"], json!("org_01"));
-    assert_eq!(trocas[0]["de"], json!("a"));
-    assert_eq!(trocas[0]["para"], json!("b"));
-    let fingerprint_changed = second.body["fingerprint_depois"]
+    assert_eq!(trocas[0]["from"], json!("a"));
+    assert_eq!(trocas[0]["to"], json!("b"));
+    let fingerprint_changed = second.body["fingerprint_after"]
         .as_str()
         .expect("fingerprint")
         .to_owned();
@@ -270,8 +270,8 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     c.write_map(MAP_INVALID);
     let invalid = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(invalid.status, StatusCode::BAD_REQUEST, "{}", invalid.raw);
-    assert_eq!(invalid.body["code"], json!("cluster_invalido"));
-    let problems = invalid.body["details"]["problemas"]
+    assert_eq!(invalid.body["code"], json!("invalid_cluster"));
+    let problems = invalid.body["details"]["problems"]
         .as_array()
         .expect("problemas");
     assert!(
@@ -285,17 +285,17 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     let restore = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(restore.status, StatusCode::OK, "{}", restore.raw);
     assert_eq!(
-        restore.body["fingerprint_antes"],
+        restore.body["fingerprint_before"],
         json!(fingerprint_changed),
         "o arquivo inválido não trocou o mapa em uso"
     );
-    assert_eq!(restore.body["mudou"], json!(false));
+    assert_eq!(restore.body["changed"], json!(false));
 
     fs::remove_file(&c.cluster_path).expect("remove cluster.toml");
     let no_file = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(no_file.status, StatusCode::OK, "{}", no_file.raw);
-    assert_eq!(no_file.body["depois"]["modo"], json!("instancia_unica"));
-    assert_eq!(no_file.body["mudou"], json!(true));
+    assert_eq!(no_file.body["after"]["mode"], json!("instancia_unica"));
+    assert_eq!(no_file.body["changed"], json!(true));
 
     for body in [first.raw, second.raw, invalid.raw, restore.raw, no_file.raw] {
         assert!(

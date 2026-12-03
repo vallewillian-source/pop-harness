@@ -35,7 +35,7 @@ impl std::fmt::Debug for AdminIntegration {
             .field("status", &self.status)
             .field("connection_state", &self.connection_state)
             .field("version", &self.version)
-            .field("tem_segredo", &self.has_secret)
+            .field("has_secret", &self.has_secret)
             .field("configuracao", &self.configuracao)
             .field(
                 "segredos_cifrados",

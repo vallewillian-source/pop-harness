@@ -30,7 +30,7 @@ impl PageQuery {
 
 #[doc = " Página de resultados."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = ListaJson)]
+#[schema(as = ListJson)]
 pub struct ListJson<T> {
     #[doc = " Os registros desta página."]
     pub items: Vec<T>,

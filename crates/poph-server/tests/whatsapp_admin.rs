@@ -206,12 +206,12 @@ async fn start_fake_evolution() -> (String, FakeEvolution) {
     let evo = FakeEvolution::default();
     let router = Router::new()
         .route("/instance/create", post(criar))
-        .route("/instance/connect/{instancia}", get(conectar))
+        .route("/instance/connect/{instance}", get(conectar))
         .route(
-            "/instance/connectionState/{instancia}",
+            "/instance/connectionState/{instance}",
             get(connection_state),
         )
-        .route("/instance/logout/{instancia}", delete(desconectar))
+        .route("/instance/logout/{instance}", delete(desconectar))
         .with_state(evo.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -518,7 +518,7 @@ async fn pairing_returns_qr_and_stores_state() {
     assert_eq!(response.body["qrcode"]["count"], 3);
     assert_eq!(response.body["pairing_code"], "ABCD-1234");
     assert_eq!(
-        response.body["expira_em"],
+        response.body["expires_at"],
         Value::Null,
         "a Evolution não informa prazo do QR"
     );
@@ -594,7 +594,7 @@ async fn live_state_reflects_in_integration() {
     c.evo.with(|e| e.exists = false);
     let without_instance = c.ask(Method::GET, &route, TOKEN_GLOBAL, None, None).await;
     assert_eq!(without_instance.status, StatusCode::BAD_GATEWAY);
-    assert_eq!(code(&without_instance.body), "evolution_recusou");
+    assert_eq!(code(&without_instance.body), "evolution_refused");
     assert_eq!(without_instance.body["details"]["evolution_status"], 404);
     assert_eq!(
         c.stored_state(c.integracao),
@@ -712,7 +712,7 @@ async fn undeclared_instance_integration_gives_409() {
             "rota `{fim}`: {}",
             response.raw
         );
-        assert_eq!(code(&response.body), "whatsapp_nao_configurado");
+        assert_eq!(code(&response.body), "whatsapp_not_configured");
     }
     assert_eq!(c.evo.read(|e| e.created + e.deslogadas), 0);
 }
@@ -730,7 +730,7 @@ async fn non_whatsapp_integration_gives_409() {
         )
         .await;
     assert_eq!(response.status, StatusCode::CONFLICT);
-    assert_eq!(code(&response.body), "integracao_nao_e_whatsapp");
+    assert_eq!(code(&response.body), "integration_not_whatsapp");
     assert_eq!(response.body["details"]["kind"], "sms");
 }
 
@@ -748,7 +748,7 @@ async fn secret_and_number_do_not_leak_in_response_or_log() {
         )
         .await;
     assert_eq!(response.status, StatusCode::BAD_GATEWAY, "{}", response.raw);
-    assert_eq!(code(&response.body), "evolution_recusou");
+    assert_eq!(code(&response.body), "evolution_refused");
     assert!(
         !response.raw.contains(EVO_KEY),
         "a chave vazou na resposta: {}",
@@ -811,7 +811,7 @@ async fn create_provisions_the_instance_and_repeating_is_idempotent() {
         .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
     assert_eq!(
-        created.body["configuracao"]["evolution_instance_name"],
+        created.body["configuration"]["evolution_instance_name"],
         "e2e-wa-1"
     );
     assert_eq!(c.evo.read(|e| e.created), 1, "provisionou na Evolution");
@@ -870,7 +870,7 @@ async fn evolution_failure_does_not_store_a_half_written_integration() {
         )
         .await;
     assert_eq!(response.status, StatusCode::BAD_GATEWAY, "{}", response.raw);
-    assert_eq!(code(&response.body), "evolution_recusou");
+    assert_eq!(code(&response.body), "evolution_refused");
     assert!(
         !response.raw.contains(EVO_KEY),
         "a chave vazou na resposta: {}",

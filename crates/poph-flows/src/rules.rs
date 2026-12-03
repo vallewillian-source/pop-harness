@@ -595,7 +595,7 @@ mod tests {
                 &data("{}"),
             )
             .expect_err("field fora do formato `step.field` tem de ser recusado");
-            assert_eq!(error.api_code(), "regra_invalida", "field {field}");
+            assert_eq!(error.api_code(), "invalid_rule", "field {field}");
             assert!(error.to_string().contains("step.field"), "{field}: {error}");
         }
     }

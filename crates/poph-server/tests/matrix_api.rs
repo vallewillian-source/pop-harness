@@ -1145,7 +1145,7 @@ async fn module_off_refuses_space_and_reports_null_connected() {
     )
     .await;
     assert_eq!(space.status, StatusCode::CONFLICT, "{}", space.text);
-    assert_eq!(space.json["code"], json!("matrix_desligado"));
+    assert_eq!(space.json["code"], json!("matrix_disabled"));
 
     let _ = disable.send(());
 }

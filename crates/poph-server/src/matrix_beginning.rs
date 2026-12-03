@@ -535,7 +535,7 @@ fn to_stored_origin(origin: SpaceOrigin) -> StoredOrigin {
 
 fn module_error_code(error: &MatrixError) -> &'static str {
     match error {
-        MatrixError::Configuration(_) => "configuracao_invalida",
+        MatrixError::Configuration(_) => "configurinvalid_action",
         MatrixError::TokenMissing { .. } => "token_ausente",
     }
 }
@@ -543,7 +543,7 @@ fn module_error_code(error: &MatrixError) -> &'static str {
 fn call_error_code(error: &poph_matrix::CallError) -> &'static str {
     use poph_matrix::CallError;
     match error {
-        CallError::Configuration(_) => "configuracao_invalida",
+        CallError::Configuration(_) => "configurinvalid_action",
         CallError::Network { .. } => "rede",
         CallError::Deadline { .. } => "prazo",
         CallError::Response { .. } => "resposta_do_synapse",

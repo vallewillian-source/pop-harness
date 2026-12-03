@@ -2,15 +2,15 @@
   "harness": {
     "aplicadas": [
       {
-        "nome": "0001_esquema_inicial",
+        "nome": "0001_schema_initial",
         "versao": 1
       },
       {
-        "nome": "0002_entrada_proxima_tentativa",
+        "nome": "0002_inbox_next_attempt",
         "versao": 2
       },
       {
-        "nome": "0003_origem_autor_mensagens",
+        "nome": "0003_message_origin_author",
         "versao": 3
       },
       {
@@ -18,47 +18,47 @@
         "versao": 4
       },
       {
-        "nome": "0005_tabelas_matrix",
+        "nome": "0005_tables_matrix",
         "versao": 5
       },
       {
-        "nome": "0006_indice_conversations_atualizada",
+        "nome": "0006_index_conversations_updated",
         "versao": 6
       },
       {
-        "nome": "0007_matrix_cursor_mensagem_id",
+        "nome": "0007_matrix_cursor_message_id",
         "versao": 7
       },
       {
-        "nome": "0008_conversa_nome_cliente",
+        "nome": "0008_conversation_client_name",
         "versao": 8
       },
       {
-        "nome": "0009_matrix_avisos_falha",
+        "nome": "0009_matrix_failure_notices",
         "versao": 9
       },
       {
-        "nome": "0010_matrix_rooms_nome_cliente_espelhado",
+        "nome": "0010_matrix_rooms_client_name_mirrored",
         "versao": 10
       },
       {
-        "nome": "0011_outbox_id_externo",
+        "nome": "0011_outbox_external_id",
         "versao": 11
       },
       {
-        "nome": "0012_fichas_e_eventos",
+        "nome": "0012_cases_and_events",
         "versao": 12
       },
       {
-        "nome": "0013_fluxos_revisoes_execucoes_e_efeitos",
+        "nome": "0013_flows_revisions_executions_and_effects",
         "versao": 13
       },
       {
-        "nome": "0015_conversas_por_cliente",
+        "nome": "0015_conversations_by_client",
         "versao": 15
       },
       {
-        "nome": "0016_matrix_midia_expiracao",
+        "nome": "0016_matrix_media_expiry",
         "versao": 16
       },
       {
@@ -80,12 +80,20 @@
       {
         "nome": "0021_adapter_conversations",
         "versao": 21
+      },
+      {
+        "nome": "0022_adapter_turns",
+        "versao": 22
+      },
+      {
+        "nome": "0023_adapter_events",
+        "versao": 23
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
     "versao_antes": 0,
-    "versao_depois": 21
+    "versao_depois": 23
   },
   "ja_estava_em_dia": false,
   "rag": {

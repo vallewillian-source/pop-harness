@@ -249,7 +249,7 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
     )
     .await;
     assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.texto);
-    assert_eq!(refused.json["code"], "conversa_encerrada");
+    assert_eq!(refused.json["code"], "conversation_closed");
 
     c.store
         .conversations()

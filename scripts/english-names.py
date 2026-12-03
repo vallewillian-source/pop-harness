@@ -161,7 +161,7 @@ def ir_keys():
     keys = set()
     for path in sorted(FLOWS_SRC.rglob("*.rs")):
         keys.update(re.findall(r'serde\(rename = "([^"]+)"\)', path.read_text(encoding="utf-8")))
-    form = (FLOWS_SRC / "compilador" / "form.rs").read_text(encoding="utf-8")
+    form = (FLOWS_SRC / "compiler" / "form.rs").read_text(encoding="utf-8")
     for block in re.findall(r"const ARGS_[A-Z]+: &\[&str\] = &\[(.*?)\];", form, re.S):
         keys.update(re.findall(r'"([^"]+)"', block))
     return keys

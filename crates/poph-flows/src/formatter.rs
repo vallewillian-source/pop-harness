@@ -20,7 +20,7 @@ pub struct FormatFailure {
 
 impl FormatFailure {
     pub fn code(&self) -> &'static str {
-        "flow_invalido"
+        "invalid_flow"
     }
 
     pub fn errors(&self) -> impl Iterator<Item = &Diagnostic> {

@@ -206,7 +206,7 @@ async fn aggregate_filter_and_isolate() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         empty["summary"],
-        json!({"total":0,"open":0,"transferred":0,"closed":0,"avg_messages_per_conversation":null,"conversation_to_ficha_rate":null})
+        json!({"total":0,"open":0,"transferred":0,"closed":0,"avg_messages_per_conversation":null,"conversation_to_case_rate":null})
     );
     let conn = scenario.connection();
     for (id, owner, who, channel, status, created) in [
@@ -246,7 +246,7 @@ async fn aggregate_filter_and_isolate() {
         .await;
     assert_eq!(
         body["summary"],
-        json!({"total":3,"open":1,"transferred":1,"closed":1,"avg_messages_per_conversation":1.5,"conversation_to_ficha_rate":1.0/3.0})
+        json!({"total":3,"open":1,"transferred":1,"closed":1,"avg_messages_per_conversation":1.5,"conversation_to_case_rate":1.0/3.0})
     );
     assert_eq!(body["by_day"][0]["date"], "1969-12-31");
     assert_eq!(body["by_agent"][0]["agent_id"], agent);

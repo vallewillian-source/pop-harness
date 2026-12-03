@@ -229,29 +229,29 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::UNAUTHORIZED,
-                "assinatura_invalida",
+                "invalid_signature",
                 format!("cabeçalho `{name}` ausente ou ilegível no encaminhamento"),
             )
         })
 }
 
 fn invalid_signature(reason: impl Into<String>) -> ApiError {
-    ApiError::new(StatusCode::UNAUTHORIZED, "assinatura_invalida", reason)
+    ApiError::new(StatusCode::UNAUTHORIZED, "invalid_signature", reason)
 }
 
 fn routing_loop(reason: impl Into<String>, details: serde_json::Value) -> ApiError {
-    ApiError::new(StatusCode::MISDIRECTED_REQUEST, "rota_em_laco", reason).with_details(details)
+    ApiError::new(StatusCode::MISDIRECTED_REQUEST, "forwarding_loop", reason).with_details(details)
 }
 
 fn map_mismatch(received: &str, local: &str) -> ApiError {
     ApiError::new(
         StatusCode::MISDIRECTED_REQUEST,
-        "mapa_divergente",
+        "map_divergent",
         "o mapa do cluster de quem encaminhou não é o mesmo desta instância; \
          atualize o cluster.toml dos dois lados e recarregue",
     )
     .with_details(json!({
-        "fingerprint_recebido": received,
+        "fingerprint_received": received,
         "fingerprint_local": local,
     }))
 }
@@ -259,10 +259,10 @@ fn map_mismatch(received: &str, local: &str) -> ApiError {
 fn instance_unavailable(instance: &str, url: &str, reason: &str) -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
-        "instancia_fora",
+        "instance_outside",
         format!("a instância `{instance}` não respondeu: {reason}"),
     )
-    .with_details(json!({ "instancia": instance, "url": url }))
+    .with_details(json!({ "instance": instance, "url": url }))
 }
 
 pub async fn middleware(
@@ -404,7 +404,7 @@ async fn handle_peer_request(
     if hop > 1 {
         return routing_loop(
             "o pedido chegou encaminhado e precisaria ser encaminhado de novo",
-            json!({ "hop": hop, "instancia": cluster.config.instance_id.trim() }),
+            json!({ "hop": hop, "instance": cluster.config.instance_id.trim() }),
         )
         .into_response();
     }
@@ -429,8 +429,8 @@ async fn handle_peer_request(
                 ),
                 json!({
                     "org": org,
-                    "instancia_local": local,
-                    "instancia_dona": destination,
+                    "local_instance": local,
+                    "owner_instance": destination,
                     "hop": hop,
                 }),
             )

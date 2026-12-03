@@ -509,7 +509,7 @@ async fn validate_format_create_and_isolate() {
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(code(&body), "fluxo_invalido");
+    assert_eq!(code(&body), "invalid_flow");
     assert_eq!(first_diagnostic(&body)["line"], json!(3));
 
     let (s, body) = c
@@ -522,7 +522,7 @@ async fn validate_format_create_and_isolate() {
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(code(&body), "fluxo_invalido");
+    assert_eq!(code(&body), "invalid_flow");
     let (s, body) = c
         .ask(
             Method::GET,
@@ -693,7 +693,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(code(&body), "fluxo_invalido");
+    assert_eq!(code(&body), "invalid_flow");
     assert_eq!(first_diagnostic(&body)["line"], json!(3));
     let (s, body) = c.ask(Method::GET, &revisions, &ta, None, None).await;
     assert_eq!(s, StatusCode::OK);
@@ -795,7 +795,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("{route}/preview?etapa=coleta"),
+            &format!("{route}/preview?step=coleta"),
             &ta,
             None,
             None,
@@ -815,7 +815,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("{route}/preview?etapa=nao_existe"),
+            &format!("{route}/preview?step=nao_existe"),
             &ta,
             None,
             None,
@@ -960,7 +960,7 @@ async fn per_org_flow_cap_applies_on_create() {
         )
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{body}");
-    assert_eq!(code(&body), "teto_de_fluxos_por_org");
+    assert_eq!(code(&body), "max_flows_per_org");
     assert_eq!(body["details"]["flows"], json!(1));
     assert_eq!(body["details"]["limit"], json!(1));
 }

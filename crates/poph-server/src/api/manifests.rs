@@ -19,7 +19,7 @@ pub struct OrgPath {
     org_id: String,
 }
 
-#[utoipa::path(get,operation_id="listar_manifests",path="/admin/v1/orgs/{org_id}/manifests",tag="manifests",params(("org_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Plugins declarados na configuração da instância: um item por tipo (`kind`) com nome, versão e situação (`ok`/`indisponivel`); plugin que não responde sai marcado e não derruba a lista",body=Value)))]
+#[utoipa::path(get,operation_id="manifests_list",path="/admin/v1/orgs/{org_id}/manifests",tag="manifests",params(("org_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Plugins declarados na configuração da instância: um item por tipo (`kind`) com nome, versão e situação (`ok`/`indisponivel`); plugin que não responde sai marcado e não derruba a lista",body=Value)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -31,7 +31,7 @@ pub async fn list(
     Ok(Json(json!({ "items": items })))
 }
 
-#[utoipa::path(operation_id = "mostrar", get,path="/admin/v1/orgs/{org_id}/manifests/{kind}",tag="manifests",params(("org_id"=String,Path),("kind"=String,Path)),security(("bearer"=[])),responses((status=200,description="Manifesto do plugin (nome, versão, capacidades, limites e JSON Schema de configuração e segredos)",body=Value),(status=404,description="Tipo sem plugin declarado",body=crate::error::ErrorResponse),(status=503,description="Plugin declarado que não respondeu ao handshake",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "manifests_show", get,path="/admin/v1/orgs/{org_id}/manifests/{kind}",tag="manifests",params(("org_id"=String,Path),("kind"=String,Path)),security(("bearer"=[])),responses((status=200,description="Manifesto do plugin (nome, versão, capacidades, limites e JSON Schema de configuração e segredos)",body=Value),(status=404,description="Tipo sem plugin declarado",body=crate::error::ErrorResponse),(status=503,description="Plugin declarado que não respondeu ao handshake",body=crate::error::ErrorResponse)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -55,7 +55,7 @@ pub async fn show(
         .with_details(json!({ "kind": kind }))),
         Err(failure @ crate::manifests::ManifestFailure::Unavailable { .. }) => Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "manifesto_indisponivel",
+            "manifest_unavailable",
             failure.message(),
         )
         .with_details(json!({ "kind": kind }))),

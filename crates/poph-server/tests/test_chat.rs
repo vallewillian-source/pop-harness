@@ -551,7 +551,7 @@ async fn two_connections_same_conversation_do_not_make_two_turns() {
     let second = c.send(&conversa, Some("segunda aba"), &[]).await;
     assert_eq!(second.status(), StatusCode::CONFLICT);
     let body: Value = second.json().await.expect("erro");
-    assert_eq!(body["code"], "turno_em_andamento");
+    assert_eq!(body["code"], "turn_in_progress");
 
     drop(first);
     let estado = c.wait_turn_finish(&conversa).await;
@@ -631,7 +631,7 @@ async fn route_without_turn_responds_503() {
     let response = c.send(&conversa, Some("oi"), &[]).await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body: Value = response.json().await.expect("erro");
-    assert_eq!(body["code"], "turno_indisponivel");
+    assert_eq!(body["code"], "turn_unavailable");
 }
 
 #[tokio::test]
@@ -862,7 +862,7 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
     let files = turns[0]["files_out"].as_array().expect("files_out");
     assert_eq!(files.len(), 1, "um arquivo enviado: {history}");
     let sent = &files[0];
-    assert_eq!(sent["arquivo_id"], c.file.unwrap().to_string());
+    assert_eq!(sent["file_id"], c.file.unwrap().to_string());
     assert_eq!(sent["name"], "catalogo.pdf");
     assert_eq!(sent["mime"], "application/pdf");
     assert_eq!(sent["size_bytes"], CONTENT.len());
@@ -879,7 +879,7 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
         c.base,
         c.org,
         c.agente,
-        sent["arquivo_id"].as_str().expect("arquivo_id")
+        sent["file_id"].as_str().expect("arquivo_id")
     );
     let response = c
         .client

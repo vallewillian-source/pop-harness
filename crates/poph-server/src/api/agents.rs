@@ -24,7 +24,7 @@ pub struct AgentPath {
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(as = DadosAgente)]
+#[schema(as = AgentData)]
 pub struct AgentData {
     name: Option<String>,
     slug: Option<String>,
@@ -52,7 +52,7 @@ pub struct AgentData {
 
 fn agent_json(a: &Agente) -> Value {
     json!({"id":a.id.to_string(),"org_id":a.org_id.to_string(),"name":a.name,"slug":a.slug,
-        "description":a.description,"status":a.status.as_text(),"abre_turno":a.can_open_turn(),
+        "description":a.description,"status":a.status.as_text(),"opens_turn":a.can_open_turn(),
         "agent_type":a.agent_type,"category":a.category,"default_department_id":a.default_department.map(|v|v.to_string()),
         "human_handoff_enabled":a.handoff_active,"human_handoff_department_id":a.handoff_department.map(|v|v.to_string()),
         "provider":a.provider,"model":a.modelo,"temperature":a.temperature,"max_output_tokens":a.max_output_tokens,
@@ -96,7 +96,7 @@ fn dep(s: Option<String>) -> Result<Option<DepartmentId>, ApiError> {
     s.map(|v| parse_path_id::<DepartmentId>(&v)).transpose()
 }
 
-#[utoipa::path(operation_id = "listar", get,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Agentes",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "agents_list", get,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Agentes",body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -118,7 +118,7 @@ pub async fn list(
     });
     Ok(Json(ListJson { items, next_cursor }))
 }
-#[utoipa::path(operation_id = "mostrar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agente",body=Value)))]
+#[utoipa::path(operation_id = "agents_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agente",body=Value)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -147,7 +147,7 @@ pub async fn show(
     };
     Ok(Json(value))
 }
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=AgentData,responses((status=201,description="Agente criado",body=Value)))]
+#[utoipa::path(operation_id = "agents_create", post,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=AgentData,responses((status=201,description="Agente criado",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
@@ -249,7 +249,7 @@ pub async fn create(
     }
     Ok((StatusCode::CREATED, Json(agent_json(&a))))
 }
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=AgentData,responses((status=200,description="Agente alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "agents_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=AgentData,responses((status=200,description="Agente alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
@@ -349,7 +349,7 @@ pub async fn update(
     }
     Ok(Json(agent_json(&a)))
 }
-#[utoipa::path(operation_id = "excluir", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agente excluído",body=Value)))]
+#[utoipa::path(operation_id = "agents_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agente excluído",body=Value)))]
 pub async fn delete(
     State(e): State<ServerState>,
     ident: Identity,
@@ -360,5 +360,5 @@ pub async fn delete(
     let id = parse_path_id::<AgentId>(&c.agent_id)?;
     e.store.agents().delete(org, id)?;
     super::audit::register(&e, &ident, Some(org), "delete", "agent", id.to_string())?;
-    Ok(Json(json!({"removido":true,"agent_id":id.to_string()})))
+    Ok(Json(json!({"removed":true,"agent_id":id.to_string()})))
 }

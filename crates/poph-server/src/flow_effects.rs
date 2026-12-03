@@ -451,9 +451,9 @@ impl FlowEffects {
                 name,
             } => {
                 let detail = serde_json::json!({
-                    "origem": "fluxo",
-                    "departamento": name,
-                    "efeito": effect.id.to_string(),
+                    "origin": "fluxo",
+                    "department": name,
+                    "effect": effect.id.to_string(),
                 })
                 .to_string();
                 self.store
@@ -525,11 +525,11 @@ impl FlowEffects {
     ) {
         let idempotency_key = format!("efeito:{}:{}", effect.id, kind.as_text());
         let payload = serde_json::json!({
-            "efeito": effect.id.to_string(),
-            "chave": effect.key,
-            "tipo": effect.tipo,
-            "tentativa": attempt,
-            "detalhe": detail,
+            "effect": effect.id.to_string(),
+            "key": effect.key,
+            "kind": effect.tipo,
+            "attempt": attempt,
+            "detail": detail,
         })
         .to_string();
         let new = poph_store::NewRecordEvent {

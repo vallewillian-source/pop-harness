@@ -390,7 +390,7 @@ async fn type_without_plugin_is_404_and_broken_plugin_is_503() {
         "{}",
         r.raw
     );
-    assert_eq!(code(&r.body), "manifesto_indisponivel");
+    assert_eq!(code(&r.body), "manifest_unavailable");
     assert!(
         !r.raw.contains("/bin/false") && !r.raw.contains("No such file"),
         "a resposta não expõe caminho nem erro do sistema: {}",
@@ -412,7 +412,7 @@ async fn type_without_plugin_is_404_and_broken_plugin_is_503() {
         "{}",
         r.raw
     );
-    assert_eq!(code(&r.body), "manifesto_indisponivel");
+    assert_eq!(code(&r.body), "manifest_unavailable");
 }
 
 #[tokio::test]
@@ -433,9 +433,9 @@ async fn create_stores_config_and_encrypted_secret_without_exposing_it() {
         .await;
     assert_eq!(r.status, reqwest::StatusCode::CREATED, "{}", r.raw);
     assert_eq!(r.body["version"], 1, "criação não gasta versão extra");
-    assert_eq!(r.body["configuracao"]["remetente"], "Loja");
-    assert_eq!(r.body["tem_segredo"], true);
-    assert_eq!(r.body["segredos_preenchidos"], json!(["token"]));
+    assert_eq!(r.body["configuration"]["remetente"], "Loja");
+    assert_eq!(r.body["has_secret"], true);
+    assert_eq!(r.body["secrets_filled"], json!(["token"]));
     assert!(
         !r.raw.contains(SECRET),
         "o segredo não volta na resposta de criação: {}",
@@ -453,7 +453,7 @@ async fn create_stores_config_and_encrypted_secret_without_exposing_it() {
         )
         .await;
     assert_eq!(detail.status, reqwest::StatusCode::OK);
-    assert_eq!(detail.body["configuracao"]["tentativas"], 2);
+    assert_eq!(detail.body["configuration"]["tentativas"], 2);
     assert!(!detail.raw.contains(SECRET), "{}", detail.raw);
     let list = c
         .request(
@@ -580,7 +580,7 @@ async fn config_without_manifest_stays_refused() {
         "{}",
         r.raw
     );
-    assert_eq!(code(&r.body), "manifest_indisponivel");
+    assert_eq!(code(&r.body), "manifest_unavailable");
 
     let r = c
         .request(
@@ -592,8 +592,8 @@ async fn config_without_manifest_stays_refused() {
         )
         .await;
     assert_eq!(r.status, reqwest::StatusCode::CREATED, "{}", r.raw);
-    assert_eq!(r.body["configuracao"], json!({}));
-    assert_eq!(r.body["tem_segredo"], false);
+    assert_eq!(r.body["configuration"], json!({}));
+    assert_eq!(r.body["has_secret"], false);
 }
 
 #[tokio::test]
@@ -665,11 +665,11 @@ async fn patch_replaces_config_merges_secret_and_requires_if_match() {
     assert_eq!(r.status, reqwest::StatusCode::OK, "{}", r.raw);
     assert_eq!(r.body["version"], 2);
     assert_eq!(
-        r.body["configuracao"],
+        r.body["configuration"],
         json!({"remetente": "Nova", "avisar": true})
     );
     assert_eq!(
-        r.body["segredos_preenchidos"],
+        r.body["secrets_filled"],
         json!(["token"]),
         "o PATCH da configuração não mexe no segredo"
     );
@@ -685,7 +685,7 @@ async fn patch_replaces_config_merges_secret_and_requires_if_match() {
         .await;
     assert_eq!(r.status, reqwest::StatusCode::OK, "{}", r.raw);
     assert_eq!(r.body["version"], 3);
-    assert_eq!(r.body["segredos_preenchidos"], json!(["token"]));
+    assert_eq!(r.body["secrets_filled"], json!(["token"]));
     assert!(!r.raw.contains("outro-valor"), "{}", r.raw);
 
     let r = c
@@ -704,7 +704,7 @@ async fn patch_replaces_config_merges_secret_and_requires_if_match() {
         .request(Method::GET, &route, TOKEN_GLOBAL, None, None)
         .await;
     assert_eq!(detail.body["version"], 3);
-    assert_eq!(detail.body["configuracao"]["remetente"], "Nova");
+    assert_eq!(detail.body["configuration"]["remetente"], "Nova");
 }
 
 #[tokio::test]
@@ -757,21 +757,21 @@ async fn list_returns_declared_types_and_flags_broken_one() {
     assert_eq!(items.len(), 2, "os dois tipos declarados: {}", r.raw);
 
     assert_eq!(items[0]["kind"], "fake");
-    assert_eq!(items[0]["situacao"], "ok");
-    assert_eq!(items[0]["nome"], "Plugin de teste");
-    assert_eq!(items[0]["versao"], "0.1.0-teste");
+    assert_eq!(items[0]["situation"], "ok");
+    assert_eq!(items[0]["name"], "Plugin de teste");
+    assert_eq!(items[0]["version"], "0.1.0-teste");
     assert!(
-        items[0].get("mensagem").is_none(),
+        items[0].get("message").is_none(),
         "plugin ok não traz frase de erro: {}",
         r.raw
     );
 
     assert_eq!(items[1]["kind"], "quebrado");
-    assert_eq!(items[1]["situacao"], "indisponivel");
-    assert!(items[1].get("nome").is_none(), "{}", r.raw);
-    assert!(items[1].get("versao").is_none(), "{}", r.raw);
+    assert_eq!(items[1]["situation"], "unavailable");
+    assert!(items[1].get("name").is_none(), "{}", r.raw);
+    assert!(items[1].get("version").is_none(), "{}", r.raw);
     assert!(
-        items[1]["mensagem"]
+        items[1]["message"]
             .as_str()
             .unwrap_or_default()
             .contains("não respondeu ao handshake"),

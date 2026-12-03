@@ -294,7 +294,7 @@ fn script_with_error_returns_error_and_no_text() {
     ];
     for (source, expected) in cases {
         let failure = format(source).expect_err("o script tem erro");
-        assert_eq!(failure.code(), "flow_invalido");
+        assert_eq!(failure.code(), "invalid_flow");
         let errors: Vec<Code> = failure.errors().map(|d| d.code).collect();
         assert!(
             errors.contains(&expected),

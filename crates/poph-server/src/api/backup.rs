@@ -32,14 +32,14 @@ pub struct OrgPath {
 #[derive(Debug, Default, Deserialize)]
 pub struct ExportParameters {
     #[serde(default)]
-    #[serde(rename = "com_conversas")]
+    #[serde(rename = "with_conversations")]
     pub include_conversations: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 pub struct ImportParameters {
     #[serde(default)]
-    #[serde(rename = "sobrescrever")]
+    #[serde(rename = "overwrite")]
     pub overwrite: Option<String>,
 }
 
@@ -50,7 +50,7 @@ impl ImportParameters {
             Some(text) if text.eq_ignore_ascii_case("true") => Ok(true),
             Some(text) if text.eq_ignore_ascii_case("false") => Ok(false),
             Some(other) => Err(ApiError::validation(
-                "sobrescrever",
+                "overwrite",
                 format!("`{other}` não é um booleano; use true ou false"),
             )),
         }
@@ -58,7 +58,7 @@ impl ImportParameters {
 }
 
 #[doc = " `GET …/backup`: devolve o arquivo do retrato da org."]
-#[utoipa::path(get, operation_id="backup_exportar", path="/admin/v1/orgs/{org_id}/backup", tag="backup", security(("bearer" = [])), params(("org_id" = String, Path), ("com_conversas" = Option<bool>, Query, description = "Inclui conversas, mensagens, turnos, as duas filas e os carrinhos (padrão: `false`)")), responses((status = 200, description = "Arquivo do backup da org (JSON no formato `poph-backup-org`, versão 1), como anexo. Segredo de integração sai só com a marca e o nome do campo; caminho de blob não sai", body = Value, content_type = "application/json"), (status = 400, description = "`com_conversas` inválido", body = crate::error::ErrorResponse), (status = 401, description = "Sem token", body = crate::error::ErrorResponse), (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse), (status = 404, description = "Org não encontrada", body = crate::error::ErrorResponse), (status = 409, description = "Arquivo da biblioteca sem conteúdo no disco", body = crate::error::ErrorResponse)))]
+#[utoipa::path(get, operation_id="backup_export", path="/admin/v1/orgs/{org_id}/backup", tag="backup", security(("bearer" = [])), params(("org_id" = String, Path), ("with_conversations" = Option<bool>, Query, description = "Inclui conversas, mensagens, turnos, as duas filas e os carrinhos (padrão: `false`)")), responses((status = 200, description = "Arquivo do backup da org (JSON no formato `poph-backup-org`, versão 1), como anexo. Segredo de integração sai só com a marca e o nome do campo; caminho de blob não sai", body = Value, content_type = "application/json"), (status = 400, description = "`com_conversas` inválido", body = crate::error::ErrorResponse), (status = 401, description = "Sem token", body = crate::error::ErrorResponse), (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse), (status = 404, description = "Org não encontrada", body = crate::error::ErrorResponse), (status = 409, description = "Arquivo da biblioteca sem conteúdo no disco", body = crate::error::ErrorResponse)))]
 pub async fn export(
     State(e): State<ServerState>,
     ident: Identity,
@@ -73,7 +73,7 @@ pub async fn export(
         Some(text) if text.eq_ignore_ascii_case("false") => false,
         Some(other) => {
             return Err(ApiError::validation(
-                "com_conversas",
+                "with_conversations",
                 format!("`{other}` não é um booleano; use true ou false"),
             ));
         }
@@ -169,7 +169,7 @@ fn read_blobs(
             tracing::warn!(org = %org, sha = %sha, reason = %error, "exportação sem o conteúdo de um arquivo");
             ApiError::new(
                 StatusCode::CONFLICT,
-                "backup_incompleto",
+                "backup_incomplete",
                 format!(
                     "o conteúdo do arquivo `{name}` da biblioteca não está no disco: a \
                      exportação não sai pela metade; restaure o arquivo e exporte de novo"
@@ -231,7 +231,7 @@ fn civil_date(days: i64) -> (i64, u32, u32) {
 }
 
 #[doc = " `POST …/backup/import`: reconstrói a org do caminho a partir do arquivo do corpo."]
-#[utoipa::path(post, operation_id="backup_importar", path="/admin/v1/orgs/{org_id}/backup/import", tag="backup", security(("bearer" = [])), params(("org_id" = String, Path), ("sobrescrever" = Option<bool>, Query, description = "Autoriza a importação a atualizar linhas que já existem na org (padrão: `false`, que recusa com `409 importacao_sobrescreve` e nada grava)")), request_body(content = Value, content_type = "application/json", description = "Arquivo gerado por `GET …/backup` (ou `poph backup export`), até 64 MB"), responses((status = 200, description = "Relatório da importação: linhas inseridas/atualizadas por tabela, segredos a digitar de novo e o índice", body = Value), (status = 400, description = "Arquivo corrompido, formato ou versão desconhecidos, ou `sobrescrever` que não é booleano", body = crate::error::ErrorResponse), (status = 401, description = "Sem token", body = crate::error::ErrorResponse), (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse), (status = 404, description = "Org de destino não encontrada", body = crate::error::ErrorResponse), (status = 409, description = "`importacao_sobrescreve` (atualizaria linhas existentes sem `sobrescrever=true`), conflito de chave natural ou arquivo da biblioteca sem conteúdo no disco; nada foi gravado", body = crate::error::ErrorResponse), (status = 413, description = "Arquivo acima do limite", body = crate::error::ErrorResponse)))]
+#[utoipa::path(post, operation_id="backup_import", path="/admin/v1/orgs/{org_id}/backup/import", tag="backup", security(("bearer" = [])), params(("org_id" = String, Path), ("overwrite" = Option<bool>, Query, description = "Autoriza a importação a atualizar linhas que já existem na org (padrão: `false`, que recusa com `409 import_overwrites` e nada grava)")), request_body(content = Value, content_type = "application/json", description = "Arquivo gerado por `GET …/backup` (ou `poph backup export`), até 64 MB"), responses((status = 200, description = "Relatório da importação: linhas inseridas/atualizadas por tabela, segredos a digitar de novo e o índice", body = Value), (status = 400, description = "Arquivo corrompido, formato ou versão desconhecidos, ou `sobrescrever` que não é booleano", body = crate::error::ErrorResponse), (status = 401, description = "Sem token", body = crate::error::ErrorResponse), (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse), (status = 404, description = "Org de destino não encontrada", body = crate::error::ErrorResponse), (status = 409, description = "`import_overwrites` (atualizaria linhas existentes sem `sobrescrever=true`), conflito de chave natural ou arquivo da biblioteca sem conteúdo no disco; nada foi gravado", body = crate::error::ErrorResponse), (status = 413, description = "Arquivo acima do limite", body = crate::error::ErrorResponse)))]
 pub async fn import(
     State(e): State<ServerState>,
     ident: Identity,
@@ -323,13 +323,13 @@ pub async fn import(
 
     let (index, warning) = reindex(&e, org).await;
     Ok(Json(json!({
-        "org": {"id": report.org.to_string(), "criada": report.created_org},
-        "com_conversas": include_conversations,
-        "tabelas": table_of_report(&report),
+        "org": {"id": report.org.to_string(), "created": report.created_org},
+        "with_conversations": include_conversations,
+        "tables": table_of_report(&report),
         "total": report.total(),
-        "segredos_a_redigitar": report.secrets_to_reenter,
-        "indice": index,
-        "aviso": warning,
+        "secrets_to_reenter": report.secrets_to_reenter,
+        "index": index,
+        "notice": warning,
     })))
 }
 
@@ -409,16 +409,16 @@ fn overwrites_import(update: &ImportUpdates) -> ApiError {
         .collect();
     ApiError::new(
         StatusCode::CONFLICT,
-        "importacao_sobrescreve",
+        "import_overwrites",
         format!(
             "a importação atualizaria {} linha(s) que já existem nesta org; nada foi gravado. Repita com `sobrescrever=true` para autorizar",
             update.total
         ),
     )
     .with_details(json!({
-        "tabelas": tables,
-        "linhas": update.total,
-        "exemplos": example,
+        "tables": tables,
+        "lines": update.total,
+        "examples": example,
     }))
 }
 
@@ -482,7 +482,7 @@ fn table_of_report(report: &ImportReport) -> Map<String, Value> {
         .map(|(name, stored)| {
             (
                 name.clone(),
-                json!({"inseridas": stored.inserted, "atualizadas": stored.updated}),
+                json!({"inserted": stored.inserted, "updated": stored.updated}),
             )
         })
         .collect()
@@ -496,8 +496,8 @@ async fn reindex(e: &ServerState, org: OrgId) -> (Value, Option<String>) {
 
     let pending = || {
         json!({
-            "base_conhecimento": {"agentes": 0, "trechos": 0},
-            "produtos": {"trechos": 0},
+            "knowledge_base": {"agents": 0, "passages": 0},
+            "products": {"passages": 0},
         })
     };
     let config = ModelConfig {
@@ -592,8 +592,8 @@ async fn reindex(e: &ServerState, org: OrgId) -> (Value, Option<String>) {
 
     (
         json!({
-            "base_conhecimento": {"agentes": agents, "trechos": passage},
-            "produtos": {"trechos": passage_product},
+            "knowledge_base": {"agents": agents, "passages": passage},
+            "products": {"passages": passage_product},
         }),
         if notice.is_empty() {
             None

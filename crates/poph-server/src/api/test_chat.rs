@@ -162,7 +162,7 @@ fn sent_file_json(item: &OutboxItem) -> Value {
         "id": item.id.to_string(),
         "turn_id": item.turn_id.to_string(),
         "seq": item.seq,
-        "arquivo_id": field("arquivo_id"),
+        "file_id": field("arquivo_id"),
         "name": field("nome"),
         "mime": field("mime"),
         "size_bytes": field("tamanho_bytes"),
@@ -189,7 +189,7 @@ fn agent_and_conversation(
     Ok(conversation)
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat", tag="test-chat", operation_id="teste_chat_criar", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), responses((status=201, description="Conversa de teste criada", body=Value), (status=404, description="Agente não encontrado", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat", tag="test-chat", operation_id="test_chat_create", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), responses((status=201, description="Conversa de teste criada", body=Value), (status=404, description="Agente não encontrado", body=crate::error::ErrorResponse)))]
 pub async fn create(
     State(state): State<ServerState>,
     ident: Identity,
@@ -224,7 +224,7 @@ pub async fn create(
     ))
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat", tag="test-chat", operation_id="teste_chat_listar", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Conversas de teste do agente, mais recentes primeiro", body=ListJson<Value>)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat", tag="test-chat", operation_id="test_chat_list", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Conversas de teste do agente, mais recentes primeiro", body=ListJson<Value>)))]
 pub async fn list(
     State(state): State<ServerState>,
     ident: Identity,
@@ -266,7 +266,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}", tag="test-chat", operation_id="teste_chat_historico", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversa, mensagens e turnos (com o que o painel do porquê lê)", body=Value), (status=404, description="Não encontrado", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}", tag="test-chat", operation_id="test_chat_history", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversa, mensagens e turnos (com o que o painel do porquê lê)", body=Value), (status=404, description="Não encontrado", body=crate::error::ErrorResponse)))]
 pub async fn history(
     State(state): State<ServerState>,
     ident: Identity,
@@ -347,7 +347,7 @@ pub struct AttachmentPath {
 #[doc = " O escopo é o caminho inteiro — org, agente, conversa, mensagem e anexo: qualquer id de outra"]
 #[doc = " org (ou de outra conversa/agente da mesma org) dá `404`, e o conteúdo nunca é servido fora do"]
 #[doc = " escopo. Blob ausente no disco também dá `404` com a mesma mensagem genérica."]
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content", tag="test-chat", operation_id="teste_chat_anexo_conteudo", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("message_id"=String, Path), ("attachment_id"=String, Path)), responses((status=200, description="Conteúdo do anexo (bytes com o MIME gravado e o sha256 no cabeçalho `x-content-sha256`)", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Org de outro token", body=crate::error::ErrorResponse), (status=404, description="Anexo ou conteúdo não encontrado", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content", tag="test-chat", operation_id="test_chat_attachment_content", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("message_id"=String, Path), ("attachment_id"=String, Path)), responses((status=200, description="Conteúdo do anexo (bytes com o MIME gravado e o sha256 no cabeçalho `x-content-sha256`)", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Org de outro token", body=crate::error::ErrorResponse), (status=404, description="Anexo ou conteúdo não encontrado", body=crate::error::ErrorResponse)))]
 pub async fn attachment_content(
     State(state): State<ServerState>,
     ident: Identity,
@@ -380,7 +380,7 @@ pub async fn attachment_content(
     ))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen", tag="test-chat", operation_id="teste_chat_reabrir", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversa reaberta", body=Value), (status=412, description="Versão desatualizada", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen", tag="test-chat", operation_id="test_chat_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversa reaberta", body=Value), (status=412, description="Versão desatualizada", body=crate::error::ErrorResponse)))]
 pub async fn reopen(
     State(state): State<ServerState>,
     ident: Identity,
@@ -407,7 +407,7 @@ pub async fn reopen(
     Ok(Json(conversation_json(&conversation, count)))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages", tag="test-chat", operation_id="teste_chat_mensagem", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(TestMessageData), content_type = "multipart/form-data"), responses((status=200, description="Turno em `text/event-stream`: `mensagem`, `inicio`, `texto`, `base`, `ferramenta`, `transferencia`, `fim` ou `erro`", body=String, content_type="text/event-stream"), (status=409, description="Já existe turno em voo nesta conversa", body=crate::error::ErrorResponse), (status=503, description="Turno indisponível (sem chave do modelo)", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages", tag="test-chat", operation_id="test_chat_message", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(TestMessageData), content_type = "multipart/form-data"), responses((status=200, description="Turno em `text/event-stream`: `mensagem`, `inicio`, `texto`, `base`, `ferramenta`, `transferencia`, `fim` ou `erro`", body=String, content_type="text/event-stream"), (status=409, description="Já existe turno em voo nesta conversa", body=crate::error::ErrorResponse), (status=503, description="Turno indisponível (sem chave do modelo)", body=crate::error::ErrorResponse)))]
 pub async fn send_message(
     State(state): State<ServerState>,
     ident: Identity,
@@ -422,7 +422,7 @@ pub async fn send_message(
     let engine = state.engine.clone().ok_or_else(|| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "turno_indisponivel",
+            "turn_unavailable",
             "o turno não está ligado neste servidor: defina a chave do modelo para conversar no \
              chat de teste",
         )
@@ -431,7 +431,7 @@ pub async fn send_message(
     let multipart = multipart.map_err(|_| {
         ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "corpo_invalido",
+            "invalid_body",
             "envie o corpo em `multipart/form-data` com o texto em `text` e os arquivos em `file`",
         )
     })?;
@@ -439,7 +439,7 @@ pub async fn send_message(
     if !state.reserve_test_turn(conversation_id) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "turno_em_andamento",
+            "turn_in_progress",
             "esta conversa já tem um turno em andamento: feche a outra aba ou espere a resposta",
         ));
     }
@@ -552,7 +552,7 @@ pub async fn send_message(
 #[doc = " A rota lê o multipart pelos nomes dos campos; o tipo existe para o contrato publicado."]
 #[allow(dead_code)]
 #[derive(Debug, ToSchema)]
-#[schema(as = DadosMensagemTeste)]
+#[schema(as = TestMessageData)]
 pub struct TestMessageData {
     #[doc = " Texto do cliente. Opcional quando há arquivo."]
     pub text: Option<String>,

@@ -494,7 +494,7 @@ fn action_restricted_attendant_refused_for_agent() {
     )
     .expect_err("o agente não executa ação do atendente");
 
-    assert_eq!(error.api_code(), "acao_invalida");
+    assert_eq!(error.api_code(), "invalid_action");
     assert!(
         error
             .to_string()
@@ -528,7 +528,7 @@ fn actor_outside_actors_step_and_refused() {
     )
     .expect_err("o agente não age nesta step");
 
-    assert_eq!(error.api_code(), "acao_invalida");
+    assert_eq!(error.api_code(), "invalid_action");
     assert!(
         error
             .to_string()
@@ -574,7 +574,7 @@ fn missing_action_returns_valid_ones_and_changes_nothing() {
     .expect_err("a ação não existe na step");
 
     let message = error.to_string();
-    assert_eq!(error.api_code(), "acao_invalida");
+    assert_eq!(error.api_code(), "invalid_action");
     assert!(message.contains("`enviar_orcamento`"), "{message}");
     assert!(message.contains("`cancelar`"), "{message}");
     assert!(estado.data.is_empty());
@@ -621,7 +621,7 @@ fn closed_execution_does_not_accept_action() {
     )
     .expect_err("execução concluída não aceita ação");
 
-    assert_eq!(error.api_code(), "acao_invalida");
+    assert_eq!(error.api_code(), "invalid_action");
     assert!(
         error.to_string().contains("does not accept an action"),
         "{error}"
@@ -1013,7 +1013,7 @@ fn conditional_to_missing_step_fails_closed() {
     )
     .expect_err("destino inexistente é divergência de IR");
 
-    assert_eq!(error.api_code(), "ir_divergente");
+    assert_eq!(error.api_code(), "ir_divergent");
     assert!(error.to_string().contains("`fantasma`"), "{error}");
 }
 
@@ -1058,7 +1058,7 @@ fn field_required_missing_returns_list() {
     )
     .expect_err("falta o field obrigatório");
 
-    assert_eq!(error.api_code(), "campos_invalidos");
+    assert_eq!(error.api_code(), "invalid_fields");
     let message = error.to_string();
     assert!(message.contains("`description`"), "{message}");
     assert!(message.contains("has not been filled yet"), "{message}");
@@ -1105,7 +1105,7 @@ fn field_text_refusal_number() {
     )
     .expect_err("número não é text");
 
-    assert_eq!(error.api_code(), "campos_invalidos");
+    assert_eq!(error.api_code(), "invalid_fields");
     assert!(error.to_string().contains("esperava text"), "{error}");
 }
 
@@ -1146,7 +1146,7 @@ fn field_number_refusal_text() {
     )
     .expect_err("text não é número");
 
-    assert_eq!(error.api_code(), "campos_invalidos");
+    assert_eq!(error.api_code(), "invalid_fields");
     assert!(error.to_string().contains("esperava número"), "{error}");
 }
 
@@ -1190,7 +1190,7 @@ fn field_option_refusal_value_outside_list() {
     )
     .expect_err("value fora da lista é recusado");
 
-    assert_eq!(error.api_code(), "campos_invalidos");
+    assert_eq!(error.api_code(), "invalid_fields");
     let message = error.to_string();
     assert!(message.contains("expected one of the options"), "{message}");
     assert!(message.contains("manha"), "{message}");
@@ -1237,7 +1237,7 @@ fn date_field_accepts_iso_refuses_free_text() {
     )
     .expect_err("text livre não é data");
 
-    assert_eq!(error.api_code(), "campos_invalidos");
+    assert_eq!(error.api_code(), "invalid_fields");
     assert!(
         error.to_string().contains("expected an ISO 8601 date"),
         "{error}"
