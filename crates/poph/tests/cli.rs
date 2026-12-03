@@ -190,13 +190,13 @@ fn migrate_creates_databases_and_is_idempotent() {
         output.contains(&format!("versão 0 → {target}")),
         "saída: {output}"
     );
-    assert!(output.contains("0001_esquema_inicial"), "saída: {output}");
+    assert!(output.contains("0001_schema_initial"), "saída: {output}");
     assert!(
-        output.contains("0003_origem_autor_mensagens"),
+        output.contains("0003_message_origin_author"),
         "saída: {output}"
     );
     assert!(
-        output.contains("0002_entrada_proxima_tentativa"),
+        output.contains("0002_inbox_next_attempt"),
         "saída: {output}"
     );
     assert!(
