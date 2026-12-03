@@ -1,9 +1,5 @@
 # POP Harness: single-file org backup (HR-53)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 Exports a whole org to **one file** and rebuilds that org from it on another instance.
 It is the basis of the Console's "export/import org" (HR-48): the screen will call the same logic.
 
@@ -24,11 +20,11 @@ poph --offline backup import <file> [--org <destination>] [--overwrite] [--json]
 - `import --org <destination>` writes inside an **already existing** org (id or slug), keeping that org's name and
   configuration. Without `--org`, the source org from the file is used — created if it does not exist.
 - `import` **refuses by default** when it would update a row that already exists in the destination: it says how
-  many rows, in which tables, and up to five examples (`tabela: slug`), writes nothing and exits with code `1`.
+  many rows, in which tables, and up to five examples (`table: slug`), writes nothing and exits with code `1`.
   `--overwrite` authorizes it (the `--overwrite` of `export` is a different thing: there it is the output
   file). A clean destination goes in without the flag.
 - Output: `0` when finished (including with the pending-index warning); `1` on error; `2` is incorrect command-line
-  usage. `--json` has `versao_relatorio: 1`.
+  usage. `--json` has `version_report: 1`.
 
 ## File format
 
@@ -36,14 +32,14 @@ JSON, with whatever extension the operator wants (suggestion: `.json`). Structur
 
 | Field | What it is |
 |---|---|
-| `formato` | `"poph-backup-org"` — checked on import |
-| `versao_formato` | `2` — version 1 remains importable; an unknown version is refused with a clear message |
-| `exportado_em` | instant of the export (ms since the Unix epoch) |
-| `org_origem` | `{id, slug, nome}` of the org the file came from |
-| `com_conversas` | whether the history was included |
+| `format` | `"poph-backup-org"` — checked on import |
+| `format_version` | `2` — version 1 remains importable; an unknown version is refused with a clear message |
+| `exported_at` | instant of the export (ms since the Unix epoch) |
+| `source_org` | `{id, slug, name}` of the org the file came from |
+| `with_conversations` | whether the history was included |
 | `org` | the full row of the `orgs` table |
-| `tabelas` | table → list of rows (objects column → value) |
-| `blobs` | list of `{sha256, conteudo_base64}` — one per content, deduplicated by sha256 |
+| `tables` | table → list of rows (objects column → value) |
+| `blobs` | list of `{sha256, content_base64}` — one per content, deduplicated by sha256 |
 
 ### What goes in
 
@@ -54,12 +50,12 @@ JSON, with whatever extension the operator wants (suggestion: `.json`). Structur
 | `knowledge_groups`, `knowledge_items`, `agent_knowledge_groups` | yes |
 | `file_library` (+ blob bytes) | yes |
 | `integrations` (without the secret) | yes |
-| `fluxos`, `fluxo_revisoes` (source and IR), `agente_fluxos` | yes |
+| `flows`, `flow_revisions` (source and IR), `agent_flows` | yes |
 | `conversations`, `messages`, `attachments` (+ blob bytes), `turns`, `inbox`, `outbox`, `carts`, `cart_items` | only with `--with-conversations` |
-| `fichas`, `ficha_eventos`, `fluxo_execucoes`, `fluxo_execucao_etapas`, `fluxo_efeitos` | only with `--with-conversations` |
+| `cases`, `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` | only with `--with-conversations` |
 
 Published revisions keep their numbers and are immutable on import, including when overwriting is authorized.
-Version 1 backups with conversations are imported with a Ficha created for each conversation.
+Version 1 backups with conversations are imported with a Case created for each conversation.
 
 **Customer name (`conversations.client_name`, MX-32).** The column travels with `conversations` and goes in under the
 same `--with-conversations`, like `external_peer`: it is personal data of the customer, and the handling is the same.
@@ -78,8 +74,8 @@ the queue (the item stays `sent`).
 - **`integrations.secrets_enc`**: the encrypted secret. Neither in plain text nor encrypted (see below).
 - **`blob_path`**: internal path (`<org>/<sha256>`). The file keeps `sha256` and the bytes; the path is recalculated
   for the destination org on import.
-- **Matrix module tables (`matrix_orgs`, `matrix_rooms`, `matrix_spaces`, `matrix_estado`, `matrix_falhas`,
-  `matrix_avisos_falha`)**: they **do not** travel in the backup. The room belongs to the environment's Synapse, and
+- **Matrix module tables (`matrix_orgs`, `matrix_rooms`, `matrix_spaces`, `matrix_state`, `matrix_failures`,
+  `matrix_failure_notices`)**: they **do not** travel in the backup. The room belongs to the environment's Synapse, and
   a `room_id` copied to another installation would point to a room that does not exist there (or, worse, to one
   from another environment). On the destination instance the module starts turned off and, when the org turns it
   on, it creates the rooms again from the conversations that exist. The same applies to import: a file never
@@ -89,8 +85,8 @@ the queue (the item stays `sent`).
 
 From the integration secret, the file carries only:
 
-- `tem_segredo: true` — a secret was saved;
-- `segredos_campos: ["token"]` — the **names** of the fields filled in, when the process's encryption key
+- `has_secret: true` — a secret was saved;
+- `secrets_fields: ["token"]` — the **names** of the fields filled in, when the process's encryption key
   (`POPH_CIPHER_KEY`) can open the blob. Without the key (or with a different key from the one that saved it), the
   value is `null`: only the mark remains.
 
@@ -107,7 +103,7 @@ with an org that has an encrypted secret saved).
   state is left. The blobs are written first (they are content-addressed: writing the same hash again changes
   nothing); if the database refuses, they stay orphaned and retention removes them later.
 - **Finds by the table key**: each row is looked up by `id` (or by the columns of the composite primary key). A row
-  that does not exist is inserted (`inseridas`); a row that already exists is **updated** (`atualizadas`) with the
+  that does not exist is inserted (`inserted`); a row that already exists is **updated** (`updated`) with the
   value from the file — and that is why the update needs explicit authorization (below). Importing the same file
   twice, with `--overwrite`, leaves the same state, without duplicating anything.
 - **Update requires authorization (HR-48e-3)**: without `--overwrite`, the import checks before writing (read-only)
@@ -138,30 +134,29 @@ the folder of the **destination org**, and the rows' `blob_path` is recalculated
 
 ## Re-indexing
 
-After importing, the org's knowledge base and catalog are re-indexed without a manual step (`sincronizar_org` of
+After importing, the org's knowledge base and catalog are re-indexed without a manual step (`synchronise_org` of
 each), so `poph kb search` and the `buscar_produto` tool already work.
 
 - Without the embedding model installed (`poph model install`), the import **ends with a warning** and the index
   stays pending: run `poph kb reindex` and `poph product reindex` when the model is available. Nothing is saved as a
   silent empty index.
-- The report carries `indice.base_conhecimento` and `indice.produtos` with agents/chunks; the warning, if any, goes
-  in `aviso` (and in the default error output, in text mode).
+- The report carries `index.knowledge_base` and `index.products` with agents/chunks; the warning, if any, goes
+  in `notice` (and in the default error output, in text mode).
 
 ## Validation and errors
 
 | Situation | Response |
 |---|---|
 | truncated file or one that is not JSON | `the file … is not a POP Harness backup (invalid JSON: …)` |
-| different `formato` | "this file is not a POP Harness backup" |
-| unknown `versao_formato` | "unknown format version: N; this installation understands M" |
+| different `format` | "this file is not a POP Harness backup" |
+| unknown `format_version` | "unknown format version: N; this installation understands M" |
 | blob whose content does not match the sha256 | "the content of a backup file does not match the recorded sha256" |
 | column outside the schema | "o arquivo traz a coluna `x` em `tabela`…" |
 | natural key repeated with another id | list of conflicts, and nothing is written (not even with `--overwrite`) |
 | rows that already exist in the destination, without `--overwrite` | total, tables and up to 5 examples, and nothing is written |
 | blob missing from disk on export | error with the file name and the sha256 (no path) |
 
-(The CLI messages above are in English; the ones the store emits are still in Portuguese and are kept as they are,
-because they are the text the operator sees.)
+(The CLI messages above are the text the operator sees, phrased in plain English.)
 
 ## Limits
 

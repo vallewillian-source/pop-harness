@@ -1,11 +1,7 @@
 # POP Harness (Rust) — Decision log
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Log of the decisions made **after** the original specification (PRD and task list, removed on 21/11/2026).
-> The base decisions D1 to D13 are in [`VISAO_GERAL.md`](OVERVIEW.md) §4 and remain closed; here are the
+> The base decisions D1 to D13 are in [`OVERVIEW.md`](OVERVIEW.md) §4 and remain closed; here are the
 > operational decisions and the maintainer's answers that change the design. Each decision says where it bites,
 > so whoever implements it does not have to look for it.
 
@@ -23,7 +19,7 @@
 ## Effect of each decision on the design
 
 ### D-04 — Enabled tools filter
-- `agent_instructions.structured_json.ferramentas` (name, enabled, when to use) becomes the **source of truth** for
+- `agent_instructions.structured_json.tools` (name, enabled, when to use) becomes the **source of truth** for
   the toolset: the engine offers the LLM only the tools marked as enabled for that agent. A disabled tool does not
   appear in the list sent to the provider.
 - Consequence for HR-09: the field must be typed and validated (known tool name, closed list from the engine), not
@@ -72,8 +68,8 @@
   real with the acceptance corpus (int8 came out at 0.90, at the limit).
 - Files: PDF with `pdf-extract`, Office with `calamine` (xlsx/xls) and `zip`+`quick-xml` (docx/pptx). Extraction
   **runs in an isolated process**, with a memory limit and a timeout: a 149 KB PDF took 2.5 GB RSS in both readers
-  tested. A PDF with only images returns empty and the turn answers "I could not read it" (the phrase the code emits,
-  kept in Portuguese); `.doc`/`.ppt` are refused.
+  tested. A PDF with only images returns empty and the turn answers "I could not read it" (the phrase the code emits);
+  `.doc`/`.ppt` are refused.
 
 ## Pending decisions (they do not block the code)
 - Use of the ARM64 test machine for the ARM test: ask for authorization in HR-56.
@@ -91,7 +87,7 @@
   a cross C compiler — this is not a defect in our code. The real ARM check is HR-56, on the ARM64 test machine,
   with the same commands. **Maintainer decision (19/11/2026, 19:49):** do not install the ARM cross compiler on the
   workstation; the full ARM check stays for HR-56, on the ARM64 test machine. The local CI does not gate on it.
-- **Limit of simultaneous LLM calls per org:** uses the keys the config already has (`limites`), with no new key;
+- **Limit of simultaneous LLM calls per org:** uses the keys the config already has (`limits`), with no new key;
   the link with the turn is in HR-13.
 
 ### D-11 — Console: `#151719` background, fonts in `/res/fonts` and `body` on the host
@@ -136,7 +132,7 @@ Done in HR-10b (20/11/2026). The two HTTP clients (`poph-core` for the provider,
 **system trust roots** (rustls-platform-verifier) and without OpenSSL, which stays banned in `deny.toml`. `http://`
 is still accepted (local gateway).
 - **A TLS failure is definitive**: an untrusted certificate, a server name that does not match the certificate, or a
-  refused handshake become their own errors (`ErroLlm::Tls` / `JevError::Tls`), with no retry, carrying the cause's
+  refused handshake become their own errors (`ErrorLlm::Tls` / `JevError::Tls`), with no retry, carrying the cause's
   message (e.g. `invalid peer certificate: UnknownIssuer`). There is no public option to "ignore the certificate";
   the test uses an extra root, never disabled validation. The local TLS test server uses the fixture
   certificates in `crates/poph-jev/tests/fixtures/tls`.
@@ -166,7 +162,7 @@ per-agent one applies. Details in `JEV.md`.
 ### D-20 — Model failure, long text and backup (20 and 21/11/2026, maintainer)
 - Model failure in the middle of a turn: the message is repeated later, with a limit on attempts
   (`model_failure_attempts`, default 3); it does not warn the customer and does not leave the message without a
-  reply. `TURNO.md`.
+  reply. `TURN.md`.
 - A reply longer than 4000 characters on WhatsApp is cut with `…` in a single message, never split.
   `EVOLUTION.md`.
 - Importing a backup that would overwrite data already present in the org is refused by default and requires explicit
@@ -176,39 +172,39 @@ per-agent one applies. Details in `JEV.md`.
 ### D-21 — Matrix as a Harness module (21/11/2026, maintainer) — direction, no specification
 Bring Matrix into the Harness as a removable module, in a separate crate, with few changes to the core, and create a
 second integration role (observer of the conversation). Nothing specified or implemented yet; the survey of what is
-missing is in `CONTRATO_CANAL.md` §7.
+missing is in `CHANNEL_CONTRACT.md` §7.
 
 ### D-22 — Flow language: Starlark (21/11/2026, maintainer, decided by measurement)
 Flows are scripts in Starlark (crate `starlark`). The spike (FX-01) met every criterion within the proposed limits, so
 the Rhai fallback was not used. Limits in force: 32 KB of source (`max_source_bytes`), 60 nodes (`max_nodes`). An
 allocation such as `"x" * 10**9` is stopped by the time limit, not by the memory limit, because it reaches about 2 GB
-first. Details: `FLUXOS_LINGUAGEM.md`.
+first. Details: `FLOW_LANGUAGE.md`.
 
 ### D-23 — One Case per conversation, created with it (21/11/2026, maintainer)
 Every conversation has exactly one Case, created in the same write as the conversation (unique index). It closes with
 the conversation, in the same transaction. A transferred conversation keeps its Case open. A closed conversation is
-not reopened (409 `conversa_encerrada`), so the customer's next message opens a new conversation and a new Case.
-Concluding a flow does not close the Case. Details: `FLUXOS.md` §2.
+not reopened (409 `conversation_closed`), so the customer's next message opens a new conversation and a new Case.
+Concluding a flow does not close the Case. Details: `FLOWS.md` §2.
 
 ### D-24 — One active execution per Case; flows can follow one another (21/11/2026, maintainer)
 A partial unique index allows one active execution per Case. A second flow starts only after the first one ends.
-Details: `FLUXOS.md` §3.
+Details: `FLOWS.md` §3.
 
 ### D-25 — Permission per agent: explicit list, denied by default (21/11/2026, maintainer)
 A new flow is used by no agent until someone grants it to that agent. There is no "grant to all agents" option yet.
 
 ### D-26 — Immutable revisions; an execution stays on the revision it started with (21/11/2026, maintainer)
 Publishing creates a numbered revision that never changes: a database trigger refuses UPDATE and DELETE. Each
-execution is pinned to the revision it started with, so a new publication does not change it. Details: `FLUXOS.md` §3.
+execution is pinned to the revision it started with, so a new publication does not change it. Details: `FLOWS.md` §3.
 
 ### D-27 — The code starts flows; the Jev chooses (G9); the model is the fallback (21/11/2026, maintainer)
 The turn validates the Jev's choice and opens the execution before the text model answers. If the Jev fails, the model
-gets the `fluxo_iniciar` tool (reserve). `nenhum` or low confidence starts nothing. Details: `JEV.md` §5-I.
+gets the `fluxo_iniciar` tool (reserve). `none` or low confidence starts nothing. Details: `JEV.md` §5-I.
 
 ### D-28 — Effects leave the transition and are delivered by a queue, at least once (21/11/2026, maintainer)
 A failed effect does not undo the transition: it becomes the `efeito_falhou` event in the Case, and the attendance goes
 on. Delivery is at least once: a crash between sending and recording can repeat an effect, which is accepted and
-documented. Details: `FLUXOS.md` §4.
+documented. Details: `FLOWS.md` §4.
 
 ### D-29 — Status of decisions L1 to L13 (PRD §3.2) (23/11/2026)
 All thirteen are implemented: L1 (Starlark), L2 (pure `poph-flows` crate, depending only on `poph-types` and the
@@ -226,13 +222,13 @@ were not decided by him and stay in force by default:
    **Confirmed by the maintainer on 23/11/2026 (D-31).**
 2. Cases are never deleted; there is no retention for Cases yet. **Confirmed by the maintainer on 23/11/2026 (D-31).**
 3. No "grant to all agents" option; permission is per agent. *Not decided by the maintainer (D-31); in force by default.*
-4. `notificar_whatsapp` without a WhatsApp integration stays `pendente`. The PRD proposed `falhou` after the attempt
+4. `notify_whatsapp` without a WhatsApp integration stays `pendente`. The PRD proposed `falhou` after the attempt
    limit; the implementation does not do that. **Confirmed by the maintainer on 23/11/2026 (D-31).**
 5. The cap of 20 flows per agent is implemented. It is a proposal from the PRD, not a decision.
    *Not decided by the maintainer (D-31); in force by default.*
 6. Numeric targets (PRD §5 and §9) are proposals. The two measured D-07 targets are **official since 23/11/2026 by the
    maintainer's decision (D-31)**; the FX-01 target (≤ 300 KB per loaded flow) stays a proposal. The measurements are in
-   `FLUXOS.md`, section Measurements.
+   `FLOWS.md`, section Measurements.
 
 ### D-31 — Decisions confirmed by the maintainer (23/11/2026)
 The maintainer answered the items of D-30 on 23/11/2026: four are confirmed as already implemented and two stay in force
@@ -240,14 +236,14 @@ without his decision. No code, default or configuration changes; the behaviour h
 running.
 
 1. **Customer's farewell (G8) does not close the attendance** (D-30 item 1). The agent closes it with
-   `atendimento_encerrar`. Evidence: FX-25 and the flow proof (`FLUXOS.md` §7).
+   `atendimento_encerrar`. Evidence: FX-25 and the flow proof (`FLOWS.md` §7).
 2. **Cases are never deleted; there is no retention of their own for Cases** (D-30 item 2). The retention job does not
-   touch them. Evidence: FX-34, `RETENCAO.md`.
-3. **`notificar_whatsapp` without a WhatsApp integration stays `pendente`** (D-30 item 4): the effect does not move to
-   `falhou` after the attempt limit. Evidence: FX-21, `FLUXOS.md` §4.
+   touch them. Evidence: FX-34, `RETENTION.md`.
+3. **`notify_whatsapp` without a WhatsApp integration stays `pendente`** (D-30 item 4): the effect does not move to
+   `falhou` after the attempt limit. Evidence: FX-21, `FLOWS.md` §4.
 4. **The measured numeric targets are official** (D-30 item 6): message write throughput **≥ 50,000 msg/s** and **p95 ≤
    5 ms** at 2,000 msg/s. Evidence: FX-36 — 57,075–66,832 msg/s with 32 and 256 writers, p95 96–115 µs; numbers in
-   `FLUXOS.md`, section Measurements. The FX-01 target of **≤ 300 KB per loaded flow remains a proposal**, and the rest
+   `FLOWS.md`, section Measurements. The FX-01 target of **≤ 300 KB per loaded flow remains a proposal**, and the rest
    of D-07 (12 KB per idle agent, 150 MB with 10,000 agents, ARM64) remains **unmeasured**.
 5. **G9 stays on by default, with confidence 0.70 and margin 0.10**, kept after the measurement against the real Jev
    (FX-37). Numbers, false positives/negatives, abstention and latency: `JEV.md` §5-I. The default in the code is
@@ -256,22 +252,24 @@ running.
 Not decided by the maintainer (in force by default, as in D-30): there is no "grant to all agents" option — permission
 is per agent — and the cap of 20 flows per agent is implemented.
 
-### D-32 — Code in English, no comments; product text in Portuguese (23/11/2026, maintainer)
-The maintainer decided on 23/11/2026 that the repository moves to code in English with no comments, without changing
-any external contract. The rule lives in `AGENTS.md` ("Rules that apply here") and revokes the previous one, which
-kept identifiers and comments in Portuguese. It bites at two moments, the comment cleanup and the identifier
-translation, each with its own CI gate.
+### D-32 — Code in English, no comments; English everywhere (23/11/2026, maintainer)
+The maintainer decided on 23/11/2026 that the repository moves to code in English with no comments. The English-only
+mission of 2026-12-02 extended the decision to product text and to the published names: tables, routes, JSON fields,
+CLI, environment variables, metrics, plugin protocol terms and the flow language are English too, and the only
+Portuguese left is the Console translation catalogue. The rule lives in `AGENTS.md` ("Rules that apply here") and
+revokes the previous one, which kept identifiers, comments and product text in Portuguese. Each part has its own CI
+gate.
 
 - **Comment.** None in code or configuration. The only exceptions are the shebang in the first line of a script and
   a directive that breaks the tool if it goes (`# noqa`, `# type: ignore`, coverage ignore markers and the like),
   each one in the versioned allowlist `scripts/allow-comments.txt`, one line per exception with the reason. A
   comment that carries a rule is not simply deleted: the rule moves to the matching document in `docs/`.
-- **Product text stays in Portuguese**: error messages, log message text, the Jev and agent prompts, the Console UI
-  and test data. The `tracing` key is an identifier and becomes English; the message text does not change.
-- **Identifier.** Internal names become English. Published names keep today's value through an explicit attribute:
-  tables, columns, indexes, triggers, routes, `operationId`, JSON fields, `poph.toml` keys, CLI flags and command
-  names, environment variables, metric names, plugin protocol terms, the words of the flow language and the IR
-  stored in the database.
+- **Product text is in English**: error messages, log message text, the Jev and agent prompts and test data. The
+  Console keeps a Brazilian Portuguese translation catalogue, `console/src/i18n/pt-BR/`.
+- **Identifier.** Internal names and published names are in English: tables, columns, indexes, triggers, routes,
+  `operationId`, JSON fields, `poph.toml` keys, CLI flags and command names, environment variables, metric names,
+  plugin protocol terms, the words of the flow language and the IR stored in the database. `scripts/english-names.tsv`
+  maps the old Portuguese names to the English ones.
 - **Migration.** A published migration may lose its comments and nothing else: file name, tables, columns, indexes
   and the SQL stay. The runner stores version and file name, with no checksum of the content
   (`crates/poph-store/src/migrations.rs`), so a database already migrated sees no difference; the proof is the schema

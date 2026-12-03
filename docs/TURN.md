@@ -1,33 +1,29 @@
 # Turn: minimal engine and `poph chat` (HR-13)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Phase 1 milestone: the conversation works end to end through the CLI. This document explains the design,
 > the decisions, what the next task consumes, and what is **not** covered.
-> Code: `crates/poph-agent/src/turno/` (engine) and `crates/poph/src/chat.rs` (CLI).
+> Code: `crates/poph-agent/src/turn/` (engine) and `crates/poph/src/chat.rs` (CLI).
 
 ## 1. The path of a turn
 
 ```
 customer message
    │
-   ├─ chat:  messages.gravar(entrada) ─────────────────────────────┐
-   └─ integration: Fluxo::receber_mensagem (message + inbox, atomic)
+   ├─ chat:  messages.gravar(entry) ─────────────────────────────┐
+   └─ integration: Flow::receive_message (message + inbox, atomic)
                             │
-                    Fluxo::despachar → conversation actor (HR-11)
+                    Flow::despachar → conversation actor (HR-11)
                             │
-                    ProcessadorTurno → Motor::executar
+                    ProcessadorTurn → Engine::run
                             │
    1. conversation + agent (D-05: an inactive agent does not open a turn; D12: a transferred conversation does not reply)
-   2. grouping window (Agente.grouping_window_ms, ceiling of 8 s)
+   2. grouping window (Agent.grouping_window_ms, ceiling of 8 s)
    3. group = tail of customer messages that still have no reply
    4. turns.iniciar (state=running)
-   5. turn slot (Limites: org, agent, instance) + provider slot
+   5. turn slot (Limits: org, agent, instance) + provider slot
    6. prompt = stable prefix + volatile block + context window (HR-11)
    7. tool loop (limit of rounds and of calls per message, D-04)
-   8. reply = messages.gravar(saida) + outbox.enfileirar(turno, seq 0)
+   8. reply = messages.gravar(output) + outbox.enfileirar(turn, seq 0)
    9. turns.finalizar (times, tokens, model, reason, error)
 
    (HR-29) if the Jev's G1 decided to transfer, the turn ends at step 7½:
@@ -35,13 +31,13 @@ customer message
          outbox.enfileirar → conversas.transferir(status=transferred, audit) → turns.finalizar
          The text model is NOT called; the following turns fall into step 1 (D12).
                             │
-        Fluxo::enviar_pendentes(transport) → customer
+        Flow::send_pending(transport) → customer
 ```
 
-`Motor::executar` returns `ResumoTurno` (turn recorded, state, text, messages handled, times,
+`Engine::run` returns `SummaryTurn` (turn recorded, state, text, messages handled, times,
 tokens). It returns `Err` only when storage fails before the turn is opened. An inactive agent, a
-transferred conversation, an already-answered message, and a provider error all end as a `ResumoTurno`
-with `estado` and `erro` set. The processor has to close the entry in both cases.
+transferred conversation, an already-answered message, and a provider error all end as a `SummaryTurn`
+with `state` and `error` set. The processor has to close the entry in both cases.
 
 ## 2. Grouping window
 
@@ -50,7 +46,7 @@ with `estado` and `erro` set. The processor has to close the entry in both cases
 - After the wait, the engine reads the conversation and groups **all** consecutive customer messages that
   still have no reply. That is why a "hi" followed by "I'd like a quote" within the window becomes a single
   turn, while a message that arrives after the reply opens another turn.
-- The pause is injectable (`Pausa`), so the test proves the window with a controlled clock, without sleeping.
+- The pause is injectable (`Pause`), so the test proves the window with a controlled clock, without sleeping.
 - The **Jev's G2** (wait for more / process now) governs the window since HR-30. With G2 on, the Jev's batch
   goes out **before** the wait (its time fits in the window), and the decision adjusts the wait:
   `esperar_mais` (wait more) doubles the window up to the 8 s ceiling, `processar_agora` (process now)
@@ -80,9 +76,9 @@ window), and G4 since HR-32 (it chooses the transfer department, validated by th
 ## 4. Tool loop (D-04)
 
 - Only the tools **enabled on the agent** *and* implemented in the process are offered to the model.
-  In this task the production registry (`SemFerramentas`) is empty: `consultar_base` is HR-17,
+  In this task the production registry (`WithoutTools`) is empty: `consultar_base` is HR-17,
   `buscar_produto`/cart are HR-18/19, `enviar_arquivo` is HR-24, and `transferir` depends on the Jev.
-  Each one registers in `RegistroFerramentas` without touching the loop.
+  Each one registers in `RecordTools` without touching the loop.
 - The tool registry **does not depend on the knowledge base** (HR-46f): `enviar_arquivo` and the four cart
   tools use only the database and are always registered; `consultar_base` and `buscar_produto` only appear
   when the embedding index has opened. Without `poph model install`, the request to the model still includes
@@ -95,9 +91,9 @@ window), and G4 since HR-32 (it chooses the transfer department, validated by th
 
 ## 5. Streaming, cancellation, and errors
 
-- Each `EventoLlm::Texto` goes to the `Observador` right away: `chat` prints the piece (text) or a JSON line
+- Each `EventLlm::Text` goes to the `Observer` right away: `chat` prints the piece (text) or a JSON line
   (`--json`).
-- Ctrl-C in `chat` requests `Cancelamento`; the provider closes the stream with `ErroLlm::Cancelada` and the
+- Ctrl-C in `chat` requests `Cancellation`; the provider closes the stream with `ErrorLlm::Cancelled` and the
   turn is recorded as **failed** with the reason. The partial reply is **not** sent or recorded as an agent
   message: it never reached the customer, and saving it would make the next turn "think" the agent had already
   answered that.
@@ -105,27 +101,27 @@ window), and G4 since HR-32 (it chooses the transfer department, validated by th
   postponed and retried, with a limit (see section 11, "Model failure"). In `poph chat`, the turn ends there, as before.
 - **No slot available** (instance, org, or agent slot, or provider call slot): the turn is recorded as failed and
   the entry goes into the same ladder as a model failure (section 11, HR-26k). There is no longer any unlimited
-  retry on this path. The wait for a slot inside the turn is `espera_vaga` (5 s).
-- `tempo_maximo_turno` (default 180 s) closes the turn with an error instead of leaving the actor stuck.
+  retry on this path. The wait for a slot inside the turn is `wait_slot` (5 s).
+- `time_maximum_turn` (default 180 s) closes the turn with an error instead of leaving the actor stuck.
 
 ## 6. Record in `turns`
 
-`timings_json` stores the stages and, alongside them, `modelo` and `motivo_fim` — `turns` has no column of its
+`timings_json` stores the stages and, alongside them, `model` and `end_reason` — `turns` has no column of its
 own for these two, and HR-04b closed the schema (a new migration requires the maintainer's authorization).
 
 ```json
-{"fila_ms":2002,"montagem_ms":0,"primeiro_texto_ms":3719,"total_ms":4181,
- "rodadas_ferramenta":0,"modelo":"gemini-3.8-flash-tiered","motivo_fim":"concluido"}
+{"queue_ms":2002,"assembly_ms":0,"first_text_ms":3719,"total_ms":4181,
+ "tool_rounds":0,"model":"gemini-3.8-flash-tiered","end_reason":"concluido"}
 ```
 
-- `fila_ms`: from the arrival of the message that triggered the turn until the turn starts (includes the window).
-- `montagem_ms`: assembling the prompt and the tools.
-- `primeiro_texto_ms`: from the start of the turn to the model's first piece of text.
+- `queue_ms`: from the arrival of the message that triggered the turn until the turn starts (includes the window).
+- `assembly_ms`: assembling the prompt and the tools.
+- `first_text_ms`: from the start of the turn to the model's first piece of text.
 - `total_ms`: the whole turn (includes the tool rounds).
 - `tokens_entrada`/`tokens_saida`: summed across the turn's calls.
-- `tools_json`: record of the turn's tools. It stores `{"nomes": [...], "chamadas": [...]}`:
-  `nomes` is the list published as `tools` (every call that reached the loop, including the refused one, as
-  before), and `chamadas` holds the per-call detail (HR-47b, see below). `custo_micros` stays at 0: the config
+- `tools_json`: record of the turn's tools. It stores `{"names": [...], "calls": [...]}`:
+  `names` is the list published as `tools` (every call that reached the loop, including the refused one, as
+  before), and `chamadas` holds the per-call detail (HR-47b, see below). `cost_micros` stays at 0: the config
   still has no price table per model (known limit from HR-10).
 
 ### Record of tool calls (HR-47b)
@@ -133,43 +129,43 @@ own for these two, and HR-04b closed the schema (a new migration requires the ma
 Each call the model makes goes into `chamadas`, in the order it happened:
 
 ```json
-{"nome":"consultar_base","rodada":0,"ordem":1,"estado":"executada","motivo":null,
- "duracao_ms":12,"argumentos":"{\"consulta\":\"prazo\"}","resultado":"Deadline of 5 business days."}
+{"name":"consultar_base","round":0,"order":1,"state":"executada","reason":null,
+ "duration_ms":12,"arguments":"{\"consulta\":\"prazo\"}","result":"Deadline of 5 business days."}
 ```
 
-- `estado` (state): `executada` (the tool ran, even when it returned a content error to the model) or
+- `state` (state): `executada` (the tool ran, even when it returned a content error to the model) or
   `recusada` (refused, did not run).
-- `motivo` (reason) for a refusal, only when `recusada`: `nao_habilitada` (not on the agent's list, D-04),
+- `reason` (reason) for a refusal, only when `recusada`: `nao_habilitada` (not on the agent's list, D-04),
   `desconhecida` (a name the process does not register), `argumento_invalido` (invalid argument),
   `erro_de_execucao` (execution error), `limite_de_chamadas` (per-message ceiling), and `fora_do_turno`
   (G3 at `nada`, or a catalog already consulted in the turn).
-- `duracao_ms`: execution time; zero for refusals before running.
-- `argumentos` and `resultado`: **text summaries**, cut at 1024 characters with the mark `…[cortado]`
-  (cut). In the arguments, a field whose name indicates a secret (`token`, `senha`, `secret`, `chave`,
+- `duration_ms`: execution time; zero for refusals before running.
+- `arguments` and `result`: **text summaries**, cut at 1024 characters with the mark `…[truncated]`
+  (cut). In the arguments, a field whose name indicates a secret (`token`, `senha`, `secret`, `key`,
   `api_key`, `password`, `authorization`, `credencial`) has its value replaced with `[redigido]` (redacted).
   The result is the text the model received, without redaction (it is output from our tools).
 - A turn that failed at the provider after already calling a tool records the calls made; a turn without
-  calls records `"chamadas": []`.
+  calls records `"calls": []`.
 
 ## 7. Temperature and token limit per agent
 
 HR-03 found the two fields recorded and ignored in POP Atende. Here they take effect: the turn puts
-`temperatura` and `max_tokens` in the `Pedido`, and the provider client prefers what came in the request over
+`temperature` and `max_output_tokens` in the `Request`, and the provider client prefers what came in the request over
 the default in the `[llm]` block. This is the only addition made to `poph-core/src/llm/` (two optional fields
-in `Pedido` and one line in `montar_corpo`), and nothing changes for anyone who does not set them.
+in `Request` and one line in `build_body`), and nothing changes for anyone who does not set them.
 
 ## 8. What the next task consumes
 
 | Task | What to use |
 |---|---|
-| HR-14 (rolling summary) | `Prompt`/`bloco_volatil` already receives `resumo`; `contexto::Janela::folga()` says how much room is left; generate outside the critical path and save with `Conversas::definir_resumo` |
-| HR-17 (RAG) | register `consultar_base` in `RegistroFerramentas`; the search runs in parallel before the 1st call, and the result goes into the volatile block (marked as untrusted content) |
-| HR-18/19 (products, cart) | same, through `RegistroFerramentas`; the `ContextoFerramenta` already carries org, conversation, agent, and turn |
-| HR-20 (API/SSE) | `Motor::executar` + an `Observador` that publishes the events; `turns` already stores the "why"; `Motor::com_cancelamento` serves the orderly shutdown |
-| HR-28 (Jev) | done: `Motor::com_jev`, decisions in `turns.jev_json` and in `ResumoTurno`, in parallel with the search (see `JEV.md`) |
-| HR-29 (G1) | done: `Motor::com_handoff`, `AvaliadorGates::orientar`, `Conversas::transferir` (status + audit in one transaction), and the `EventoTurno::Transferencia` event (see `JEV.md` §5-A) |
+| HR-14 (rolling summary) | `Prompt`/`block_volatile` already receives `resumo`; `context::Window::folga()` says how much room is left; generate outside the critical path and save with `Conversations::define_summary` |
+| HR-17 (RAG) | register `consultar_base` in `RecordTools`; the search runs in parallel before the 1st call, and the result goes into the volatile block (marked as untrusted content) |
+| HR-18/19 (products, cart) | same, through `RecordTools`; the `ContextTool` already carries org, conversation, agent, and turn |
+| HR-20 (API/SSE) | `Engine::run` + an `Observer` that publishes the events; `turns` already stores the "why"; `Engine::with_cancellation` serves the orderly shutdown |
+| HR-28 (Jev) | done: `Engine::with_jev`, decisions in `turns.jev_json` and in `SummaryTurn`, in parallel with the search (see `JEV.md`) |
+| HR-29 (G1) | done: `Engine::with_handoff`, `EvaluatorGates::orientar`, `Conversations::transfer` (status + audit in one transaction), and the `EventTurn::Transfer` event (see `JEV.md` §5-A) |
 | HR-30 (gate G2) | replace the fixed pause with "wait more / process now" |
-| HR-55 (load) | 500 active conversations: `Atores` + `Motor` are already cheap `Clone` and partitioned by org |
+| HR-55 (load) | 500 active conversations: `Actors` + `Engine` are already cheap `Clone` and partitioned by org |
 
 ## 9. Known limits
 
@@ -180,17 +176,17 @@ in `Pedido` and one line in `montar_corpo`), and nothing changes for anyone who 
   there is no retry.
 - **Time in UTC**, without local time zone: there is no date crate in the PRD §5.3 list. The Jev (HR-30) is the
   one that needs the time window in local time.
-- **`custo_micros` is 0** (no price table in the configuration — limit inherited from HR-10).
+- **`cost_micros` is 0** (no price table in the configuration — limit inherited from HR-10).
 - **Grouped message**: the `inbox` items of the messages that entered the same turn are completed together.
-  The lookup is `listar_pendentes(org, 500)` per turn; with a queue longer than that, the item left over is
+  The lookup is `list_pending(org, 500)` per turn; with a queue longer than that, the item left over is
   dispatched again and falls into "message already answered" (turn `skipped`).
 - **`--conversation` from another agent** is refused; to switch agents, open a new conversation.
 - **Memory starts zeroed.** Each `poph chat` run without `--conversation` opens a new conversation; to continue an
   earlier one, pass its id.
-- **Real transport** (Evolution/plugin) is phase 4. `TransporteConsole` confirms text items; `file`/`presence`
+- **Real transport** (Evolution/plugin) is phase 4. `TransportConsole` confirms text items; `file`/`presence`
   are confirmed without printing, so they are not sent forever.
 - **`chat` does not go through the `inbox`**: it records the message and triggers the turn directly
-  (`Tarefa::nova`), because a human is waiting for the reply in the same session. The `inbox` idempotency belongs
+  (`Task::new`), because a human is waiting for the reply in the same session. The `inbox` idempotency belongs
   to the external channel.
 - **Text sanitization**: what the customer writes enters as user content; there is no "untrusted content" marking
   in this phase (it comes with RAG/files, HR-17/23).
@@ -210,7 +206,7 @@ from `turns`:
 | 4 | 2003 ms | 0 ms | 5081 ms | 5712 ms | 592 / 78 |
 | 5 | 2001 ms | 0 ms | 3704 ms | 4237 ms | 677 / 41 |
 
-10 messages recorded, 5 outgoing items `sent`, no pending entries. The `fila_ms` of ~2000 ms is the grouping
+10 messages recorded, 5 outgoing items `sent`, no pending entries. The `queue_ms` of ~2000 ms is the grouping
 window (the agent's default of 2 s).
 
 ## 11. Turn in `poph serve` (HR-26h)
@@ -236,7 +232,7 @@ the key, the base and the agent catalog of the configured instances are checked 
 ### When it does not reply
 
 The message stays recorded and the queue item is completed **without a reply**, with the reason on the turn
-(state `ignorado`, which means skipped). It is not marked as a failure. Cases:
+(state `skipped`). It is not marked as a failure. Cases:
 
 - conversation transferred to a human, or closed (until someone reopens it);
 - agent inactive or archived;
@@ -262,7 +258,7 @@ starts with the key. Changing the key or the interval requires restarting the se
 When the model fails in the middle of a turn (provider down or erroring after the client's own retries, connection
 dropped, or the turn's maximum time exceeded), the message is **not** left without a reply silently. The ladder is:
 
-1. The attempt fails. The turn stays `falhou` (failed) with the reason, as before.
+1. The attempt fails. The turn stays `failed` with the reason, as before.
 2. The queue items that this turn would have answered (the message and those in the same group) are **postponed**:
    they stay in the queue, do not go to the outgoing queue, and count one more attempt. The time of the next attempt
    is stored in the database (column `next_attempt_at` of `inbox`), so the postponement survives a restart.
@@ -296,9 +292,9 @@ Classification (HR-26i and HR-26k):
 - **Enters the ladder:** model failure (provider down after the retries, dropped connection, turn's maximum time
   exceeded) and no slot available (turn or provider). No call reaches the model when there is no slot, so the retry
   does not duplicate anything.
-- **Does not retry, warns right away (HR-26k):** provider refusal (`Recusado`: key refused (401), request refused (400),
+- **Does not retry, warns right away (HR-26k):** provider refusal (`Refused`: key refused (401), request refused (400),
   and other codes that are neither 429 nor 5xx). The entry is completed without a reply on the first attempt, the turn
-  stays `falhou`, and a `WARN` is logged with the sanitized reason.
+  stays `failed`, and a `WARN` is logged with the sanitized reason.
 - **Does not retry:** local configuration error, invalid request, and cancellation.
 
 The no-slot case uses the same `model_failure_attempts` and `model_failure_delay_ms`. There is no separate knob: it is
@@ -333,10 +329,10 @@ check the agent's key and model"). All with the sanitized reason.
   is not retried. Today the classification does not distinguish the two.
 - **TLS failure is not retried, but enters the ladder.** The provider marks TLS as non-retryable; the turn still treats it
   as a model failure (HR-26i decision, unchanged in this round).
-- **Turn interrupted by the process** stays with state `rodando` (running) in the history. The message is retried at
+- **Turn interrupted by the process** stays with state `running` in the history. The message is retried at
   startup, but the old record is not closed.
 - **Interval and keys** are read at startup: changing them requires restarting the server.
-- **Proven with a fake LLM** (`ProvedorFake` in the test, a fake SSE server in the smoke test) and a fake Evolution.
+- **Proven with a fake LLM** (`ProviderFake` in the test, a fake SSE server in the smoke test) and a fake Evolution.
   No test talks to the real model or to a WhatsApp number.
 
 ### How to prove it
@@ -381,30 +377,30 @@ sensitive data.
 ## 12. Console test chat: SSE, attachments, and cancellation (HR-22)
 
 The Console's test chat tab (HR-46) talks to the same engine as production: the route
-`POST /admin/v1/orgs/{org}/agents/{agente}/test-chat/{conversa}/messages` records the customer's message and runs a turn
-directly on the `Motor`, with the same provider, Jev, base, products, and tools as `poph serve`. It is not a separate test engine.
+`POST /admin/v1/orgs/{org}/agents/{agent}/test-chat/{conversation}/messages` records the customer's message and runs a turn
+directly on the `Engine`, with the same provider, Jev, base, products, and tools as `poph serve`. It is not a separate test engine.
 
 - **Test conversation:** a normal conversation with `channel = "test"` and no integration, created by `POST …/test-chat`.
   Zeroed memory is a consequence of being new (`summary` is null); the full history (messages, attachments, turns) comes back
-  through `GET …/test-chat/{conversa}`.
-- **SSE:** the turn runs in a task, and each `Observador` event becomes a `text/event-stream` event with a sequential `id`:
-  `mensagem` (what was recorded, before the turn opens), `inicio` (start), `texto` (deltas in order), `base`, `ferramenta`
-  (tool), `transferencia` (transfer), and `fim` (end) or `erro` (error). The `Fim` of the engine is not passed through: the SSE
-  `fim` is built from the `ResumoTurno`, with turn, tokens, errors, and times. Contract in `docs/API.md`.
-- **One turn per conversation:** the reservation is in memory, per instance (`Estado::reservar_turno_de_teste`). With a turn in
-  flight, the other connection receives `409 turno_em_andamento` (turn in progress) before any recording — the second tab's
+  through `GET …/test-chat/{conversation}`.
+- **SSE:** the turn runs in a task, and each `Observer` event becomes a `text/event-stream` event with a sequential `id`:
+  `message` (what was recorded, before the turn opens), `start` (start), `text` (deltas in order), `base`, `ferramenta`
+  (tool), `transferencia` (transfer), and `end` (end) or `error` (error). The `End` of the engine is not passed through: the SSE
+  `end` is built from the `SummaryTurn`, with turn, tokens, errors, and times. Contract in `docs/API.md`.
+- **One turn per conversation:** the reservation is in memory, per instance (`State::reservar_turn_of_test`). With a turn in
+  flight, the other connection receives `409 turn_in_progress` (turn in progress) before any recording — the second tab's
   message does not enter the turn that is already running.
 - **Disconnection:** the SSE flow carries a guard with the turn's cancellation and the reservation. When the client closes the
-  connection, cancellation is triggered, the turn ends `failed` with the reason (`Cancelada`, cancelled), and **nothing** goes to
+  connection, cancellation is triggered, the turn ends `failed` with the reason (`Cancelled`), and **nothing** goes to
   the `outbox`: a partial reply never reached the client. The reservation is released at that same instant, so the conversation
   accepts the next message.
 - **Output:** the text has already gone out through SSE; when it finishes, the server confirms the console's `outbox` with
-  `TransporteConsole::silencioso` (silent console transport), so the item does not stay pending in the queue.
+  `TransportConsole::silencioso` (silent console transport), so the item does not stay pending in the queue.
 - **Attachments:** the body is `multipart/form-data` (`text` + `file`, repeatable), and each file goes through
-  `poph_files::receber` from HR-23 (16 MB, type detected by content, extraction isolated in `poph-extrator`). The extracted text
+  `poph_files::receive` from HR-23 (16 MB, type detected by content, extraction isolated in `poph-extractor`). The extracted text
   enters the prompt through the HR-35 path, between the untrusted-content marks, and the image goes as a multimodal part (§13).
   Body limit for the route: 24 MB.
-- **Without the model key** there is no engine in the state: the route responds `503 turno_indisponivel` (turn unavailable) before
+- **Without the model key** there is no engine in the state: the route responds `503 turn_unavailable` (turn unavailable) before
   recording the message.
 
 ## 13. Customer image in the prompt (HR-23b)
@@ -414,25 +410,25 @@ The turn reads the attachments of each customer message in the history. Until HR
 model — a message with only an image produced a request with no content. Now:
 
 - **The image goes as a multimodal part.** An attachment whose real MIME type is `image/jpeg`, `image/png`, `image/gif`, or
-  `image/webp` becomes `Parte::Imagem { mime, bytes }` in the same position where the file's text used to go: in a user message
+  `image/webp` becomes `Part::Image { mime, bytes }` in the same position where the file's text used to go: in a user message
   **after** the customer message that brought the file. The bytes come from the blob (`data/blobs/<org>/<sha256>`) by the hash stored
   in `attachments`; nothing is re-extracted.
-- **A document stays data, never instructions.** The extracted text of the PDF/Office file keeps the `AVISO_NAO_CONFIAVEL` notice
+- **A document stays data, never instructions.** The extracted text of the PDF/Office file keeps the `NOTICE_NOT_RELIABLE` notice
   (untrusted-content warning) and the marks of the untrusted block (HR-35). A message with an image and a document carries both:
   the marked text and the image.
 - **File-only message.** If the message text is empty and there is an attachment, the blank text message does not go into the
   request: the content is the file's part. Before, the request went with an empty text.
-- **Turn ceilings** (constants in `crates/poph-agent/src/turno/mod.rs`), counted over the whole context window, not per message:
-  - `MAX_IMAGENS_POR_TURNO` = **4** images;
-  - `MAX_BYTES_POR_IMAGEM` = **5 MB** per image (intake accepts 16 MB; in the request the image becomes base64, ~4/3 of its size);
-  - `MAX_BYTES_DE_IMAGENS_POR_TURNO` = **8 MB** in total.
+- **Turn ceilings** (constants in `crates/poph-agent/src/turn/mod.rs`), counted over the whole context window, not per message:
+  - `MAX_IMAGES_BY_TURN` = **4** images;
+  - `MAX_BYTES_BY_IMAGE` = **5 MB** per image (intake accepts 16 MB; in the request the image becomes base64, ~4/3 of its size);
+  - `MAX_BYTES_OF_IMAGES_BY_TURN` = **8 MB** in total.
   What goes over the ceiling is **omitted** with `tracing::warn!` (attachment id and size, never bytes or base64) and the turn continues.
-- **Degradation.** Without the file configuration in the engine (`Motor::com_arquivos`), without a blob on disk, invalid hash, or a blob
+- **Degradation.** Without the file configuration in the engine (`Engine::with_files`), without a blob on disk, invalid hash, or a blob
   above the read limit: the attachment is left out, with a log entry, and the turn **never** fails because of the image. The document
   text, if any, still goes.
-- **Who turns the configuration on:** the composition root (`crates/poph/src/assembly.rs`) passes `FileConfig::default(configuracao.blobs())`
+- **Who turns the configuration on:** the composition root (`crates/poph/src/assembly.rs`) passes `FileConfig::default(configuration.blobs())`
   to the engine. It is the same folder that intake and the test chat use to write the blob.
-- **Provider that does not accept images:** there is no per-provider capability declaration today — `validar_pedido` in `poph-core`
+- **Provider that does not accept images:** there is no per-provider capability declaration today — `validate_request` in `poph-core`
   refuses MIME types outside the list and empty images before sending, and the configured providers (antigravity) accept images. If a
   provider starts refusing them, the current path is a turn failure (the HR-26i retry), not a send without the part: degradation by
   capability waits until that configuration exists.
@@ -448,28 +444,28 @@ of channel ingestion.
 What happens when the process dies (`kill -9`, power loss, OOM) in the middle of a service. The rule is: **the customer's message is
 not lost, the turn does not get stuck as "in progress", the conversation goes back to service, and the reply does not go out twice.**
 
-- **Guarantees that already came from the queue.** The `inbox` item is only completed when the turn ends (`Fluxo::concluir_entrada`); a
+- **Guarantees that already came from the queue.** The `inbox` item is only completed when the turn ends (`Flow::concluir_entry`); a
   crash in the middle leaves the item pending and startup dispatches it again (at least once). If the reply was already saved after the
   customer's message, the turn redoes the analysis (`analisar`) and completes as `skipped` without calling the model — this is what
   prevents a duplicate reply (HR-12).
 - **An interrupted turn does not stay `running`.** At startup, `turn_input::recover_interrupted_turns` closes as `failed` every turn
   that is still `running` and started **up to** the startup instant, with the error `interrupted: the process crashed in the middle of the service; the
   message was kept` (English translation of the runtime text)
-  (`Turnos::falhar_orfaos`, additive read/write, no migration). A turn opened in this instance after startup is never touched. The sweep runs
-  in `servir_em`, before any service.
-- **Reply and outgoing queue in the same transaction.** The agent's reply and the `outbox` item are saved by `Mensagens::gravar_com_saida` in a
+  (`Turns::fail_orphans`, additive read/write, no migration). A turn opened in this instance after startup is never touched. The sweep runs
+  in `serve_in`, before any service.
+- **Reply and outgoing queue in the same transaction.** The agent's reply and the `outbox` item are saved by `Messages::write_with_output` in a
   single write (the same goes for the transfer message, the G7 message, and the G8 message). Before, they were two writes: a death between them
   left the reply in the history and never sent to the customer.
 - **Output stuck in `sending`.** A WhatsApp item in `sending` is resent by the outgoing loop (D11 — it may duplicate on the channel, which is the
-  price of at-least-once delivery). A console conversation item (no integration) is confirmed at startup by `enviar_pendentes_do_console` with the
+  price of at-least-once delivery). A console conversation item (no integration) is confirmed at startup by `send_pending_do_console` with the
   silent transport: the text was already shown to the operator through the stream, and the item must not get stuck.
 - **"One turn per conversation" lock (test chat).** The reservation is in memory, per instance, with a 30-minute validity
-  (`Estado::VALIDADE_DA_RESERVA`). A crash takes the memory with it, so the conversation accepts a message on the first request after startup;
+  (`State::VALIDITY_OF_RESERVATION`). A crash takes the memory with it, so the conversation accepts a message on the first request after startup;
   the validity exists for a reservation that escapes inside a live process (bug, cancellation that did not go through `Drop`).
 - **Provider failure is a controlled state, not a hung turn.** Provider down, 5xx, timeout, or a cut stream: the turn ends `failed` with the
   reason recorded, with no invented reply and no partial text becoming a reply. On WhatsApp, the model failure enters the HR-26i retry ladder
   (with a limit) and, if output was already queued, does not retry, to avoid duplication.
-- **Jev failure does not bring down the turn.** The batch that fails becomes a fallback recorded in `turns.jev_json.chamada.falha` and the turn
+- **Jev failure does not bring down the turn.** The batch that fails becomes a fallback recorded in `turns.jev_json.call.failure` and the turn
   continues (`cargo test -p poph-agent --test jev_turn`).
 - **Known limit:** a message from the Console's test chat (`channel = "test"`) is **not** in the `inbox`. If it dies before the turn ends, it stays
   recorded and without an automatic reply after startup (the operator resends it). The channel path (WhatsApp) resumes and replies once.
@@ -498,24 +494,24 @@ When the engine is on (`[flows] active = true`), a turn runs the flow step befor
    `fluxo_iniciado` event and the entry effects. The prompt starts with the block of the entry step. See `JEV.md` §5-I.
 3. **Reserve.** If the Jev is down, the gate is off, the answer is unusable or the choice fails validation, nothing
    starts and the model receives the catalogue of flows with the `fluxo_iniciar` tool.
-4. **`nenhum` or low confidence.** Nothing starts, and the catalogue does not go into the prompt.
+4. **`none` or low confidence.** Nothing starts, and the catalogue does not go into the prompt.
 
 Tools offered to the model (filtered by the agent's enabled list, D-04):
 
 | Tool | When it is offered | What it does |
 |---|---|---|
-| `fluxo_executar_acao(acao, campos?, chave_idempotencia?)` | with an active execution | validates and records the action of the current step, actor `agente` |
-| `fluxo_abandonar(motivo)` | with an active execution | abandons the execution, actor `agente` |
-| `fluxo_iniciar(fluxo_id)` | only in the reserve (step 3) | validates like G9 and opens the execution |
+| `fluxo_executar_acao(action, fields?, idempotency_key?)` | with an active execution | validates and records the action of the current step, actor `agent` |
+| `fluxo_abandonar(reason)` | with an active execution | abandons the execution, actor `agent` |
+| `fluxo_iniciar(flow_id)` | only in the reserve (step 3) | validates like G9 and opens the execution |
 | `atendimento_encerrar` | always registered, whatever the engine setting | closes the conversation and its Case (FX-25) |
 
 Rules that the code keeps: the actor is set by the code, never taken from the model's arguments; there is no
 auto-transition (an action that is not valid on the current step is refused with the list of valid ones, and nothing
-is recorded); the transition is written atomically by `Store::execucoes()` (`aplicar_transicao`); effects are queued
+is recorded); the transition is written atomically by `Store::executions()` (`apply_transition`); effects are queued
 and delivered after the text of the turn is final; the model's answer has no internal ids.
 
 A database or read error inside this step never breaks the turn: the turn continues without a flow, and the reason
 goes to the log.
 
 Tests: `poph-agent/tests/flow_turn.rs`, `poph-agent/tests/flow_tools.rs`, `poph-jev/tests/g9_flow.rs`; end to
-end in `poph-server/tests/flows_e2e.rs`. Details in [`FLUXOS.md`](FLOWS.md) §3.
+end in `poph-server/tests/flows_e2e.rs`. Details in [`FLOWS.md`](FLOWS.md) §3.

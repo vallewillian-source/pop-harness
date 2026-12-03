@@ -1,11 +1,7 @@
 # Example plugin (echo) and the link to the queues (HR-27)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Contract: `docs/PLUGIN_PROTOCOL.md` (HR-25). Code: `crates/poph-plugin-eco/`
-> (the plugin) and `crates/poph-agent/src/fila_integracao.rs` (the link with `inbox`/`outbox`).
+> (the plugin) and `crates/poph-agent/src/queue_integration.rs` (the link with `inbox`/`outbox`).
 
 This document answers three questions:
 
@@ -20,16 +16,16 @@ over stdio:
 
 | Receives | Does | Replies |
 |---|---|---|
-| `handshake` | checks the protocol version | `handshake_ok` with the manifest (`kind: "eco"`, `text: true`, `file_out: true`, `typing: true`), with the configuration schema (`modo`, `remetente` required) and a secret (`token`, required) only so the example shows the generated form (HR-44c) |
-| `comando` / `enviar_texto` | reverses the received text | `resultado` ok **and** an inbound `evento` with the reversed text |
-| `comando` / `enviar_arquivo` | nothing (a real plugin would upload the file) | `resultado` ok |
-| `comando` / `definir_presenca` | notes it on stderr | `resultado` ok |
+| `handshake` | checks the protocol version | `handshake_ok` with the manifest (`kind: "eco"`, `text: true`, `file_out: true`, `typing: true`), with the configuration schema (`mode`, `sender` required) and a secret (`token`, required) only so the example shows the generated form (HR-44c) |
+| `comando` / `enviar_texto` | reverses the received text | `result` ok **and** an inbound `event` with the reversed text |
+| `comando` / `enviar_arquivo` | nothing (a real plugin would upload the file) | `result` ok |
+| `comando` / `definir_presenca` | notes it on stderr | `result` ok |
 | `saude` | counts the messages handled | `saude` ok with the detail |
 | `encerrar` | exits with code 0 | — |
 
 Two decisions that apply to any new plugin:
 
-- **Stable `id_externo`.** The event the plugin returns uses `eco-<turno:seq>` — the command's idempotency key. If
+- **Stable `external_id`.** The event the plugin returns uses `eco-<turn:seq>` — the command's idempotency key. If
   Harness resends the same message after a crash, the event arrives with the same id and the `inbox` discards the
   repetition (delivery is "at least once").
 - **A line outside the protocol is noise.** Invalid JSON or an unknown message goes to stderr and the loop continues;
@@ -47,10 +43,10 @@ folder, deleted at the end) and processes **no turn**: only the round trip throu
 `plugin-eco` binary in the same build tree, up to three parent folders of the example, so build the binaries first with
 `cargo build -p poph-plugin-eco --bins`.
 
-Expected output (summarised; English translation of the lines the code prints in Portuguese):
+Expected output (summarised):
 
 ```text
-2. supervisor ready: Eco (example) v0.1.0 (kind=eco, protocolo=1)
+2. supervisor ready: Eco (example) v0.1.0 (kind=eco, protocol=1)
 3. outbound queue item: `hello, world` (state Pending)
 4. send through the plugin: sent=1 failed=0 → state Sent
 5. inbox → message (in/user): "dlrow ,olleh"
@@ -63,55 +59,55 @@ What the demonstration does, step by step:
 
 1. opens a database (`harness.db`) in a temporary folder, with an org, an agent and the contact's conversation;
 2. starts `plugin-eco` **as a child process** through the `Supervisor` and performs the handshake;
-3. enqueues a `text` item in the `outbox` (`{"texto": "hello, world"}`), as the turn would;
-4. delivers the item through `EnvioPeloCanal` — the same transport WhatsApp will use;
+3. enqueues a `text` item in the `outbox` (`{"text": "hello, world"}`), as the turn would;
+4. delivers the item through `SendByChannel` — the same transport WhatsApp will use;
 5. waits for the event to come back and shows the message recorded in the conversation (`"dlrow ,olleh"`);
 6. resends the same command and shows that the `inbox` counts it as `duplicado` instead of recording it again.
 
-## 3. The link with the queues (`poph-agent/src/fila_integracao.rs`)
+## 3. The link with the queues (`poph-agent/src/queue_integration.rs`)
 
 It lives in `poph-agent`, not in `poph-plugins`, for two reasons: whoever knows the `outbox`/`inbox` and the
-`TransporteSaida` is the engine (`poph-agent`), and `poph-plugins` remains pure code (only the protocol and the
+`TransportOutput` is the engine (`poph-agent`), and `poph-plugins` remains pure code (only the protocol and the
 supervisor), which keeps it in the workstation's ARM check without pulling in SQLite.
 
 ### Output: `outbox` → channel
 
 ```rust
-let transporte = EnvioPeloCanal::novo(store, canal);   // canal: Arc<dyn Integration>
-fluxo.enviar_pendentes(org, &transporte).await?;        // pending/sending → sent | failed
+let transporte = SendByChannel::new(store, channel);   // channel: Arc<dyn Integration>
+flow.send_pending(org, &transporte).await?;        // pending/sending → sent | failed
 ```
 
-`EnvioPeloCanal` implements `TransporteSaida` (HR-12) and translates the `outbox` item into the protocol command:
+`SendByChannel` implements `TransportOutput` (HR-12) and translates the `outbox` item into the protocol command:
 
 | `outbox` item | Becomes | Payload fields used |
 |---|---|---|
-| `text` | `enviar_texto` | `texto` |
-| `file` | `enviar_arquivo` | `blob_ref`, `nome`, `mime`, `tamanho_bytes`, `sha256`, `legenda` |
-| `presence` | `definir_presenca` | `estado` (`digitando`/`pausado`) |
+| `text` | `enviar_texto` | `text` |
+| `file` | `enviar_arquivo` | `blob_ref`, `name`, `mime`, `tamanho_bytes`, `sha256`, `legenda` |
+| `presence` | `definir_presenca` | `state` (`digitando`/`pausado`) |
 
 The destination (`peer`) comes from the conversation's `external_peer` of the item — the channel does not appear in the
 payload. A **transient** channel error (`unavailable`, `timeout`, a refusal marked as transient) puts the item
-back in the queue as `sending` to be retried; a definitive error (`conversa sem peer`, invalid payload) marks it
+back in the queue as `sending` to be retried; a definitive error (`conversation without peer`, invalid payload) marks it
 `failed` with a readable reason. The item only becomes `sent` after the channel confirms — this is what prevents a
 message from being lost on a crash in the middle of sending.
 
 ### Input: channel → `inbox`
 
 ```rust
-let resolvedor = Arc::new(ConversaDoCanal::novo(store, agente, "whatsapp", Some(integracao)));
-let entrada = InboxDoCanal::iniciar(fluxo, org, resolvedor);  // implements Receptor
+let resolvedor = Arc::new(ConversationChannel::new(store, agent, "whatsapp", Some(integration)));
+let entry = InboxChannel::start(flow, org, resolvedor);  // implements Receiver
 ```
 
-`InboxDoCanal` implements `Receptor` (HR-25): `Receptor::receber` only **enqueues** (the channel's read loop cannot
-wait for the database), and a separate task records it through the HR-12 path — `Fluxo::receber_mensagem`, which records
-the message and the `inbox` item in the **same transaction**, with idempotency by `(integração, id externo)`. A
+`InboxChannel` implements `Receiver` (HR-25): `Receiver::receive` only **enqueues** (the channel's read loop cannot
+wait for the database), and a separate task records it through the HR-12 path — `Flow::receive_message`, which records
+the message and the `inbox` item in the **same transaction**, with idempotency by `(integration, external id)`. A
 redelivery becomes `duplicado`, not another message.
 
-`ConversaDoCanal` decides the conversation: it looks for an org conversation with the same channel and the same
+`ConversationChannel` decides the conversation: it looks for an org conversation with the same channel and the same
 `external_peer` (preferring the open one); if there is none, it opens a new one with the configured agent. Without this,
 an event from a new contact would have nowhere to go.
 
-Counters (`InboxDoCanal::contadores`) — per integration, never summed across orgs:
+Counters (`InboxChannel::counters`) — per integration, never summed across orgs:
 
 | Counter | Meaning |
 |---|---|
@@ -120,18 +116,18 @@ Counters (`InboxDoCanal::contadores`) — per integration, never summed across o
 | `recusados` | the internal queue (1024) was full — backpressure |
 | `falhas` | could not resolve the conversation or record |
 | `estados` | channel state notices (connected, QR, error) |
-| `com_anexo` | event carried an attachment (see limit 3 below) |
+| `with_attachment` | event carried an attachment (see limit 3 below) |
 
 ## 4. How to write a new plugin based on this one
 
 1. Copy the structure of `crates/poph-plugin-eco/src/main.rs`: line loop, `HostMessage` on input, `PluginMessage` on output.
 2. Answer the `handshake` with a truthful manifest (capabilities and configuration schema) and refuse a different protocol version.
-3. Confirm **every** command with `resultado` and the same `id` — this is what turns the `outbox` item into `sent`.
-4. Deliver what arrives from the customer as `evento`, with a **stable** `id_externo` (the channel's id). Redelivery is
+3. Confirm **every** command with `result` and the same `id` — this is what turns the `outbox` item into `sent`.
+4. Deliver what arrives from the customer as `event`, with a **stable** `external_id` (the channel's id). Redelivery is
    normal: the `inbox` is what deduplicates.
 5. Never write a secret to `stderr`, to a file or into an event: the secret arrives only in the handshake.
 6. If the plugin crashes, it will be restarted with backoff; do not keep state that does not survive that.
-7. Register it in Harness with `PluginOptions::new(caminho, integracao_id, org)` — program, arguments and environment
+7. Register it in Harness with `PluginOptions::new(path, integration_id, org)` — program, arguments and environment
    declared; secret only through `with_secret`.
 
 A plugin in another language follows the same JSON as `docs/PLUGIN_PROTOCOL.md`; the Rust example uses the types of
@@ -146,7 +142,7 @@ plugin running on the machine:
 
 - **full conversation:** `outbox` item → supervisor → plugin → event → `inbox` → message in the conversation, with the
   reversed text checked;
-- **idempotency:** resending the same command does not create a second message (`duplicados = 1`);
+- **idempotency:** resending the same command does not create a second message (`duplicated = 1`);
 - **file:** the `file` item from HR-24 becomes `enviar_arquivo` and the item becomes `sent`;
 - **conversation without a contact:** definitive failure with a readable reason; the channel is not even called;
 - **two contacts:** each `peer` opens its own conversation, without mixing;
@@ -157,9 +153,9 @@ plugin running on the machine:
 ## 6. What does not exist yet (known limits)
 
 1. **It is not WhatsApp.** HR-26 brings the native module and the webhook reply. Here the path is the queues, proven
-   with the plugin — the same `EnvioPeloCanal` and the same `InboxDoCanal` serve.
+   with the plugin — the same `SendByChannel` and the same `InboxChannel` serve.
 2. **The server does not start integrations yet.** `poph serve` does not load plugins; today whoever turns it on is the
-   process that builds the `Fluxo` (the demonstration and the tests). Turning it on in the server is the integration of
+   process that builds the `Flow` (the demonstration and the tests). Turning it on in the server is the integration of
    HR-26/HR-38.
 3. **Received attachment does not become a row in `attachments`.** Until HR-26 records the blob and the extraction, the
    attachment stays **described** in the message's attachment field, as the channel delivered it — nothing is lost, but
@@ -173,4 +169,4 @@ plugin running on the machine:
 5. **Input queue limited to 1024 events**: with the database locked and the channel delivering non-stop, the excess is
    refused and counted (`recusados`) — the event is not recorded.
 6. **The example plugin is not in the distribution package**: `poph` does not depend on `poph-plugin-eco`, and
-   `scripts/build-dist.sh` only packages `poph` and `poph-extrator`.
+   `scripts/build-dist.sh` only packages `poph` and `poph-extractor`.

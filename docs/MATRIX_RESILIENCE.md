@@ -1,9 +1,5 @@
 # Resilience of the Matrix module and "customer first" (MX-29)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 This document says what was measured and what was proven about three things: the Matrix module does not delay the
 customer's service, the queue recovers without duplicating or losing a message when Synapse goes down and comes back,
 and a Harness crash in the middle of an operation does not leave a room, invite or reply duplicated or lost. The
@@ -109,7 +105,7 @@ cd apps/pop-harness
 bash scripts/measure-resilience.sh 3 40    # 3 rounds of 40 messages per scenario
 ```
 
-It takes about 9 minutes per run. The CSV with each sample goes to `target/mx29/medicao.csv` (outside git). The printed
+It takes about 9 minutes per run. The CSV with each sample goes to `target/mx29/measurement.csv` (outside git). The printed
 summary shows the median and p95 of each scenario.
 
 ## Crashes: how they were simulated
@@ -130,8 +126,8 @@ summary shows the median and p95 of each scenario.
 `#[ignore]` until the fix. The fix is in `crates/poph-matrix/src/spaces.rs` (commit `869664d4`) and the test runs active.
 
 - **Reproduction (before the fix):** `cargo test -p poph-server --test matrix_resilience -- --ignored failed_invite_in_batch`
-- **Result:** fails with `@humano1:matrix-dev.local was not invited: the next pass did not redo the failed invite`
-  (test assertion message emitted by the code, in Portuguese; in English: "was not invited: the next pass did not redo
+- **Result:** fails with `@human1:matrix-dev.location was not invited: the next pass did not redo the failed invite`
+  (test assertion message emitted by the code: "was not invited: the next pass did not redo
   the failed invite"). The first invite failed (Synapse answered 503 once), the first pass recorded a failed invite and
   saved the room in the space, and the second pass returned "already positioned" and did not try the invite again.
 - **Cause (read in the code, `crates/poph-matrix/src/spaces.rs`):** `place` saves the room's space in the database
@@ -142,7 +138,7 @@ summary shows the median and p95 of each scenario.
   `matrix_state.rs`, `place` runs for each conversation changed, so the customer's next message also does not fix
   this. I read this last part in the code; I did not test it end to end.
 - **What the MX-12 report said:** "the invite is repeated on the next pass". The test shows this does not happen.
-- **Owner:** `espacos.rs` belongs to MX-12. I did not fix it, as per this task's rule.
+- **Owner:** `spaces.rs` belongs to MX-12. I did not fix it, as per this task's rule.
 - **Fix options (the owner decides):** (a) do not save the space in the database while there is a failed invite, so the
   next pass redoes everything (writes to Synapse are idempotent); or (b) on the "already positioned" exit, redo only the
   pending invites. Option (a) is the simplest.
@@ -157,7 +153,7 @@ summary shows the median and p95 of each scenario.
   still the `#[ignore]` one in MX-09.
 - **"10 minutes down" was not reproduced.** The return was tested with about 3 s of outage, and the measurement had
   about 40 s per round. The effect of a long outage is calculated by the code, not measured: the interval between mirror
-  attempts doubles on each failure, up to 60 s. With the default `intervalo_ms = 500`, the 60 s cap is reached from the
+  attempts doubles on each failure, up to 60 s. With the default `interval_ms = 500`, the 60 s cap is reached from the
   seventh consecutive failure. Therefore, after a long outage, the queue may take up to 60 s to start moving again after
   Synapse returns. This was not measured.
 - **Production has more delay than the measurement.** The measurement removed the 2 s grouping window and used a fake

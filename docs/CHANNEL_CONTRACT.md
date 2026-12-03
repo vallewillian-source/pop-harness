@@ -1,12 +1,8 @@
 # Channel contract (integration) and turn events
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Describes what exists in the code today. The source of the types is
 > `crates/poph-types/src/integration.rs`; the external-process plugin protocol is in
-> [`PLUGIN_PROTOCOLO.md`](PLUGIN_PROTOCOL.md); the full example is in [`PLUGIN_EXEMPLO.md`](PLUGIN_EXAMPLE.md).
+> [`PLUGIN_PROTOCOL.md`](PLUGIN_PROTOCOL.md); the full example is in [`PLUGIN_EXAMPLE.md`](PLUGIN_EXAMPLE.md).
 > If the code changes, this document changes in the same commit. Section 7 lists what **does not exist** and
 > would be needed for a channel that observes the conversation (the Matrix case); it is a survey, not a decision.
 
@@ -29,15 +25,15 @@ The channel describes itself in the handshake (`Manifest`). The wire names below
 
 | Field | What it is for |
 |---|---|
-| `nome`, `kind`, `versao`, `protocolo` | identification; `kind` is the same as in the `integrations` table |
-| `capacidades` | `text`, `image_in`, `file_in`, `file_out`, `typing`, `read_receipt` (absent = false) |
-| `limites` | `max_anexo_bytes` (default 16 MB), `max_texto_bytes` (0 = no declared limit), `tipos_aceitos` |
-| `configuracao` | JSON Schema of the configuration form (the Console draws it from this) |
-| `segredos` | JSON Schema of the secrets the operator fills in |
+| `name`, `kind`, `version`, `protocol` | identification; `kind` is the same as in the `integrations` table |
+| `capabilities` | `text`, `image_in`, `file_in`, `file_out`, `typing`, `read_receipt` (absent = false) |
+| `limits` | `max_attachment_bytes` (default 16 MB), `max_text_bytes` (0 = no declared limit), `accepted_kinds` |
+| `configuration` | JSON Schema of the configuration form (the Console draws it from this) |
+| `secrets` | JSON Schema of the secrets the operator fills in |
 
 Secrets travel only in the handshake and never in an event, command, error or log. The server does not keep the
 manifest: it asks the plugin declared in `[plugins].integrations` and keeps the result in memory
-(`PLUGIN_PROTOCOLO.md` §8.1).
+(`PLUGIN_PROTOCOL.md` §8.1).
 
 ## 3. Input: `InboundEvent`
 
@@ -45,30 +41,30 @@ What the channel delivers to the Harness:
 
 | Field | Meaning |
 |---|---|
-| `integracao` | integration that received it |
-| `id_externo` | id of the message in the channel; **idempotency key** (required) |
+| `integration` | integration that received it |
+| `external_id` | id of the message in the channel; **idempotency key** (required) |
 | `peer` | the other party: phone, jid, room (required) |
-| `remetente` | who wrote it, when different from `peer` (group) |
-| `texto` | text received; empty when it is only an attachment |
-| `anexos` | list of `InboundAttachment`: `blob` (already stored: name, mime, sha256, size) or `bytes` (base64 in the event) |
-| `ocorrido_em` | ms since the epoch (required, positive) |
-| `metadados` | channel data without a field of its own (reply id, mentions) |
+| `sender` | who wrote it, when different from `peer` (group) |
+| `text` | text received; empty when it is only an attachment |
+| `attachments` | list of `InboundAttachment`: `blob` (already stored: name, mime, sha256, size) or `bytes` (base64 in the event) |
+| `occurred_at` | ms since the epoch (required, positive) |
+| `metadata` | channel data without a field of its own (reply id, mentions) |
 
-`InboundEvent::validate` refuses an event without `id_externo`, without `peer`, without a time, or with an invalid
+`InboundEvent::validate` refuses an event without `external_id`, without `peer`, without a time, or with an invalid
 attachment (sha256 that is not 64 hex characters, zero size, no name or mime).
 
 **Customer name (`push_name`, MX-32).** The WhatsApp plugin puts the contact's name in
-`metadados["push_name"]` when the message is from an individual contact received: it is not sent for a message
+`metadata["push_name"]` when the message is from an individual contact received: it is not sent for a message
 we sent (`fromMe`, which carries the instance owner's name) nor for a group (which carries the name of whoever
 wrote it). Without the field, the conversation keeps the name it already had. The field is not part of
 `InboundEvent` as a field of its own, so the channel contract does not change. It is written by
-`receber_do_canal`, inside the message transaction (`DADOS.md`, migration `0008`), and not by
-`ConversaDoCanal`: the WhatsApp webhook does not go through it.
+`receive_from_channel`, inside the message transaction (`DATA.md`, migration `0008`), and not by
+`ConversationChannel`: the WhatsApp webhook does not go through it.
 
-**What the Harness does with it** (`ENTRADA_E_SAIDA.md`): it writes the message and the `inbox` item in one
+**What the Harness does with it** (`INPUT_AND_OUTPUT.md`): it writes the message and the `inbox` item in one
 transaction, with the unique key `(integration_id, external_message_id)`; a duplicate returns success without a
 second turn; the OK to the channel only goes out after the commit. The `inbox` item stores only
-`{conversa, mensagem}` (`EventoEntrada`); the content is in `messages` and `attachments`. The item is only
+`{conversation, message}` (`EventEntry`); the content is in `messages` and `attachments`. The item is only
 completed when the turn ends, so a failure in the middle makes the dispatch repeat (at least once).
 
 ### Unsupported WhatsApp content (MX-45)
@@ -101,9 +97,9 @@ presence).
 
 | Command | Fields | Note |
 |---|---|---|
-| `enviar_texto` (`SendText`) | `idempotencia`, `peer`, `texto` | on WhatsApp, text longer than 4000 characters is cut with `…`, in a single message |
-| `enviar_arquivo` (`SendFile`) | `idempotencia`, `peer`, `nome`, `mime`, `tamanho_bytes`, `sha256`, `blob_ref`, `legenda?` | only files from the agent's library (D13); `blob_ref` is `<org>/<sha256>` |
-| `definir_presenca` (`SetPresence`) | `peer`, `estado` (`digitando` = typing, or `pausado` = paused) | |
+| `enviar_texto` (`SendText`) | `idempotencia`, `peer`, `text` | on WhatsApp, text longer than 4000 characters is cut with `…`, in a single message |
+| `enviar_arquivo` (`SendFile`) | `idempotencia`, `peer`, `name`, `mime`, `tamanho_bytes`, `sha256`, `blob_ref`, `caption?` | only files from the agent's library (D13); `blob_ref` is `<org>/<sha256>` |
+| `definir_presenca` (`SetPresence`) | `peer`, `state` (`digitando` = typing, or `pausado` = paused) | |
 
 States of an `outbox` row: `pending`, `sending` (saved **before** calling the channel), `sent`, `failed`. On
 resume, what was left in `sending` is sent again: this is the only situation in which the customer can receive a
@@ -112,7 +108,7 @@ duplicate (D11). Default backoff 500 ms × 2 up to 60 s.
 ## 5. State, health and the trait
 
 The channel reports changes with `StateEvent`: `conectado` (connected), `desconectado` (disconnected), `qr`
-(code and expiry) and `erro` (error: code, message, whether to retry). The health question returns
+(code and expiry) and `error` (error: code, message, whether to retry). The health question returns
 `Health { ok, detail }`.
 
 The trait that both kinds of channel implement:
@@ -131,21 +127,21 @@ pub trait Integration: Send + Sync + 'static {
 Whoever receives what the channel produces implements `EventSink::receive(IntegrationEvent)`, with
 `IntegrationEvent::Inbound(InboundEvent)` or `IntegrationEvent::State(StateEvent)`. The call is synchronous on
 purpose: the receiver enqueues and returns. The ready connection between the contract and the queues is in
-`poph-agent/src/fila_integracao.rs` (`InboxDoCanal`, `EnvioPeloCanal`).
+`poph-agent/src/queue_integration.rs` (`InboxChannel`, `SendByChannel`).
 
 Supervision of an external plugin: a size limit per line, a timeout per command, restart with backoff and a
 failure limit; a plugin that hangs, crashes or emits garbage does not bring down the server or the other
-integrations (`PLUGIN_PROTOCOLO.md` §5).
+integrations (`PLUGIN_PROTOCOL.md` §5).
 
 ## 6. Turn events
 
-`EventoTurno` (in `poph-agent/src/turno/mod.rs`) is what the turn reports to whoever follows it: `Inicio`
-(start), `Texto` (pieces of the reply), `Base` (retrieved sources), `Ferramenta` (tool name and round),
-`Transferencia` (department, risk type, whether guidance was sent) and `Fim` (end: state and reason).
+`EventTurn` (in `poph-agent/src/turn/mod.rs`) is what the turn reports to whoever follows it: `Start`
+(start), `Text` (pieces of the reply), `Base` (retrieved sources), `Ferramenta` (tool name and round),
+`Transferencia` (department, risk type, whether guidance was sent) and `End` (end: state and reason).
 
-- They are delivered to an `Observador` **inside the process**. On the integration side (WhatsApp, plugin) the
+- They are delivered to an `Observer` **inside the process**. On the integration side (WhatsApp, plugin) the
   observer is null: the reply goes out through the `outbox`. In the Console test chat, the events become SSE
-  (`inicio`, `texto`, `base`, `ferramenta`, `transferencia`, `fim`; contract in [`API.md`](API.md)).
+  (`start`, `text`, `base`, `ferramenta`, `transferencia`, `end`; contract in [`API.md`](API.md)).
 - What is **recorded** and can be queried later: `messages`, `turns` (Jev decisions, timings, tokens, tools),
   `conversations.status` and `target_department_id`, `audit_log`. The API reads it through
   `GET /admin/v1/orgs/{org}/conversations`, `…/{id}`, `…/{id}/messages`, `…/{id}/turns`, and reopens through
@@ -155,13 +151,13 @@ integrations (`PLUGIN_PROTOCOLO.md` §5).
 
 > Note: the bridge that lets the Element read and close POP Harness conversations through the Python
 > backend (repasse) is not an observing channel and is not described here. See
-> [`REPASSE_PYTHON.md`](PYTHON_HANDOFF.md).
+> [`PYTHON_HANDOFF.md`](PYTHON_HANDOFF.md).
 
 Survey done by reading the schema and the code on 21/11/2026. The direction approved by the maintainer: a
 removable module in a separate crate, with few changes to the core, and a second integration role, that of
 observer of the conversation. **None of this is specified or implemented.**
 
-1. **There is no way to send events out of the process.** `EventoTurno` only reaches observers in memory. For a
+1. **There is no way to send events out of the process.** `EventTurn` only reaches observers in memory. For a
    module in a separate crate to receive a copy of each message and of the transfer, a publishing point is
    missing (or incremental reading of what is already recorded).
 2. **The contract is for a customer channel.** `Integration` serves one peer at a time and belongs to an agent.
@@ -173,7 +169,7 @@ observer of the conversation. **None of this is specified or implemented.**
    `(turn_id, seq)`. A reply typed in Element would arrive without a turn and would need another key.
 5. **Pausing the agent when the human replies.** Today only the transfer (G1/G4) pauses, through
    `conversations.status = transferred` (D12). A human who takes over without a transfer has no state.
-6. **Several instances.** Routing between instances today covers `POST /webhook/evolution/{org_id}/{instancia}`
+6. **Several instances.** Routing between instances today covers `POST /webhook/evolution/{org_id}/{instance}`
    and `/admin/v1/orgs/{org_id}/…`, because the org is in the path. A Synapse webhook would only serve the same
    mechanism if it also carried the org in the path. **Assumption**: not tested.
 7. **Synapse being down must not delay the customer.** The copy to Matrix would have to go out through its own

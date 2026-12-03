@@ -1,9 +1,5 @@
 # POP Harness: configuration, logs and `poph doctor`
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 Delivered in HR-06. Defaults marked as **proposal** were chosen at this stage and can be calibrated; the others come
 from the PRD (§7.4, §8.4, §10, §15) or from POP Atende.
 
@@ -60,10 +56,10 @@ Each error says where it came from (the file or the variable) and which key is i
 | `llm.simultaneous` | `32` | 1 to 1000 | **proposal** |
 | `llm.temperature` | `0.0` | 0 to 2 | POP Atende (`LLMService` default) |
 | `llm.max_output_tokens` | `4096` | 1 to 131072 | POP Atende (`AGENT_MAX_OUTPUT_TOKENS`) |
-| `[providers.<nome>]` | empty | named provider an agent's `provider` field can choose; the name is `[a-z0-9_-]` and cannot be `openai_compativel` or `antigravity2api` | PV-02 |
-| `providers.<nome>.url_base` | from `[llm]` | any endpoint that speaks the OpenAI protocol, http or https | PV-02 |
-| `providers.<nome>.key_env` | from `[llm]` | name of the environment variable holding the key; without it the provider is not registered and the log warns at startup | PV-02 |
-| `providers.<nome>.provider` / `model_turn_refusal` / `model` / `timeout_seconds` / `retries` / `simultaneous` / `temperature` / `max_output_tokens` | from `[llm]` | same rules as the `[llm]` key of the same name; `simultaneous` is that provider's own concurrency cap | PV-02 |
+| `[providers.<name>]` | empty | named provider an agent's `provider` field can choose; the name is `[a-z0-9_-]` and cannot be `openai_compativel` or `antigravity2api` | PV-02 |
+| `providers.<name>.url_base` | from `[llm]` | any endpoint that speaks the OpenAI protocol, http or https | PV-02 |
+| `providers.<name>.key_env` | from `[llm]` | name of the environment variable holding the key; without it the provider is not registered and the log warns at startup | PV-02 |
+| `providers.<name>.provider` / `model_turn_refusal` / `model` / `timeout_seconds` / `retries` / `simultaneous` / `temperature` / `max_output_tokens` | from `[llm]` | same rules as the `[llm]` key of the same name; `simultaneous` is that provider's own concurrency cap | PV-02 |
 | `jev.active` | `false` | turns Jev on; only after measurement (PRD §10) | PRD §10 |
 | `jev.url_base` | `https://api.typesafe.ai` | http or https | POP Atende (`TYPESAFE_BASE_URL`) |
 | `jev.model` | `jev-latest` | non-empty | POP Atende (`JEV_MODEL`) |
@@ -81,11 +77,11 @@ Each error says where it came from (the file or the variable) and which key is i
 | `matrix.interval_ms` | `500` | wait between cursor reads; 50 to 60000 ms | MX-07 |
 | `matrix.agent_power` | `50` | power level of the agent's ghost in the room; 0 to 100 | MX-07 |
 | `matrix.attachment_retention_days` | `4` | days media is kept in Synapse (phase 2); 1 to 365 | MX-07 |
-| `flows.active` | `true` | turns the flow engine on: the G9, the prompt, the tools and the effects stop when `false`; Fichas keep being created and closed | FX-26, flows PRD §9 |
+| `flows.active` | `true` | turns the flow engine on: the G9, the prompt, the tools and the effects stop when `false`; Cases keep being created and closed | FX-26, flows PRD §9 |
 | `flows.max_flows_per_org` | `100` | published flows per org; 1 to 10000 | flows PRD §9 |
 | `flows.max_source_bytes` | `32768` | size of a flow script, in bytes; 1024 to 1048576 | flows PRD §9 |
 | `flows.max_nodes` | `60` | steps, decisions and ends per flow; 1 to 60 (the compiler does not accept more) | flows PRD §9 |
-| `flows.max_data_bytes` | `65536` | size of an execution's `dados_json`, in bytes; 1024 to 10485760 | flows PRD §9 |
+| `flows.max_data_bytes` | `65536` | size of an execution's `data_json`, in bytes; 1024 to 10485760 | flows PRD §9 |
 | `flows.max_rule_ticks` | `10000` | steps of one rule evaluation before it is cut off; 100 to 1000000 | flows PRD §9 |
 | `flows.max_rule_heap` | `1048576` | memory of one rule evaluation, in bytes (1 MiB); 65536 to 67108864 | flows PRD §9 |
 | `flows.max_decision_jumps` | `10` | decisions one pass goes through before it fails; 1 to 100 | flows PRD §9 |
@@ -94,12 +90,12 @@ Each error says where it came from (the file or the variable) and which key is i
 An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
 empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
 configuring an endpoint, the gateway-specific rules and how to test without a real key are in
-[`PROVEDORES.md`](PROVIDERS.md).
+[`PROVIDERS.md`](PROVIDERS.md).
 
 The plugin program is a **local path on the server** (it never comes from a request). With it, the server discovers
 the manifest of each `kind` — starting the plugin once and keeping the result in memory — and validates the
 integration configuration. Without the declaration, an integration `config_json` is refused with
-`422 manifest_indisponivel` (the message code stays as it is) and the manifest route answers `404`.
+`422 manifest_unavailable` (the message code stays as it is) and the manifest route answers `404`.
 
 ### Site conversation settings
 
@@ -168,12 +164,12 @@ Harness times out waiting for the response.
 
 Flow effects that go to an external service are declared per organization under
 `[http_effects."<organization UUID>".<effect kind>]`. The only kind delivered today is
-`sincronizar_agenda`, which sends the calendar effect of a Ficha to the cases service. The kind
+`sync_calendar`, which sends the calendar effect of a Case to the cases service. The kind
 `agendar_transicao` is accepted in this section, but it has no producer and no delivery yet (PA-138b).
 Any other kind is a configuration error.
 
 ~~~toml
-[http_effects."0199a11d-2000-7000-8000-000000000001".sincronizar_agenda]
+[http_effects."0199a11d-2000-7000-8000-000000000001".sync_calendar]
 url = "https://pop-api-cases.internal/internal/v1/cases/calendar-effects"
 authorization_env = "POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION"
 timeout_ms = 5000
@@ -253,8 +249,8 @@ key and never repeats the value — and both tokens become required: if one is m
 variable name, without printing the value. The tokens live in the `Sensitive` type and do not appear in `Debug`,
 `Display`, logs, errors or responses (`crates/poph-matrix/src/config.rs`).
 
-The Matrix API client (`crates/poph-matrix/src/cliente.rs`, MX-09) uses a **fixed 10 s limit per call**
-(`TEMPO_LIMITE_PADRAO`): the `[matrix]` section has no timeout key, and `concurrency` and `interval_ms` belong to
+The Matrix API client (`crates/poph-matrix/src/client.rs`, MX-09) uses a **fixed 10 s limit per call**
+(`TIME_LIMIT_DEFAULT`): the `[matrix]` section has no timeout key, and `concurrency` and `interval_ms` belong to
 the loop, not to the client. A `429` with `retry_after_ms` is expected and retried **once** (up to 60 s of wait);
 beyond that the client returns the error with the requested wait, and the loop is the one that waits. No other
 retry happens inside the client: the loop decides based on transient errors (network, timeout, 429, 5xx) and
@@ -349,7 +345,7 @@ the tables and the storage decisions are in `docs/DATA.md`.
 
 ```
 poph model install           # text
-poph model install --json    # versao_relatorio = 1: files, bytes, sha256 and situacao
+poph model install --json    # versao_relatorio = 1: files, bytes, sha256 and situation
 ```
 
 Downloads to `data.models` the embedding model (int8, 118 MB) and the tokenizer (9 MB). Each file is downloaded to a
@@ -360,18 +356,18 @@ folder. A file that already checks out is not downloaded again.
   error tells you to run `poph model install`.
 - Model loading: checks the sha256 values at startup; if a file is missing or different, Harness does not start and
   the error says what to do.
-- Exit code: `0` installed; `1` with an error (in `--json`, the error is in the `erro` field).
+- Exit code: `0` installed; `1` with an error (in `--json`, the error is in the `error` field).
 
 ## Logs
 
 - Output goes to standard error (stderr), so the `doctor` JSON stays valid on stdout.
 - `poph serve` installs the subscriber at startup: without it the WhatsApp route and the shutdown loop leave no
   trace. The level comes from `RUST_LOG` when it is set, otherwise from `log.level`.
-- Turn context: `turn_context(org, agente, conversa, turno)` in the `poph` crate. Nothing in the binary uses it yet:
+- Turn context: `turn_context(org, agent, conversation, turn)` in the `poph` crate. Nothing in the binary uses it yet:
   the turn that opens it arrives in HR-13. The tests of the module already use it.
 - The embedding model runtime writes hundreds of `INFO` lines on every load (HR-26h). By default it stays at `warn`;
   to see it, set the `ort` target in `RUST_LOG`.
-- Rule: no customer content and no secrets. Sensitive values use `Sensitive`, which prints as `[oculto]`.
+- Rule: no customer content and no secrets. Sensitive values use `Sensitive`, which prints as `[hidden]`.
 
 ## CLI conventions
 
@@ -381,7 +377,7 @@ folder. A file that already checks out is not downloaded again.
   is created. Wrong command-line usage exits with `2` and is decided by the parser.
 - Token generation uses `rand_core` with `getrandom` enabled to obtain randomness from the operating
   system through `OsRng`.
-- `--json` is a stable format with `versao_relatorio: 1` and never carries a secret.
+- `--json` is a stable format with `version_report: 1` and never carries a secret.
 - `department delete` never deletes conversations or agents: the fields that pointed to the department (the agent's
   default department and transfer department) become empty.
 
@@ -391,7 +387,7 @@ The file has sections whose rules live with their subject, not here:
 
 | Section | Rules in |
 |---|---|
-| `[turn]` (`dispatch_interval_ms`, `model_failure_attempts`, `model_failure_delay_ms`) | [`TURNO.md`](TURN.md) |
+| `[turn]` (`dispatch_interval_ms`, `model_failure_attempts`, `model_failure_delay_ms`) | [`TURN.md`](TURN.md) |
 | `[handoff]` (automatic message and the risk guidance) | [`JEV.md`](JEV.md) |
 | `[admin].global_tokens` (label plus Argon2id hash; the clear value only exists in `poph token global` output) | [`API.md`](API.md) |
 | `[cluster]` (`cluster.toml`: instances, org map, fingerprint) | [`CLUSTER.md`](CLUSTER.md) |

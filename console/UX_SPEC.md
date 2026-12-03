@@ -1,9 +1,5 @@
 # UX/UI specification — POP Harness Admin Web Console (Rust)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > **Document:** `console/UX_SPEC.md`  
 > **Task:** HR-37  
 > **Requirements base:** Overview `docs/OVERVIEW.md` (the former PRD §10 and §13 is in `docs/JEV.md` and `docs/CONSOLE.md`), Decisions `DECISIONS.md` (D-03 to D-10) and Console `docs/CONSOLE.md`  
@@ -139,24 +135,24 @@ The layout is divided into three fixed zones:
        the organisation name. Below 900 px the trigger also becomes the tile.
      - **In the agent view (`/orgs/:orgId/agents/:agentId/...`, board 03, CF-07): the back link and the agent
        combobox**, in place of the organisation selector.
-       - **Back link:** "← Agentes da Org" ("Org Agents") at 22 px height, 12 px arrow and 11 px text in
+       - **Back link:** "← Org agents" ("Org Agents") at 22 px height, 12 px arrow and 11 px text in
          `--pop-text-muted`, with a 4 px inset. It goes to `/orgs/:orgId/agents` and goes through the
          unsaved-changes guard like any internal link. In focus mode only the arrow stays, with `aria-label` and
-         `title` "Agentes da Org".
+         `title` "Org agents".
        - **Agent combobox:** a 36 px box (measurement from the drawing), `--pop-surface-glass` background, 1 px
          border that turns amber with the popover open, 14 px bot icon in amber, agent name in 12.5 px Medium
          and a 10.5 px subtitle in a muted tone with the **real model and situation** ("gemini-3.8-flash ·
          Ativo"; without a model of its own, "server default model · Active" — "server default model"). The
          up/down arrows stay on the right.
        - When it opens, the popover (in the `body`, fixed, next to the rail in focus mode) puts the focus on the
-         field "Filtrar agentes…" ("Filter agents…"), which filters by name or slug ignoring accents and case.
+         field "Filter agents…", which filters by name or slug ignoring accents and case.
          The list brings the organisation's agents with name and the same model-and-situation subtitle, and a
          check on the open agent.
-       - States: "Carregando agentes…" ("Loading agents…"), "No agent in this organisation" ("No agent in
-         this organisation"), "Nenhum agente encontrado para “termo”" ("No agent found for “term”") and, on
+       - States: "Loading agents…", "No agent in this organisation", "No agent
+         found for “term”" and, on
          failure, "Could not read the agents: reason" — the rest of
          the menu keeps working. Every read ends in ready or error, including through the 12 s deadline.
-       - Choosing navigates to `/orgs/:orgId/agents/:novoId/instructions` through the unsaved-changes guard; the
+       - Choosing navigates to `/orgs/:orgId/agents/:newId/instructions` through the unsaved-changes guard; the
          agent that is already open only closes the popover. Keyboard and focus: the same as the organisation
          selector (arrow opens, arrows/Home/End walk, Enter chooses, Esc closes and returns the focus to the
          trigger).
@@ -165,7 +161,7 @@ The layout is divided into three fixed zones:
          "Agent not found".
      - The instance version continues in the footer (the drawing also shows it in the header chip).
    - **Grouped navigation:** the three groups of `navigation.ts` — *TENANTS E RECURSOS* ("tenants and
-     resources"), *RUNTIME E MOTOR* ("runtime and engine") and *SISTEMA* ("system"). The active item uses the
+     resources"), *RUNTIME AND ENGINE* ("runtime and engine") and *SYSTEM* ("system"). The active item uses the
      SofaUI tonal step (raised background, no coloured side border); the counter on the right is a thin-bordered
      chip.
    - **Agent cockpit (CF-09, board 03):** on the routes `/orgs/:orgId/agents/:agentId/...` the menu stops being
@@ -186,7 +182,7 @@ The layout is divided into three fixed zones:
      - outside the agent routes the rail does not change: the groups and items of `navigation.ts` stay the same
        (they also feed the global search of the header).
    - **Footer:** instance version on the left, the `?` shortcuts button and, on the right, the button that
-     collapses the menu. In the agent view (CF-09) the version gives way to **"Agente: <nome>"** ("Agent:
+     collapses the menu. In the agent view (CF-09) the version gives way to **"Agent: <name>"** ("Agent:
      <name>"), as in board 03 — the name comes from the same read as the agent combobox, with no new query, and
      is cut with an ellipsis when it is long. The `?` button stays (it is the only visible path to the
      shortcuts); the version remains visible in the header chip.
@@ -195,7 +191,7 @@ The layout is divided into three fixed zones:
      32×32 tile and the shortcuts in the footer. In the agent view, the back link becomes the arrow and the
      combobox becomes a 32×32 tile with the bot icon (CF-07). The label of each item stays in the DOM (hidden by
      clipping, for screen readers) and comes back as a `title` on hover — including in the "coming soon" items
-     of the cockpit, which in expanded mode have no `title`. In focus mode the section title "Diagnostics & Test" and the "Agente: <nome>" of the footer are gone, as in board 04 (which has no text in the collapsed
+     of the cockpit, which in expanded mode have no `title`. In focus mode the section title "Diagnostics & Test" and the "Agent: <name>" of the footer are gone, as in board 04 (which has no text in the collapsed
      rail). The keyboard focus follows the state change.
 2. **Global topbar (56 px high):**
    - A 1 px bottom border in amber (`--pop-accent`, `#F5A623`) across the whole screen; `--pop-surface-raised`
@@ -224,7 +220,7 @@ The layout is divided into three fixed zones:
      the current URL — an organisation or an agent only appears when they are open) and *Comandos do poph*
      (only the commands checked in the binary). Arrows walk all the groups; Enter opens the organisation or the
      screen through the unsaved-changes guard, or copies the command to the clipboard with a short notice; Esc
-     clears and closes. With nothing found: "Nada encontrado para “termo”" ("Nothing found for “term”").
+     clears and closes. With nothing found: "Nothing found for “term”".
    - **Header of the agent view (CF-10, board 03):** only on the routes
      `/orgs/:orgId/agents/:agentId/...` the header comes closer to the drawing, in three points. (a) The search
      starts asking "Search instructions, parameters or turns of this agent…" ("Search instructions, parameters or
@@ -236,17 +232,17 @@ The layout is divided into three fixed zones:
      `Model: <model of the open agent>` and, in mono, the instance health (`200 OK`, `503 · degradated`,
      `no connection` or `checking…`). The model comes from the same `GET …/agents/{id}` that the tab already
      makes — the tab publishes the name (for the trail) and the model (for the chip), with no new query; while
-     the tab has not published, the chip shows `Modelo: —`. (c) The sign-out button appears with the label
-     "Sair" ("Sign out") next to the icon, keeping the accessible name "Sair do Console", the `?` button and the
+     the tab has not published, the chip shows `Model: —`. (c) The sign-out button appears with the label
+     "Exit" ("Sign out") next to the icon, keeping the accessible name "Exit the Console", the `?` button and the
      shortcuts. Outside the agent routes the header stays exactly as before: global search, engine chip with the
      memory and sign-out with the icon only. **(CF-11)** On an agent route the token-scope seal (padlock +
-     "Token global"/"Token de org") is gone, and the trail stays at the three steps described above; on the
+     "Token global"/"Org token") is gone, and the trail stays at the three steps described above; on the
      organisation screens the seal and the trail stay as they were.
    - **Instance state** (mono text): `Engine: 200 OK · 125 MB` with the situation of `/healthz` and the resident
      memory from `/metrics`, queried every 15 s. Without the memory, it shows only `Engine: 200 OK`; with
      `/healthz` answering 503 (a database down), it shows `Engine: 503 · degradada` in red; without an answer,
      `No connection`. It never shows "0 MB" in place of a datum that did not arrive.
-   - The address of the instance (`Local :porta`) and the token scope stay in the hint (`title`) of the state
+   - The address of the instance (`Location :port`) and the token scope stay in the hint (`title`) of the state
      indicator. The seal with the scope stays visible next to the state on the organisation screens; on the
      agent routes it is gone (CF-11), as in the drawing, and the scope stays only in the chip hint.
    - **Smaller widths (measured in CF-11, on an agent route):** up to 1320 px the trail shows the last two crumbs
@@ -302,7 +298,7 @@ Layout of board 01 of FigCraft (`design/pop-harness-console-v2.figcraft`), CF-03
 
 - **Goal:** see the organisations of the instance and of the cluster, with the node of each one and the active
   agents, and manage them (create, edit, reactivate, export, delete).
-- **Header:** title "Organisations" with the count next to it; search field by name or slug; button "Atualizar"
+- **Header:** title "Organisations" with the count next to it; search field by name or slug; button "Refresh"
   ("Refresh", icon only); "New organisation" ("New organisation", primary amber, global token only).
 - **Bar:** tabs Todas / Ativas / Inativas (and Arquivadas ["archived"], when there are any), each with the count,
   in a segmented rail. On the right, the telemetry of the local node: connected nodes, uptime and RAM (from
@@ -310,13 +306,13 @@ Layout of board 01 of FigCraft (`design/pop-harness-console-v2.figcraft`), CF-03
 - **Table (`SofaTable`):** 1 px box, 34 px header, 52 px rows. Columns: Organisation / slug (with icon), Situation,
   Node / instance, Active agents, Retention, Updated (date and version) and Actions.
   - Row with the inspector open: tonal background and name in amber (no coloured side bar).
-  - Actions: "Acessar →" ("Open", in an inactive organisation "Reativar" ["Reactivate"], global token only) and
+  - Actions: "Access →" ("Open", in an inactive organisation "Reativar" ["Reactivate"], global token only) and
     the ⋮ menu, always visible: Ver detalhes, Editar, Exportar ("details, edit, export"), and for an inactive one
     also Acessar and Reativar; Excluir ("delete") last.
-  - Organisation that lives on another node: the name is not a link, "Acessar" is disabled and the screen
+  - Organisation that lives on another node: the name is not a link, "Access" is disabled and the screen
     explains the node.
-- **Node / instance:** comes from `instancia` (each organisation) and from `instancias` (situation of each node).
-  An instance without a configured id appears as "local node". Without `instancias` (org token), the
+- **Node / instance:** comes from `instance` (each organisation) and from `instances` (situation of each node).
+  An instance without a configured id appears as "local node". Without `instances` (org token), the
   column shows "—".
 - **Agentes ativos:** comes from `agents_active_count`. While the instance does not report the field, it shows
   "—" with an explanation in the `title`.
@@ -325,20 +321,20 @@ Layout of board 01 of FigCraft (`design/pop-harness-console-v2.figcraft`), CF-03
   columns to 2 below 1000 px and to 1 below 640 px. Below 1100 px, the inspector drawer goes below the list.
 - **Operation cards:** Matrix Synapse mirror (shows "unavailable" ["unavailable"]: the Matrix state is per
   organisation, and the cluster list does not bring that datum); Multi-tenant isolation (explanatory text);
-  Useful CLI commands (`poph org list`, `poph org create --name "nome"`, `poph doctor`).
+  Useful CLI commands (`poph org list`, `poph org create --name "name"`, `poph doctor`).
 - **API data:** `GET /admin/v1/orgs?cluster=true` (one call, no per-row query), `GET /healthz` and `GET /metrics`.
   The filter by tab and text is local.
 - **Differences from the drawing, by decision:** the API does not return the node address, so the telemetry does
   not show an address; there are no names of the active agents (the API returns only the count); the search has
   no `/` shortcut; the footer has no ↑↓ or ⌘↵ arrows (the keyboard shortcut that exists is Tab and Enter);
-  "Criada em" ("Created at") left the table and remains in the inspector; the count of the title is neutral, as
+  "Created at" ("Created at") left the table and remains in the inspector; the count of the title is neutral, as
   in the board, and not amber.
 - **States:**
   - *Loading:* 5 skeleton rows with the height of the row.
   - *Empty:* "No organisation registered" with the CTA "Create first organisation" ("Create first organisation", global token only).
-  - *Error:* "Could not load the organisations" with "Tentar de novo"
+  - *Error:* "Could not load the organisations" with "Try again"
     ("Try again").
-  - *Filter with no result:* "No organisation found" with "Limpar filtros"
+  - *Filter with no result:* "No organisation found" with "Clear filters"
     ("Clear filters").
 
 ---
@@ -349,11 +345,11 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
 - **Goal:** inspect an organisation without leaving the list: identity, situation, node, state of the Matrix
   mirror, linked agents and the management actions.
 - **Header:** 26 px tile with the building icon (amber outline), name in 15 px, ✕ button (accessible name
-  "Fechar inspetor", "Close inspector") and, below, in 11 px mono, `slug: <slug> · version vN (ETag/If-Match)` —
+  "Close inspector", "Close inspector") and, below, in 11 px mono, `slug: <slug> · version vN (ETag/If-Match)` —
   the version is the one of the `If-Match` of the changes.
-- **Badges:** situation in a pill with a dot (the same tones as the list), node chip (`Primary node` when the organisation is on this instance's node, `Node <id>` when it is on a neighbour, `local node` on a
+- **Badges:** situation in a pill with a dot (the same tones as the list), node chip (`Primary node` when the organisation is on this instance's node, `Node <id>` when it is on a neighbour, `location node` on a
   single-node installation) and chip of the id abbreviated to 8 characters with the whole id in the `title`.
-- **Command box:** `poph chat --org <slug> <slug-do-primeiro-agente-ativo>` (or `<agente>` when there is no
+- **Command box:** `poph chat --org <slug> <slug-do-first-agent-active>` (or `<agent>` when there is no
   active agent), in amber, wrapping, with a copy button and the announcement "Copiado" ("Copied") in `aria-live`.
 - **Properties (`dl`, label on the left and value on the right, no line between the rows):** history retention
   (`config.retention_days`, "default" ["default"] when absent); Matrix mirror; allocated instance; updated at;
@@ -365,27 +361,27 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
   `unavailable` with the reason in the `title` — never an invented state.
 - **Linked agents (N):** cards with name, model (or "server default model") and situation, coming from the
   same single query of `GET …/agents` that the drawer already made; each card is a link to
-  `/orgs/:id/agents/:agentId`. Up to 8 cards and, above that, the link "Ver todos os N agentes →" ("See all N
+  `/orgs/:id/agents/:agentId`. Up to 8 cards and, above that, the link "See all {N} agents →" ("See all N
   agents"). An empty list says "No agent registered in this organisation."; a failure appears only in the
   block, with the reason in the `title`, without bringing the drawer down.
 - **Termination of the reads:** each resource (agents and Matrix) loads on its own and always ends in ready or
-  error — including through the 12 s deadline —, so the drawer never stays in "carregando…" ("loading…").
+  error — including through the 12 s deadline —, so the drawer never stays in "loading…" ("loading…").
 - **Fixed footer:** "Open Organisation →" primary in amber across the whole width, plus Editar, Exportar and
-  Excluir (bin icon, `aria-label` "Excluir <nome>"). Editar opens `ModalOrg`, Exportar uses
-  `exportarOrganizacao` + `baixarArquivo` without conversations, Excluir opens `DialogoExclusao` with
+  Excluir (bin icon, `aria-label` "Delete <name>"). Editar opens `ModalOrg`, Exportar uses
+  `exportOrganisation` + `downloadFile` without conversations, Excluir opens `DialogoExclusao` with
   confirmation by slug. With an organisation token the footer shows only "Open Organisation →". An organisation
   on another node disables Acessar and Editar.
 - **Keyboard and focus:** the focus enters the drawer when it opens and returns to the row when it closes (the
   `Orgs` keeps the origin row); `Esc` closes, except when a menu or dialogue opened on top consumes the key
   first.
 - **Differences from the drawing, by decision:**
-  - the Matrix state route does not bring the space/channel, so the value is "Conectado" without `(#canal)`;
+  - the Matrix state route does not bring the space/channel, so the value is "Connected" without `(#channel)`;
   - there is no agent latency (the card shows model and situation, which exist) nor "agent's primary node";
-  - the `host:porta` address of the node does not exist in the response: the property and the chip use the
-    instance id, and `local node` on a single-node installation;
+  - the `host:port` address of the node does not exist in the response: the property and the chip use the
+    instance id, and `location node` on a single-node installation;
   - full dates (`dd/mm/yyyy at hh:mm`) instead of "Today at 13:06", as the technical reading
     requires;
-  - the footer does not repeat the hint "Esc fecha o inspetor" (it stays in the table);
+  - the footer does not repeat the hint "Esc closes the inspector" (it stays in the table);
   - SofaUI components keep the measurements of the library: the secondary ones are 32 px (the drawing asks for
     30) and the label is SemiBold, the copy button is 24 px (the drawing asks for 22, and `SofaIconButton` only
     has 24/28/32/36) and the property values use the real 500 weight of IBM Plex (in the FigCraft render Medium
@@ -398,8 +394,8 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
   Product Categories (grouping of the catalogue).
 - **Column 1 — Departments of the organisation:**
   - List of departments with a unique id (`dep_general`, `dep_clinico`), description, number of linked agents and
-    an `ATIVO`/`INATIVO` badge.
-  - Button `+ Novo Departamento` ("+ New department") opening a modal with name and description.
+    an `ATIVO`/`INACTIVE` badge.
+  - Button `+ New Department` ("+ New department") opening a modal with name and description.
   - Data: `GET/POST /v1/orgs/:org_id/departments`, `PATCH /v1/orgs/:org_id/departments/:id` (with `If-Match`).
 - **Column 2 — Product categories:**
   - List of categories with slug (`ortodontia`, `implantes`), count of linked products and active status.
@@ -417,12 +413,12 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
 - **Agent table:**
   - `Avatar and identity colour`: Circle with initials and a characteristic colour
     (8 canonical options: lime, cyan, violet, amber, blue, coral, pink, green).
-  - `Nome e Slug`: Operational name and unique stable identifier in the org (`dra-beatriz`).
+  - `Name and Slug`: Operational name and unique stable identifier in the org (`dra-beatriz`).
   - `Default department`: Default room/department where the agent's conversations are
     created.
-  - `Modelo LLM`: Name of the configured model (e.g. `gemini-3.8-flash-high`).
+  - `Model LLM`: Name of the configured model (e.g. `gemini-3.8-flash-high`).
   - `WhatsApp`: Connected number (`+55 11 98765-4321`) or badge "Desconectado" ("Disconnected").
-  - `Status (D-05)`: Badge `ATIVO` (green) or `INATIVO` (dark grey). According to D-05: an inactive agent opens no
+  - `Status (D-05)`: Badge `ATIVO` (green) or `INACTIVE` (dark grey). According to D-05: an inactive agent opens no
     turns and receives no messages.
   - `Actions`: Button `Edit` (navigates to the 7 tabs) and shortcut `Test
     chat`.
@@ -435,7 +431,7 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
 ### 3.5 The seven tabs of the agent (`/orgs/:org_id/agents/:agent_id`)
 
 The agent header is fixed across every tab, showing: Avatar, Name, Slug, Default Department, Status Badge, version
-indicator (`If-Match: v4`), primary button `Salvar (v4)` ("Save") with a visual indicator of pending changes (a
+indicator (`If-Match: v4`), primary button `Save (v4)` ("Save") with a visual indicator of pending changes (a
 pulsing amber dot when the form is dirty) and button `Test chat ↗`.
 
 Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
@@ -453,7 +449,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
      `technical`, `friendly`), Emojis (`moderate`, `none`, `free`), Format (`simple_lists`, `free_text`,
      `tables`) and additional restrictions.
   5. *Ferramentas Habilitadas (D-04)* ("Enabled tools"): real toggles that filter the list of tools sent to the
-     LLM provider (`consultar_base`, `buscar_produtos`, `enviar_arquivo`, etc.).
+     LLM provider (`consultar_base`, `search_products`, `enviar_arquivo`, etc.).
   6. *Extra instructions*: free textarea for operational exception guidelines.
 - **Right column — preview of the composed prompt in Markdown:**
   - Monospace code box that shows in real time the markdown the server compiles (`instructions_markdown`), with
@@ -463,7 +459,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
   - Write: `PATCH /v1/orgs/:org_id/agents/:id/instructions` with the `If-Match: "{version}"` header.
   - Version conflict handling (`412 Precondition Failed`):
     - Opens the `VersionConflictModal` with a side-by-side diff (Version on the Server vs Local Draft).
-    - Options: "Descartar e Recarregar vX" ("Discard and reload vX"), "Copiar Rascunho para Clipboard" ("Copy
+    - Options: "Discard and reload vX", "Copy draft to clipboard" ("Copy
       draft to clipboard") or "Forced overwrite (increment version)".
 
 #### Tab 2: Knowledge base & RAG (`#knowledge-base` — HR-41)
@@ -472,7 +468,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 - **RAG metrics bar:**
   - Total of indexed chunks, vector dimension (384d int8), chunker version (~350 characters / 80 overlap
     according to D-09) and index status (`UP TO DATE` or `REINDEX NEEDED`).
-  - Action button: `Reindexar Agente` ("Reindex agent", `POST /v1/orgs/:org_id/agents/:id/reindex`).
+  - Action button: `Reindex Agent` ("Reindex agent", `POST /v1/orgs/:org_id/agents/:id/reindex`).
 - **Left column — groups and excerpts:**
   - List of knowledge groups linked to the agent.
   - Item editor with a **hard 1000-character counter**:
@@ -491,17 +487,17 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 - **Goal:** Catalogue of products linked to the agent with immutable prices and conditions.
 - **Mandatory business rule (PRD §7.2 and §9):** Price, deadlines and financial conditions are typed and
   structured fields that come exclusively from the official database. The LLM does not calculate or invent
-  prices: it reads the structured answer of the `buscar_produtos` tool.
+  prices: it reads the structured answer of the `search_products` tool.
 - **Dense product table:**
-  - Columns: `SKU / Code` ("code"), `Product / Service`, `Categoria`, `Official price / Conditions` ("official
+  - Columns: `SKU / Code` ("code"), `Product / Service`, `Category`, `Official price / Conditions` ("official
     price / conditions"), `Aliases / Synonyms`, `Status`, `Actions`.
-  - Display of aliases, fundamental for search by intent (e.g. "aparelho transparente", "invisalign").
+  - Display of aliases, fundamental for search by intent (e.g. "transparent device", "invisalign").
 - **API data:**
   - `GET/POST /v1/orgs/:org_id/products`, `PATCH/DELETE /v1/orgs/:org_id/products/:id`.
   - `GET /v1/orgs/:org_id/agents/:id/products` (links).
 
 #### Tab 4: File library (`#files` — HR-43 / HR-24)
-- **Goal:** Management of the files and media the agent is allowed to send through the `enviar_arquivo(id)` tool
+- **Goal:** Management of the files and media the agent is allowed to send through the `send_file(id)` tool
   during the service.
 - **Drag & drop upload zone:**
   - Support for PDF, DOCX, XLSX, PPTX and images (JPEG, PNG, WEBP).
@@ -525,10 +521,10 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
   - Toggle to activate the human handoff.
   - Select of the destination human department (`v1_agents.human_handoff_department_id`).
   - Warning of the prior risk guidance text (product ingestion, venomous animals, health emergency).
-- **Section 3 — Transfer reasons (`jev_json.situacoes_de_handoff`):**
+- **Section 3 — Transfer reasons (`jev_json.handoff_situations`):**
   - List of up to 15 free-text reasons (max. 300 characters each) sent straight to the prompt of the Jev G1.
-  - *Where it is written:* in the agent's Jev JSON (`agents.jev_json.situacoes_de_handoff`), which is what the
-    engine reads (`poph_jev::situacoes_do_agente`, called in the turn). `scope.handoff.reasons` was the address in
+  - *Where it is written:* in the agent's Jev JSON (`agents.jev_json.handoff_situations`), which is what the
+    engine reads (`poph_jev::situations_do_agent`, called in the turn). `scope.handoff.reasons` was the address in
     POP Atende V1; in the Harness, writing there does not change the service. The other keys of the `jev_json`
     (farewell, gates) are preserved on the write.
 - **Explicit record of decision D-06:** Informative card highlighting that routing rules by intent
@@ -538,10 +534,10 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 - **Goal:** Management of the WhatsApp connection (Evolution API) and configuration of external plugins through a
   dynamic manifest.
 - **WhatsApp (Evolution API):**
-  - Status panel: green badge `CONECTADO`, E.164 phone number, instance name, webhook latency.
-  - Action buttons: `Pausar Atendimento` ("Pause service", suspends the automatic answers), `Disconnect Instance` ("Disconnect instance", with confirmation) and `Ver Logs Webhook` ("See webhook logs").
+  - Status panel: green badge `CONNECTED`, E.164 phone number, instance name, webhook latency.
+  - Action buttons: `Pausar Service` ("Pause service", suspends the automatic answers), `Disconnect Instance` ("Disconnect instance", with confirmation) and `See Logs Webhook` ("See webhook logs").
   - New connection: Modal with a QR Code generated by Evolution (data URL), the code round (`count`) and an
-    alternative pairing code by digits. *Evolution v2 does not report the validity of the QR* (`expira_em` is
+    alternative pairing code by digits. *Evolution v2 does not report the validity of the QR* (`expires_at` is
     always null): there is no countdown; the screen warns that the code rotates on its own (~20 s per round) and
     offers "Generate another QR".
 - **External plugins (HR-25 / HR-44):**
@@ -583,9 +579,9 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
   - **Message balloons:** Customer (dark blue on the right), Agent (dark grey on the left).
   - **Real-time SSE streaming:**
     - Display of text deltas token by token with a blinking cursor `▌`.
-    - Indicator of a tool call in progress: `⚙ Executando ferramenta: buscar_produtos(alinhador)...` ("Running
+    - Indicator of a tool call in progress: `⚙ Running tool: search_products(alinhador)...` ("Running
       tool").
-  - **Turn cancellation button:** Red button visible during streaming `⏹ Cancelar Turno em Andamento` ("Cancel
+  - **Turn cancellation button:** Red button visible during streaming `⏹ Cancel Turn in Progress` ("Cancel
     turn in progress"). The click aborts the SSE connection and sends a cancellation signal to the axum runtime,
     freeing the queue without holding resources.
   - **Attachments and media:** Support for sending images (processed multimodally by the LLM) and PDF/Office
@@ -595,7 +591,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
       banner:
       - Handoff destination (`Clinical Support & Emergency` — "Clinical support & emergency").
       - Reason detected by the Jev and confidence level (e.g. `Dor aguda intensa / sangramento bucal — 94.2%`).
-      - Action button: `Reabrir Atendimento da IA nesta Conversa` ("Reopen the AI service in this conversation",
+      - Action button: `Reopen Service of IA in_this Conversation` ("Reopen the AI service in this conversation",
         `POST /reopen`), which unlocks the conversation and lets the agent answer again.
   - **Telemetry access button:** In each agent turn, a subtle button `See Why (Turn #N) ↗` ("See why (turn
     #N)") opens the side diagnostic Drawer.
@@ -606,7 +602,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 - **Goal:** Complete mathematical and operational explainability of each agent turn. It opens sliding from the
   right over the test chat without losing the conversation context.
 - **Telemetry header:**
-  - Turn identifier (`Turno #1042-3`), ISO 8601 timestamp, total answer duration in milliseconds (`1.240 ms`),
+  - Turn identifier (`Turn #1042-3`), ISO 8601 timestamp, total answer duration in milliseconds (`1.240 ms`),
     estimated financial cost (`$0.0018 / R$ 0,01`) and total tokens consumed (`1.960 tokens`).
 - **Section 1 — Decisions of the Jev Gates:**
   - Individual cards for each gate invoked in the turn, showing: Decision/Choice, percentage confidence, winning
@@ -667,7 +663,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
     - `Discard changes`: Clears the local draft and proceeds with the navigation.
     - `Cancel navigation`: Closes the modal and keeps the operator exactly in the form
       where they were.
-    - `Salvar e Sair` ("Save and leave"): Runs the save through the API with `If-Match` and, after success,
+    - `Save and Exit` ("Save and leave"): Runs the save through the API with `If-Match` and, after success,
       navigates to the destination.
 
 ### 4.2 Destructive action confirmation modal (`DestructiveConfirmModal`)
@@ -699,7 +695,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 - **Catalogs:** `console/src/i18n/` holds `types.ts` (locale, params, formatter signatures), the store in
   `index.ts` (`getLocale`, `setLocale`, `translate`, `useI18n`, `useLocale`, `I18nProvider`, `LOCALES`),
   `catalog.ts` (18 domains and the `domain.key` type) and `format.ts` (`formatDate`, `formatDateTime`,
-  `formatTime`, `formatNumber`, `formatCurrency`). Each English module is typed from the Portuguese one, so a
+  `formatTime`, `formatNumber`, `formatCurrency`). The two modules share the same typed contract, so a
   key that exists in only one locale fails `tsc`; placeholders must match in both.
 - **Component contract:** a screen reads text through `useI18n()` (`t("domain.key", params)`) and never keeps a
   translated string as a module constant, otherwise the switch would not reach that string.
@@ -719,7 +715,7 @@ The Console is a tool for prolonged daily work and must fully meet the **WCAG 2.
    - `Tab` and `Shift+Tab`: Logical sequential navigation through every interactive control.
    - `Enter` / `Space`: Activation of buttons, checkboxes and expansion of items.
    - `Esc`: Immediately closes modals, drawers and dropdown menus.
-   - `Ctrl+S` / `Cmd+S`: Universal shortcut to trigger the "Salvar" button on the active tab with a dirty form.
+   - `Ctrl+S` / `Cmd+S`: Universal shortcut to trigger the "Save" button on the active tab with a dirty form.
    - `Alt+1` to `Alt+7`: Quick switch between the 7 tabs of the agent.
    - `Alt+N`: Shortcut to create a new conversation in the Test Chat.
    - `?`: Opens a modal with a summary of every keyboard shortcut of the Console.

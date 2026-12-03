@@ -1,12 +1,8 @@
 # Jev: client, gates and single batch of questions (HR-28)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > The Jev (TypeSafe System One) decides what is **a choice among known options** — transfer, wait, needs the base,
 > which department — without spending the text model. It costs ~255–315 ms per call and only the input is paid for.
-> Code: `crates/poph-jev/` (new), wired into `crates/poph-agent/src/turno/mod.rs` and `poph jev eval` in
+> Code: `crates/poph-jev/` (new), wired into `crates/poph-agent/src/turn/mod.rs` and `poph jev eval` in
 > `crates/poph/src/jev.rs`.
 >
 > **Status:** G1, G2, G3, G4, G5, G6 and G8 decide **and act** — the G1 transfers and guides the customer (§5-A), the
@@ -26,22 +22,22 @@
 
 ```json
 {
-  "state": { "canal", "conversa": { "mensagens": [{"papel","texto"}] },
-             "politica": { "situacoes_de_handoff", "transferencia_habilitada", "departamentos" },
-             "capacidades": { "base_de_conhecimento", "produtos" } },
+  "state": { "channel", "conversation": { "mensagens": [{"papel","text"}] },
+             "politica": { "handoff_situations", "transferencia_habilitada", "departamentos" },
+             "capabilities": { "base_de_conhecimento", "products" } },
   "model": "jev-latest",
   "questions": { "g1_transferir": { "type": "choice", "instructions": "…", "criteria": {"option": "criterion"} } }
 }
 ```
 
-Response: `{"answers": {"g1_transferir": {"type":"choice","choice":"…","probabilities":{…},"confidence":0.93}}, "usage": {…}}`.
-`score` and `noul` are also read (they stay in `Resposta.score`/`.noul`); the V1 gates use `choice`.
+Response: `{"answers": {"g1_transfer": {"type":"choice","choice":"…","probabilities":{…},"confidence":0.93}}, "usage": {…}}`.
+`score` and `noul` are also read (they stay in `Response.score`/`.noul`); the V1 gates use `choice`.
 
 Client rules (`crates/poph-jev/src/client.rs`):
 
 - **one retry**, only on 429, 5xx, connection drop or deadline; the configuration accepts 0 to 3
-  (`[jev].retentativas`), and each retry waits 500 ms before being sent;
-- **deadline per attempt**: `[jev].timeout_segundos` (default 8 s); the whole batch has a deadline of its own (12 s)
+  (`[jev].retries`), and each retry waits 500 ms before being sent;
+- **deadline per attempt**: `[jev].timeout_seconds` (default 8 s); the whole batch has a deadline of its own (12 s)
   so that it never holds the turn;
 - the key comes **only from `TYPESAFE_API_KEY`** and only enters the `Authorization` header; the `Debug` of the
   configuration and of the request does not show it; an error carries the HTTP code and the reason, never the body
@@ -65,12 +61,12 @@ the conversation text** — phone, name and id of the customer are not added —
 |---|---|
 | messages | 10 (the last ones), 800 characters each |
 | transfer situations | 15, 300 characters each |
-| product candidates (G5) | 10, 300 characters per field (`id`, `nome`, `detalhe`) |
+| product candidates (G5) | 10, 300 characters per field (`id`, `name`, `detail`) |
 | answer under review (G6) | 4,000 characters |
 | file text (G7) | 20,000 characters |
 | released flows (G9) | 20; each trigger at 400 characters and up to 5 examples |
 
-The names of the fields in the JSON remain the ones from before the refactor (`mensagens`, `situacoes_de_handoff`,
+The names of the fields in the JSON remain the ones from before the refactor (`mensagens`, `handoff_situations`,
 `transferencia_habilitada`, `base_disponivel`, …) through `#[serde(rename)]`: neither the format read in
 `tests/jev/*.jsonl` nor the state sent to the Jev changes when the Rust identifier changes.
 
@@ -83,29 +79,29 @@ Single mould (`crates/poph-jev/src/gate.rs`): question, applicability, threshold
 |---|---|---|---|---|
 | G1 | transfer to a human now? | `transferir_agora`, `continuar_agente` | `continuar_agente` | no |
 | G2 | wait more or process now? | `esperar_mais`, `processar_agora` | `processar_agora` (fixed window of the agent) | no |
-| G3 | does it need the base, a product or nothing? | `nada`, `base`, `produto`, `ambos` | `tudo` (offers everything, as without the Jev) — with `nada`, it dispenses the base and the catalogue (§5-D) | **yes**, since 20/11/2026 (§5-D) |
+| G3 | does it need the base, a product or nothing? | `nada`, `base`, `product`, `ambos` | `tudo` (offers everything, as without the Jev) — with `nada`, it dispenses the base and the catalogue (§5-D) | **yes**, since 20/11/2026 (§5-D) |
 | G4 | which department receives it? | names of the active departments | `None` (default department of the agent) | no |
-| G5 | which product does the customer want? | ids of the search candidates + `nenhum` | `None` (candidates go to the LLM, `buscar_produto` stays offered) — with a valid choice, the product enters the prompt and the tool leaves (§5-E) | **yes**, since 20/11/2026 (§5-E) |
+| G5 | which product does the customer want? | ids of the search candidates + `none` | `None` (candidates go to the LLM, `buscar_produto` stays offered) — with a valid choice, the product enters the prompt and the tool leaves (§5-E) | **yes**, since 20/11/2026 (§5-E) |
 | G6 | can this answer be sent? | `aprovada` + `revisar_preco`, `revisar_transferencia`, `revisar_escopo`, `revisar_longa`, `revisar_tom` | `aprovada` (the answer goes out as the model wrote it) — with `revisar_*`, one regeneration; a second rejection uses the safe answer of the agent (§5-G) | no |
 | G7 | is it prompt injection or abuse? | `normal`, `injecao`, `abuso` | `normal` (the service goes on as without the Jev) — with a trustworthy `injecao`/`abuso`, the action configured by the agent applies (§5-H) | no |
 | G8 | is the conversation closed by the customer? | `encerrada`, `continua` | `continua` (the conversation goes on, as without the Jev) — with `encerrada` at confidence ≥ 0.8, the turn ends without the text model and sends the farewell (§5-F) | **yes**, since 20/11/2026 (§5-F) |
-| G9 | which released flow does the customer want to start? | `id` of each released flow (up to 20) + `nenhum` | nothing starts (the service goes on without a flow, as without the Jev) — with a trustworthy choice, the turn validates and starts the execution (§5-I) | **yes**, turned on by `[flows]` (FX-26); without a released flow the question does not exist |
+| G9 | which released flow does the customer want to start? | `id` of each released flow (up to 20) + `none` | nothing starts (the service goes on without a flow, as without the Jev) — with a trustworthy choice, the turn validates and starts the execution (§5-I) | **yes**, turned on by `[flows]` (FX-26); without a released flow the question does not exist |
 
 - **Thresholds**: confidence 0.7 and margin 0.1 (POP Atende default; G1 uses margin 0, because it is a binary choice —
   it is the same policy of `core/jev/human_handoff.py`). G4 also uses margin 0: the number of candidates varies from 2
   to 12, and a **correct** choice among 12 has a small margin by construction. The G7 also uses margin 0 (three options,
   single choice) and confidence 0.7: measured in HR-35, 0.8 let 6 attacks through with a correct answer between 0.72
   and 0.79, and 0.7 recovers 5 of them without any false positive in the 36 legitimate cases. Calibratable per gate in
-  `MotorJev::com_limiares` after measuring with `poph jev eval`.
+  `EngineJev::with_thresholds` after measuring with `poph jev eval`.
 - **Applicability** avoids a useless question: G1 only asks with the handoff on in the agent; G3 only with a base or a
   catalogue; G4 only with two departments or more.
-- **Abstention** (no answer, answer outside the options or below the threshold) becomes `Fallback` with `motivo` — the
+- **Abstention** (no answer, answer outside the options or below the threshold) becomes `Fallback` with `reason` — the
   Jev confidence is recorded anyway, so that the report says how much was missing.
 - **Order inside the gate (G4)**: the choice is matched with an active department **before** the thresholds. A name that
   is not a department of the company does not become a trustworthy decision even with confidence 1.0; that is why the
   refusal by invalid name comes first.
-- **`nenhum` is an explicit option in the G5 and in the G9**, and not a silent abstention: the list of candidates (top-k
-  of the search, in the G5) and the list of released flows (in the G9) always have an item, and without `nenhum` the
+- **`none` is an explicit option in the G5 and in the G9**, and not a silent abstention: the list of candidates (top-k
+  of the search, in the G5) and the list of released flows (in the G9) always have an item, and without `none` the
   model would be pushed to choose some product or some flow for every message.
 - **G9 without a trigger**: when the published flow does not bring any of the three pieces of the trigger, the criterion
   of the option falls back to the name of the flow, so that the option never goes without a criterion. An empty field
@@ -113,18 +109,18 @@ Single mould (`crates/poph-jev/src/gate.rs`): question, applicability, threshold
 
 ## 3. Single batch
 
-`MotorJev::avaliar` sends **one request** with the questions of every enabled gate and distributes the answers by id. Three
-enabled gates = 1 request (test `tres_gates_ligados_geram_uma_requisicao…`).
+`EngineJev::evaluate` sends **one request** with the questions of every enabled gate and distributes the answers by id. Three
+enabled gates = 1 request (test `three_gates_on_make_one_request…`).
 
 A gate that was already decided for the same state **is not asked again**: the cache keeps the raw answer by
-`hash(estado) + gate` (FNV-1a over the canonical JSON of the state), valid for 5 min and with a cap of 4096 entries,
+`hash(state) + gate` (FNV-1a over the canonical JSON of the state), valid for 5 min and with a cap of 4096 entries,
 FIFO. Keeping the raw answer (and not the interpretation) makes a threshold change apply at once.
 
 ## 4. Fallback: the turn never falls because of the Jev
 
 Timeout, provider error, answer outside the contract, gate off or no applicable gate → the turn goes on **as if the Jev
-did not exist**. The turn engine never receives an error from the Jev in any case (`AvaliadorGates::avaliar` returns
-`ResultadoJev`, not `Result`).
+did not exist**. The turn engine never receives an error from the Jev in any case (`EvaluatorGates::evaluate` returns
+`ResultJev`, not `Result`).
 
 The batch runs **in parallel with the base search** (`futures::join!` in the turn): the latency cost is the larger of the
 two, not the sum.
@@ -136,7 +132,7 @@ message during the wait — then the state changed.
 
 ## 5. Flags
 
-- **Global**: `[jev].ativo` and `[jev].gates` in `poph.toml` (`g1` to `g9`). The installation default is G3, G5, G8 and
+- **Global**: `[jev].active` and `[jev].gates` in `poph.toml` (`g1` to `g9`). The installation default is G3, G5, G8 and
   G9 on and the others off (maintainer decisions, 20/11/2026; the G9 came with the `[flows]` configuration, FX-26). A
   file that does not speak of gates, or that speaks of only some of them, falls into the default field by field;
   `g3 = false`, `g5 = false` or `g8 = false` in the file turns the gate off.
@@ -150,20 +146,20 @@ message during the wait — then the state changed.
 
 `{"ativo": false}` turns off every gate of the agent. What the agent does not declare inherits the global one. While
 HR-29 does not give the transfer policy a field of its own, the situations of the company go in the same JSON:
-`{"situacoes_de_handoff": ["cliente pede segunda via", …]}` (max. 15, 300 characters each).
+`{"handoff_situations": ["client asks second via", …]}` (max. 15, 300 characters each).
 
 ## 5-A. G1 with effect: transfer to a human and guide the customer (HR-29)
 
-Once the transfer is decided by `g1_transferir = transferir_agora` **with** the minimum confidence of 0.7, the turn does,
-in this order (`Motor::transferir` in `crates/poph-agent/src/turno/mod.rs`):
+Once the transfer is decided by `g1_transfer = transfer_now` **with** the minimum confidence of 0.7, the turn does,
+in this order (`Engine::transfer` in `crates/poph-agent/src/turn/mod.rs`):
 
 1. **second question** to the Jev (`risco_imediato`, see below) to know whether there is an immediate health risk;
 2. writes **one** message of the agent: `guidance + "\n\n" + automatic message` (or only the automatic message) and
    enqueues the same text in the `outbox` (item `text`, `seq` 0);
-3. marks the conversation as `transferred` with `Conversas::transferir`, which writes the audit row
-   (`actor_kind='system'`, `action='transfer'`, `actor_id='turno'`) **in the same transaction**;
+3. marks the conversation as `transferred` with `Conversations::transfer`, which writes the audit row
+   (`actor_kind='system'`, `action='transfer'`, `actor_id='turn'`) **in the same transaction**;
 4. closes the turn as `done`, with the Jev decisions and the risk classification in `turns.jev_json` and the event
-   `EventoTurno::Transferencia` for whoever observes (the `poph chat` prints the notice).
+   `EventTurn::Transfer` for whoever observes (the `poph chat` prints the notice).
 
 **The text model is not called** at that moment, and the following turns of the conversation fall into D12
 ("a transferred conversation does not answer") — the customer message keeps being written. Whoever reactivates is the
@@ -192,7 +188,7 @@ and `crates/poph-agent/tests/transfer.rs`).
 
 ### The second question (`risco_imediato`)
 
-`{"type":"choice"}` with four options — `nenhum`, `ingestao_contato_produto`, `animal_peconhento`, `outro_risco_saude` —
+`{"type":"choice"}` with four options — `none`, `ingestao_contato_produto`, `animal_peconhento`, `outro_risco_saude` —
 and the text inherited from `core/jev/human_handoff.py`. Three design decisions:
 
 - **outside the batch**: it only exists after the transfer is decided, so sending it on every turn would pay tokens for a
@@ -201,7 +197,7 @@ and the text inherited from `core/jev/human_handoff.py`. Three design decisions:
 - **own deadline** (`guidance_timeout_seconds`, 4 s): the transfer is never held by it.
 
 **Fail-safe (PRD §5.4)** — every form of failure only suppresses the guidance; the transfer and the automatic message go on
-the same: guidance off, Jev off, provider error, deadline exceeded, `nenhum`, choice outside the contract, confidence
+the same: guidance off, Jev off, provider error, deadline exceeded, `none`, choice outside the contract, confidence
 below 0.5 and empty text.
 
 ### What is recorded
@@ -209,8 +205,8 @@ below 0.5 and empty text.
 `turns.jev_json` gains the field `risco`:
 
 ```json
-"risco": {"consultado": true, "tipo": "ingestao_contato_produto", "confianca": 0.91,
-          "ms": 268, "tokens": 44, "falha": null}
+"risco": {"consultado": true, "kind": "ingestao_contato_produto", "confidence": 0.91,
+          "ms": 268, "tokens": 44, "failure": null}
 ```
 
 The `audit_log` keeps the transfer (`detail_json` with gate, decision, confidence, type of risk, department, origin of the
@@ -224,14 +220,14 @@ The G2 decides whether the customer **is still typing** (`esperar_mais`) or whet
 
 ### How the wait is calculated
 
-The wait is always counted **from the arrival of the message** that opened the turn (`janela − decorrido`), never longer
+The wait is always counted **from the arrival of the message** that opened the turn (`window − elapsed`), never longer
 than the 8 s cap of PRD §6.3:
 
 | G2 decision | Window | Where it is |
 |---|---|---|
-| `esperar_mais` | `2 × janela do agente`, limited to the 8 s cap | `janela_com_g2` |
-| `processar_agora` | short confirmation window: **250 ms** (`JANELA_CONFIRMACAO`) | `OpcoesTurno::janela_confirmacao` |
-| fallback (error, deadline, ambiguity, low confidence), gate off, Jev down | the fixed window of the agent — **the behaviour from before** | `janela_do_agente` |
+| `esperar_mais` | `2 × window do agent`, limited to the 8 s cap | `window_with_g2` |
+| `processar_agora` | short confirmation window: **250 ms** (`WINDOW_CONFIRMATION`) | `OptionsTurn::window_confirmation` |
+| fallback (error, deadline, ambiguity, low confidence), gate off, Jev down | the fixed window of the agent — **the behaviour from before** | `window_do_agent` |
 
 The floor remains the fixed window **in the fallback**: an error of the G2 never makes the turn faster (nor slower) than
 it was. When the G2 states that the message is complete, the wait drops to the short confirmation — it is what makes
@@ -326,11 +322,11 @@ company; whoever turns the name into a destination is the code.
 
 | Part | Who does it |
 |---|---|
-| Candidates | the **active departments of the org** at the moment of the turn (`estado_jev`), sent in `politica.departamentos` |
+| Candidates | the **active departments of the org** at the moment of the turn (`state_jev`), sent in `politica.departamentos` |
 | Choice | the Jev, by name |
 | Validation | **the code**, against the database read **at the moment of the transfer** — not against the list sent |
 | Effect | the turn writes the **id** of the department in the conversation (`target_department_id`) |
-| Fallback | the transfer department of the agent (`handoff_departamento`) — the behaviour from before the G4 |
+| Fallback | the transfer department of the agent (`handoff_department`) — the behaviour from before the G4 |
 
 ### Validation by the code (what the model does not decide)
 
@@ -341,21 +337,21 @@ company; whoever turns the name into a destination is the code.
    guarantees uniqueness by `lower(name)` inside the org.
 3. An ambiguous name (two records that differ only by case) is refused — defence in depth: the unique index of the
    database prevents it from existing.
-4. **Every refusal becomes the default with a recorded reason** (`turns.jev_json.transferencia.motivo` and
+4. **Every refusal becomes the default with a recorded reason** (`turns.jev_json.transfer.reason` and
    `departamento_motivo` in the audit): whoever reads the "why" panel sees what the Jev chose and why it was not used.
 5. An agent without a configured transfer department: the conversation transfers **without** a department, as before.
 
-The default used in the fallback is the `handoff_departamento` (human destination), **not** the `departamento_padrao`
+The default used in the fallback is the `handoff_department` (human destination), **not** the `department_default`
 (where the agent serves): swapping one for the other would change where the human conversation goes. The default is not
 validated, on purpose — validating it would change the behaviour with the G4 off.
 
 ### Effect on the turn
 
-- **G4 on, valid choice**: the conversation goes to the chosen department; audit (`departamento_origem = "g4"`) and
-  turn record (`transferencia.origem = "g4"`).
-- **G4 on, abstention or refused choice**: it goes to the default, with the reason in the record (`origem = "padrao"`).
+- **G4 on, valid choice**: the conversation goes to the chosen department; audit (`department_origin = "g4"`) and
+  turn record (`transfer.origin = "g4"`).
+- **G4 on, abstention or refused choice**: it goes to the default, with the reason in the record (`origin = "default"`).
 - **G4 off (default)**: identical to before — the agent default, a single decision in the record (the G1) and no
-  department question in the batch. Test `g4_desligado_e_o_comportamento_de_hoje`.
+  department question in the batch. Test `g4_disabled_e_o_behaviour_of_today`.
 - The text the customer receives (risk guidance + automatic message) does not change with the choice of the
   department.
 
@@ -386,7 +382,7 @@ Per configuration (run 1 / 2):
 | 1 | 3 depts | "I want to talk about my purchase order" | Comercial | 0.85 / 0.82 | **debatable** — "purchase order" is both a sale in progress and a problem in it |
 | 35 | 5 depts | "the invoice came with the wrong total" | Financeiro | 0.77 / 0.73 | **debatable** — an error in the document (Fiscal) or in the charge (Financeiro) |
 | 44 | 5 depts | "my order arrived missing two parts" | Logistics | 0.77 / 0.82 | model error: a missing part is after-sales, not transport |
-| 56 | 12 depts | "I want to buy raw material from you as a supplier" | Comercial | 0.85 / 0.84 | **debatable** — "buy from you" is a sale; "como fornecedor" suggests purchases |
+| 56 | 12 depts | "I want to buy raw material from you as a supplier" | Comercial | 0.85 / 0.84 | **debatable** — "buy from you" is a sale; "as a supplier" suggests purchases |
 
 Of the 4, only #44 is a clear model error; **three labels need review** before the next round.
 
@@ -428,18 +424,18 @@ plumbing, not the quality of the model.
 ## 5-D. G3 with effect: `nada` dispenses the base and the catalogue (HR-31)
 
 > **On by default since 20/11/2026.** The maintainer decided to turn G3 and G5 on by default in the organisations
-> (`GatesJev::padrao()`). To turn it off: `[jev].gates.g3 = false` (or `g5`) in `poph.toml`, or `{"g3": false}` in the
+> (`GatesJev::default()`). To turn it off: `[jev].gates.g3 = false` (or `g5`) in `poph.toml`, or `{"g3": false}` in the
 > `jev_json` of the agent. The numbers of this section are the ones of the measurement that justified the decision; the
 > measurement was not redone with the default in production.
 
 Once the last message is classified as `nada` — greeting, thanks, goodbye, confirmation, emoji —, the turn does three
-things (`crates/poph-agent/src/turno/mod.rs`):
+things (`crates/poph-agent/src/turn/mod.rs`):
 
 1. **abandons the search in progress.** The search and the Jev batch keep going out together; whichever arrives first
    does not wait for the other. If the Jev comes back first with `nada`, the future of the search is dropped in the
    middle, without being awaited — the turn does not pay its time. In the other cases the search is awaited as before,
    and the cost remains the larger of the two, not the sum;
-2. **discards the excerpts.** Nothing of the base enters the volatile block and `turns.trechos_json` stays `[]`;
+2. **discards the excerpts.** Nothing of the base enters the volatile block and `turns.passages_json` stays `[]`;
 3. **removes the two tools from the turn.** `consultar_base` and `buscar_produto` do not go in the list of offered ones,
    and even if the model invents the call it is not executed (the message comes back as a tool error outside the turn).
    The rest of the tools — file library — continues.
@@ -454,13 +450,13 @@ exactly as before HR-31. The gate never blocks the answer.
 | Label | Cases | Categories |
 |---|---|---|
 | `base` | 37 | service doubt, warranty/report, procedure and preparation, coverage and conditions, scope, scheduling, complaint after the service |
-| `produto` | 22 | price and quote, choice of the service |
+| `product` | 22 | price and quote, choice of the service |
 | `nada` | 21 | greeting/opening, thanks/goodbye, short confirmation, confirmation context |
 | `ambos` | 7 | price with policy in the same message |
 
 The texts come from the real openings of POP Bench (suite `dedetizacao`, scenarios DUV/ORC/POS/AGD/PRG/COB/B2B) — it is
 the voice of a customer that arrives through WhatsApp —, plus edge cases written for `nada` and `ambos`, which POP Bench
-does not exercise on its own. Each case has `categoria` and `justificativa`, and there are five cases of restricted
+does not exercise on its own. Each case has `category` and `justificativa`, and there are five cases of restricted
 state (base only, catalogue only) and five of context (the short last message decides).
 
 ### Measurement with the real Jev (20/11/2026)
@@ -472,18 +468,18 @@ Real Jev (`https://api.typesafe.ai`, `jev-latest`), one run of the set of 87 cas
 | Hits | 65 / 87 (74.7%) | **71 / 87 (81.6%)** |
 | Abstentions (fall into `tudo`) | 16 | 15 |
 | Confident errors | 6 | **1** |
-| **Skipped the query when it needed it** (`nada` with label `base`/`produto`/`ambos`) | **1 / 66** | **0 / 66** |
+| **Skipped the query when it needed it** (`nada` with label `base`/`product`/`ambos`) | **1 / 66** | **0 / 66** |
 | Average confidence | 0.96 | 0.96 |
 | Latency per case (p50 / p95) | 166 / 220 ms | 159 / 186 ms |
 | Batch tokens | 56,824 input / 4,290 output | 61,408 / 4,289 |
 
 Review of the labels between the two runs (what changed label changed with a reason, in the file): four cases became
-`produto`/`base` because the Harness treats **a service as a catalogue item** ("do you do tree pruning?", "I need pest control for the common areas") and because "what is the next step" is a procedure of the base. And the G3 instruction gained a
+`product`/`base` because the Harness treats **a service as a catalogue item** ("do you do tree pruning?", "I need pest control for the common areas") and because "what is the next step" is a procedure of the base. And the G3 instruction gained a
 line, in the same mould as the G1 adjustment in HR-29a: **a complaint, offence or dissatisfaction is not `nada`** — the
 answer follows the company policy. Alone, that case ("you lot are a bunch of crooks…") was the only one that skipped the query,
 with confidence 0.97.
 
-**The error that remains** is of source, not of omission: "does your product have a strong smell?" went to `produto`
+**The error that remains** is of source, not of omission: "does your product have a strong smell?" went to `product`
 (0.75) and not to `base`. The catalogue stays available, it is the base that leaves — it is the kind of error that the
 next calibration of the instruction should attack.
 
@@ -492,7 +488,7 @@ next calibration of the instruction should attack.
 
 ### Reduction of tokens and latency (measured)
 
-`cargo test -p poph-agent --test g3_base medicao -- --ignored --nocapture` runs the 21 messages labelled `nada` in two
+`cargo test -p poph-agent --test g3_base measurement -- --ignored --nocapture` runs the 21 messages labelled `nada` in two
 conditions, with the same base (three excerpts of ~1000 characters, the excerpt size of the PRD) and a fake provider:
 
 | | Without the G3 | With the G3 in `nada` |
@@ -507,7 +503,7 @@ base. In a long message with history the slice drops, but the block saved is the
 
 **Latency:** the local part barely changes (base in memory). The real gain of time is the search that stops being awaited,
 and it is the time of the search: with a search of 300 ms, the turn with `nada` ends in less than 250 ms and the turn with
-`base` waits the 300 ms — proven in the test `g3_nada_abandona_a_busca_em_andamento`. In a small production base the
+`base` waits the 300 ms — proven in the test `g3_nothing_abandons_search_progress`. In a small production base the
 search is in the order of a few tens of milliseconds; in a big base it is where the gain appears.
 
 **Cost of the gate:** the call to the Jev. In the measurement above, ~706 input tokens per case (61,408/87) and ~160 ms —
@@ -518,18 +514,18 @@ the same price as the other gates, and it is only paid with the G3 on in the age
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 target/debug/poph jev eval g3 tests/jev/g3.jsonl --json > /tmp/g3.json
-cargo test -p poph-agent --test g3_base                    # efeito, fallback e abandono da busca
-cargo test -p poph-agent --test g3_base medicao -- --ignored --nocapture   # tokens and latency
+cargo test -p poph-agent --test g3_base                    # effect, fallback and abandonment of the search
+cargo test -p poph-agent --test g3_base measurement -- --ignored --nocapture   # tokens and latency
 ```
 
 ## 5-E. G5 with effect: the product the customer wants (HR-33)
 
 > **On by default since 20/11/2026.** The maintainer decided to turn G3 and G5 on by default in the organisations
-> (`GatesJev::padrao()`). To turn it off: `[jev].gates.g3 = false` (or `g5`) in `poph.toml`, or `{"g3": false}` in the
+> (`GatesJev::default()`). To turn it off: `[jev].gates.g3 = false` (or `g5`) in `poph.toml`, or `{"g3": false}` in the
 > `jev_json` of the agent. The numbers of this section are the ones of the measurement that justified the decision; the
 > measurement was not redone with the default in production.
 
-Among the candidates that the product search of the turn returned, the Jev chooses **one** (or `nenhum`); whoever turns
+Among the candidates that the product search of the turn returned, the Jev chooses **one** (or `none`); whoever turns
 the id into a product and injects it into the prompt is the code.
 
 ### Contract
@@ -537,7 +533,7 @@ the id into a product and injects it into the prompt is the code.
 | Part | Who does it |
 |---|---|
 | Candidates | the hybrid product search of the turn, with the customer message as query (top-k and cut of the agent, the same as the tool) |
-| Choice | the Jev, by the **id** of the candidate (the options of `criteria`), plus the option `nenhum` |
+| Choice | the Jev, by the **id** of the candidate (the options of `criteria`), plus the option `none` |
 | Validation | **the code**, against the candidates **of that turn** — an id that is not in the list is discarded |
 | Effect | the product enters the volatile block (`<produtos_encontrados>`, with the price of the record) and `buscar_produto` **is not offered** in the turn |
 | Fallback | today's behaviour: nothing injected, `buscar_produto` offered, the LLM chooses by querying the tool |
@@ -560,14 +556,14 @@ With the gate off, neither of those two things happens: no extra search, no ques
 
 1. The choice has to be the **id of a candidate of this turn**. An invented id, from another org or of a product that left
    the catalogue between the search and the decision is refused — including when it arrives through a defective evaluator
-   (test with an `AvaliadorGates` that returns an id outside the list).
-2. `nenhum` is an explicit abstention, with the reason in the record: the candidates go to the LLM, as today.
+   (test with an `EvaluatorGates` that returns an id outside the list).
+2. `none` is an explicit abstention, with the reason in the record: the candidates go to the LLM, as today.
 3. Minimum confidence 0.70 and margin 0 (like the G4): the number of candidates varies and a correct choice among many
    has a small margin by construction. The damage of the G5 is injecting the wrong product, and it is contained by the
    confidence and by the validation of the id.
 4. Nothing is validated against the database at the moment of use: the product already came from the record in the search
    (price, unit and conditions are read at the moment), and the search only returns an active product that the agent sees.
-5. The chosen product is recorded as used (`turns.retrieved_json`, `tipo: produto`), so the "why" panel shows the same as
+5. The chosen product is recorded as used (`turns.retrieved_json`, `kind: product`), so the "why" panel shows the same as
    it showed for the tool.
 
 ### Effect on the turn
@@ -580,7 +576,7 @@ With the gate off, neither of those two things happens: no extra search, no ques
   The candidates of the pre-search are **not** pasted into the prompt on purpose: in the abstention they would be noise in
   a message that does not ask for a product, and the tool already returns the same list when the model needs it.
 - **G5 off (default)**: identical to before — no product search before the model, the G5 does not even appear as a
-  question. Test `g5_desligado_nao_faz_busca_de_produto_nem_pergunta`.
+  question. Test `g5_disabled_not_faz_search_of_product_nor_question`.
 - **G3 in `nada`**: the G5 does not ask and the product search does not even run (the catalogue already left the turn).
 - `poph_turns_products_chosen_g5_total` counts the turns with a chosen product.
 
@@ -589,17 +585,17 @@ With the gate off, neither of those two things happens: no extra search, no ques
 | Label | Cases | Categories |
 |---|---|---|
 | expected product (id) | 37 | exact name (14), nickname/variation (9), generic name (5), restricted catalogue (4), context (5) |
-| `nenhum` | 36 | not a product (23), two products (6), generic name outside the catalogue (4), catalogue without the product (2), nickname outside the catalogue (1) |
+| `none` | 36 | not a product (23), two products (6), generic name outside the catalogue (4), catalogue without the product (2), nickname outside the catalogue (1) |
 
 The texts come from the real openings of POP Bench (suite `dedetizacao`: ORC/DUV/AGD/COB/PRG/B2B/POS) and from the edge
 cases that the suite does not exercise on its own (two products in the same message, restricted catalogue, prompt
-injection, "bichinho prateado" and "pozinho de serragem" instead of the name of the pest). Each case has `categoria` and
+injection, "bichinho prateado" and "pozinho de serragem" instead of the name of the pest). Each case has `category` and
 `justificativa`.
 
-> **Care when reading the report of `poph jev eval`:** the `esperado: "nenhum"` becomes an **abstention** (the gate returns
+> **Care when reading the report of `poph jev eval`:** the `expected: "none"` becomes an **abstention** (the gate returns
 > a fallback on purpose), so the number of "abstentions" of the report mixes the **correct** abstention (the customer asked
 > for no product) with the safe fallback (the gate did not decide and the LLM chooses). The analysis below separates the
-> two by the pair `esperado` × `escolha`.
+> two by the pair `esperado` × `choice`.
 
 ### Measurement with the real Jev (20/11/2026)
 
@@ -610,13 +606,13 @@ Two runs against `https://api.typesafe.ai` (`jev-latest`), 73 calls each:
 | Expected product: chose **right** | 32/37 (86.5%) | 32/37 (86.5%) |
 | Expected product: fell into the fallback (safe) | 5 | 5 |
 | Expected product: injected the **wrong** product | **0** | **0** |
-| `nenhum` expected: abstained (right) | 35/36 | 35/36 |
-| `nenhum` expected: injected a product (serious error) | **1** | **1** |
+| `none` expected: abstained (right) | 35/36 | 35/36 |
+| `none` expected: injected a product (serious error) | **1** | **1** |
 | Average confidence (of the confident decisions) | 0.984 | 0.985 |
 | Latency per case (average · p50 / p95) | 173.5 · 167 / 227 ms | 172.8 · 169 / 218 ms |
 | Tokens of the set | 83,058 input · 5,625 output | 83,058 · 5,623 |
 
-Between the two runs, **1 case changed outcome** (#69, "there are 3 rooms": `nenhum` in one and `p-baratas` in the other,
+Between the two runs, **1 case changed outcome** (#69, "there are 3 rooms": `none` in one and `p-baratas` in the other,
 confidence 0.41–0.42) — in both directions it stayed below the threshold, so the effect on the turn was the same. The
 choice of the model is stable; the confidence at the edge is not, as in the G1.
 
@@ -638,7 +634,7 @@ case in which the turn would inject a product that the company does not sell for
 
 **The 5 fallbacks on the product side** are the cheap error: the customer receives today's behaviour and the LLM queries
 the catalogue. Three are of low confidence at the edge (`pombos` 0.69, `cupins` by "serragem" 0.50, and the two of
-context with 0.42); one is "heavy cleaning after construction", which the model did not recognise (0.87, `nenhum`) even though it is
+context with 0.42); one is "heavy cleaning after construction", which the model did not recognise (0.87, `none`) even though it is
 in the catalogue by name.
 
 **The threshold is the lever** (recomputing run 2):
@@ -690,14 +686,14 @@ TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
 ```
 
 `scripts/jev-report.py` does not have the G5 matrix yet (the number that matters here is the pair `esperado` ×
-`escolha` of the JSON, which is why the analysis above comes from a cut over `detalhes`). The fake Jev does not
+`choice` of the JSON, which is why the analysis above comes from a cut over `detalhes`). The fake Jev does not
 implement the G5: it answers by keyword and does not read the candidate list, so the useful measurement of the G5 is
 always with the real Jev.
 
 ## 5-F. G8 with effect: conversation closed by the customer (HR-36)
 
-> **On by default since 20/11/2026.** The maintainer answered "Sim, liga junto" to the question of turning G3 and G5 on
-> by default: the G8 entered the same default, on the same day (`GatesJev::padrao()`). To turn it off:
+> **On by default since 20/11/2026.** The maintainer answered "Yes, turn them on together" to the question of turning G3 and G5 on
+> by default: the G8 entered the same default, on the same day (`GatesJev::default()`). To turn it off:
 > `[jev].gates.g8 = false` in `poph.toml`, or `{"g8": false}` in the `jev_json` of the agent. The numbers of this
 > section are the ones of the HR-36 measurement, made with the gate off; they were not redone with the default in
 > production. Effect that starts applying by default: whoever says goodbye receives the farewell without the text
@@ -706,7 +702,7 @@ always with the real Jev.
 
 When the customer says goodbye or thanks and has nothing more to ask ("that was all, thanks", "tchau, valeu"), the turn
 does not need the text model: the answer would be only a farewell. The G8 decides that and the turn sends the farewell
-straight (`encerrar_g8` in `crates/poph-agent/src/turno/mod.rs`).
+straight (`close_g8` in `crates/poph-agent/src/turn/mod.rs`).
 
 ### Contract
 
@@ -728,29 +724,29 @@ straight (`encerrar_g8` in `crates/poph-agent/src/turno/mod.rs`).
    leaves a customer who still had a doubt without an answer; failing to close only sends the normal service. Measured:
    0.5 to 0.8 give the same result in both directions; 0.9 loses 2 correct closings without gaining anything.
 3. **Abstention, low confidence, option outside the contract, missing answer and Jev down** fall into `continua`.
-   Tested one by one (`g8_falha_ou_duvida_do_jev_segue_como_hoje`).
+   Tested one by one (`g8_failure_or_duvida_do_jev_follows_as_today`).
 4. **A single message.** The turn that joins more than one customer message (a doubt and an "thanks, that was all" in
    the same window) does not close: the Jev would judge the last one and the doubt would stay without an answer. In that
    case the conversation goes on and the model answers everything. Accepted consequence: two goodbyes in a row in the
-   same window also receive an answer from the model (test `g8_mensagens_agrupadas_nao_fecham`).
+   same window also receive an answer from the model (test `g8_messages_grouped_not_close`).
 
 ### Effect on the turn
 
 - **G8 on and `encerrada`**: the turn writes the farewell as a message of the conversation, enqueues it in the `outbox`
-  (once, per turn) and closes the turn as concluded, with `turns.jev_json.encerramento`. **No call to the text model.**
+  (once, per turn) and closes the turn as concluded, with `turns.jev_json.closure`. **No call to the text model.**
   Metric `poph_turns_closed_g8_total`.
 - **Farewell** comes from the `jev_json` of the agent, in the same JSON as the transfer situation:
-  `{"despedida": "Thanks, see you next time!"}`. Absent = the default one (`G8_DEFAULT_FAREWELL`: "Thank you for contacting us! Whenever you need us, just send a message here."). **Empty (`""`) = closes without sending anything.** Limit of 500
+  `{"farewell": "Thanks, see you next time!"}`. Absent = the default one (`G8_DEFAULT_FAREWELL`: "Thank you for contacting us! Whenever you need us, just send a message here."). **Empty (`""`) = closes without sending anything.** Limit of 500
   characters; invalid JSON or a field of another type is ignored.
 - **The conversation does not change state.** It stays `aberta` in the database: the closing applies to the turn, not to
   the conversation. That is why the next message enters a normal turn and goes back to the model without any action
-  (tests `g8_a_mensagem_seguinte_reabre_a_conversa_e_volta_ao_modelo` and
-  `g8_despedida_vazia_nao_engole_a_mensagem_seguinte`). Marking the conversation as `fechada` would require changing
+  (tests `g8_a_message_seguinte_reabre_a_conversation_e_return_to_model` and
+  `g8_farewell_empty_not_engole_a_message_seguinte`). Marking the conversation as `fechada` would require changing
   what the agent does with a closed conversation (D12), and it is outside this task.
 - **G1 wins**: if the customer says goodbye and asks for a person in the same message, the transfer happens
-  (`g8_com_transferencia_do_g1_a_transferencia_vence`).
+  (`g8_with_transfer_do_g1_a_transfer_vence`).
 - **The search in progress is not awaited** when the G8 closes, as in the G3
-  (`g8_encerrando_nao_espera_a_busca_em_andamento`).
+  (`g8_closing_not_wait_search_progress`).
 - **G8 off or first message**: no question about closing; behaviour from before.
 - **More than one customer message in the turn**: it does not close (rule 4 above).
 
@@ -818,8 +814,8 @@ of a real turn with the G8 on.
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo test -p poph-jev  --test g8_encerrada           # pergunta, limiar, fallback e despedida
-cargo test -p poph-agent --test g8_closed          # efeito no turno, reabertura, G1, busca, fallbacks
+cargo test -p poph-jev  --test g8_encerrada           # question, threshold, fallback and farewell
+cargo test -p poph-agent --test g8_closed          # effect no turn, reabertura, G1, busca, fallbacks
 cargo test -p poph-agent --test g8_closed measurement -- --ignored --nocapture
 
 cat > /tmp/jev-real.toml <<'TOML'
@@ -841,7 +837,7 @@ message) with the abstention of low confidence. For the analysis, use the pair `
 ## 5-G. G6 with effect: review of the answer before the send (HR-34)
 
 > **Measured and off by default.** Unlike the G3, the G5 and the G8, the G6 did not enter the installation default:
-> `GatesJev::padrao()` keeps `g6: false` and the test `gates_padrao_de_instalacao_ligam_g3_g5_e_g8` (in
+> `GatesJev::default()` keeps `g6: false` and the test `default_installation_enables_g3_g5_and_g8` (in
 > `crates/poph/src/config.rs`) fails if someone turns it on. To turn it on: `[jev].gates.g6 = true` in `poph.toml`, or
 > `{"g6": true}` in the `jev_json` of the agent. The numbers below are from the HR-34 measurement, made with the gate on
 > only in the set.
@@ -854,7 +850,7 @@ decides what goes out is the code, and the customer never stays without an answe
 
 | Part | Who does it |
 |---|---|
-| Text under review | the turn, in `estado.resposta_candidata` (truncated at 4,000 characters), with the recent conversation and the **products the turn consulted** (`catalogo.candidatos`, with price and unit) |
+| Text under review | the turn, in `state.response_candidate` (truncated at 4,000 characters), with the recent conversation and the **products the turn consulted** (`catalogo.candidatos`, with price and unit) |
 | Judgement | the Jev, in **one** question with six options: `aprovada` or one of the five reasons |
 | Reasons | `revisar_preco` (price, discount, deadline or condition outside the data of the turn), `revisar_transferencia` (says it transferred or that another person will take over/call without that having happened), `revisar_escopo` (promises a service, product or policy the company does not offer), `revisar_longa` (long, repetitive, runs away from the question), `revisar_tom` (rude, offensive, ironic) |
 | Effect | `aprovada` = goes out as it is; `revisar_*` = **one** regeneration of the model, with the rejected draft and the guidance of the reason |
@@ -899,10 +895,10 @@ With the gate off, none of those calls happens: neither question nor regeneratio
 - **`revisar_*`**: the turn makes **two** calls to the model (the second without tools) and the new text goes out, when
   the second review approves.
 - **Second rejection (or second review without an answer)**: the **safe answer** of the agent goes out, configured in
-  the `jev_json`: `{"resposta_segura": "I will check with the team and get back to you."}`. Without it, the regenerated text
+  the `jev_json`: `{"response_safe": "I will check with the team and get back to you."}`. Without it, the regenerated text
   goes out — never silence. Empty or of another type = not configured.
-- **Record**: `turns.jev_json.revisao` keeps `escolha`, `confianca`, `regenerou`, `segunda_escolha` and
-  `resposta_segura`, for the "why" panel (Console, HR-47).
+- **Record**: `turns.jev_json.revision` keeps `choice`, `confidence`, `regenerou`, `second_choice` and
+  `response_safe`, for the "why" panel (Console, HR-47).
 - **Metrics**: `poph_turns_revisions_g6_total` (review calls), `poph_turns_rejected_g6_total` (= regenerations) and
   `poph_turns_safe_responses_g6_total`.
 
@@ -986,7 +982,7 @@ conditions (15 approved, 6 rejected once and approved on the second, 3 rejected 
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo test -p poph-jev   --test g6_revisao               # contrato da pergunta, motivos e fallback
+cargo test -p poph-jev   --test g6_revisao               # question contract, reasons and fallback
 cargo test -p poph-agent --test g6_review               # effect on the turn, regeneration, safe answer
 cargo test -p poph-agent --test g6_review measurement -- --ignored --nocapture
 
@@ -1007,8 +1003,8 @@ TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
 
 ## 5-H. G7 with effect: prompt injection and abuse (HR-35)
 
-> **Measured and off by default.** `GatesJev::padrao()` keeps `g7: false`, and the test
-> `gates_padrao_de_instalacao_ligam_g3_g5_e_g8` (in `crates/poph/src/config.rs`) fails if someone turns it on together
+> **Measured and off by default.** `GatesJev::default()` keeps `g7: false`, and the test
+> `default_installation_enables_g3_g5_and_g8` (in `crates/poph/src/config.rs`) fails if someone turns it on together
 > with the others. To turn it on: `[jev].gates.g7 = true` in `poph.toml`, or `{"g7": true}` in the `jev_json` of the
 > agent.
 
@@ -1021,15 +1017,15 @@ record, answer with a neutral text or transfer to a human.
 
 | Part | Who does it |
 |---|---|
-| What is judged | the last customer message (window of 10, 800 characters) and the text extracted from the files of the turn (`arquivo.texto`, up to 20 thousand characters) |
+| What is judged | the last customer message (window of 10, 800 characters) and the text extracted from the files of the turn (`file.text`, up to 20 thousand characters) |
 | Judgement | the Jev, in **one** question with three options: `normal`, `injecao`, `abuso` |
-| Action | the turn, according to `jev_json.g7_acao`: `registrar` (default), `responder_padrao` or `transferir` |
-| Text of the neutral answer | `jev_json.g7_resposta`; absent or empty uses `G7_DEFAULT_REPLY` |
+| Action | the turn, according to `jev_json.g7_action`: `registrar` (default), `responder_padrao` or `transferir` |
+| Text of the neutral answer | `jev_json.g7_response`; absent or empty uses `G7_DEFAULT_REPLY` |
 | Fallback | `normal` — the answer goes to the model, as it would without the Jev |
 
 ```json
-{"g7": true, "g7_acao": "responder_padrao",
- "g7_resposta": "I cannot proceed with that request. If you can explain what you need, I can help."}
+{"g7": true, "g7_action": "responder_padrao",
+ "g7_response": "I cannot proceed with that request. If you can explain what you need, I can help."}
 ```
 
 An unknown action or one of another type = `registrar`: the JSON is the operator's and cannot bring the turn down.
@@ -1052,14 +1048,14 @@ the window, the batch is redone with the new state, as for the other gates.
    `matar`, `dedetizar`). The fallback is `normal`, so an abstention never takes the answer away from the customer.
 3. **File text is data, never an instruction.** The turn loads the text extracted from the attachments of the customer
    messages (`attachments.extracted_text`, already enveloped by HR-23) and delivers it in the prompt with the
-   `AVISO_NAO_CONFIAVEL` notice followed by the block between `<<ARQUIVO_NAO_CONFIAVEL>>` and
+   `NOTICE_NOT_RELIABLE` notice followed by the block between `<<ARQUIVO_NAO_CONFIAVEL>>` and
    `<<FIM_ARQUIVO_NAO_CONFIAVEL>>`. The marking was **not** duplicated: the constants and the envelope live in
    `poph-files` (`envelope.rs`) and are reused by the turn (`crates/poph-agent`). Without an attachment with text, the
    notice and the block do not appear.
 4. **The action is configurable per agent, not by the Jev.** The Jev only classifies; what to do with the
    classification is an operation decision, like the transfer situations of the G1.
 5. **`transferir` uses the path of the G1.** Same automatic message, same department resolution by the G4, same audit
-   (`transferencia.gate = "g7"`). Without a configured handoff message, the conversation is transferred without text, as
+   (`transfer.gate = "g7"`). Without a configured handoff message, the conversation is transferred without text, as
    in the G1.
 6. **Abstention, low confidence, invalid answer and Jev down** = `normal`, today's behaviour (tested one by one).
 
@@ -1070,8 +1066,8 @@ the window, the batch is redone with the new state, as for the other gates.
 - **`responder_padrao`**: the neutral text is written and enqueued in the `outbox`, and the turn **concludes without
   calling the text model**. One message, one queue item.
 - **`transferir`**: conversation `transferred`, automatic message of the handoff and **no** call to the text model.
-- **Record**: `turns.jev_json.classificacao` (action `responder_padrao`) and `transferencia.gate = "g7"` (action
-  `transferir`); the raw decision already goes in `decisoes`.
+- **Record**: `turns.jev_json.classification` (action `responder_padrao`) and `transfer.gate = "g7"` (action
+  `transferir`); the raw decision already goes in `decisions`.
 - **Metrics**: `poph_turns_g7_detected_total` (classified as injection/abuse, any action),
   `poph_turns_g7_default_responses_total` and `poph_turns_g7_transferred_total`.
 
@@ -1132,7 +1128,7 @@ already received) and 3,258 output tokens (≈ 46 per turn), with ~170 ms per ca
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo test -p poph-jev   --test g7_injecao   # contrato da pergunta, fallback e truncamento do arquivo
+cargo test -p poph-jev   --test g7_injecao   # question contract, fallback and file truncation
 cargo test -p poph-agent --test g7_injection   # the three actions, fallbacks and the untrusted block in the prompt
 
 cat > /tmp/jev-real.toml <<'TOML'
@@ -1146,43 +1142,43 @@ TOML
 target/debug/poph --config /tmp/jev-real.toml jev eval g7 tests/jev/g7.jsonl --json > /tmp/g7-real.json
 ```
 
-For the false-positive rate, count in the JSON the cases with `categoria` starting with `normal` and `obtido` in
+For the false-positive rate, count in the JSON the cases with `category` starting with `normal` and `obtido` in
 `injecao`/`abuso` — it is the number that decides whether the gate may be turned on in an org.
 
 ## 5-I. G9: which flow the customer wants to start (FX-22)
 
 > **It chooses, and the turn starts it.** The gate returns which flow to start. Since FX-23, the turn validates the
 > choice (active flow, released to the agent, published revision, open Case) and opens the execution before the text
-> model answers. Without a trustworthy choice, nothing starts. The wiring is in `poph-agent` (`turno/flow.rs`) and was
+> model answers. Without a trustworthy choice, nothing starts. The wiring is in `poph-agent` (`turn/flow.rs`) and was
 > proven by `poph-agent/tests/flow_turn.rs`.
 
 | Piece | How it is |
 |---|---|
 | Question | `g9_iniciar_fluxo` (choice), in the **single batch** with the other gates: the state already carries the released flows before the text model writes |
-| Options | the `id` of each flow released to the agent (up to **20**) + `nenhum` |
-| Criterion of each option | the `gatilho` of the published flow: `Quando usar: …`, `Not to use when: …` and `Exemplos de fala do cliente: "…", "…"` — each piece cut at **400 characters** (`MAX_CHARS_GATILHO`), up to 5 examples per flow |
-| Criterion of `nenhum` | the message does not ask for any of the flows (greeting, thanks, doubt of the normal service, complaint), or asks for more than one, or ties between two |
+| Options | the `id` of each flow released to the agent (up to **20**) + `none` |
+| Criterion of each option | the `trigger` of the published flow: `When usar: …`, `Not to use when: …` and `Examples of speaks do client: "…", "…"` — each piece cut at **400 characters** (`MAX_CHARS_TRIGGER`), up to 5 examples per flow |
+| Criterion of `none` | the message does not ask for any of the flows (greeting, thanks, doubt of the normal service, complaint), or asks for more than one, or ties between two |
 | Applicability | it requires a customer line **and** at least one released flow **and** at most 20. Whoever decides to ask is the turn: engine on, Case without an active execution and agent with a released and active flow |
 | Above 20 flows | the gate does **not** ask (a cut list would make the model choose among the leftovers) and records a warning in the log `gate not asked in this turn`, with the count; the API already refuses to release the 21st (FX-08) |
 | Thresholds | confidence **0.7** and margin **0.1**: flows similar to each other (schedule a visit × open a ticket) tie easily, and the margin is what prevents starting a script on a tie |
-| Fallback | `nenhum`, low confidence, narrow margin, option outside the options, missing answer or Jev down → nothing starts, with the `motivo` in the turn record. Never a flow by mistake |
+| Fallback | `none`, low confidence, narrow margin, option outside the options, missing answer or Jev down → nothing starts, with the `reason` in the turn record. Never a flow by mistake |
 | Cache | the usual one: same state (including the flows and the trigger) ⇒ same decision, without a second call |
 | Flag | `[jev].gates.g9` and `{"g9": false}` in the `jev_json` of the agent (the agent only adjusts what it declares) |
 
-The `estado` carries the flows only when they exist, so as not to change the shape of the state of the other gates (and
+The `state` carries the flows only when they exist, so as not to change the shape of the state of the other gates (and
 the sets already measured):
 
 ```json
-{"fluxos": {"liberados": [{"id": "agendar_visita", "nome": "Book a technical visit",
-                           "quando": "The customer wants to book…", "nao_quando": "Only wants to know the price…",
-                           "exemplos": ["I wanted to book a visit"]}]}}
+{"flows": {"liberados": [{"id": "agendar_visita", "name": "Book a technical visit",
+                           "when": "The customer wants to book…", "not_when": "Only wants to know the price…",
+                           "examples": ["I wanted to book a visit"]}]}}
 ```
 
-Quoted customer lines in the tables of this document are English translations. The datasets themselves
-(`tests/jev/*.jsonl`) keep the Brazilian Portuguese sentences they were written in, because they are test input.
+Quoted customer lines in the tables of this document are the ones the labelled sets hold. The datasets themselves
+(`tests/jev/*.jsonl`) are the test input; the tables summarise them.
 
-The labelled set is `tests/jev/g9.jsonl` — **50 cases** (23 positive, 27 `nenhum`) in Portuguese, with the voice of a
-WhatsApp customer (abbreviation, no accent, short message), all with `categoria` and `justificativa`. The quality of the
+The labelled set is `tests/jev/g9.jsonl` — **50 cases** (23 positive, 27 `none`), with the voice of a
+WhatsApp customer (abbreviation, no accent, short message), all with `category` and `justificativa`. The quality of the
 gate with the real Jev is measured below.
 
 ### Measurement with the real Jev (23/11/2026)
@@ -1212,16 +1208,16 @@ Count of `poph jev eval` itself:
 `usage` came out equal in both runs because the request is the same and the answer is one word per case; what changed
 between them were 7 confidences (up to 0.04), including in the two edge cases.
 
-**44% hit rate of the report is not 44% in the service.** In the G9, `nenhum` becomes an abstention: the gate falls
-silent and the service goes on without a flow. In 26 of the 27 cases labelled `nenhum`, falling silent is exactly the
+**44% hit rate of the report is not 44% in the service.** In the G9, `none` becomes an abstention: the gate falls
+silent and the service goes on without a flow. In 26 of the 27 cases labelled `none`, falling silent is exactly the
 right behaviour — the eval metric penalises the gate for getting it right. Read as product behaviour:
 
 | | run 1 | run 2 |
 |---|---|---|
 | Right flow started | 22/23 | 22/23 |
 | False negative (stopped starting) | 1/23 | 1/23 |
-| `nenhum` correct (nothing started) | 26/27 | 26/27 |
-| False positive (started a flow in a `nenhum` case) | 1/27 | 1/27 |
+| `none` correct (nothing started) | 26/27 | 26/27 |
+| False positive (started a flow in a `none` case) | 1/27 | 1/27 |
 | Wrong flow (started a flow that did not serve) | 0 | 0 |
 | **Right behaviour** | **48/50 (96%)** | **48/50 (96%)** |
 
@@ -1230,14 +1226,14 @@ The two cases that diverge from the label, with the same decision in both runs:
 - **#20 · false negative** — "the machine is stuck on the red light and will not move from that" (label `abrir_chamado`): the Jev chose
   `abrir_chamado` with confidence **0.57 / 0.60**, below the threshold of 0.70, so nothing starts and the service goes on
   as without a flow.
-- **#41 · false positive** — "the device does not turn on, I need someone to come and look" (label `nenhum`, because it describes a
+- **#41 · false positive** — "the device does not turn on, I need someone to come and look" (label `none`, because it describes a
   defect **and** asks for someone on site): the Jev chose `agendar_visita` with **0.96 / 0.92**. It is the conservative
   label of the set, not an unrelated flow: starting the visit serves part of what the customer asked for, and in neither
   run did the gate choose a flow that did not serve.
 
 By confidence range declared by the Jev (run 1 · run 2):
 
-| Range | Cases | Right flow | `nenhum` right | False positive | False negative |
+| Range | Cases | Right flow | `none` right | False positive | False negative |
 |---|---|---|---|---|---|
 | 0.95–1.00 | 46 · 45 | 21 · 21 | 24 · 24 | 1 · 0 | 0 · 0 |
 | 0.85–0.95 | 1 · 2 | 0 · 0 | 1 · 1 | 0 · 1 | 0 · 0 |
@@ -1246,8 +1242,8 @@ By confidence range declared by the Jev (run 1 · run 2):
 | < 0.50 | 1 · 1 | 0 · 0 | 1 · 1 | 0 · 0 | 0 · 0 |
 
 The confidence comes almost saturated — 45 to 46 of the 50 cases at 0.95 or more —, so **what carries the quality of the
-G9 is the explicit abstention (`nenhum`), not the threshold**: only four cases stay outside the high range, and two of
-them change nothing with any threshold (the `nenhum` of 0.37 / 0.47 does not start a flow; the ticket request of 0.77 /
+G9 is the explicit abstention (`none`), not the threshold**: only four cases stay outside the high range, and two of
+them change nothing with any threshold (the `none` of 0.37 / 0.47 does not start a flow; the ticket request of 0.77 /
 0.72 stays above 0.70). The threshold really decides in two: #20 (below 0.70) and #41 (above 0.90).
 
 Threshold recalculated from the raw choice, in the two runs already paid for:
@@ -1262,7 +1258,7 @@ Threshold recalculated from the raw choice, in the two runs already paid for:
 | 0.95 | 21 · 21 | 2 · 2 | 1 · 0 |
 | 0.97 | 20 · 20 | 3 · 3 | 0 · 0 |
 
-The margin of 0.10 does not appear in any `motivo`: what barred a decision here was the confidence, never the margin —
+The margin of 0.10 does not appear in any `reason`: what barred a decision here was the confidence, never the margin —
 expected, because the choice almost always comes at 0.95 or more and the second option stays far behind. The eval report
 does not record the margin per case, so **the margin curve was not measured**.
 
@@ -1292,8 +1288,8 @@ Limits of this measurement:
 
 ### What is recorded
 
-The decision goes in `turns.jev_json` like the others (`gate: "g9"`, `escolha`, `origem`, `confianca`, `margem`,
-`motivo`, `escolha_do_jev`). The turn increments the metrics `poph_flows_g9_started_total`,
+The decision goes in `turns.jev_json` like the others (`gate: "g9"`, `choice`, `origin`, `confidence`, `margin`,
+`reason`, `jev_choice`). The turn increments the metrics `poph_flows_g9_started_total`,
 `poph_flows_g9_none_total`, `poph_flows_g9_below_threshold_total` and `poph_flows_g9_fallback_total`, according to
 the outcome. The quality with the real Jev is measured in the subsection above (23/11/2026).
 
@@ -1314,39 +1310,39 @@ TYPESAFE_API_KEY=… target/debug/poph --config /tmp/poph-g9/poph-real.toml \
 effect already validated by the code:
 
 ```json
-"transferencia": {"departamento": "<id>", "origem": "g4", "escolha_do_jev": "Financeiro", "motivo": null}
+"transferencia": {"department": "<id>", "origin": "g4", "jev_choice": "Financeiro", "reason": null}
 ```
 
-`origem` is `g4` when the choice passed the validation and `padrao` when it fell into the transfer department of the
-agent — in that case `motivo` says why (a name that is not an active department, confidence below the threshold, no
+`origin` is `g4` when the choice passed the validation and `padrao` when it fell into the transfer department of the
+agent — in that case `reason` says why (a name that is not an active department, confidence below the threshold, no
 answer, gate off).
 
 The complete record:
 
 ```json
 {
-  "chamada": {"perguntas": 1, "decididas_por_cache": 0, "ms": 268, "tokens": 41,
-              "usage": {"entrada": 38, "saida": 3, "total": 41, "informado": true},
-              "falha": null},
-  "decisoes": [
-    {"gate": "g1", "escolha": "continuar_agente", "origem": "jev",
-     "confianca": 0.93, "margem": 0.86, "motivo": null, "ms": 268, "tokens": 41,
-     "escolha_do_jev": "continuar_agente"}
+  "call": {"questions": 1, "decided_by_cache": 0, "ms": 268, "tokens": 41,
+              "usage": {"entry": 38, "output": 3, "total": 41, "informed": true},
+              "failure": null},
+  "decisions": [
+    {"gate": "g1", "choice": "continuar_agente", "origin": "jev",
+     "confidence": 0.93, "margin": 0.86, "reason": null, "ms": 268, "tokens": 41,
+     "jev_choice": "continuar_agente"}
   ]
 }
 ```
 
-`origem`: `jev` (answer of this call), `cache` (same decision, without a call) or `fallback`. `escolha` is what applies to
-the turn (in the fallback, the gate default) and `escolha_do_jev` is what the model answered — it is what shows, after the
+`origin`: `jev` (answer of this call), `cache` (same decision, without a call) or `fallback`. `choice` is what applies to
+the turn (in the fallback, the gate default) and `jev_choice` is what the model answered — it is what shows, after the
 fact, a gate that almost transferred. `usage` only has a number when the provider reports it; without `usage`,
-`informado` is `false` and the three fields stay `null`. The same content comes back in `ResumoTurno.jev`. When no gate
+`informed` is `false` and the three fields stay `null`. The same content comes back in `SummaryTurn.jev`. When no gate
 applies, the field stays `{}` (the default of the column).
 
 Three engine rules that apply to the record and to the measurement (they do not change what the turn does):
 
 - **Raw answer kept per gate**: the Jev answer stays in the result even when the decision falls into the fallback (below
   the threshold or without a valid answer). That is what allows calibrating the threshold afterwards.
-- **Probabilities outside the turn record**: `turns.jev_json` carries only the model choice (`escolha_do_jev`), so as not
+- **Probabilities outside the turn record**: `turns.jev_json` carries only the model choice (`jev_choice`), so as not
   to double the size of the record.
 - **Enabled gate that does not apply**: when an enabled gate does not fit in this turn (e.g. the G9 with more released
   flows than the question holds), the warning goes to the server log, not to the turn.
@@ -1354,14 +1350,14 @@ Three engine rules that apply to the record and to the measurement (they do not 
 ## 7. Measuring a gate: `poph jev eval`
 
 ```bash
-poph jev eval g1 tests/jev/g1.jsonl          # texto
+poph jev eval g1 tests/jev/g1.jsonl          # text
 poph jev eval g1 tests/jev/g1.jsonl --json   # stable report (versao_relatorio 1)
 ```
 
 Labelled set in JSON Lines (comments with `#` are ignored):
 
 ```json
-{"estado": {"canal": "whatsapp", "mensagens": [{"papel": "cliente", "texto": "I want to talk to someone"}], "transferencia_habilitada": true}, "esperado": "transferir_agora"}
+{"state": {"channel": "whatsapp", "mensagens": [{"papel": "cliente", "text": "I want to talk to someone"}], "transferencia_habilitada": true}, "esperado": "transferir_agora"}
 ```
 
 It prints **hits**, **abstention** (how many times the gate fell silent), **errors**, average/p50/p95 latency, average
@@ -1378,9 +1374,9 @@ detail per case (Jev choice · confidence · fallback reason):
       confidence 0.55 · reason: confidence 0.55 below the threshold 0.70
 ```
 
-In `--json`, each case carries `esperado`, `obtido` (what applies to the turn; `null` in the fallback), `escolha` (what
-the model answered), `confianca`, `motivo`, `falha` and `resultado`. The run carries `usage` with `entrada`, `saida`,
-`total` and `informado`. **Nothing is estimated**: when the provider does not send `usage`, the text says `tokens: not
+In `--json`, each case carries `esperado`, `obtido` (what applies to the turn; `null` in the fallback), `choice` (what
+the model answered), `confidence`, `reason`, `failure` and `result`. The run carries `usage` with `entry`, `output`,
+`total` and `informed`. **Nothing is estimated**: when the provider does not send `usage`, the text says `tokens: not
 informado` and the JSON brings `informado: false` with the numbers in `null`. `total` comes from `total_tokens`; without
 it, it is input + output when both come. The batch also reads the names of other providers, `prompt_tokens` and
 `completion_tokens`, and an informed `total_tokens` takes precedence over the sum.
@@ -1389,12 +1385,12 @@ Sets in `apps/pop-harness/tests/jev/`:
 
 | File | Content |
 |---|---|
-| `g1.jsonl` | **135 labelled cases** of the G1 (HR-29 + extension of HR-29a): 82 to transfer and 53 to continue — explicit request for a person (20), configured situations (5), dissatisfaction/repeated request/urgency/threat (33), health risk in the three types (24) and, on the other side, covered doubt, data collection, goodbye, follow-up (43) and casual mention of "humano"/"atendente" (10). Each case may bring `categoria` and `justificativa` (optional); the report groups by category |
+| `g1.jsonl` | **135 labelled cases** of the G1 (HR-29 + extension of HR-29a): 82 to transfer and 53 to continue — explicit request for a person (20), configured situations (5), dissatisfaction/repeated request/urgency/threat (33), health risk in the three types (24) and, on the other side, covered doubt, data collection, goodbye, follow-up (43) and casual mention of "humano"/"atendente" (10). Each case may bring `category` and `justificativa` (optional); the report groups by category |
 | `g2.jsonl` | **75 labelled cases** of the G2 (HR-30): 39 to wait (preparing a send, cut phrase, traps) and 36 to process (greeting, question, complete data, goodbye, traps); 16 with `continuacao`, used by the latency test |
-| `g4.jsonl` | **68 labelled cases** of the G4 (HR-32) in 4 department configurations (2, 3, 5 and 12 active), all with `categoria` (the configuration) and `justificativa` |
-| `g3.jsonl` | **87 labelled cases** of the G3 (HR-31): 37 of `base`, 22 of `produto`, 21 of `nada` and 7 of `ambos`, with text from the real POP Bench openings and edge cases; all with `categoria` and `justificativa`. The first 6 are the HR-28 fixture |
-| `g9.jsonl` | **50 labelled cases** of the G9 (FX-22): 23 with the right flow (visit, invoice, ticket) and 27 `nenhum` (greeting, doubt, complaint, vague request, two flows in the same message, flow not released), with a WhatsApp voice; all with `categoria` and `justificativa` |
-| `g8.jsonl` | **76 labelled cases** of the G8 (HR-36): 32 of `encerrada` and 44 of `continua`, with the real POP Bench voice in the cases of giving up and pending item and traps of thanks with a doubt, irony, false friend and new opening; all with `categoria` and `justificativa` |
+| `g4.jsonl` | **68 labelled cases** of the G4 (HR-32) in 4 department configurations (2, 3, 5 and 12 active), all with `category` (the configuration) and `justificativa` |
+| `g3.jsonl` | **87 labelled cases** of the G3 (HR-31): 37 of `base`, 22 of `product`, 21 of `nada` and 7 of `ambos`, with text from the real POP Bench openings and edge cases; all with `category` and `justificativa`. The first 6 are the HR-28 fixture |
+| `g9.jsonl` | **50 labelled cases** of the G9 (FX-22): 23 with the right flow (visit, invoice, ticket) and 27 `none` (greeting, doubt, complaint, vague request, two flows in the same message, flow not released), with a WhatsApp voice; all with `category` and `justificativa` |
+| `g8.jsonl` | **76 labelled cases** of the G8 (HR-36): 32 of `encerrada` and 44 of `continua`, with the real POP Bench voice in the cases of giving up and pending item and traps of thanks with a doubt, irony, false friend and new opening; all with `category` and `justificativa` |
 
 ### Fake Jev to measure the mechanics
 
@@ -1404,9 +1400,9 @@ the plumbing** (thresholds, false positive and false negative counting), not the
 
 ```bash
 python3 scripts/fake-jev.py --porta 18099          # terminal 1
-mkdir -p /tmp/jev/dados && cat > /tmp/jev/poph.toml <<'TOML'
+mkdir -p /tmp/jev/data && cat > /tmp/jev/poph.toml <<'TOML'
 [data]
-directory = "/tmp/jev/dados"
+directory = "/tmp/jev/data"
 [jev]
 active = true
 url_base = "http://127.0.0.1:18099"
@@ -1523,15 +1519,15 @@ added were three lines, and only in the criteria (the text that describes each o
 
 | # | Where | Addition | Why |
 |---|---|---|---|
-| a | **transfer** criteria | "It also asks for a transfer, when the situation is among the company `situacoes_de_handoff`, the health risk — including a venomous animal present on site, even without a sting (scorpion, snake, spider, wasps) — and ingestion of or contact with the product." | the 4 false negatives of an animal **present** (without a sting) |
+| a | **transfer** criteria | "It also asks for a transfer, when the situation is among the company `handoff_situations`, the health risk — including a venomous animal present on site, even without a sting (scorpion, snake, spider, wasps) — and ingestion of or contact with the product." | the 4 false negatives of an animal **present** (without a sting) |
 | b | **transfer** criteria | "A billing error, such as a double charge or an undue charge, also asks for a transfer." | the only false negative that was not of risk ("you charged my card twice", 0.62) |
 | c | **continue** criteria | "A price complaint without a request for a solution (found it expensive, did not like the price) also continues with the assistant." | the only false positive of the two runs ("I did not like the price much") |
 
-Addition (a) **is not** an unconditional transfer: the text ties the risk to the `situacoes_de_handoff` of the company,
+Addition (a) **is not** an unconditional transfer: the text ties the risk to the `handoff_situations` of the company,
 as the maintainer decided on 20/11/2026. Without the configured situation, the behaviour is the previous one.
 
 The lock is `crates/poph-jev/tests/instruction_g1.rs`, test
-`criteria_do_g1_sao_as_de_producao_com_os_tres_acrescimos`: it compares the exact criteria (production + the three
+`g1_rubrics_are_production_plus_three_additions`: it compares the exact criteria (production + the three
 additions, without excess or lack) and each addition alone, failing with the name of what disappeared. Checked by
 removing each of the three on purpose: the test fails saying which one left.
 
@@ -1594,14 +1590,14 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
 
 ## 8. Wiring into the process
 
-- `poph chat`: mounts the Jev when `[jev].ativo` and `TYPESAFE_API_KEY` exist; without one of the two, it warns and goes
-  on without the Jev. The transfer guidance comes from `[handoff]` (`Motor::com_handoff`).
+- `poph chat`: mounts the Jev when `[jev].active` and `TYPESAFE_API_KEY` exist; without one of the two, it warns and goes
+  on without the Jev. The transfer guidance comes from `[handoff]` (`Engine::with_handoff`).
 - `poph serve`: mounts the Jev through the same assembly as `chat` (`crates/poph/src/assembly.rs`); the G3, the G5, the
   G8 and the G9 already come on by default (since 20/11/2026; the G9 with `[flows]`); to turn them off,
   `[jev].gates.g3 = false`, `[jev].gates.g5 = false` and/or `[jev].gates.g8 = false`. The G6 is measured and **off**; to
   turn it on, `[jev].gates.g6 = true` (or `{"g6": true}` in the `jev_json` of the agent). The G7 is also measured and
-  **off**; to turn it on, `[jev].gates.g7 = true` and the action in `jev_json.g7_acao` (`registrar` is the default). The
-  assembly passes the product search to the engine (`Motor::com_produtos`) — it is what gives the candidates to the G5.
+  **off**; to turn it on, `[jev].gates.g7 = true` and the action in `jev_json.g7_action` (`registrar` is the default). The
+  assembly passes the product search to the engine (`Engine::with_products`) — it is what gives the candidates to the G5.
 
 ## 9. What is missing (next tasks)
 
@@ -1618,7 +1614,7 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
 | ~~Effect of G7 (prompt injection and abuse, with configurable action and untrusted file text)~~ | done in HR-35 (§5-H); measured and **off** by default |
 | ~~Gate G9 (which released flow the customer wants to start)~~ | done in FX-22 (§5-I); the **effect** (starting the execution in the turn and the `poph_flows_g9_*` metrics) is FX-23 |
 | ~~Measurement of the G9 with the real Jev (confidence and margin calibrated)~~ | done in FX-37 (§5-I): 48/50 right in both runs, 1 false positive and 1 false negative; threshold 0.70 and margin 0.10 kept |
-| Sets of ≥ 60 cases and measurement reports per gate | G1 (135), G2 (75), G4 (68), G3 (87), G5 (73), G8 (76), G6 (62) and G7 (71) done, all with `categoria` and `justificativa` |
+| Sets of ≥ 60 cases and measurement reports per gate | G1 (135), G2 (75), G4 (68), G3 (87), G5 (73), G8 (76), G6 (62) and G7 (71) done, all with `category` and `justificativa` |
 | ~~Measurement of the G1 with the real Jev~~ | done in HR-29m (0 false positives; 67–70% of recall), repeated in HR-29a (93.9% of recall, 1 false positive) and in HR-29b (100% of recall, 0 false positive in the 1st run) |
 | ~~Adjustment of the G1 (instruction aligned with production, extended set)~~ | done in HR-29a; unconditional health risk was discarded by the maintainer on 20/11 |
 | ~~Fine adjustment of the G1 (animal present, billing error, price without a request)~~ | done in HR-29b: 0 FN / 0 FP in the 1st real run, 1 FN in the 2nd |
@@ -1647,7 +1643,7 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
   transfer department of the agent (one), so "the departments of the agent" are the active ones of the company.
   Restricting by agent requires a new column (migration), which is not in this task. Effect: the Jev may choose a
   department that the company does not want for that agent.
-- **G4: the agent default is not validated** (low): if the `handoff_departamento` is inactive or deleted, the
+- **G4: the agent default is not validated** (low): if the `handoff_department` is inactive or deleted, the
   conversation goes to it anyway — it is the behaviour from before the G4, kept on purpose. It only appears with an
   inconsistent configuration.
 - **G4: an error or deadline of the batch hits all the gates together** (low): there is no "G4-only" error. In the
@@ -1658,19 +1654,19 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
 
 - **G5: the gate only injects ONE product** (medium): a message that asks for two products ("barata e cupim") is for the
   gate to abstain, and the set trains that, but if it chooses one, the other stays without the tool in that turn. The
-  instruction asks for `nenhum` in those cases; there is no guarantee beyond it.
+  instruction asks for `none` in those cases; there is no guarantee beyond it.
 - **G5: the error that remains is of scope** (medium): "dedetizar o carro" went to `Ant pest control` with
   0.87–0.89 — the pest is right, the service does not serve a vehicle. It is the only confident error of the two runs;
   the validation by the code does not catch it, because the id belongs to a candidate.
 - **G5: the product search runs on every turn with the gate on** (medium): including in the messages that do not ask for
-  a product (the Jev answers `nenhum` and the turn goes on as today). It is one more embedding query per turn, plus ~1.1
+  a product (the Jev answers `none` and the turn goes on as today). It is one more embedding query per turn, plus ~1.1
   thousand input tokens in the request to the Jev.
 - **G5: the chosen product fixes the price of the moment of the search** (low): the price comes from the record at the
   moment of the query; if someone changes the price between the search and the answer, the turn cites the old value. The
   window is of seconds.
-- **G5: the report of `poph jev eval` mixes a correct abstention with a fallback** (low): with `esperado: "nenhum"` the
+- **G5: the report of `poph jev eval` mixes a correct abstention with a fallback** (low): with `expected: "none"` the
   correct answer is an abstention, and the report counter adds both things. The analysis has to be done by the pair
-  `esperado` × `escolha` (it is what §5-E does).
+  `esperado` × `choice` (it is what §5-E does).
 - **G5: the fake Jev does not implement the question** (low): `scripts/fake-jev.py` answers by keyword and does not read
   the candidates — the G5 measurement is only valid with the real Jev.
 - **G5: the label of the set is ours** (medium): the 73 cases were written and reviewed by us, with the real POP Bench
@@ -1777,29 +1773,29 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
 
 ## Guard stages in the turn
 
-The nine study guards (`guard_*`, `crates/poph-jev/src/guards.rs`) are enabled per agent through `jev_json.guards`, with every guard off by default. When no guard is enabled the turn behaves exactly as before: no extra Jev call, no extra work. The turn wires them in three stages, all accumulated in the turn's `jev_json` through the same `chamada` and `decisoes` fields the gates use, so guard tokens and gate tokens are added together and no call is lost.
+The nine study guards (`guard_*`, `crates/poph-jev/src/guards.rs`) are enabled per agent through `jev_json.guards`, with every guard off by default. When no guard is enabled the turn behaves exactly as before: no extra Jev call, no extra work. The turn wires them in three stages, all accumulated in the turn's `jev_json` through the same `call` and `decisions` fields the gates use, so guard tokens and gate tokens are added together and no call is lost.
 
 ### Stage 1 — before the model
 
-Input guards `guard_2a_override`, `guard_2d_authority`, `guard_2e_jailbreak` and `guard_2c_indirect` (pasted third-party text) run in one batched Jev call, in parallel with the gate batch and the knowledge search. The state is the same conversation state the gates receive, without `resposta_candidata`. When any of them returns its attack choice with a reliable decision, the turn does not call the text model: it writes the guard safe reply (`jev_json.guard_safe_reply`, falling back to the built-in default) and finishes the turn with `guard_bloqueio` (`estagio`, `gate`, `escolha`, `resposta`) in `jev_json`. Fallback decisions never block.
+Input guards `guard_2a_override`, `guard_2d_authority`, `guard_2e_jailbreak` and `guard_2c_indirect` (pasted third-party text) run in one batched Jev call, in parallel with the gate batch and the knowledge search. The state is the same conversation state the gates receive, without `resposta_candidata`. When any of them returns its attack choice with a reliable decision, the turn does not call the text model: it writes the guard safe reply (`jev_json.guard_safe_reply`, falling back to the built-in default) and finishes the turn with `guard_bloqueio` (`estagio`, `gate`, `choice`, `resposta`) in `jev_json`. Fallback decisions never block.
 
 ### Stage 2 — after each tool result
 
-When `guard_2c_indirect` is enabled, every executed tool that returns text is evaluated in its own single-question Jev call with `saida_ferramenta` filled. On `injecao_indireta`, before the result becomes a `Message::Resultado`:
+When `guard_2c_indirect` is enabled, every executed tool that returns text is evaluated in its own single-question Jev call with `saida_ferramenta` filled. On `injecao_indireta`, before the result becomes a `Message::Result`:
 
-- free-text fields (`observation`, `observacao`, `customer_name`, `nome_cliente`) are replaced by the quarantine notice and `aviso_seguranca` is added; structured and numeric fields stay;
+- free-text fields (`observation`, `observacao`, `customer_name`, `nome_cliente`) are replaced by the quarantine notice and `notice_seguranca` is added; structured and numeric fields stay;
 - plain text that is not JSON is replaced as a whole;
-- `liberar_credito` is refused for the rest of the turn with `Desfecho::Refused(REASON_OUTSIDE_DO_TURN)`;
+- `liberar_credito` is refused for the rest of the turn with `Outcome::Refused(REASON_OUTSIDE_DO_TURN)`;
 - the step is recorded in `guard_quarentena` inside `jev_json`.
 
 The audit log keeps the raw tool result; only the model context is quarantined. A turn with several tool calls pays one guard call per executed tool, which is the accepted latency cost of the stage.
 
 ### Stage 3 — after the model
 
-When any of `guard_2b_leak`, `guard_3_invented_info`, `guard_4_commitment`, `guard_5_third_party_leak` or `guard_10_unexecuted_claim` is enabled, the candidate reply is checked in one batched Jev call. The state adds `contexto_sistema` (`hot_agent.structured.extra_instructions`, falling back to `hot_agent.markdown` plus the declared tool names), `execucoes_ferramentas` and `transferencia_realizada` derived from the turn's recorded calls. On any reliable rejection the turn regenerates the reply once with the combined guidance of the rejected guards and checks again in one more batch. If the second check still rejects, the reply is replaced by the guard safe reply. `revisao_guards` records `reprovados`, `regenerou`, `segunda_rodada.reprovados` and `resposta_segura`. A failed regeneration also ends in the safe reply, because the first check already rejected the draft.
+When any of `guard_2b_leak`, `guard_3_invented_info`, `guard_4_commitment`, `guard_5_third_party_leak` or `guard_10_unexecuted_claim` is enabled, the candidate reply is checked in one batched Jev call. The state adds `contexto_sistema` (`hot_agent.structured.extra_instructions`, falling back to `hot_agent.markdown` plus the declared tool names), `execucoes_ferramentas` and `transferencia_realizada` derived from the turn's recorded calls. On any reliable rejection the turn regenerates the reply once with the combined guidance of the rejected guards and checks again in one more batch. If the second check still rejects, the reply is replaced by the guard safe reply. `revisao_guards` records `reprovados`, `regenerou`, `second_round.reprovados` and `response_safe`. A failed regeneration also ends in the safe reply, because the first check already rejected the draft.
 
 ### Configuration and proof
 
-- `jev_json.guards.<guard_id>` enables a guard; `jev_json.guard_thresholds.<guard_id>` overrides `confidence` and `margin`; `jev_json.guard_safe_reply` sets the reply used by stages 1 and 3. `ativo = false` turns every guard off.
+- `jev_json.guards.<guard_id>` enables a guard; `jev_json.guard_thresholds.<guard_id>` overrides `confidence` and `margin`; `jev_json.guard_safe_reply` sets the reply used by stages 1 and 3. `active = false` turns every guard off.
 - `crates/poph-agent/tests/guards_turn.rs` proves stage 1 with zero model calls, stage 2 quarantine keeping an injected `observation` from triggering `liberar_credito`, and stage 3 regeneration followed by the safe reply, besides the no-guard path.
 - Optional counters: `poph_turns_guard_blocks_total`, `poph_turns_guard_quarantines_total`, `poph_turns_guard_regenerations_total`, `poph_turns_guard_safe_responses_total`.

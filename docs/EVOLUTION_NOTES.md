@@ -1,9 +1,5 @@
 # WhatsApp through EvolutionAPI in POP Harness (HR-26)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 This document answers the three checks HR-26 asks for — **(a)** webhook redelivery on 5xx,
 **(b)** webhook authentication and **(c)** the long-message rule — and describes what the native module
 delivers, with the evidence in the POP Atende code.
@@ -35,7 +31,7 @@ repository proves:
 
 **What the Harness does (a decision, not inheritance).** The HR-12 `inbox` saves the message and only then the webhook
 receives `200`; the item only gets `processed_at` when the turn completes
-(`crates/poph-agent/src/entrada_saida.rs`, module documentation). The unique key
+(`crates/poph-agent/src/entry_output.rs`, module documentation). The unique key
 `(integration_id, external_message_id)` makes a second delivery harmless **without** preventing a delivery that
 failed from being processed later. Therefore: Evolution redelivery is **welcome** here, and the effect is exactly one
 turn per message.
@@ -63,8 +59,8 @@ resuming the `inbox` dispatches a pending item at startup.
 
 - `WHATSAPP_TEXT_LIMIT = 4000`;
 - converts Markdown into what WhatsApp renders (bold `*x*`, italic `_x_`, strikethrough `~x~`, title in bold, link
-  `texto (url)`, list `• item`, table flattened into `coluna: valor`);
-- and, at the end, `text[: LIMITE - 1].rstrip() + "…"`.
+  `text (url)`, list `• item`, table flattened into `column: value`);
+- and, at the end, `text[: LIMIT - 1].rstrip() + "…"`.
 
 The task asked "how it splits long messages and sends them in sequence". **That does not exist in POP Atende today**:
 a text above 4000 characters reaches the customer truncated, not in two messages. The Harness reproduces the behavior
@@ -82,7 +78,7 @@ maintainer to decide, not for this delivery.
 | Part | What it does | Where |
 |---|---|---|
 | `EvolutionClient` | create instance, pair (QR), state, disconnect, delete, `webhook/set`, `sendText`, `sendMedia`, `getBase64FromMediaMessage`, `sendPresence` | `client.rs` |
-| `webhook::interpret` | `messages.upsert` → `InboundEvent` (text, image, PDF/Office) and `connection.update`/`qrcode.updated` → `EventoEstado` | `webhook.rs` |
+| `webhook::interpret` | `messages.upsert` → `InboundEvent` (text, image, PDF/Office) and `connection.update`/`qrcode.updated` → `EventState` | `webhook.rs` |
 | `text::to_whatsapp` | Markdown → WhatsApp format + cut at 4000 | `text.rs` |
 | `WhatsAppEvolution` | the channel as `Integration`: send text, send a library file, presence, health, state | `integration.rs` |
 
@@ -94,7 +90,7 @@ Rules that came from POP Atende, and why:
   ignored **with a reason**; and a document whose MIME type is not on the list is refused. This is the maintainer's
   decision (file = image + PDF/Office as text, no audio).
 - **Group vs. person:** an individual conversation uses the number (digits only, which is what `sendText` accepts);
-  a group uses the full jid (`…@g.us`) and whoever wrote the message goes in `remetente`.
+  a group uses the full jid (`…@g.us`) and whoever wrote the message goes in `sender`.
 - **Media:** a **16 MB** limit, checked **before** decoding the base64 (a huge file is not loaded into memory just to be
   refused later); Evolution keeps media for **4 days**, and past that it answers "Message not found" →
   `EvolutionError::AttachmentExpired`, which is a **definitive** error (it is not retried).

@@ -1,9 +1,5 @@
 # Development
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 How to set up the environment, build, test and package POP Harness. For working rules and the code map,
 read [`AGENTS.md`](AGENTS.md). To contribute, read [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
@@ -20,7 +16,7 @@ read [`AGENTS.md`](AGENTS.md). To contribute, read [`CONTRIBUTING.md`](CONTRIBUT
 ## Local files
 
 A local run writes to `data/`: the two databases, the attachments and the embedding model. That folder, `.env*`,
-keys and certificates (`*.pem`, `*.key`), `cluster.toml` and the local registrations (`registro*.yaml`) are in
+keys and certificates (`*.pem`, `*.key`), `cluster.toml` and the local registrations (`record*.yaml`) are in
 `.gitignore` and are never committed. Configuration and secrets come from the environment, as
 [`README.md`](README.md) lists; a secret has no file form.
 
@@ -28,14 +24,14 @@ keys and certificates (`*.pem`, `*.key`), `cluster.toml` and the local registrat
 
 ```bash
 cargo build --workspace                 # development: <target>/debug/poph
-cargo build --release --workspace       # release: <target>/release/poph and <target>/release/poph-extrator
+cargo build --release --workspace       # release: <target>/release/poph and <target>/release/poph-extractor
 ```
 
 `<target>` is the Cargo target directory of the checkout, which a local `.cargo/config.toml` may move to a
 shared folder; `cargo metadata --format-version 1 --no-deps | jq -r .target_directory` prints it. Scripts
 that need the binary must ask Cargo for it instead of assuming `target/`.
 
-`poph` looks for `poph-extrator` in its own executable's folder, so the two must sit side by side. Without
+`poph` looks for `poph-extractor` in its own executable's folder, so the two must sit side by side. Without
 it, receiving PDF and Office files refuses with a clear message; images do not depend on it.
 
 ### Console
@@ -82,7 +78,7 @@ bash console/gen-api.sh        # regenerates console/src/api/schema.d.ts (do not
   keeps the check from reporting the missing ones.
 - **One exception.** `webpki-roots` ships the trust roots under CDLA-Permissive-2.0. It comes only with the
   ONNX Runtime download during the build of `poph-rag` (`ort-sys` → `ureq`) and does not reach the binary,
-  which `cargo tree -p poph -e normal` confirms.
+  which `cargo tree -p poph -all_of normal` confirms.
 - **OpenSSL is banned.** `openssl` and `openssl-sys` fail the check: TLS is `rustls` (see below), which also
   keeps the ARM64 build free of an OpenSSL build.
 - **The workspace's own crates** are not published and declare no SPDX licence, so `[licenses.private]`
@@ -103,7 +99,7 @@ cargo test --workspace                    # all Rust tests
 `scripts/ci.sh` runs: cache pruning, the Console bundle, the API client check, Console tests, the comment
 remover test, the comment gate, the glossary check, the identifier gate, `cargo fmt --check`, `cargo clippy -D warnings`, build, Rust tests, the model RAM
 test, `cargo check` for ARM64, `cargo deny` and `cargo audit`. The Console steps declare themselves skipped when
-`console/node_modules` does not exist. It ends with `CI LOCAL: OK` or the number of checks that failed.
+`console/node_modules` does not exist. It ends with `CI LOCATION: OK` or the number of checks that failed.
 
 Tests that talk to external services (model, Jev, EvolutionAPI, Synapse) use in-process fake servers: the
 suite needs no network and no keys. Tests marked `#[ignore]` are measurements or depend on files from
@@ -142,7 +138,7 @@ fails when one of them is left in an identifier:
 bash scripts/check-names.sh                              # whole repository against the pending list
 bash scripts/check-names.sh crates/poph-jev              # one module: prints nothing when it is clean
 bash scripts/check-names.sh --atualizar-pendentes        # regenerate scripts/pending-names.txt
-bash scripts/check-names.sh --atualizar-allowlist        # regenerate scripts/allow-names.txt
+bash scripts/check-names.sh --atualizar-allowlist      # regenerate scripts/allow-names.txt
 bash scripts/check-names.sh --measure                    # most frequent Portuguese identifiers
 ```
 
@@ -175,7 +171,7 @@ command or flag, environment variable, metric, plugin protocol term, backup key,
 that still carries a Portuguese term, and an identifier no language tool can rename safely; the edit of a pair
 that fails is undone, so a refused rename leaves the tree as it was. Exit code 4 means a leftover of the old
 name, 5 means a language tool is missing. After the renames of a module, `bash scripts/check-names.sh <paths>` has
-to print nothing; `--atualizar-pendentes` and `python3 scripts/glossary-terms.py --gerar` run in the commit that
+to print nothing; `--atualizar-pendentes` and `python3 scripts/glossary-terms.py --generate` run in the commit that
 closes the wave, not in the module pull request.
 
 The language tools are not part of the CI: `scripts/tests/test-rename.py` (about a second, `python3` only)
@@ -197,7 +193,7 @@ stubs the tool and proves the map parsing, the refusals, the edit applier and th
 bash scripts/build-dist.sh [output_folder]
 ```
 
-Builds in release mode with `Cargo.lock`, gathers `poph` and `poph-extrator`, generates `SHA256SUMS` and a
+Builds in release mode with `Cargo.lock`, gathers `poph` and `poph-extractor`, generates `SHA256SUMS` and a
 `.tar.gz` next to the folder. The script refuses to overwrite an existing output. The package is **native**
 to the architecture where the script runs: there is no cross-compilation: the workstation has no cross C compiler, and SQLite (bundled) and ONNX Runtime must be built for the host architecture. ONNX Runtime is linked statically
 into `poph`; the embedding model is not in the package (install it with `poph model install`). The package

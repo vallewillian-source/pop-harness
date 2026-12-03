@@ -1,9 +1,5 @@
 # Agent file library and `enviar_arquivo` (HR-24)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 The agent only sends the customer a file that is in **its library** (decision D13). The model never chooses a disk path
 or content: it chooses an **id** from a list it sees in its own request. The `poph-files` crate (HR-23) writes the file;
 the turn engine decides what goes out; the `outbox` (HR-12) delivers it to the channel.
@@ -34,7 +30,7 @@ There is no version or `If-Match`: the table is not editable. To change a file's
 ## Upload through the CLI
 
 ```
-poph file upload <caminho> --agent <id|slug> [--name "Nome mostrado"] [--description "…"] [--json] \
+poph file upload <caminho> --agent <id|slug> [--name "Name mostrado"] [--description "…"] [--json] \
   --org <slug|id> --offline
 poph file list   --agent <id|slug> [--limit 50] [--json] --org … --offline
 poph file show   <id> --agent <id|slug> [--json] --org … --offline
@@ -46,12 +42,12 @@ CLI rules:
 - `--offline`, `--org` and `--agent` are required (as with `org`, `token`, `kb`).
 - Upload goes through `poph-files`: 16 MB limit, real type from the content, misleading extension refused, blob by hash.
   A refused file leaves nothing written.
-- The file is read with a cap (`limite + 1` bytes): a file of several GB never goes into memory whole just to be refused.
+- The file is read with a cap (`limit + 1` bytes): a file of several GB never goes into memory whole just to be refused.
 - Business error: exit code 1 and a message in English on the standard error output.
-  `--json` outputs with `versao_relatorio: 1`.
+  `--json` outputs with `version_report: 1`.
 - `delete` removes the record; the blob stays on disk until retention (HR-51) removes what has no owner.
 
-PDF and Office need the `poph-extrator` next to the executable (see `docs/FILES.md`). Without it, uploading a document
+PDF and Office need the `poph-extractor` next to the executable (see `docs/FILES.md`). Without it, uploading a document
 fails with a clear message; images keep working.
 
 ## `enviar_arquivo` tool
@@ -59,8 +55,8 @@ fails with a clear message; images keep working.
 - Name: `enviar_arquivo`. Arguments: **only** `id` (`additionalProperties: false`). Any other key (path, name, content)
   is refused with a readable error.
 - The id is checked against the library **of the same agent and the same org**. An id from another agent, another org,
-  or a non-existent id returns `error: there is no file with that id in your library…` to the model (the message is in
-  Portuguese, as the code emits it). The turn continues and the model can carry on without the file.
+  or a non-existent id returns `error: there is no file with that id in your library…` to the model (the message is the one
+  the code emits). The turn continues and the model can carry on without the file.
 - Per-agent enablement (D-04): without `enviar_arquivo` in the agent's tool list, the tool is not sent to the model.
 - The tool **description** is completed, on every turn, with the agent's library list:
 
@@ -69,7 +65,7 @@ fails with a clear message; images keep working.
   ```
 
   This is how the model decides what to send, without needing another call. The list shows up to 60 files
-  (`LIMITE_LISTAGEM`); above that, a notice shows how many were left out. An empty library is shown as empty.
+  (`LIMIT_LISTING`); above that, a notice shows how many were left out. An empty library is shown as empty.
 - The tool's result comes back as **data** (name and mime with no `<` or `>`), not as an instruction.
 
 ## What goes into the `outbox`
@@ -79,8 +75,8 @@ Item `kind = 'file'` with `payload_json`:
 ```json
 {
   "blob_ref": "<org>/<sha256>",
-  "arquivo_id": "<uuid v7>",
-  "nome": "catalogo.pdf",
+  "file_id": "<uuid v7>",
+  "name": "catalogo.pdf",
   "mime": "application/pdf",
   "tamanho_bytes": 4096,
   "sha256": "<64 hex>"
@@ -99,12 +95,12 @@ Item `kind = 'file'` with `payload_json`:
   contract.
 - **Console (HR-46)**: show the sent file as an attachment in the conversation. Today the item lives in the `outbox`;
   the console transport confirms the item without printing anything (only text is printed).
-- **Per-turn file limit**: there is no limit beyond the agent's `max_rodadas_ferramenta` — each round can queue one or
+- **Per-turn file limit**: there is no limit beyond the agent's `max_rounds_tool` — each round can queue one or
   more files.
 
 ## Tests
 
-- `crates/poph-store/tests/biblioteca.rs` — repository: create/list/count/delete, isolation by org and by agent within the
+- `crates/poph-store/tests/library.rs` — repository: create/list/count/delete, isolation by org and by agent within the
   same org, agent from another org refused, field validation.
 - `crates/poph-agent/tests/file_library.rs` — tool and turn: id of another agent/org refused (including with a
   forged org in the context), non-existent id with a readable error and the turn carrying on, `SendFile` in the `outbox`

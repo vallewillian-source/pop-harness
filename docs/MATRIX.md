@@ -1,14 +1,10 @@
 # Matrix module: runtime rules
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 What the Matrix side of `poph-server` does at runtime: mirroring messages into rooms, mirroring the
 conversation state, delivering the attendant reply to WhatsApp, warning the room when that reply
 fails, expiring published media, wiring the module into `poph serve` and the `poph_matrix_*`
 metrics. The protocol details (rooms, ghosts, Application Service namespace, media blocks) live in
-`poph-matrix` and in `CONTRATO_CANAL.md`; this page keeps the rules that are not visible from the
+`poph-matrix` and in `CHANNEL_CONTRACT.md`; this page keeps the rules that are not visible from the
 code alone.
 
 ## 1. Message mirroring (MX-14, `matrix_mirror`)
@@ -24,7 +20,7 @@ Each cycle:
 3. reads `messages` from the lowest cursor, in pages of `PAGE` rows, so memory stays bounded;
 4. decides per message: already mirrored (by position or by the cursor's id), before the backfill
    cutoff, from a disabled org, or to mirror. A message to mirror goes through the format decision:
-   `Error` goes to `matrix_falhas` without calling the Synapse. A customer message with an
+   `Error` goes to `matrix_failures` without calling the Synapse. A customer message with an
    attachment also becomes a media event, ahead of the text;
 5. delivers in parallel **across rooms** (up to the configured concurrency) and in order **inside a
    room**. A transient failure stops that room at the failing point;
@@ -36,7 +32,7 @@ Failure rules:
 - **Transient** (network, 5xx, deadline, 429 without wait): stays pending; the cycle stops at the
   point and the next one waits a delay that doubles per failed cycle, capped at `MAX_DELAY`.
 - **Definitive** (Synapse 4xx): counts the attempt per message in memory. Up to
-  `DEFINITIVE_ATTEMPTS` it stays pending; at that count it is written to `matrix_falhas` with the
+  `DEFINITIVE_ATTEMPTS` it stays pending; at that count it is written to `matrix_failures` with the
   short error code and the queue moves on. A repeated `txnId` does not duplicate in the Synapse, so
   repeating is safe.
 
@@ -51,14 +47,14 @@ same id it was already mirrored and is skipped.
 Customer media (MX-43): the attachment is already in the database when the loop reaches the message.
 For an inbound customer message with an attachment the loop builds the media steps **before** the
 text: reads the blob (bounded by `poph_matrix::asset::ASSET_BYTES_LIMIT`), uploads it as the
-customer ghost and publishes `m.image`/`m.file` with the `com.<mark>.attachment` block. The customer
+customer ghost and publishes `m.image`/`m.file` with the `with.<mark>.attachment` block. The customer
 text, when present, is the caption and goes out after the media.
 
 What never enters the room, and why:
 
 - attachment above the limit, empty or unreadable on disk: an `m.notice` in the room says why and
   the message is still resolved, so the cursor does not get stuck on it;
-- definitive Synapse failure on the media: the same notice before isolating it in `matrix_falhas`,
+- definitive Synapse failure on the media: the same notice before isolating it in `matrix_failures`,
   after `DEFINITIVE_ATTEMPTS` attempts;
 - transient failure: stays pending, like any other send.
 
@@ -198,7 +194,7 @@ Reason codes are short and distinct; the last outbox error is what classifies th
 
 After `matrix.attachment_retention_days` (default 4, from 1 to 365), media the mirror published in the
 room is deleted from the Synapse repository and the event is redacted with the block the Element
-reads (`com.<mark>.attachment_expired`). The attendant sees the "no longer available" note in place
+reads (`with.<mark>.attachment_expired`). The attendant sees the "no longer available" note in place
 of the event, drawn by the frontend itself: no extra `m.notice` and no message per expired file.
 
 One pass:
@@ -310,21 +306,21 @@ in the file named in brackets.
 - **Audio and video from the attendant (MX-48, `matrix_midia_atendente`):** they go to the customer as documents with their
   real MIME type, with the attendant's caption. The native voice route was not proven in a real environment, so it is not
   used.
-- **Customer media (MX-43, `matrix_midia`):** an image or PDF in the room is sent as `m.image` or `m.file`, published by the
+- **Customer media (MX-43, `matrix_media`):** an image or PDF in the room is sent as `m.image` or `m.file`, published by the
   customer's ghost, with the blob size and the `mxc://` returned by the upload. The caption goes after the media, in
   message order. Reprocessing the same media does not duplicate the event (the same `txnId` is reused).
-- **Media above the limit (`matrix_midia`):** a file above 16 MB becomes a notice in the room. The cursor moves past it and
+- **Media above the limit (`matrix_media`):** a file above 16 MB becomes a notice in the room. The cursor moves past it and
   the next message goes out in the same cycle. A file whose blob is missing on disk also becomes a notice and does not hold
   the cursor. A media refused for good by Synapse leaves the notice before it is isolated.
-- **Media expiry (MX-46, `matrix_midia`):** each delivered media is recorded to expire, with the event and the `mxc` the
+- **Media expiry (MX-46, `matrix_media`):** each delivered media is recorded to expire, with the event and the `mxc` the
   room received. The expiry routine reads that record after the deadline.
 - **Client first (A1/A4, `matrix_resilience`):** the customer gets the reply even when Synapse is down or slow (5 s per
   call). The check is by order, not by time: when the second reply reaches the Evolution fake, no Synapse call of the
-  module has been answered yet. The numbers are in `MATRIZ_RESILIENCIA.md`.
+  module has been answered yet. The numbers are in `MATRIX_RESILIENCE.md`.
 - **Synapse outage (A4, `matrix_resilience`):** messages pile up in the queue. When Synapse returns, the room receives all
   of them in database order, once. Retried attempts are fine; each `txnId` is accepted once.
 - **Poisoned message (`matrix_resilience`, `matrix_falhas_aviso`):** a message that Synapse refuses for good is isolated
-  after the definitive-failure limit (`TENTATIVAS_DEFINITIVAS`). The messages behind it go out in the same cycle or the next
+  after the definitive-failure limit (`ATTEMPTS_DEFINITIVE`). The messages behind it go out in the same cycle or the next
   one.
 - **Crashes (A5, `matrix_resilience`):** a crash during room creation does not create a second room: the next start finds
   the room by its alias and completes the row. A crash during a mirror send is redone with the same `txnId`, so the room
@@ -369,6 +365,6 @@ the transport:
   `POPH_MATRIX_HS_TOKEN` in the environment.
 - Unlinking a space deletes only the Harness row; nothing is removed from Element.
 - The CLI cannot tell whether Synapse is answering right now — that probe runs in the server, so
-  `estado` reports `conectado` as `null`. No token or sensitive value appears in the output.
+  `state` reports `conectado` as `null`. No token or sensitive value appears in the output.
 - Exit codes: `0` ok; `1` error (org, department, configuration, Synapse, database); `3` the version
   changed between read and write. `--json` has a stable format with `versao_relatorio` = 1.

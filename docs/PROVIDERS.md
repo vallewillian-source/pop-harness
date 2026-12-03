@@ -1,9 +1,5 @@
 # Model providers in POP Harness
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 How to point the Harness at a model service that speaks the OpenAI protocol and how to live with more than
 one provider. Every path, field and name below was checked in the code on 24/11/2026 (commit `9b518e6`);
 the reference configuration is in [`CONFIGURATION.md`](CONFIGURATION.md).
@@ -13,19 +9,19 @@ the reference configuration is in [`CONFIGURATION.md`](CONFIGURATION.md).
 The contract is the `LlmProvider` trait, in `crates/poph-core/src/llm/provider.rs`. It has one method:
 
 ```rust
-fn stream<'a>(&'a self, pedido: Pedido) -> BoxFuture<'a, Result<FluxoLlm, ErroLlm>>;
+fn stream<'a>(&'a self, pedido: Pedido) -> BoxFuture<'a, Result<FlowLlm, ErroLlm>>;
 ```
 
-`FluxoLlm` is a stream of `Result<EventoLlm, ErroLlm>`. The events, defined in
-`crates/poph-core/src/llm/tipos.rs`, are four: `Texto` (a piece of the answer), `Ferramenta` (a complete call,
+`FlowLlm` is a stream of `Result<EventLlm, ErrorLlm>`. The events, defined in
+`crates/poph-core/src/llm/kinds.rs`, are four: `Text` (a piece of the answer), `Ferramenta` (a complete call,
 delivered only when the arguments arrive whole), `Uso` (input and output tokens, once, before the end) and
-`Fim` (with the reason: completed, tools, token limit or other). The consumer may stop whenever it wants:
+`End` (with the reason: completed, tools, token limit or other). The consumer may stop whenever it wants:
 dropping the stream cancels the call.
 
-The turn engine (`crates/poph-agent/src/turno/mod.rs`) and the rolling summary
-(`crates/poph-agent/src/resumo.rs`) depend only on that trait, never on the concrete client. Today there are
+The turn engine (`crates/poph-agent/src/turn/mod.rs`) and the rolling summary
+(`crates/poph-agent/src/summary.rs`) depend only on that trait, never on the concrete client. Today there are
 two implementations: `OpenAiCompatibleClient` (`crates/poph-core/src/llm/openai.rs`, the real one) and
-`ProvedorFake` (`crates/poph-core/src/llm/fake.rs`, deterministic, used in the tests). A new implementation
+`ProviderFake` (`crates/poph-core/src/llm/fake.rs`, deterministic, used in the tests). A new implementation
 enters through the same contract, without changing the engine.
 
 ## 2. What the client already speaks
@@ -34,25 +30,25 @@ enters through the same contract, without changing the engine.
 that same protocol, **there is no need to write another client**: configuring the address, the name of the key
 variable and the model is enough.
 
-**Sending** — `POST {url_base}/chat/completions`, body built in `montar_corpo`
+**Sending** — `POST {url_base}/chat/completions`, body built in `build_body`
 (`crates/poph-core/src/llm/openai.rs`):
 
-- headers `Authorization: Bearer <chave>` and `Content-Type: application/json`;
+- headers `Authorization: Bearer <key>` and `Content-Type: application/json`;
 - body with `model`, `stream: true`, `temperature`, `max_tokens`, `messages` and, when there are tools,
   `tools`;
 - messages in the `system`, `user`, `assistant` (with `tool_calls`) and `tool` (with `tool_call_id`) roles;
 - image in the user message as `data:<mime>;base64,...`; the accepted mimes are `image/jpeg`, `image/png`,
-  `image/gif` and `image/webp` (`MIMES_IMAGEM` in `provider.rs`).
+  `image/gif` and `image/webp` (`MEES_IMAGE` in `provider.rs`).
 
 **Response** — SSE stream (`data:` events and the `[DONE]` marker). The client reads
 `choices[0].delta.content` as text, assembles `tool_calls` by index (id, name and arguments in pieces), reads
 `usage` (`prompt_tokens` and `completion_tokens`) and translates `finish_reason` (`stop`,
-`tool_calls`/`function_call`, `length` or other) into the `Fim` event.
+`tool_calls`/`function_call`, `length` or other) into the `End` event.
 
 **Client behaviour** — accepts `http://` and `https://` (TLS with rustls and the system roots); retries only
 on 429, 5xx or a connection failure **before** the first byte of the response, with a wait that doubles on
 each attempt up to 30 s; the timeout applies per attempt and is not retried; a TLS failure and a 4xx error are
-final; the key does not appear in a log, error or `Debug` and is replaced by `[oculto]` if the provider echoes
+final; the key does not appear in a log, error or `Debug` and is replaced by `[hidden]` if the provider echoes
 it. Concurrency slots stay taken until the stream ends or is dropped.
 
 TLS failure detection examines the text of the cause chain before the network classification. It uses failure
@@ -74,10 +70,10 @@ not cover this crate: the ARM check is the build on the ARM64 test machine.
 provider = "openai_compativel"
 url_base = "https://api.exemplo.com/v1"
 key_env = "MINHA_CHAVE_LLM"
-model = "meu-modelo"
+model = "meu-model"
 ```
 
-`llm.provider` accepts `openai_compativel` and `antigravity2api` (`provedor_llm_aceito`, in
+`llm.provider` accepts `openai_compativel` and `antigravity2api` (`provider_llm_accepted`, in
 `crates/poph-types/src/config.rs`): both names use the **same** client, with no different behaviour.
 `url_base` must start with `http://` or `https://`. `key_env` is the **name of the environment variable**
 that holds the key — the value never goes into the configuration file. The other fields of the block
@@ -87,7 +83,7 @@ follow the table in `CONFIGURATION.md`.
 Use this form when every agent in the instance should talk to the same endpoint, or to swap the default
 gateway. There is no per-agent choice: all of them fall into that client.
 
-### (b) Several providers — `[providers.<nome>]` blocks
+### (b) Several providers — `[providers.<name>]` blocks
 
 ```toml
 [llm]
@@ -103,11 +99,11 @@ simultaneous = 4
 
 The provider name (`openai-forte` in the example) may only contain lowercase letters, digits, `-` and `_`, and
 may not be `openai_compativel` or `antigravity2api`: those two are protocol names, reserved. Every field of
-the block is optional; whatever is omitted is inherited from `[llm]` (`ProvedorConfig::efetivo`, in
+the block is optional; whatever is omitted is inherited from `[llm]` (`ProviderConfig::efetivo`, in
 `crates/poph-types/src/config.rs`). If `url_base` or `key_env` are empty at both levels, validation refuses
 with the provider name in the message.
 
-Each agent chooses the provider through the `provider` field: `--provider <nome>` in the CLI, `provider` in the
+Each agent chooses the provider through the `provider` field: `--provider <name>` in the CLI, `provider` in the
 API (stored in the database as `provider`). Empty, `openai_compativel` or `antigravity2api` fall into the
 default provider of `[llm]` — that is how agents already stored kept working without a migration. A name
 declared in `[providers]` uses that client, that model and its own cap of simultaneous calls (`simultaneous`).
@@ -119,12 +115,12 @@ applies to the turn.
 ## 4. Rules that belong to the gateway, not to the contract
 
 `llm.model_turn_refusal` (default `true`) was born from an HTTP 400 answer from `antigravity2api`:
-"Requests ending with a model turn are not supported". With `true`, `validar_pedido`
+"Requests ending with a model turn are not supported". With `true`, `validate_request`
 (`crates/poph-core/src/llm/provider.rs`) refuses before sending a request whose last message is from the
 model, and the error mentions the option. In a provider that accepts that format, set `false` in `[llm]` or in
 the provider block: the client sends the request normally.
 
-The other checks of `validar_pedido` apply to any provider: a request without a message, a tool without a name
+The other checks of `validate_request` apply to any provider: a request without a message, a tool without a name
 or with a repeated name, an image type outside the four accepted ones and an empty image.
 
 ## 5. How to prove it without spending a key
@@ -181,7 +177,7 @@ ANTIGRAVITY_API_KEY=... cargo test -p poph-core --locked --test llm_real -- --ig
 - **Reserved or invalid name in `[providers]`** — `openai_compativel` and `antigravity2api` are refused ("it is a protocol name and cannot be used as a provider name"); a name with an uppercase letter, a space or
   another character is refused ("use lowercase letters, digits, `-` and `_`").
 - **Key variable missing** — on startup the warning appears
-  ``[aviso] provedor `nome` without variable X in the environment: agents pointing at it do not answer``; the
+  ``[notice] provider `name` without variable X in the environment: agents pointing at it do not answer``; the
   provider does not enter the registry and its agents fail with ``provider `name` does not exist in this instance;
   use empty (the [llm] default) or one from [providers]: ...``. Without the key of the **default** provider,
   `poph serve` keeps the turn off (the messages stay in the queue) and `poph chat` refuses to open.
@@ -191,8 +187,8 @@ ANTIGRAVITY_API_KEY=... cargo test -p poph-core --locked --test llm_real -- --ig
   by the client ("the provider address must start with http:// or https://").
 - **Invalid `key_env`** — empty, with a space or not starting with a letter/`_` is refused in the
   configuration validation.
-- **`poph doctor`** shows one `provedor <nome>` line per configured provider (address, simultaneous calls and
-  the situation of the key variable) and a `provedor dos agentes` warning when there are agents pointing at a
+- **`poph doctor`** shows one `provider <name>` line per configured provider (address, simultaneous calls and
+  the situation of the key variable) and a `provider of agents` warning when there are agents pointing at a
   name that does not exist. It is the first place to look when an agent does not answer.
 
 ## 7. Details of the contract and of the limits

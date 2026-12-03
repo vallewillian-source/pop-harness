@@ -1,9 +1,5 @@
 # Handoff from Element to the Harness (transitional bridge)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 This document describes the bridge that lets the chat app (Element) see conversations that exist only in POP
 Harness. The bridge lives in the Python backend, which is already the address Element calls. It is
 transitional: it goes away together with the Python backend (section 10).
@@ -76,7 +72,7 @@ Rules that apply to the three calls:
 5. `meta.pagination.has_more` stays true when the joined total exceeds `limit`, or when any query to the Harness
    brought more than `limit`. `next_cursor` always comes out null.
 6. If the Harness fails, the response brings only the Python conversations and
-   `meta.harness_indisponivel = true`. It is not an error.
+   `meta.harness_unavailable = true`. It is not an error.
 
 Each item in the list brings `engine`: `"python"` or `"harness"`.
 
@@ -200,10 +196,10 @@ Check for its presence, without printing the value.
   alternation off → on → off in the same process.
 - Without a row, with `enabled = false`, or with the variable missing or empty: the organisation stays 100%
   Python.
-- A missing variable produces a warning in the log (`vinculo_harness_indisponivel`). Without a row or turned
+- A missing variable produces a warning in the log (`link_harness_unavailable`). Without a row or turned
   off, the log is debug only.
 - The link checks that the variable **exists**, not that the token is **valid**. A wrong token appears as 503
-  and, in the records, as `harness_recusou_token`.
+  and, in the records, as `harness_refused_token`.
 
 ## 6. Errors and what the attendant sees
 
@@ -213,10 +209,10 @@ Check for its presence, without printing the value.
 | 404 | 404 `NOT_FOUND` | does not appear | 404 `NOT_FOUND` |
 | 409 on the closing (already closed) | — | — | 200 with the closed conversation (`close_noop`) |
 | 412 on the closing (version changed) | — | — | reads again and tries once; if it fails again, 409 `CONFLICT` |
-| 401 or 403 (token refused) | 503 `HARNESS_UNAVAILABLE` | `meta.harness_indisponivel` | 503 `HARNESS_UNAVAILABLE` |
-| 400, 422 or another 4xx | 503 `HARNESS_UNAVAILABLE` | `meta.harness_indisponivel` | 503 `HARNESS_UNAVAILABLE` |
-| 5xx, network or timeout | 503 `HARNESS_UNAVAILABLE` | `meta.harness_indisponivel` | 503 `HARNESS_UNAVAILABLE` |
-| Response outside the expected shape | 503 `HARNESS_UNAVAILABLE` | `meta.harness_indisponivel` | 503 `HARNESS_UNAVAILABLE` |
+| 401 or 403 (token refused) | 503 `HARNESS_UNAVAILABLE` | `meta.harness_unavailable` | 503 `HARNESS_UNAVAILABLE` |
+| 400, 422 or another 4xx | 503 `HARNESS_UNAVAILABLE` | `meta.harness_unavailable` | 503 `HARNESS_UNAVAILABLE` |
+| 5xx, network or timeout | 503 `HARNESS_UNAVAILABLE` | `meta.harness_unavailable` | 503 `HARNESS_UNAVAILABLE` |
+| Response outside the expected shape | 503 `HARNESS_UNAVAILABLE` | `meta.harness_unavailable` | 503 `HARNESS_UNAVAILABLE` |
 
 Safety rules of the closing:
 
@@ -230,14 +226,14 @@ the screen (see limits).
 ## 7. Observability
 
 - **Log:** one line per Element call that reaches the Harness, with the message `harness_repasse`. It brings the
-  route (`detalhe`, `lista` or `fechar`), the result, the duration in milliseconds, the `request_id`, the Python
+  route (`detail`, `lista` or `fechar`), the result, the duration in milliseconds, the `request_id`, the Python
   organisation and the Harness one.
-- **Possible results:** `sucesso`, `nao_encontrado`, `conflito`, `ja_fechada`, `recusado`, `indisponivel` and
-  `erro_interno` (an exception outside what was foreseen, which does not count as Harness unavailability).
+- **Possible results:** `sucesso`, `not_found`, `conflito`, `already_closed`, `recusado`, `unavailable` and
+  `error_internal` (an exception outside what was foreseen, which does not count as Harness unavailability).
 - **Not in the log:** token, customer phone, customer name, message text, nor the Harness address.
 - **No record** when there is no forwarding: organisation without a link, id in the Python format, list with
   `cursor` or with `agent_id`.
-- **Counters:** `harness_repasse.<rota>.<resultado>` and `harness_repasse.indisponivel`, in the metrics registry
+- **Counters:** `harness_repasse.<route>.<result>` and `harness_repasse.unavailable`, in the metrics registry
   that the backend already uses. No endpoint exposes those counters. They live in the memory of the process and
   reset on restart.
 - **Python audit:** the closing writes `close` or `close_noop` in the `audit_event` record of the log, with the

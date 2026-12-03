@@ -1,30 +1,26 @@
 # Input and output — idempotency, durable queue and resumption (HR-12)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Depends on HR-07 (storage) and HR-11 (actors).
 > Code: `crates/poph-agent/src/entry_output.rs`; persistence in
-> `crates/poph-store/src/repos/caixas.rs` (`inbox`/`outbox`).
+> `crates/poph-store/src/repos/boxes.rs` (`inbox`/`outbox`).
 > Decisions that govern this: PRD §6 steps 1 and 8, D11 (delivery at least once), D-05
 > (inactive agent does not open a turn), D-07 (2,000 msg/s per instance).
 
 ## 1. The design at a glance
 
 ```
-webhook ──► Fluxo::receber_mensagem ──► [single transaction] messages + inbox ──► ACK to the channel
+webhook ──► Flow::receive_message ──► [single transaction] messages + inbox ──► ACK to the channel
                                               │
                                               ▼
-                       Fluxo::despachar (or cycle) ──► conversation actor (HR-11)
+                       Flow::despachar (or cycle) ──► conversation actor (HR-11)
                                               │             │
                                               │             ▼
                                               │      turn (HR-13): LLM, tools...
                                               │             │
                                               │             ├─► outbox.enfileirar (turn_id, seq)
-                                              │             └─► Fluxo::concluir_entrada
+                                              │             └─► Flow::concluir_entry
                                               ▼
-                        Fluxo::enviar_pendentes ──► TransporteSaida (Evolution/plugin/console)
+                        Flow::send_pending ──► TransportOutput (Evolution/plugin/console)
                                      pending ──► sending ──► sent | failed
 ```
 
@@ -34,7 +30,7 @@ Two durable queues, no critical state held only in memory:
 |---|---|
 | `inbox` | the customer's message enters once (unique key `(integration_id, external_message_id)`) and only leaves the queue when the turn completes |
 | `outbox` | the reply leaves once per `(turn_id, seq)`; `sending` survives a crash and is resent on startup (D11) |
-| memory (`Fluxo`) | who is already in flight, who is being sent right now, and when each item can be retried (backoff). Lost on restart on purpose: the database is the source of truth |
+| memory (`Flow`) | who is already in flight, who is being sent right now, and when each item can be retried (backoff). Lost on restart on purpose: the database is the source of truth |
 
 Two **in-memory reservations** avoid duplicate work when two cycles run at the same time in the same process: one
 for the inbound item (it stays reserved from dispatch until the turn completes) and one for the outbound item (it
@@ -59,9 +55,9 @@ dispatches it again. The cost is "at least once" on input as well.
 
 | State | Meaning | Who writes it |
 |---|---|---|
-| `pending` | created by the turn, not yet attempted | `enfileirar_saida` |
-| `sending` | **already recorded before calling the channel**; if the process dies here, resumption resends | `iniciar_envio` |
-| `sent` | the channel confirmed | `confirmar_envio` |
+| `pending` | created by the turn, not yet attempted | `enqueue_output` |
+| `sending` | **already recorded before calling the channel**; if the process dies here, resumption resends | `start_send` |
+| `sent` | the channel confirmed | `confirm_send` |
 | `failed` | definitive error or attempts exhausted | `fail_send` |
 
 `attempts` counts **real send attempts** (not state transitions). A transient failure keeps the item in `sending`
@@ -72,40 +68,40 @@ right away (the in-memory backoff is lost — this is the desired behavior on st
 
 ```rust
 // 1. Write the customer's message and the inbox item in one transaction, and only then ACK.
-let gravado = fluxo.receber_mensagem(org, MensagemRecebida {
-    integration_id, id_externo, conversa, texto, anexos_json,
-})?;                            // RecebidoComMensagem { situacao, item, mensagem }
-// gravado.situacao == Recebido::Duplicado → answer OK to the channel and do not generate a turn
+let gravado = flow.receber_mensagem(org, MensagemRecebida {
+    integration_id, external_id, conversation, text, anexos_json,
+})?;                            // ReceivedComMensagem { situation, item, message }
+// gravado.situation == Received::Duplicate → answer OK to the channel and do not generate a turn
 
 // 2. Dispatch (the server worker calls ciclo at each interval, or this):
-fluxo.despachar(org)?;          // RelatoDespacho { despachados, adiados, invalidos, desistentes }
+flow.despachar(org)?;          // RelatoDespacho { despachados, adiados, invalidos, desistentes }
 
-// 3. In the actor's processor (implements poph_agent::atores::Processador):
-fn processar(&self, tarefa: Tarefa) -> Futuro {
-    // tarefa.entrada: Some(inbox_id) when it came from an integration, None in the CLI chat
+// 3. In the actor's processor (implements poph_agent::actors::Processador):
+fn processar(&self, tarefa: Task) -> Futuro {
+    // tarefa.entry: Some(inbox_id) when it came from an integration, None in the CLI chat
     // ... turn: context window, Jev, RAG, LLM, tools ...
     // reply:
-    fluxo.enfileirar_saida(org, NovaSaida { conversation_id, turn_id, seq, tipo, conteudo_json })?;
+    flow.enqueue_output(org, NovaOutput { conversation_id, turn_id, seq, kind, conteudo_json })?;
     // at the end, always (with or without error):
-    if let Some(entrada) = tarefa.entrada {
-        fluxo.concluir_entrada(org, entrada, erro_do_turno)?;
+    if let Some(entry) = tarefa.entry {
+        flow.concluir_entry(org, entry, erro_do_turno)?;
     }
     Ok(())
 }
 
 // 4. Sending (the real transport comes in HR-25/HR-26; in CI it is the TransporteDeTeste):
-fluxo.enviar_pendentes(org, transporte.as_ref()).await?;
+flow.send_pending(org, transporte.as_ref()).await?;
 
 // 5. On process startup, before accepting new work:
-fluxo.retomar(transporte.as_ref()).await?;   // resends what was left in sending and drains the inbox
+flow.retomar(transporte.as_ref()).await?;   // resends what was left in sending and drains the inbox
 ```
 
-Other useful signatures: `fluxo.estatisticas(org)` (queue sizes), `fluxo.orgs()`,
-`fluxo.atualizar_medidores()`, `fluxo.iniciar_laco(transporte)` (background loop every
-`intervalo_ciclo`).
+Other useful signatures: `flow.statistics(org)` (queue sizes), `flow.orgs()`,
+`flow.update_medidores()`, `flow.start_loop(transport)` (background loop every
+`interval_cycle`).
 
-`Tarefa` (from `atores`) gained the field `entrada: Option<InboxId>` and the constructors `Tarefa::nova`
-(no inbox) and `Tarefa::da_entrada`. It is the only hook the dispatch needed in HR-11; nothing else in the actor
+`Task` (from `actors`) gained the field `entry: Option<InboxId>` and the constructors `Task::new`
+(no inbox) and `Task::of_entry`. It is the only hook the dispatch needed in HR-11; nothing else in the actor
 changed.
 
 ## 4. Resumption on startup
@@ -122,12 +118,12 @@ resends; the alternative would be losing the reply).
 
 ## 5. Backoff
 
-`Backoff { base, fator, teto }`, default 500 ms × 2 up to 60 s. It applies to:
+`Backoff { base, factor, cap }`, default 500 ms × 2 up to 60 s. It applies to:
 
 - dispatch refused by the actor (queue full, actor stopped);
 - sending with a transient failure.
 
-`max_tentativas` (default 8) decides when to give up:
+`max_attempts` (default 8) decides when to give up:
 
 - **inbound**: the item stays recorded with `last_error` and `processed_at` filled in (the customer's message is in
   `messages`, nothing is lost, but it is not answered) and counts in `poph_flow_entries_abandoned_total`;
@@ -162,19 +158,19 @@ The gauges are per instance (summed across orgs). Counting per org is HR-21/HR-2
 
 | Required group | Test |
 |---|---|
-| same message 2× = 1 processing | `mesma_mensagem_entregue_duas_vezes_e_processada_uma_vez` (the 2nd delivery answers `Duplicado`, a single turn) |
-| `SIGKILL` between recording and processing | `sigkill_entre_gravar_e_processar_nao_perde_a_mensagem` (real child process killed with `SIGKILL`; resumption processes it and the customer's message is still there) |
-| `SIGKILL` between `sending` and `sent` | `sigkill_entre_sending_e_sent_reenvia_uma_vez` (resend 1 on resumption; a second resumption does not resend) |
-| repeated failure → `failed` | `falha_repetida_vai_para_failed_com_motivo_e_contador` (3 real attempts, readable reason) |
-| backoff grows and stops at the cap | `backoff_cresce_e_para_no_teto` + `item_em_backoff_nao_e_reenviado_antes_da_hora` (injected clock, no sleeping) |
-| no read crosses orgs | `caixas_nao_cruzam_org` |
+| same message 2× = 1 processing | `same_message_delivered_two_times_processed_once` (the 2nd delivery answers `Duplicate`, a single turn) |
+| `SIGKILL` between recording and processing | `sigkill_between_write_e_process_not_perde_a_message` (real child process killed with `SIGKILL`; resumption processes it and the customer's message is still there) |
+| `SIGKILL` between `sending` and `sent` | `sigkill_between_sending_e_sent_reenvia_a_time` (resend 1 on resumption; a second resumption does not resend) |
+| repeated failure → `failed` | `failure_repeated_goes_for_failed_with_reason_e_counter` (3 real attempts, readable reason) |
+| backoff grows and stops at the cap | `backoff_cresce_e_for_no_cap` + `item_in_backoff_not_e_reenviado_before_of_hour` (injected clock, no sleeping) |
+| no read crosses orgs | `boxs_not_cruzam_org` |
 
-Extras: `falha_definitiva_nao_retenta`, `saida_idempotente_por_turno_e_sequencia`,
-`fila_cheia_adia_e_nao_perde_o_evento` (queue of size 1: the postponed items are processed later),
-`dois_despachos_concorrentes_nao_duplicam_o_evento` and `dois_envios_concorrentes_nao_duplicam_a_saida`
+Extras: `failure_definitive_not_retenta`, `output_idempotent_by_turn_e_sequencia`,
+`queue_cheia_adia_e_not_perde_o_event` (queue of size 1: the postponed items are processed later),
+`two_despachos_concorrentes_not_duplicam_o_event` and `two_sends_concorrentes_not_duplicam_a_output`
 (the in-memory reservations).
 
-There is also `medir_ingestao`, marked `#[ignore]`: it measures the throughput and latency of the atomic ingestion
+There is also `measure_ingestao`, marked `#[ignore]`: it measures the throughput and latency of the atomic ingestion
 ACK. It does not run in CI because it is a measurement, not a check:
 
 ```
@@ -194,9 +190,9 @@ There is no simulation.
 - **Concurrency between processes**: the design is one writer per process and one process per database. Sending for
   an org within a cycle is sequential (a slow channel delays the following items of that pass); orgs are also walked
   in order. Parallelizing sending per org is HR-20.
-- **Orphan reservation**: if the turn accepts the event and never calls `concluir_entrada` (a defect in HR-13), the
+- **Orphan reservation**: if the turn accepts the event and never calls `concluir_entry` (a defect in HR-13), the
   item stays reserved until the process restarts. On startup, resumption picks it up again.
-- **Long load** (HR-55): memory leak of the in-memory schedules (`agenda_entrada`/`agenda_saida` only lose an entry
+- **Long load** (HR-55): memory leak of the in-memory schedules (`schedule_entry`/`schedule_output` only lose an entry
   when the item is completed/sent; an item that is never retried because it is completed leaves). No test over hours.
 - **ARM64**: `poph-agent` depends on `poph-store` (SQLite in C), so it stays out of the workstation's aarch64
   `cargo check` (D-02/D-10); verification and measurement are HR-56, on the ARM64 test machine.
@@ -210,13 +206,13 @@ integration's agent and an empty history. The closed conversation stays in the d
 not reopened.
 
 Proof: `message_after_closure_opens_new_conversation` in `crates/poph-server/tests/api.rs`. The behavior already
-existed (the search in `caixas.rs` filters `status IN ('open', 'transferred')`); MX-06 only documents it and proves it.
+existed (the search in `boxes.rs` filters `status IN ('open', 'transferred')`); MX-06 only documents it and proves it.
 
 ## 5. The human attendant's reply (MX-18)
 
 When an attendant replies through Element, the event arrives through the Matrix Application Service routes
 (`api/matrix_as.rs`) and is processed in `matrix_response.rs`. The reply enters the `outbox` through the same atomic
-operation as MX-04 (`Mensagens::registrar_resposta_humana`): a message (`direction out`, `role assistant`,
+operation as MX-04 (`Messages::register_response_human`): a message (`direction out`, `role assistant`,
 `origin human`, with the author's name and the Matrix event id in `external_id`), a queue item with `text` and `seq 0`,
 a conversation moved from `open` → `transferred`, and an `human_takeover` audit record, all in a single write. From
 there on, the path is the same as any reply: the outbound consumer picks up the item and delivers it through Evolution.
@@ -224,8 +220,8 @@ there on, the path is the same as any reply: the outbound consumer picks up the 
 Three details matter for anyone changing this:
 
 - **Idempotency is the `event_id`.** Synapse resends the transaction when it does not receive a 2xx; the second write
-  returns `Duplicada` and nothing is queued again. A resend never becomes a second send.
-- **The queue text is in Markdown**, `**[Nome]**:` followed by the body as the attendant wrote it. The conversion to
+  returns `Duplicate` and nothing is queued again. A resend never becomes a second send.
+- **The queue text is in Markdown**, `**[Name]**:` followed by the body as the attendant wrote it. The conversion to
   the WhatsApp format (`to_whatsapp`, which also cuts at 4,000 with `…`) happens **once**, at sending — converting
   here would make sending convert again and `**bold**` would arrive as italics.
 - **Our database failure becomes 5xx**, never 4xx: Synapse treats any non-2xx as "Application Service down" and holds
@@ -238,10 +234,10 @@ unknown room, database failure with resend, media, name cache).
 
 ## 6. Customer name on intake (MX-32)
 
-`receber_do_canal` records the customer's name (`pushName`, in `metadados["push_name"]` of the event) together with the
+`receive_from_channel` records the customer's name (`pushName`, in `metadata["push_name"]` of the event) together with the
 message, in the same transaction. The name is written in its own savepoint: if it fails, the message still gets in,
 and the failure shows only as a log line with a short code. A repeated message (redelivery) does not rewrite the name.
-Rules and columns: `DADOS.md`, migration `0008`.
+Rules and columns: `DATA.md`, migration `0008`.
 
 Proofs: `crates/poph-store/tests/customer_name.rs` (delivery records the name, a name failure does not drop the message,
 redelivery does not rewrite it) and `crates/poph-server/tests/webhook_evolution.rs` (create with the name, last name
@@ -250,7 +246,7 @@ wins, cleanup, group and echo do not record, isolated failure, log canary).
 ## 7. The conversation state in the room (MX-15)
 
 The message loop carries the text to the room; the state loop (`matrix_state.rs`) carries what happens to the
-conversation. On each pass it reads the changed conversations (cursor on `updated_at` + id, `DADOS.md` §11.5) and
+conversation. On each pass it reads the changed conversations (cursor on `updated_at` + id, `DATA.md` §11.5) and
 compares the situation with what the room has already mirrored:
 
 - **`open → transferred`**: notice "atendimento humano assumiu" ("human service took over", with the department, when
@@ -264,7 +260,7 @@ compares the situation with what the room has already mirrored:
   the old one) without a repeated notice.
 - **Customer name that arrives later** (MX-33): the room is renamed (`m.room.name`), the metadata is rewritten with the
   conversation's current state, and the customer's ghost receives the new name; **without** `m.notice` — renaming is
-  not a service event. The name is only marked as mirrored (`matrix_rooms.client_name_espelhado`, `DADOS.md` §11.7)
+  not a service event. The name is only marked as mirrored (`matrix_rooms.client_name_mirrored`, `DATA.md` §11.7)
   after the three calls, so repeating the pass writes nothing.
 
 The notice goes out through the Application Service bot when it is already in the room; since MX-11 does not invite the
@@ -283,9 +279,9 @@ Wired into `poph serve` by MX-20 (`matrix_beginning.rs`).
 
 See [Matrix runtime rules](MATRIX.md) for the worker behavior and operational limits.
 
-The Matrix module enters `poph serve` through `matrix_beginning::start`, called in `servir_em` before the server accepts
+The Matrix module enters `poph serve` through `matrix_beginning::start`, called in `serve_in` before the server accepts
 connections. It assembles the ready parts — client, ghost ids, spaces and the three real ports over the database —,
-injects the process numbers (`Estado::matrix_metrics`) and starts the message loop (MX-14), the state loop (MX-15)
+injects the process numbers (`State::matrix_metrics`) and starts the message loop (MX-14), the state loop (MX-15)
 and the Application Service receiver with delivery of the attendant's reply (MX-16 + MX-18).
 
 - **Off** (`[matrix]` absent or `enabled = false`): no task enters the runtime, no `poph_matrix_*` is declared, and
@@ -297,7 +293,7 @@ and the Application Service receiver with delivery of the attendant's reply (MX-
 - **Synapse down** does not stop the server from serving: a light probe (`GET /_matrix/client/versions`) runs every
   30 s and marks the module as connected or degraded, with the wait doubling up to 60 s while it keeps failing. The loops
   retry at their own pace; the customer's turn and output do not depend on the module. The state is readable at
-  `Estado::matrix_conectado()` (`None` = module off).
+  `State::matrix_connected()` (`None` = module off).
 - **Orderly shutdown** (`Ctrl-C`): the loops receive the stop request and finish what they are doing before leaving,
   with a 10 s wait per task (`SHUTDOWN_TIMEOUT`). If a task exceeds that wait, the server logs a warning and moves
   on. The cursor advances after success, so the next startup continues from the same point. Repeating the send uses
@@ -320,7 +316,7 @@ When the attendant's reply enters the outbound queue and WhatsApp does not accep
 by `matrix_inicio`):
 
 1. finds the `failed` items whose message is a human reply (`origin = 'human'`, by `turn_id`) of the orgs with the module
-   on, which do not yet have an outcome in `matrix_avisos_falha`;
+   on, which do not yet have an outcome in `matrix_failure_notices`;
 2. writes in the room `I could not deliver your message to the customer: <short reason>` ("I could not deliver your message
    to the customer: <short reason>"), as `m.notice`, on behalf of the conversation's agent ghost. The reason is one of
    three fixed texts: "WhatsApp did not answer after several attempts" ("WhatsApp did not respond after several

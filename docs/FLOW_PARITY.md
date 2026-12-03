@@ -1,16 +1,12 @@
 # Parity with POP Atende (FX-15)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
-The Harness engine replaces the POP Atende one (`apps/backend/core/fichas/state_engine.py`). This document
+The Harness engine replaces the POP Atende one (`apps/backend/core/cases/state_engine.py`). This document
 settles the account: **every row of the PRD §8 table** ("What changes in relation to POP Atende") with the
 test that proves it or, when it cannot be proven in the pure crate, the reason.
 
 The suite that gathers the cases that **remain** is `crates/poph-flows/tests/parity.rs`. Each case in it
 quotes in its comment where it came from in Python — the POP Atende test
-(`apps/backend/tests/test_fichas/`) or the function (`state_engine.py`, `conditionals.py`,
+(`apps/backend/tests/test_cases/`) or the function (`state_engine.py`, `conditionals.py`,
 `validators.py`).
 
 Behaviour that the PRD **removed** is not reproduced: the Python tests that only existed to prove what was
@@ -24,16 +20,16 @@ the removal holds — those cases are named as such.
 |---|---|---|
 | 1 | Flow of the **agent** (`linked_template_id`) / org template with association → **flow of the org**, permission per agent | `crates/poph-server/tests/agent_flows.rs::agent_flows_list_replace_version_cap_isolation_and_audit` (FX-28: list of the agent's flows, `If-Match`, cap of 20, isolation between orgs and audit) |
 | 2 | A Case is only born with the flow → **a Case is always born with the conversation** | **Not testable in `poph-flows`**: the engine is pure and does not create a Case. That is FX-20 (`poph-store`: Case opened with the conversation, flow as a sub-item). Justification recorded here until that task. |
-| 3 | `next_step: "closed"` closes the Case; state `closing_pending` → `fim(...)` concludes **only the execution**; closing the service is an explicit decision | `paridade::closed_do_pop_atende_virou_fim_que_conclui_a_execucao`, `paridade::fim_so_pede_o_fechamento_do_atendimento_quando_declara_isso`, `paridade::nao_existe_estado_closing_pending`, `paridade::execucao_encerrada_nao_aceita_acao` |
-| 4 | Several active Cases per conversation (up to 3 in the prompt) → **one active execution per Case** | **Not testable in `poph-flows`**: the engine knows neither Case nor concurrency; the guarantee is the partial unique index of `fluxo_execucoes` (FX-20, PRD L6). The type documents the rule (`poph_types::StatusExecucao`). |
-| 5 | `completion` `auto`/`any`/`all` → **only the `auto` behaviour** | `paridade::auto_fica_parcial_quando_falta_o_outro_ator_restrito` and `paridade::auto_avanca_quando_o_segundo_ator_restrito_age` (the `auto` behaviour); `paridade::auto_a_acao_que_leva_ao_fim_e_decisiva_com_outro_ator_pendente`. The criterion **is not declared** in the IR (the step has no criterion field), so there is no way to choose `any`/`all`: `test_any_completion_advances_immediately` and `test_any_completion_keeps_first_action_wins` **were not ported** (they prove what was removed). |
-| 6 | Actors `client`, `attendant`, `agent`, `system`, `provider`, `operator` → `agente`, `atendente` (and internal `sistema`) | `paridade::so_existem_dois_atores_de_acao`, `paridade::ator_fora_dos_atores_da_etapa_e_recusado`, `paridade::acao_restrita_ao_atendente_recusada_para_o_agente`. `test_all_completion_closes_when_last_actor_confirms` (actor `client`), `test_provider_negotiation.py` and `test_provider_interactions.py` **were not ported**: the actor does not exist. |
-| 7 | Automatic transition: the engine executes intermediate actions by breadth-first search → **removed**: error listing the valid actions | `paridade::acao_inexistente_devolve_as_validas_e_nao_muda_nada` (returns the valid ones and executes nothing) and `paridade::auto_a_acao_que_leva_ao_fim_e_decisiva_com_outro_ator_pendente` (no action of another actor runs on its own). Python has no test dedicated to the breadth-first search: the origin is `state_engine.execute_action`. |
-| 8 | Conditional: `pop_expr` expression in text, or simple rule → **declarative combinators** (`igual`, `maior`, `contem`, `vazio`, `e`, `ou`, `nao`) **or** `def` | `parity::conditional_with_operators_pop_atende_chooses_branch` (each operator of `TestEvaluatePopExpr`, including `>=` assembled as `nao(menor(...))`), `parity::two_conditionals_chained_choose_step_final`, `parity::conditional_with_def_chooses_branch`. Error difference: `test_unknown_variable_raises` raised `Unknown conditional variable`; here a missing field has fixed semantics per combinator (§6.1 of the language) and the real defect becomes an **execution in `falha`** — `parity::conditional_to_missing_step_fails_closed`, plus the `FLX21`/`FLX22` warnings of `tests/compiler.rs`. |
-| 9 | Notification and forwarding were "satellite" nodes linked by edges → **effects** inside the action or the branch | `paridade::notificacao_e_encaminhamento_saem_como_efeito_da_acao` and `paridade::mensagem_de_entrada_da_etapa_sai_ao_iniciar_a_execucao` (the step's `messages`). The structure of the Python "node `forward`" (`test_department_forward.py`) **was not ported**: it is template validation, and forwarding became an effect (`Efeito::Encaminhar`). |
+| 3 | `next_step: "closed"` closes the Case; state `closing_pending` → `end(...)` concludes **only the execution**; closing the service is an explicit decision | `paridade::closed_do_pop_atende_virou_end_that_conclui_a_execution`, `paridade::end_only_asks_for_closure_when_it_declares_that`, `paridade::not_exists_state_closing_pending`, `paridade::execution_closed_not_accepts_action` |
+| 4 | Several active Cases per conversation (up to 3 in the prompt) → **one active execution per Case** | **Not testable in `poph-flows`**: the engine knows neither Case nor concurrency; the guarantee is the partial unique index of `flow_executions` (FX-20, PRD L6). The type documents the rule (`poph_types::StatusExecution`). |
+| 5 | `completion` `auto`/`any`/`all` → **only the `auto` behaviour** | `paridade::auto_stays_partial_when_missing_o_other_actor_restrito` and `paridade::auto_advances_when_second_actor_restricted_acts` (the `auto` behaviour); `paridade::auto_a_action_that_takes_to_end_e_decisiva_with_other_actor_pending`. The criterion **is not declared** in the IR (the step has no criterion field), so there is no way to choose `any`/`all`: `test_any_completion_advances_immediately` and `test_any_completion_keeps_first_action_wins` **were not ported** (they prove what was removed). |
+| 6 | Actors `client`, `attendant`, `agent`, `system`, `provider`, `operator` → `agente`, `atendente` (and internal `sistema`) | `paridade::so_existem_two_actors_of_action`, `paridade::actor_outside_of_actors_of_step_e_refused`, `paridade::action_restrita_to_attendant_refused_for_o_agent`. `test_all_completion_closes_when_last_actor_confirms` (actor `client`), `test_provider_negotiation.py` and `test_provider_interactions.py` **were not ported**: the actor does not exist. |
+| 7 | Automatic transition: the engine executes intermediate actions by breadth-first search → **removed**: error listing the valid actions | `paridade::action_missing_returns_as_valid_e_not_changes_nothing` (returns the valid ones and executes nothing) and `paridade::auto_a_action_that_takes_to_end_e_decisiva_with_other_actor_pending` (no action of another actor runs on its own). Python has no test dedicated to the breadth-first search: the origin is `state_engine.execute_action`. |
+| 8 | Conditional: `pop_expr` expression in text, or simple rule → **declarative combinators** (`equal`, `greater`, `contains`, `empty`, `all_of`, `any_of`, `not_`) **or** `def` | `parity::conditional_with_operators_pop_atende_chooses_branch` (each operator of `TestEvaluatePopExpr`, including `>=` assembled as `not_(less(...))`), `parity::two_conditionals_chained_choose_step_final`, `parity::conditional_with_def_chooses_branch`. Error difference: `test_unknown_variable_raises` raised `Unknown conditional variable`; here a missing field has fixed semantics per combinator (§6.1 of the language) and the real defect becomes an **execution in `failure`** — `parity::conditional_to_missing_step_fails_closed`, plus the `FLX21`/`FLX22` warnings of `tests/compiler.rs`. |
+| 9 | Notification and forwarding were "satellite" nodes linked by edges → **effects** inside the action or the branch | `paridade::notification_e_encaminhamento_saem_as_effect_of_action` and `paridade::message_of_entry_of_step_sai_to_start_a_execution` (the step's `messages`). The structure of the Python "node `forward`" (`test_department_forward.py`) **was not ported**: it is template validation, and forwarding became an effect (`Effect::Forward`). |
 | 10 | A variable that does not exist in the message becomes empty, **without a warning** → becomes empty **and** warns on publish | `parity::missing_variable_in_text_renders_empty` (the text comes out with the segment empty) + `FLX59` in `tests/compiler.rs` (the warning on publication, inside `cases()`, required by `each_code_list_closed_has_case`). |
-| 11 | Flow selection by the Jev, LLM fallback → **the same (G9)**, but the **code starts** the execution before the model | **Not testable in `poph-flows`**: the G9 gate is FX-22 and lives in the turn. The engine only receives `iniciar(ir)`, which has no Jev and no model. |
-| 12 | Initial step marked by `is_entry` → **`inicio = "id"`** in `fluxo(...)` | `paridade::inicio_e_declarado_no_fluxo_e_nao_marcado_na_etapa` (the entry is the declared `inicio`, not the first step in the list) |
+| 11 | Flow selection by the Jev, LLM fallback → **the same (G9)**, but the **code starts** the execution before the model | **Not testable in `poph-flows`**: the G9 gate is FX-22 and lives in the turn. The engine only receives `start(ir)`, which has no Jev and no model. |
+| 12 | Initial step marked by `is_entry` → **`start = "id"`** in `flow(...)` | `paridade::start_is_declared_in_flow_not_marked_on_step` (the entry is the declared `start`, not the first step in the list) |
 | 13 | Executor/assignment, calendar, PDF, providers → **out** | **Out of scope** (PRD §4). The list of Python cases that were left without an equivalent is in the section "Without equivalent" below. |
 
 ## Other differences observed (outside the §8 table)
@@ -42,27 +38,27 @@ Differences that appeared while porting the cases, all intentional:
 
 | Difference | Test |
 |---|---|
-| POP Atende discovered the closing step **by name** (`find_completion_step_key`: "Encerrado", "Fechamento", "FIM"); here the closing is declared in `fim(encerra_atendimento = True)` | `paridade::o_encerramento_e_declarado_e_nao_deduzido_pelo_nome_da_etapa` |
-| Conditional that points to a step that does not exist: Python stood still at the node; here the engine **fails closed** (`ir_divergente`) | `parity::conditional_to_missing_step_fails_closed` |
-| `max_length` of text and `min`/`max` of number do not exist in the language: the type is checked, the limits are not | `paridade::campo_de_texto_recusa_numero`, `paridade::campo_de_numero_recusa_texto` |
+| POP Atende discovered the closing step **by name** (`find_completion_step_key`: "Encerrado", "Fechamento", "FIM"); here the closing is declared in `end(ends_service = True)` | `paridade::o_closure_e_declared_e_not_deduzido_by_name_of_step` |
+| Conditional that points to a step that does not exist: Python stood still at the node; here the engine **fails closed** (`ir_divergent`) | `parity::conditional_to_missing_step_fails_closed` |
+| `max_length` of text and `min`/`max` of number do not exist in the language: the type is checked, the limits are not | `paridade::field_of_text_refusal_number`, `paridade::field_of_number_refusal_text` |
 | `data` checks the **shape and ranges** of ISO 8601, not the calendar: `2026-02-30` passes. Python's `datetime.fromisoformat` would refuse it | **No test of its own** (it is a known limit of the engine, documented in `docs/FLOWS.md` §8.8). Whoever consumes the date validates the calendar. |
-| The global state of the Case (`open`, `awaiting_executor`, `closing_pending`, `closed`) became `RecordStatus` (`open`/`closed`) + `ExecutionStatus` (`ativa`, `concluida`, `abandonada`, `falha`). `awaiting_executor` does not exist: executor assignment is out | `paridade::nao_existe_estado_closing_pending` (the closed list of execution situations). `test_awaiting_executor_state`, `test_open_state_with_executor` and `test_derive_global_state` **were not ported**: they talk about executor assignment, which left the scope. |
+| The global state of the Case (`open`, `awaiting_executor`, `closing_pending`, `closed`) became `RecordStatus` (`open`/`closed`) + `ExecutionStatus` (`ativa`, `concluida`, `abandonada`, `failure`). `awaiting_executor` does not exist: executor assignment is out | `paridade::not_exists_state_closing_pending` (the closed list of execution situations). `test_awaiting_executor_state`, `test_open_state_with_executor` and `test_derive_global_state` **were not ported**: they talk about executor assignment, which left the scope. |
 | `pending_client_interaction` (the step that waits for the customer's answer) does not exist: the customer is not an actor | No equivalent (see below) |
 
 ## Ported behaviour: where each case is
 
 | Behaviour that remains | Cases in `parity.rs` |
 |---|---|
-| `auto` advance | `auto_avanca_quando_o_unico_ator_exigido_e_quem_agiu`, `auto_fica_parcial_quando_falta_o_outro_ator_restrito`, `auto_avanca_quando_o_segundo_ator_restrito_age`, `auto_os_dois_atores_chegam_ao_mesmo_destino_em_qualquer_ordem`, `auto_ator_sem_acao_propria_nao_trava_a_etapa`, `auto_a_acao_que_leva_ao_fim_e_decisiva_com_outro_ator_pendente` |
-| Action restricted by actor | `acao_restrita_ao_atendente_recusada_para_o_agente`, `ator_fora_dos_atores_da_etapa_e_recusado`, `acao_inexistente_devolve_as_validas_e_nao_muda_nada`, `execucao_encerrada_nao_aceita_acao` |
-| Chain of conditionals | `condicional_com_os_operadores_do_pop_atende_escolhe_o_ramo`, `duas_condicionais_encadeadas_escolhem_a_etapa_final`, `condicional_com_def_escolhe_o_ramo`, `condicional_que_vai_para_etapa_inexistente_falha_fechado` |
-| Required fields | `campo_obrigatorio_faltando_devolve_a_lista` |
-| Field types | `campo_de_texto_recusa_numero`, `campo_de_numero_recusa_texto`, `campo_de_opcao_recusa_valor_fora_da_lista`, `campo_de_data_aceita_iso_e_recusa_texto_livre` |
-| `closed` → `fim` | `closed_do_pop_atende_virou_fim_que_conclui_a_execucao`, `fim_so_pede_o_fechamento_do_atendimento_quando_declara_isso`, `o_encerramento_e_declarado_e_nao_deduzido_pelo_nome_da_etapa` |
-| Actors | `so_existem_dois_atores_de_acao` |
-| Effects | `notificacao_e_encaminhamento_saem_como_efeito_da_acao`, `mensagem_de_entrada_da_etapa_sai_ao_iniciar_a_execucao` |
-| Variable that does not exist | `variavel_inexistente_no_texto_sai_vazia` |
-| Start of the flow | `inicio_e_declarado_no_fluxo_e_nao_marcado_na_etapa` |
+| `auto` advance | `auto_advances_when_only_required_actor_is_who_acted`, `auto_stays_partial_when_missing_o_other_actor_restrito`, `auto_advances_when_second_actor_restricted_acts`, `auto_os_two_actors_chegam_to_same_target_in_qualquer_order`, `auto_actor_without_action_own_not_lock_a_step`, `auto_a_action_that_takes_to_end_e_decisiva_with_other_actor_pending` |
+| Action restricted by actor | `action_restrita_to_attendant_refused_for_o_agent`, `actor_outside_of_actors_of_step_e_refused`, `action_missing_returns_as_valid_e_not_changes_nothing`, `execution_closed_not_accepts_action` |
+| Chain of conditionals | `condicional_with_os_operadores_do_pop_atende_escolhe_o_ramo`, `two_conditionals_chained_choose_step_final`, `condicional_with_def_escolhe_o_ramo`, `condicional_that_goes_for_step_missing_failure_closed` |
+| Required fields | `field_required_missing_returns_a_list` |
+| Field types | `field_of_text_refusal_number`, `field_of_number_refusal_text`, `field_of_option_refusal_value_outside_of_list`, `field_of_data_accepts_iso_e_refusal_text_free` |
+| `closed` → `end` | `closed_do_pop_atende_virou_end_that_conclui_a_execution`, `end_only_asks_for_closure_when_it_declares_that`, `o_closure_e_declared_e_not_deduzido_by_name_of_step` |
+| Actors | `so_existem_two_actors_of_action` |
+| Effects | `notification_e_encaminhamento_saem_as_effect_of_action`, `message_of_entry_of_step_sai_to_start_a_execution` |
+| Variable that does not exist | `variable_missing_no_text_sai_empty` |
+| Start of the flow | `start_is_declared_in_flow_not_marked_on_step` |
 
 ## Without equivalent: what was left out and why
 
@@ -77,5 +73,5 @@ specification of their own.
 | PDF and documents | `documents`/`messages` of the template, `test_seed_*` that build a document | Document generation is out (the documents module is another one). |
 | Providers | `test_provider_interactions.py`, `test_provider_negotiation.py`, `test_all_completion_closes_when_last_actor_confirms` | The `provider` and `client` actors do not exist in the Harness (PRD §8, actors row; decision D5). |
 | Waiting for the customer | `pending_client_interaction_json`, `test_all_completion_closes_when_last_actor_confirms` | The customer talks through the channel, and does not execute a step action. |
-| Template CRUD and API | `test_api.py`, `test_template_crud.py`, `test_ficha_service.py`, `test_tools.py` | The Harness flow API is another one (`/admin/v1/orgs/{org}/fluxos`, FX-27/FX-32) and editing is done by script (FX-16). |
+| Template CRUD and API | `test_api.py`, `test_template_crud.py`, `test_case_service.py`, `test_tools.py` | The Harness flow API is another one (`/admin/v1/orgs/{org}/flows`, FX-27/FX-32) and editing is done by script (FX-16). |
 | Event recording and queue | `test_events.py`, `test_outbox.py`, `test_matrix_projection.py` | The engine returns the events; recording, queueing and delivering belong to `poph-store` (FX-20/FX-21). |

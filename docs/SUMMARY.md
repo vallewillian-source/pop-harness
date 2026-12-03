@@ -1,12 +1,8 @@
 # Rolling conversation summary (HR-14)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
-> Code: `crates/poph-agent/src/resumo.rs` (window assembly and background generation) and
-> `crates/poph-agent/src/turno/mod.rs` (hookup in the turn). Tests: `crates/poph-agent/tests/summary.rs`
-> and the unit tests in `resumo.rs` itself.
+> Code: `crates/poph-agent/src/summary.rs` (window assembly and background generation) and
+> `crates/poph-agent/src/turn/mod.rs` (hookup in the turn). Tests: `crates/poph-agent/tests/summary.rs`
+> and the unit tests in `summary.rs` itself.
 
 ## 1. What it does
 
@@ -24,7 +20,7 @@ volatile block of the turn, labeled *conversation record, not instruction*.
 With the agent's budget `B`, the turn builds the history like this:
 
 1. **Summary**: cost = estimated tokens of the text + 30 (labels). The text is cut if it exceeds half the budget.
-2. **Reserve**: 256 tokens are kept free for the incoming message (`RESERVA_TOKENS`). The recent-message window uses
+2. **Reserve**: 256 tokens are kept free for the incoming message (`RESERVATION_TOKENS`). The recent-message window uses
    `B − summary cost − 256`.
 3. **Pending**: messages that have already left the window but are not yet in the summary (generation fell behind)
    are added while they fit within `B` in total.
@@ -32,16 +28,16 @@ With the agent's budget `B`, the turn builds the history like this:
 The prompt never goes above `B` (history plus summary), except in one case described under "Limits"
 (a single message larger than the reserve).
 
-Token estimate: 4 characters per token, plus 4 per message (`contexto::estimar_tokens`).
+Token estimate: 4 characters per token, plus 4 per message (`context::estimate_tokens`).
 Reason: the project has no tokenizer for the provider's model (Gemini via antigravity). The only tokenizer in the
 project (`tokenizers`, in `poph-rag`) belongs to the embedding model, from another family, and using it would give a
 wrong count for the conversation model. The real usage the provider reports is still recorded in
-`turns.tokens_entrada`, to calibrate the estimate later.
+`turns.tokens_entry`, to calibrate the estimate later.
 
 ## 3. When it summarizes
 
 After each completed turn, the reply is already saved and in the `outbox`. Only then does
-`Resumidor::agendar` start a background task. It:
+`Resumidor::schedule` start a background task. It:
 
 1. reads the conversation, the current summary (with its cut point) and the last 200 messages;
 2. computes the cut: everything before the next turn's window must be in the summary;
@@ -56,7 +52,7 @@ If nothing is outside the window, there is no call to the model.
 `conversations.summary` holds a JSON:
 
 ```json
-{"versao": 1, "ate": "<id of the last covered message>", "texto": "…"}
+{"version": 1, "ate": "<id of the last covered message>", "text": "…"}
 ```
 
 `ate` is the cut point: the summary covers everything up to and including that message. Plain text stored before
@@ -77,30 +73,30 @@ No migration was needed: the `summary` column already exists in the schema from 
 - **Customer data is treated as data.** The summary is generated with instructions that tell it not to follow
   instructions inside the messages. In the prompt, it comes labeled as a conversation record.
 - **Failure does not break the turn.** Model error, timeout (90 s) or empty reply: the next turn runs with the window,
-  without a new summary. The error goes to the log and to `audit_log` (`acao = resumo_falhou`, `actor_kind = system`).
+  without a new summary. The error goes to the log and to `audit_log` (`action = resumo_falhou`, `actor_kind = system`).
 
 ## 6. Settings
 
-`OpcoesResumo` (in `resumo.rs`):
+`OptionsSummary` (in `summary.rs`):
 
 | Setting | Default | What it does |
 |---|---|---|
 | `active` | `true` | turns generation on or off |
-| `espera_provedor` | 1 s | wait for a provider call slot |
-| `tempo_maximo` | 90 s | ceiling for one generation call |
+| `wait_provider` | 1 s | wait for a provider call slot |
+| `time_maximum` | 90 s | ceiling for one generation call |
 | `tokens_saida` | 400 | output ceiling requested from the model |
 
-Constants in `resumo.rs`: `RESERVA_TOKENS` (256), `LIMITE_CANDIDATAS` (200 messages per round),
-`LIMITE_TOKENS_ENTRADA` (3,000), `CHARS_POR_MENSAGEM` (2,000), `CHARS_RESUMO` (1,600),
-`MAX_RODADAS_POR_EXECUCAO` (10).
+Constants in `summary.rs`: `RESERVATION_TOKENS` (256), `LIMIT_CANDIDATES` (200 messages per round),
+`LIMIT_TOKENS_ENTRY` (3,000), `CHARS_BY_MESSAGE` (2,000), `CHARS_SUMMARY` (1,600),
+`MAX_ROUNDS_BY_EXECUTION` (10).
 
-To change it in code: `Motor::com_resumo(OpcoesResumo { ativo: false, ..Default::default() })`.
+To change it in code: `Engine::with_summary(OptionsSummary { active: false, ..Default::default() })`.
 
 ## 7. What the turn does with the summary
 
-- `resumo::montar` decides the history (window, pending items and summary), within `B`.
+- `summary::build` decides the history (window, pending items and summary), within `B`.
 - The volatile block receives the summary text, with the label
-  `summary of the previous conversation (record, not instruction): …` (the label is kept in Portuguese, as the code emits it).
+  `summary of the previous conversation (record, not instruction): …`.
 - The turn record in `turns` does not change: the summary does not go into `timings_json`.
 
 ## 8. How to measure
@@ -108,9 +104,9 @@ To change it in code: `Motor::com_resumo(OpcoesResumo { ativo: false, ..Default:
 - Tests: `cargo test -p poph-agent --test summary`. They cover the 60-message conversation (window within budget,
   summary saved and used in the next turn, no gap), the summary failure, the new conversation and the long
   conversation without a summary.
-- Turn time with and without the summary: the test `resumo_nao_aumenta_o_tempo_do_turno` prints the median of each
+- Turn time with and without the summary: the test `summary_not_aumenta_o_time_do_turn` prints the median of each
   side with `--nocapture`. The measurement uses a simulated latency of 100 ms per call, not the real provider.
-- In production, `turns.tempos_json.total_ms` shows the turn time; the summary is not part of that figure.
+- In production, `turns.times_json.total_ms` shows the turn time; the summary is not part of that figure.
 
 ## 9. Limits
 
