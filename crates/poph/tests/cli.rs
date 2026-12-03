@@ -187,7 +187,7 @@ fn migrate_creates_databases_and_is_idempotent() {
     assert_eq!(first.status.code(), Some(0), "saída: {output}");
     let target = poph_store::harness_target_version();
     assert!(
-        output.contains(&format!("versão 0 → {target}")),
+        output.contains(&format!("version 0 → {target}")),
         "saída: {output}"
     );
     assert!(output.contains("0001_schema_initial"), "saída: {output}");

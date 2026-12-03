@@ -176,7 +176,7 @@ impl AdapterChat<'_> {
         self.0.write(move |conn| {
             let text_org = org.to_string();
             let text_agent = agent.to_string();
-            belongs(conn, "agents", "agente", &text_org, &text_agent)?;
+            belongs(conn, "agents", "agent", &text_org, &text_agent)?;
             let open: Option<String> = conn
                 .query_row(
                     "SELECT c.id FROM adapter_conversations a
@@ -191,7 +191,7 @@ impl AdapterChat<'_> {
                 .optional()?;
             if let Some(existing) = open {
                 let existing = existing.parse().map_err(|_| {
-                    StoreError::Internal("identificador de conversa inválido".to_owned())
+                    StoreError::Internal("invalid conversation identifier".to_owned())
                 })?;
                 return Ok((existing, false));
             }
@@ -252,7 +252,7 @@ impl AdapterChat<'_> {
                 )
                 .optional()?;
             let Some(status) = current else {
-                return require::<AdapterSubmission>(None, "conversa", &text_conversation);
+                return require::<AdapterSubmission>(None, "conversation", &text_conversation);
             };
             if status == "closed" {
                 return Err(poph_types::DomainError::ConversationClosed {
@@ -278,9 +278,9 @@ impl AdapterChat<'_> {
                 if original != fingerprint {
                     return Ok(AdapterSubmission::Conflict);
                 }
-                let stored = stored.parse().map_err(|_| {
-                    StoreError::Internal("identificador de mensagem inválido".to_owned())
-                })?;
+                let stored = stored
+                    .parse()
+                    .map_err(|_| StoreError::Internal("invalid message identifier".to_owned()))?;
                 return Ok(AdapterSubmission::Stored(
                     load_message(conn, &text_org, &text_conversation, stored)?,
                     false,
@@ -399,7 +399,7 @@ fn load(conn: &Connection, org: OrgId, id: ConversationId) -> Resultado<AdapterC
             },
         )
         .optional()?;
-    require(found, "conversa", &id.to_string())
+    require(found, "conversation", &id.to_string())
 }
 
 fn load_message(
@@ -420,7 +420,7 @@ fn load_message(
             message_row,
         )
         .optional()?;
-    require(found, "mensagem", &id.to_string())
+    require(found, "message", &id.to_string())
 }
 
 fn message_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AdapterMessage> {
@@ -476,7 +476,7 @@ impl AdapterChat<'_> {
                 )
                 .optional()?;
             let Some((_channel, status)) = found else {
-                return require::<AdapterTurnSubmission>(None, "conversa", &text_conversation);
+                return require::<AdapterTurnSubmission>(None, "conversation", &text_conversation);
             };
             if status != "open" {
                 return Err(poph_types::DomainError::ConversationClosed {
@@ -835,7 +835,7 @@ fn load_turn(conn: &Connection, key: AdapterTurnKey) -> Resultado<AdapterTurn> {
             },
         )
         .optional()?;
-    require(found, "turno", &key.turn.to_string())
+    require(found, "turn", &key.turn.to_string())
 }
 
 fn finish_turn(

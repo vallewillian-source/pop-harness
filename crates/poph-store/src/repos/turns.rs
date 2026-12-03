@@ -27,7 +27,7 @@ impl Turns<'_> {
         let text_org = org.to_string();
         self.0.write(move |conn| {
             if let Some(agent) = agent {
-                belongs(conn, "agents", "agente", &text_org, &agent.to_string())?;
+                belongs(conn, "agents", "agent", &text_org, &agent.to_string())?;
             }
             conn.execute(
                 "INSERT INTO turns
@@ -87,7 +87,7 @@ impl Turns<'_> {
         })?;
         if effect == 0 {
             return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                entity: "turno",
+                entity: "turn",
                 id: id.to_string(),
             }));
         }
@@ -122,7 +122,7 @@ impl Turns<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "turno", &id.to_string())
+        super::require(located, "turn", &id.to_string())
     }
 
     pub fn in_progress(&self, org: OrgId, conversation: ConversationId) -> Resultado<bool> {

@@ -13,14 +13,14 @@ struct Scenario {
 impl Scenario {
     fn new() -> Self {
         let folder = std::env::temp_dir().join(format!(
-            "poph-biblioteca-store-{}-{}",
+            "poph-library-store-{}-{}",
             std::process::id(),
             AgentId::generate()
         ));
         let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("cria a pasta");
+        std::fs::create_dir_all(&folder).expect("creates the folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         let org = create_org(&store, "org-a");
         let other_org = create_org(&store, "org-b");
         let agent = create_agent(&store, org, "bia");
@@ -43,7 +43,7 @@ impl Scenario {
         NewLibraryFile {
             agent_id: agent,
             name: nome.to_owned(),
-            description: "descrição".to_owned(),
+            description: "description".to_owned(),
             mime: "application/pdf".to_owned(),
             size_bytes: 1_024,
             sha256: "a".repeat(64),
@@ -66,7 +66,7 @@ fn create_org(store: &Store, slug: &str) -> OrgId {
             slug: format!("{slug}-{}", AgentId::generate()),
             config_json: "{}".to_owned(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
@@ -76,12 +76,12 @@ fn create_agent(store: &Store, org: OrgId, slug: &str) -> AgentId {
         .create(
             org,
             NewAgent {
-                name: format!("Agente {slug}"),
+                name: format!("Agent {slug}"),
                 slug: format!("{slug}-{}", &AgentId::generate().to_string()[..8]),
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
         .id
 }
 
@@ -91,20 +91,20 @@ fn creates_lists_counts_and_deletes() {
     let file = scenario
         .library()
         .create(scenario.org, scenario.new_file(scenario.agent, "a.pdf"))
-        .expect("cria o arquivo");
+        .expect("creates the file");
     assert_eq!(file.name, "a.pdf");
     assert_eq!(file.size_bytes, 1_024);
     assert_eq!(
         scenario
             .library()
             .count_rows(scenario.org, scenario.agent)
-            .expect("conta"),
+            .expect("counts"),
         1
     );
     let list = scenario
         .library()
         .list(scenario.org, scenario.agent, Page::default())
-        .expect("lista");
+        .expect("list");
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].id, file.id);
 
@@ -116,13 +116,13 @@ fn creates_lists_counts_and_deletes() {
         scenario
             .library()
             .count_rows(scenario.org, scenario.agent)
-            .expect("conta"),
+            .expect("counts"),
         0
     );
     let error = scenario
         .library()
         .get(scenario.org, scenario.agent, file.id)
-        .expect_err("não existe mais");
+        .expect_err("no longer exists");
     assert!(matches!(
         error,
         StoreError::Domain(poph_types::DomainError::NotFound { .. })
@@ -135,11 +135,11 @@ fn another_agent_of_same_org_does_not_reach_file() {
     let file = scenario
         .library()
         .create(scenario.org, scenario.new_file(scenario.agent, "a.pdf"))
-        .expect("cria");
+        .expect("creates");
     let error = scenario
         .library()
         .get(scenario.org, scenario.other_agent, file.id)
-        .expect_err("outro agente não vê");
+        .expect_err("another agent does not see it");
     assert!(matches!(
         error,
         StoreError::Domain(poph_types::DomainError::NotFound { .. })
@@ -147,7 +147,7 @@ fn another_agent_of_same_org_does_not_reach_file() {
     let error = scenario
         .library()
         .delete(scenario.org, scenario.other_agent, file.id)
-        .expect_err("outro agente não apaga");
+        .expect_err("another agent does not delete it");
     assert!(matches!(
         error,
         StoreError::Domain(poph_types::DomainError::NotFound { .. })
@@ -156,7 +156,7 @@ fn another_agent_of_same_org_does_not_reach_file() {
         scenario
             .library()
             .count_rows(scenario.org, scenario.agent)
-            .expect("conta"),
+            .expect("counts"),
         1
     );
 }
@@ -167,11 +167,11 @@ fn wrong_org_does_not_reach_file() {
     let file = scenario
         .library()
         .create(scenario.org, scenario.new_file(scenario.agent, "a.pdf"))
-        .expect("cria");
+        .expect("creates");
     let error = scenario
         .library()
         .get(scenario.other_org, scenario.agent, file.id)
-        .expect_err("org errada não vê");
+        .expect_err("the wrong org does not see it");
     assert!(matches!(
         error,
         StoreError::Domain(poph_types::DomainError::NotFound { .. })
@@ -180,7 +180,7 @@ fn wrong_org_does_not_reach_file() {
         scenario
             .library()
             .count_rows(scenario.other_org, scenario.agent)
-            .expect("conta"),
+            .expect("counts"),
         0
     );
 }
@@ -194,7 +194,7 @@ fn agent_from_other_org_gets_no_file() {
             scenario.other_org,
             scenario.new_file(scenario.agent, "a.pdf"),
         )
-        .expect_err("agente de outra org é recusado");
+        .expect_err("an agent of another org is refused");
     assert!(
         matches!(
             error,
@@ -211,10 +211,10 @@ fn invalid_fields_give_validation_error() {
     let error = scenario
         .library()
         .create(scenario.org, new.clone())
-        .expect_err("nome vazio");
+        .expect_err("empty name");
     assert!(matches!(
         error,
-        StoreError::Domain(poph_types::DomainError::Validation { field: "nome", .. })
+        StoreError::Domain(poph_types::DomainError::Validation { field: "name", .. })
     ));
 
     new = scenario.new_file(scenario.agent, "a.pdf");
@@ -222,7 +222,7 @@ fn invalid_fields_give_validation_error() {
     let error = scenario
         .library()
         .create(scenario.org, new)
-        .expect_err("sha inválido");
+        .expect_err("invalid sha");
     assert!(matches!(
         error,
         StoreError::Domain(poph_types::DomainError::Validation {
@@ -236,15 +236,15 @@ fn invalid_fields_give_validation_error() {
     let error = scenario
         .library()
         .create(scenario.org, new)
-        .expect_err("descrição longa");
+        .expect_err("long description");
     assert!(matches!(
         error,
         StoreError::Domain(poph_types::DomainError::Validation {
-            field: "descrição",
+            field: "description",
             ..
         })
     ));
 
-    let invalid: Result<FileId, _> = "nao-e-uuid".parse();
+    let invalid: Result<FileId, _> = "not-a-uuid".parse();
     assert!(invalid.is_err());
 }

@@ -78,7 +78,7 @@ impl SiteChat<'_> {
         self.0.write(move |conn| {
             let org = org.to_string();
             let agent = agent.to_string();
-            belongs(conn, "agents", "agente", &org, &agent)?;
+            belongs(conn, "agents", "agent", &org, &agent)?;
             let created = conn.execute(
                 "INSERT INTO conversations (id, org_id, agent_id, channel, external_peer, created_at, updated_at)
                  VALUES (?1, ?2, ?3, 'site', ?4, ?5, ?5)
@@ -147,7 +147,7 @@ impl SiteChat<'_> {
                 params![org, conversation], |row| row.get::<_, bool>(0),
             ).optional()?;
             if open != Some(true) {
-                return require(None, "conversa", &conversation);
+                return require(None, "conversation", &conversation);
             }
             conn.execute(
                 "INSERT INTO messages (id, org_id, conversation_id, direction, role, text, turn_id, created_at)
@@ -305,7 +305,7 @@ fn load_turn(conn: &Connection, key: SiteTurnKey) -> Resultado<SiteTurn> {
             },
         )
         .optional()?;
-    require(turn, "turno", &key.turn.to_string())
+    require(turn, "turn", &key.turn.to_string())
 }
 
 fn touch(conn: &Connection, key: SiteTurnKey, now: i64) -> Resultado<()> {
@@ -334,9 +334,7 @@ fn finish(
     let (status, state, kind, error, input, output) = match outcome {
         SiteOutcome::Success(reply) => {
             if turn.status != "running" {
-                return Err(StoreError::Internal(
-                    "turno do site não iniciado".to_owned(),
-                ));
+                return Err(StoreError::Internal("site turn not started".to_owned()));
             }
             let id = MessageId::generate();
             conn.execute(

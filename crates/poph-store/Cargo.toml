@@ -1,6 +1,6 @@
 [package]
 name = "poph-store"
-description = "Armazenamento do POP Harness: SQLite (harness.db e rag.db) com escritor dedicado, migrações versionadas e repositórios escopados por org."
+description = "POP Harness storage: SQLite (harness.db and rag.db) with a dedicated writer, versioned migrations and per-org scoped repositories."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

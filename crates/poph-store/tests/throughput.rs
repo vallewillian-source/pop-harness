@@ -18,24 +18,24 @@ impl Load {
         let folder =
             std::env::temp_dir().join(format!("poph-vazao-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria pasta");
-        let store =
-            Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("abre banco");
+        fs::create_dir_all(&folder).expect("creates folder");
+        let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+            .expect("opens database");
         let store = Arc::new(store);
         let org = store
             .orgs()
             .create(NewOrg {
-                name: "Org de vazão".to_owned(),
+                name: "Throughput org".to_owned(),
                 slug: "vazao".to_owned(),
                 config_json: String::new(),
             })
             .expect("org");
         let new = NewAgent {
-            name: "Agente de vazão".to_owned(),
+            name: "Throughput agent".to_owned(),
             slug: "vazao".to_owned(),
             ..NewAgent::default()
         };
-        let agent = store.agents().create(org.id, new).expect("agente");
+        let agent = store.agents().create(org.id, new).expect("agent");
         let conversation = store
             .conversations()
             .create(
@@ -48,7 +48,7 @@ impl Load {
                     target_department: None,
                 },
             )
-            .expect("conversa")
+            .expect("conversation")
             .id;
         Self {
             folder,
@@ -67,7 +67,7 @@ impl Load {
                     conversation_id: self.conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: "mensagem de carga".to_owned(),
+                    texto: "load message".to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
@@ -75,7 +75,7 @@ impl Load {
                     author_name: None,
                 },
             )
-            .expect("gravação");
+            .expect("write");
     }
 }
 
@@ -95,10 +95,10 @@ fn percentile(samples: &mut [u128], p: f64) -> u128 {
 }
 
 #[test]
-#[ignore = "carga de minutos; rodar com --ignored --nocapture"]
+#[ignore = "load of minutes; run with --ignored --nocapture"]
 fn throughput_and_latency_against_hr01_targets() {
     {
-        let load = Load::prepare("uma-thread");
+        let load = Load::prepare("one-thread");
         let duration = Duration::from_secs(2);
         let beginning = Instant::now();
         let mut total = 0_u64;
@@ -108,7 +108,7 @@ fn throughput_and_latency_against_hr01_targets() {
         }
         let seconds = beginning.elapsed().as_secs_f64();
         println!(
-            "uma thread, sem lote: {total} escritas em {seconds:.2} s = {:.0} msg/s",
+            "one thread, without a batch: {total} writes in {seconds:.2} s = {:.0} msg/s",
             total as f64 / seconds
         );
     }
@@ -136,7 +136,7 @@ fn throughput_and_latency_against_hr01_targets() {
                                 conversation_id: conversation,
                                 direction: Direction::Inbound,
                                 role: Role::User,
-                                texto: "lote".to_owned(),
+                                texto: "batch".to_owned(),
                                 attachments_json: "[]".to_owned(),
                                 external_id: None,
                                 turn_id: None,
@@ -144,7 +144,7 @@ fn throughput_and_latency_against_hr01_targets() {
                                 author_name: None,
                             },
                         )
-                        .expect("gravação concorrente");
+                        .expect("concurrent write");
                     local += 1;
                 }
                 counter.fetch_add(local, Ordering::Relaxed);
@@ -158,21 +158,21 @@ fn throughput_and_latency_against_hr01_targets() {
         let seconds = beginning.elapsed().as_secs_f64();
         let total = counter.load(Ordering::Relaxed);
         println!(
-            "{threads} concorrentes, com lote: {total} escritas em {seconds:.2} s = {:.0} msg/s",
+            "{threads} concurrent, with a batch: {total} writes in {seconds:.2} s = {:.0} msg/s",
             total as f64 / seconds
         );
         assert_eq!(
             load.store
                 .messages()
                 .count_rows(load.org.id, load.conversation)
-                .expect("conta"),
+                .expect("counts"),
             total,
-            "todas as escritas contabilizadas precisam estar no banco"
+            "every counted write must be in the database"
         );
     }
 
     {
-        let load = Load::prepare("chegada-constante");
+        let load = Load::prepare("constant-arrival");
         const RATE_BY_SECOND: u64 = 2_000;
         let duration = Duration::from_secs(3);
         let total_to_write = RATE_BY_SECOND * duration.as_secs();
@@ -193,13 +193,13 @@ fn throughput_and_latency_against_hr01_targets() {
         let p50 = percentile(&mut sorted, 0.50);
         let p95 = percentile(&mut latencies, 0.95);
         println!(
-            "chegada de {RATE_BY_SECOND} msg/s por {:.1} s: {:.0} msg/s efetivas, escrita p50 {p50} µs, p95 {p95} µs",
+            "arrival of {RATE_BY_SECOND} msg/s for {:.1} s: {:.0} effective msg/s, write p50 {p50} µs, p95 {p95} µs",
             seconds,
             total_to_write as f64 / seconds
         );
         assert!(
             p95 <= 5_000,
-            "p95 de escrita {p95} µs passou da meta de 5 ms (D-07)"
+            "write p95 {p95} µs exceeded the 5 ms target (D-07)"
         );
     }
 }

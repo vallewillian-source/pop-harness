@@ -51,7 +51,7 @@ impl Tokens<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "token de administração", &id.to_string())
+        super::require(located, "admin token", &id.to_string())
     }
 
     pub fn by_hash(&self, hash: &str) -> Resultado<Option<TokenAdmin>> {

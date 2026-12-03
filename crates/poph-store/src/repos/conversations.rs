@@ -11,9 +11,9 @@ const COLUMNS: &str = "id, org_id, agent_id, integration_id, channel, external_p
 
 pub const LIMIT_NAME_CLIENT: usize = 100;
 
-pub const REASON_CLOSING_ADMIN: &str = "encerrada pelo administrador";
+pub const REASON_CLOSING_ADMIN: &str = "closed by the administrator";
 
-pub const REASON_CLOSING_SITUATION: &str = "conversa fechada por mudança de situação";
+pub const REASON_CLOSING_SITUATION: &str = "conversation closed by a status change";
 
 pub fn normalise_name_client(raw: &str) -> Option<String> {
     let mut clean_value = String::with_capacity(raw.len());
@@ -170,12 +170,12 @@ impl Conversas<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             let Some((version_current, situation)) = current else {
-                return super::require::<()>(None, "conversa", &text_id);
+                return super::require::<()>(None, "conversation", &text_id);
             };
             if version_current != expected_i64 {
                 return Err(StoreError::Domain(
                     poph_types::DomainError::VersionConflict {
-                        entity: "conversa",
+                        entity: "conversation",
                         id: text_id.clone(),
                         expected,
                         current: u64::try_from(version_current).unwrap_or(0),
@@ -189,7 +189,7 @@ impl Conversas<'_> {
             }
             let changed = conn.execute("UPDATE conversations SET status='open', version=version+1, updated_at=?3 WHERE org_id=?1 AND id=?2 AND version=?4", params![text_org, text_id, now, expected_i64])?;
             if changed == 0 {
-                return Err(conflict_or_missing(conn, "conversations", "conversa", &text_id, &text_org, expected));
+                return Err(conflict_or_missing(conn, "conversations", "conversation", &text_id, &text_org, expected));
             }
             conn.execute("INSERT INTO audit_log (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, created_at) VALUES (?1, ?2, 'admin_token', ?3, 'reopen', 'conversation', ?4, '{}', ?5)", params![audit_id, text_org, actor, text_id, now])?;
             Ok(())
@@ -221,12 +221,12 @@ impl Conversas<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             let Some((version_current, situation)) = current else {
-                return super::require::<()>(None, "conversa", &text_id);
+                return super::require::<()>(None, "conversation", &text_id);
             };
             if version_current != expected_i64 {
                 return Err(StoreError::Domain(
                     poph_types::DomainError::VersionConflict {
-                        entity: "conversa",
+                        entity: "conversation",
                         id: text_id.clone(),
                         expected,
                         current: u64::try_from(version_current).unwrap_or(0),
@@ -235,9 +235,9 @@ impl Conversas<'_> {
             }
             if situation == closed {
                 return Err(StoreError::Domain(poph_types::DomainError::Conflict {
-                    entity: "conversa",
+                    entity: "conversation",
                     id: text_id.clone(),
-                    reason: "a conversa já está fechada".to_owned(),
+                    reason: "the conversation is already closed".to_owned(),
                 }));
             }
             let changed = conn
@@ -252,7 +252,7 @@ impl Conversas<'_> {
                 return Err(conflict_or_missing(
                     conn,
                     "conversations",
-                    "conversa",
+                    "conversation",
                     &text_id,
                     &text_org,
                     expected,
@@ -289,8 +289,8 @@ impl Conversas<'_> {
     ) -> Resultado<bool> {
         if motivo.trim().is_empty() {
             return Err(StoreError::Domain(poph_types::DomainError::Validation {
-                field: "motivo",
-                reason: "informe o motivo do encerramento".to_owned(),
+                field: "reason",
+                reason: "provide the closing reason".to_owned(),
             }));
         }
         let text_org = org.to_string();
@@ -305,7 +305,7 @@ impl Conversas<'_> {
                 params![text_org, text_id, text_agent], |row| row.get(0),
             ).optional()?;
             let Some(situation) = situation else {
-                return super::require::<bool>(None, "conversa", &text_id);
+                return super::require::<bool>(None, "conversation", &text_id);
             };
             if situation == "closed" { return Ok(false); }
             conn.execute(
@@ -366,7 +366,7 @@ impl Conversas<'_> {
                 belongs(
                     conn,
                     "departments",
-                    "departamento",
+                    "department",
                     &text_org,
                     &departamento.to_string(),
                 )?;
@@ -379,13 +379,13 @@ impl Conversas<'_> {
                 )
                 .optional()?;
             let Some((situation, is_site)) = situation else {
-                return super::require::<()>(None, "conversa", &text_id);
+                return super::require::<()>(None, "conversation", &text_id);
             };
             if is_site {
                 return Err(poph_types::DomainError::Conflict {
-                    entity: "conversa",
+                    entity: "conversation",
                     id: text_id.clone(),
-                    reason: "conversa do site não permite transferência".to_owned(),
+                    reason: "a site conversation does not allow transfer".to_owned(),
                 }
                 .into());
             }
@@ -411,7 +411,7 @@ impl Conversas<'_> {
                 ],
             )?;
             if changed == 0 {
-                return super::require::<()>(None, "conversa", &text_id);
+                return super::require::<()>(None, "conversation", &text_id);
             }
             conn.execute(
                 "INSERT INTO audit_log
@@ -439,7 +439,7 @@ impl Conversas<'_> {
                 belongs(
                     conn,
                     "departments",
-                    "departamento",
+                    "department",
                     &text_org,
                     &departamento.to_string(),
                 )?;
@@ -513,7 +513,7 @@ impl Conversas<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(found, "conversa", &id.to_string())
+        super::require(found, "conversation", &id.to_string())
     }
 
     pub fn list(
@@ -657,7 +657,7 @@ impl Conversas<'_> {
                 belongs(
                     conn,
                     "departments",
-                    "departamento",
+                    "department",
                     &text_org,
                     &departamento.to_string(),
                 )?;
@@ -699,7 +699,7 @@ impl Conversas<'_> {
                 return Err(conflict_or_missing(
                     conn,
                     "conversations",
-                    "conversa",
+                    "conversation",
                     &text_id,
                     &text_org,
                     expected,
@@ -771,7 +771,7 @@ impl Conversas<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(agent, "conversa", &id.to_string())
+        super::require(agent, "conversation", &id.to_string())
     }
 }
 

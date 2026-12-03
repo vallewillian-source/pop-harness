@@ -16,14 +16,14 @@ struct Scenario {
 impl Scenario {
     fn new() -> Self {
         let folder = std::env::temp_dir().join(format!(
-            "poph-transferencia-store-{}-{}",
+            "poph-transfer-store-{}-{}",
             std::process::id(),
             AgentId::generate()
         ));
         let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("cria a pasta");
+        std::fs::create_dir_all(&folder).expect("creates the folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         let org = create_org(&store, "org-a");
         let other_org = create_org(&store, "org-b");
         let agent = create_agent(&store, org, "bia");
@@ -49,7 +49,7 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("abre a conversa")
+            .expect("opens the conversation")
             .id
     }
 }
@@ -68,7 +68,7 @@ fn create_org(store: &Store, slug: &str) -> OrgId {
             slug: slug.to_owned(),
             config_json: "{}".to_owned(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
@@ -78,12 +78,12 @@ fn create_agent(store: &Store, org: OrgId, slug: &str) -> AgentId {
         .create(
             org,
             NewAgent {
-                name: format!("Agente {slug}"),
+                name: format!("Agent {slug}"),
                 slug: slug.to_owned(),
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
         .id
 }
 
@@ -95,7 +95,7 @@ fn transfer_changes_situation_and_audits() {
         .store
         .conversations()
         .get(scenario.org, conversation)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(before.status, ConversationStatus::Open);
 
     let later = scenario
@@ -105,7 +105,7 @@ fn transfer_changes_situation_and_audits() {
             scenario.org,
             conversation,
             None,
-            Some("turno".to_owned()),
+            Some("turn".to_owned()),
             r#"{"gate":"g1"}"#.to_owned(),
         )
         .expect("transfere");
@@ -118,13 +118,13 @@ fn transfer_changes_situation_and_audits() {
         .store
         .audit()
         .list(scenario.org, Page::with_limit(10))
-        .expect("lê a auditoria");
+        .expect("reads the audit");
     let registration = audit
         .iter()
         .find(|registration| registration.acao == "transfer")
-        .expect("a transferência é auditada");
+        .expect("the transfer is audited");
     assert_eq!(registration.ator_tipo, "system");
-    assert_eq!(registration.actor_id.as_deref(), Some("turno"));
+    assert_eq!(registration.actor_id.as_deref(), Some("turn"));
     assert_eq!(registration.entity, "conversation");
     assert_eq!(
         registration.entity_id.as_deref(),
@@ -143,11 +143,11 @@ fn transfer_keeps_department() {
         .create(
             scenario.org,
             NewDepartment {
-                name: "Atendimento humano".to_owned(),
+                name: "Human service".to_owned(),
                 description: String::new(),
             },
         )
-        .expect("cria o departamento")
+        .expect("creates the department")
         .id;
 
     let later = scenario
@@ -167,7 +167,7 @@ fn transfer_keeps_department() {
         .store
         .conversations()
         .transfer(scenario.org, conversation, None, None, "{}".to_owned())
-        .expect("transfere de novo");
+        .expect("transfers again");
     assert_eq!(from_new.target_department, Some(departamento));
 }
 
@@ -183,10 +183,10 @@ fn does_not_transfer_conversation_of_other_org() {
             scenario.other_org,
             conversation,
             None,
-            Some("turno".to_owned()),
+            Some("turn".to_owned()),
             "{}".to_owned(),
         )
-        .expect_err("não pode transferir conversa de outra org");
+        .expect_err("cannot transfer a conversation of another org");
     assert!(matches!(
         error,
         StoreError::Domain(DomainError::NotFound { .. })
@@ -196,14 +196,14 @@ fn does_not_transfer_conversation_of_other_org() {
         .store
         .conversations()
         .get(scenario.org, conversation)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(stored.status, ConversationStatus::Open);
     assert!(
         scenario
             .store
             .audit()
             .list(scenario.other_org, Page::with_limit(10))
-            .expect("lê a auditoria")
+            .expect("reads the audit")
             .is_empty()
     );
 }
@@ -218,11 +218,11 @@ fn department_from_other_org_is_refused() {
         .create(
             scenario.other_org,
             NewDepartment {
-                name: "Departamento da outra org".to_owned(),
+                name: "Department of the other org".to_owned(),
                 description: String::new(),
             },
         )
-        .expect("cria o departamento")
+        .expect("creates the department")
         .id;
 
     let error = scenario
@@ -235,7 +235,7 @@ fn department_from_other_org_is_refused() {
             None,
             "{}".to_owned(),
         )
-        .expect_err("departamento de outra org é recusado");
+        .expect_err("a department of another org is refused");
     assert!(matches!(
         error,
         StoreError::Domain(DomainError::NotFound { .. })
@@ -244,7 +244,7 @@ fn department_from_other_org_is_refused() {
         .store
         .conversations()
         .get(scenario.org, conversation)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(stored.status, ConversationStatus::Open);
 }
 
@@ -255,8 +255,8 @@ fn administrative_transfer_refuses_closed_conversation() {
     scenario
         .store
         .conversations()
-        .close_by_agent(scenario.org, conversation, scenario.agent, "fim".to_owned())
-        .expect("fecha pelo agente");
+        .close_by_agent(scenario.org, conversation, scenario.agent, "end".to_owned())
+        .expect("closes by the agent");
 
     let error = scenario
         .store
@@ -268,7 +268,7 @@ fn administrative_transfer_refuses_closed_conversation() {
             Some("admin".to_owned()),
             "{}".to_owned(),
         )
-        .expect_err("conversa encerrada não transfere");
+        .expect_err("a closed conversation does not transfer");
     assert!(matches!(
         error,
         StoreError::Domain(DomainError::ConversationClosed { .. })
@@ -278,17 +278,17 @@ fn administrative_transfer_refuses_closed_conversation() {
         .store
         .conversations()
         .get(scenario.org, conversation)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(stored.status, ConversationStatus::Closed);
     assert!(
         !scenario
             .store
             .audit()
             .list(scenario.org, Page::with_limit(10))
-            .expect("lê a auditoria")
+            .expect("reads the audit")
             .iter()
             .any(|registration| registration.acao == "transfer"),
-        "a recusa não escreve auditoria de transferência"
+        "the refusal does not write a transfer audit"
     );
 }
 
@@ -304,7 +304,7 @@ fn administrative_transfer_marks_transferred_and_audits_reason() {
             conversation,
             None,
             Some("admin".to_owned()),
-            r#"{"motivo":"rotina"}"#.to_owned(),
+            r#"{"motivo":"routine"}"#.to_owned(),
         )
         .expect("transfere");
     assert_eq!(later.status, ConversationStatus::Transferred);
@@ -313,11 +313,11 @@ fn administrative_transfer_marks_transferred_and_audits_reason() {
         .store
         .audit()
         .list(scenario.org, Page::with_limit(10))
-        .expect("lê a auditoria");
+        .expect("reads the audit");
     let registration = audit
         .iter()
         .find(|registration| registration.acao == "transfer")
-        .expect("a transferência é auditada");
+        .expect("the transfer is audited");
     assert_eq!(registration.actor_id.as_deref(), Some("admin"));
-    assert_eq!(registration.detail_json, r#"{"motivo":"rotina"}"#);
+    assert_eq!(registration.detail_json, r#"{"motivo":"routine"}"#);
 }

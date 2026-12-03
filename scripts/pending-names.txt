@@ -121,7 +121,7 @@ M08d	10	crates/poph-store/tests/conversation_filters.rs
 M08d	14	crates/poph-store/tests/customer_name.rs
 M08d	18	crates/poph-store/tests/device_message.rs
 M08d	7	crates/poph-store/tests/element_data.rs
-M08d	74	crates/poph-store/tests/flow_executions.rs
+M08d	72	crates/poph-store/tests/flow_executions.rs
 M08d	53	crates/poph-store/tests/flow_revisions.rs
 M08d	13	crates/poph-store/tests/flows_migration.rs
 M08d	19	crates/poph-store/tests/flows_repo.rs
@@ -135,7 +135,7 @@ M08d	2	crates/poph-store/tests/orgs_active_agents.rs
 M08d	72	crates/poph-store/tests/storage.rs
 M08d	4	crates/poph-store/tests/throughput.rs
 M08d	10	crates/poph-store/tests/transfer.rs
-M08d	32	crates/poph-store/tests/transition_latency.rs
+M08d	28	crates/poph-store/tests/transition_latency.rs
 M08d	10	crates/poph-store/tests/write_error.rs
 M09	1	crates/poph-retention/src/blobs.rs
 M09	12	crates/poph-retention/src/config.rs

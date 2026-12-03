@@ -11,27 +11,27 @@ fn folder(label: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("poph-mx14-{label}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("cria a pasta");
+    fs::create_dir_all(&folder).expect("creates the folder");
     folder
 }
 
 #[test]
 fn migration_0007_keeps_existing_cursor_and_puts_empty_id() {
-    let folder = folder("migracao");
+    let folder = folder("migration");
     let path = folder.join("harness.db");
-    let conn = rusqlite::Connection::open(&path).expect("abre o banco");
+    let conn = rusqlite::Connection::open(&path).expect("opens the database");
 
-    migrate(&conn, "harness.db", &path, &HARNESS_MIGRATIONS[..6], 1).expect("migra até a 6");
+    migrate(&conn, "harness.db", &path, &HARNESS_MIGRATIONS[..6], 1).expect("migrates up to 6");
     conn.execute_batch("PRAGMA foreign_keys = OFF;")
-        .expect("desliga");
+        .expect("disables");
     conn.execute(
         "INSERT INTO matrix_state (org_id, messages_cursor, updated_at)
          VALUES ('0190a000-0000-7000-8000-00000000a001', 42, 10)",
         [],
     )
-    .expect("grava cursor no formato anterior");
+    .expect("writes the cursor in the previous format");
 
-    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("até a 7");
+    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("up to 7");
     assert_eq!(report.version_before, 6);
     assert_eq!(report.version_after, poph_store::harness_target_version());
 
@@ -41,9 +41,9 @@ fn migration_0007_keeps_existing_cursor_and_puts_empty_id() {
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .expect("lê o cursor");
-    assert_eq!(cursor, 42, "o cursor anterior não muda");
-    assert_eq!(id, "", "sem id guardado ainda");
+        .expect("reads the cursor");
+    assert_eq!(cursor, 42, "the previous cursor does not change");
+    assert_eq!(id, "", "without a stored id yet");
     let integridade: String = conn
         .query_row("PRAGMA integrity_check", [], |l| l.get(0))
         .expect("integridade");
@@ -63,7 +63,7 @@ fn cursor_with_id_only_moves_forward_and_rewinds_only_at_safe_point() {
             slug: "org-cursor".to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id;
     let id_a = MessageId::generate().to_string();
     let id_b = MessageId::generate().to_string();
@@ -71,25 +71,25 @@ fn cursor_with_id_only_moves_forward_and_rewinds_only_at_safe_point() {
     let first_value = store
         .matrix()
         .advance_messages_with_id(org, 10, &id_a)
-        .expect("avança");
+        .expect("advances");
     assert_eq!(first_value.messages, 10);
     assert_eq!(first_value.message_ids, id_a);
 
     let stopped = store
         .matrix()
         .advance_messages_with_id(org, 5, &id_b)
-        .expect("tenta recuar");
+        .expect("tries to go back");
     assert_eq!(stopped.messages, 10);
     assert_eq!(stopped.message_ids, id_a);
 
     let recuado = store
         .matrix()
         .rewind_cursor_messages(org, 5, &id_b)
-        .expect("recua");
+        .expect("goes back");
     assert_eq!(recuado.messages, 5);
     assert_eq!(recuado.message_ids, id_b);
 
-    let read_one = store.matrix().read_cursors(org).expect("lê");
+    let read_one = store.matrix().read_cursors(org).expect("reads");
     assert_eq!(read_one.messages, 5);
     assert_eq!(read_one.message_ids, id_b);
     drop(store);
@@ -98,9 +98,9 @@ fn cursor_with_id_only_moves_forward_and_rewinds_only_at_safe_point() {
 
 #[test]
 fn last_rowid_and_had_messages_before_in_empty_database() {
-    let folder = folder("vazio");
+    let folder = folder("empty");
     let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("abre");
-    assert!(store.messages().last_rowid().expect("ultima").is_none());
+    assert!(store.messages().last_rowid().expect("last").is_none());
     let org = OrgId::generate();
     let conversation = poph_types::ConversationId::generate();
     assert!(

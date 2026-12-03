@@ -723,7 +723,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         future.to_str().expect("caminho"),
         "--json",
     ]);
-    assert!(error.contains("versão de formato"), "{error}");
+    assert!(error.contains("unknown format version"), "{error}");
 
     assert!(
         destination

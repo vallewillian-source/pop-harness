@@ -40,7 +40,7 @@ impl Writer {
             .name("poph-writer".to_owned())
             .spawn(move || run_loop(&mut conn, &receiver))
             .map_err(|error| {
-                StoreError::Internal(format!("não consegui criar a thread de escrita: {error}"))
+                StoreError::Internal(format!("could not create the write thread: {error}"))
             })?;
         let writer = Self {
             canal: Mutex::new(Some(canal)),
@@ -73,7 +73,7 @@ impl Writer {
         boxed
             .downcast::<T>()
             .map(|value| *value)
-            .map_err(|_| StoreError::Internal("o escritor devolveu um tipo inesperado".to_owned()))
+            .map_err(|_| StoreError::Internal("the writer returned an unexpected type".to_owned()))
     }
 }
 
@@ -93,7 +93,7 @@ impl Drop for Writer {
         if let Some(tratador) = self.tratador.take()
             && let Err(error) = tratador.join()
         {
-            debug!("thread de escrita terminou de forma inesperada: {error:?}");
+            debug!("write thread ended unexpectedly: {error:?}");
         }
     }
 }
@@ -139,7 +139,7 @@ fn run_batch(conn: &mut Connection, commands: Vec<Command>) {
             let reason = error.to_string();
             for command in commands {
                 let _ = command.response.send(Err(StoreError::Internal(format!(
-                    "não consegui abrir a transação: {reason}"
+                    "could not open the transaction: {reason}"
                 ))));
             }
             return;
@@ -159,7 +159,7 @@ fn run_batch(conn: &mut Connection, commands: Vec<Command>) {
                 match outcome {
                     Ok(()) => result,
                     Err(error) => Err(StoreError::Internal(format!(
-                        "não consegui fechar o savepoint: {error}"
+                        "could not release the savepoint: {error}"
                     ))),
                 }
             }
@@ -176,10 +176,10 @@ fn run_batch(conn: &mut Connection, commands: Vec<Command>) {
         }
         Err(error) => {
             let reason = error.to_string();
-            debug!(reason, "commit do lote falhou");
+            debug!(reason, "batch commit failed");
             for (response, _) in responses {
                 let _ = response.send(Err(StoreError::Internal(format!(
-                    "commit do lote falhou; nenhuma escrita desta chamada foi gravada: {reason}"
+                    "batch commit failed; no write from this call was recorded: {reason}"
                 ))));
             }
         }

@@ -68,7 +68,7 @@ impl Effects<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "efeito", &id.to_string())
+        super::require(located, "effect", &id.to_string())
     }
 
     pub fn start_send(&self, org: OrgId, id: EffectId) -> Resultado<u32> {
@@ -87,9 +87,7 @@ impl Effects<'_> {
                 .optional()
                 .map_err(StoreError::from)?
                 .ok_or_else(|| {
-                    StoreError::Internal(format!(
-                        "efeito `{text_id}` não estava aguardando entrega"
-                    ))
+                    StoreError::Internal(format!("effect `{text_id}` was not waiting for delivery"))
                 })?;
             Ok(attempts.max(0) as u32)
         })

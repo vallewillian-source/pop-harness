@@ -36,9 +36,9 @@ impl std::fmt::Debug for AdminIntegration {
             .field("connection_state", &self.connection_state)
             .field("version", &self.version)
             .field("has_secret", &self.has_secret)
-            .field("configuracao", &self.configuracao)
+            .field("configuration", &self.configuracao)
             .field(
-                "segredos_cifrados",
+                "encrypted_secrets",
                 &self.encrypted_secrets.as_ref().map(|_| "…"),
             )
             .finish()
@@ -81,7 +81,7 @@ impl Store {
         id: IntegrationId,
     ) -> Resultado<AdminIntegration> {
         let item = self.read(|conn| Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3"),params![org.to_string(),agent.to_string(),id.to_string()],row).optional()?))?;
-        crate::readers::require(item, "integração", &id.to_string())
+        crate::readers::require(item, "integration", &id.to_string())
     }
     pub fn create_integration(
         &self,
@@ -146,7 +146,7 @@ impl Store {
             )?;
             if n==0 {
                 let current: Option<i64>=conn.query_row("SELECT version FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3",params![org.to_string(),agent.to_string(),id.to_string()],|r|r.get(0)).optional()?;
-                return Err(StoreError::Domain(match current {Some(current)=>DomainError::VersionConflict{entity:"integração",id:id.to_string(),expected:version,current:current as u64},None=>DomainError::NotFound{entity:"integração",id:id.to_string()}}));
+                return Err(StoreError::Domain(match current {Some(current)=>DomainError::VersionConflict{entity:"integration",id:id.to_string(),expected:version,current:current as u64},None=>DomainError::NotFound{entity:"integration",id:id.to_string()}}));
             }
             Ok(())
         })?;
@@ -165,7 +165,7 @@ impl Store {
             )?;
             if n == 0 {
                 return Err(StoreError::Domain(DomainError::NotFound {
-                    entity: "integração",
+                    entity: "integration",
                     id: id.to_string(),
                 }));
             }

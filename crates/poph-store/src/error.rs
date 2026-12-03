@@ -10,16 +10,16 @@ pub enum StoreError {
     #[error(transparent)]
     Domain(#[from] DomainError),
 
-    #[error("banco de dados: {0}")]
+    #[error("database: {0}")]
     Sqlite(#[from] rusqlite::Error),
 
-    #[error("escritor do banco encerrado: nenhuma gravação é aceita")]
+    #[error("database writer closed: no write is accepted")]
     WriterClosed,
 
-    #[error("não consegui abrir o banco {path}: {reason}")]
+    #[error("could not open the database {path}: {reason}")]
     OpenFailed { path: String, reason: String },
 
-    #[error("erro interno do armazenamento: {0}")]
+    #[error("internal storage error: {0}")]
     Internal(String),
 }
 
@@ -46,18 +46,18 @@ impl StoreError {
         let mensagem = mensagem.as_deref().unwrap_or("");
         let (field, reason) = match failure.extended_code {
             ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY => {
-                (field, "já existe um registro com esse valor nesta org")
+                (field, "a record with this value already exists in this org")
             }
             ffi::SQLITE_CONSTRAINT_CHECK => (
                 column_field(mensagem, columns).unwrap_or(field),
-                "valor fora da faixa ou da lista permitida para este campo",
+                "value outside the range or the allowed list for this field",
             ),
             ffi::SQLITE_CONSTRAINT_NOTNULL => (
                 column_field(mensagem, columns).unwrap_or(field),
-                "campo obrigatório, não pode ficar vazio",
+                "required field, it cannot be empty",
             ),
             ffi::SQLITE_CONSTRAINT_FOREIGNKEY => {
-                (field, "aponta para um registro que não existe nesta org")
+                (field, "points to a record that does not exist in this org")
             }
             _ => return StoreError::Sqlite(error),
         };
@@ -88,63 +88,66 @@ mod tests {
     use rusqlite::Connection;
 
     fn database() -> Connection {
-        let conn = Connection::open_in_memory().expect("abre o banco em memória");
+        let conn = Connection::open_in_memory().expect("opens the in-memory database");
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
-             CREATE TABLE pais (id TEXT PRIMARY KEY NOT NULL);
-             CREATE TABLE itens (
+             CREATE TABLE countries (id TEXT PRIMARY KEY NOT NULL);
+             CREATE TABLE items (
                  id       TEXT PRIMARY KEY NOT NULL,
                  slug     TEXT NOT NULL,
-                 nome     TEXT NOT NULL,
-                 faixa    INTEGER NOT NULL CHECK (faixa BETWEEN 1 AND 50),
-                 pai_id   TEXT REFERENCES pais (id)
+                 name     TEXT NOT NULL,
+                 span     INTEGER NOT NULL CHECK (span BETWEEN 1 AND 50),
+                 parent_id TEXT REFERENCES countries (id)
              );
-             CREATE UNIQUE INDEX ux_itens_slug ON itens (slug);",
+             CREATE UNIQUE INDEX ux_items_slug ON items (slug);",
         )
-        .expect("cria as tabelas de teste");
+        .expect("creates the test tables");
         conn
     }
 
     fn database_error(conn: &Connection, sql: &str) -> rusqlite::Error {
         conn.execute(sql, [])
-            .expect_err("o banco devia recusar a escrita")
+            .expect_err("the database should refuse the write")
     }
 
     fn validation(error: StoreError) -> (&'static str, String) {
         match error {
             StoreError::Domain(DomainError::Validation { field, reason }) => (field, reason),
-            other => panic!("esperava validação do campo, veio {other:?}"),
+            other => panic!("expected field validation, got {other:?}"),
         }
     }
 
     #[test]
     fn repeated_unique_stays_duplicate_in_caller_field() {
         let conn = database();
-        conn.execute("INSERT INTO itens VALUES ('a', 'x', 'A', 1, NULL)", [])
+        conn.execute("INSERT INTO items VALUES ('a', 'x', 'A', 1, NULL)", [])
             .unwrap();
-        let error = database_error(&conn, "INSERT INTO itens VALUES ('b', 'x', 'B', 1, NULL)");
+        let error = database_error(&conn, "INSERT INTO items VALUES ('b', 'x', 'B', 1, NULL)");
         let (field, reason) = validation(StoreError::from_write_with("slug", &[], error));
         assert_eq!(field, "slug");
-        assert_eq!(reason, "já existe um registro com esse valor nesta org");
+        assert_eq!(
+            reason,
+            "a record with this value already exists in this org"
+        );
     }
 
     #[test]
     fn check_violates_range_and_names_column_field_even_with_other_default_field() {
         let conn = database();
-        let error = database_error(&conn, "INSERT INTO itens VALUES ('a', 'x', 'A', 99, NULL)");
-        let columns = [("faixa", "faixa_de_resposta")];
+        let error = database_error(&conn, "INSERT INTO items VALUES ('a', 'x', 'A', 99, NULL)");
+        let columns = [("span", "response_span")];
         let (field, reason) = validation(StoreError::from_write_with("slug", &columns, error));
-        assert_eq!(field, "faixa_de_resposta");
+        assert_eq!(field, "response_span");
         assert_eq!(
             reason,
-            "valor fora da faixa ou da lista permitida para este campo"
+            "value outside the range or the allowed list for this field"
         );
     }
 
     #[test]
     fn check_without_known_column_falls_back_to_caller_field() {
         let conn = database();
-        let error = database_error(&conn, "INSERT INTO itens VALUES ('a', 'x', 'A', 99, NULL)");
+        let error = database_error(&conn, "INSERT INTO items VALUES ('a', 'x', 'A', 99, NULL)");
         let (field, _) = validation(StoreError::from_write("slug", error));
         assert_eq!(field, "slug");
     }
@@ -154,12 +157,12 @@ mod tests {
         let conn = database();
         let error = database_error(
             &conn,
-            "INSERT INTO itens (id, slug, faixa) VALUES ('a', 'x', 1)",
+            "INSERT INTO items (id, slug, span) VALUES ('a', 'x', 1)",
         );
-        let columns = [("nome", "nome")];
+        let columns = [("name", "name")];
         let (field, reason) = validation(StoreError::from_write_with("slug", &columns, error));
-        assert_eq!(field, "nome");
-        assert_eq!(reason, "campo obrigatório, não pode ficar vazio");
+        assert_eq!(field, "name");
+        assert_eq!(reason, "required field, it cannot be empty");
     }
 
     #[test]
@@ -167,22 +170,22 @@ mod tests {
         let conn = database();
         let error = database_error(
             &conn,
-            "INSERT INTO itens VALUES ('a', 'x', 'A', 1, 'pai-que-nao-existe')",
+            "INSERT INTO items VALUES ('a', 'x', 'A', 1, 'parent-that-does-not-exist')",
         );
-        let (field, reason) = validation(StoreError::from_write("pai", error));
-        assert_eq!(field, "pai");
-        assert_eq!(reason, "aponta para um registro que não existe nesta org");
+        let (field, reason) = validation(StoreError::from_write("parent", error));
+        assert_eq!(field, "parent");
+        assert_eq!(reason, "points to a record that does not exist in this org");
     }
 
     #[test]
     fn other_constraint_keeps_raw_database_error() {
         let conn = database();
         conn.execute_batch(
-            "CREATE TRIGGER recusa BEFORE INSERT ON itens
-             BEGIN SELECT RAISE(ABORT, 'recusado pelo gatilho'); END;",
+            "CREATE TRIGGER refuses BEFORE INSERT ON items
+             BEGIN SELECT RAISE(ABORT, 'refused by the trigger'); END;",
         )
         .unwrap();
-        let error = database_error(&conn, "INSERT INTO itens VALUES ('a', 'x', 'A', 1, NULL)");
+        let error = database_error(&conn, "INSERT INTO items VALUES ('a', 'x', 'A', 1, NULL)");
         assert_eq!(
             error.sqlite_extended_error_code(),
             Some(ffi::SQLITE_CONSTRAINT_TRIGGER)

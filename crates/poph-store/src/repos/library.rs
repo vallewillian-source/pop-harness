@@ -9,7 +9,7 @@ use crate::repos::{belongs, column_id, require};
 const COLUMNS: &str =
     "id, org_id, agent_id, name, description, mime, size_bytes, sha256, blob_path, created_at";
 
-const ENTITY: &str = "arquivo da biblioteca do agente";
+const ENTITY: &str = "agent library file";
 
 pub const LIMIT_NAME_FILE: usize = 200;
 pub const LIMIT_DESCRIPTION_FILE: usize = 500;
@@ -50,19 +50,19 @@ impl Library<'_> {
     }
 
     pub fn create(&self, org: OrgId, new: NewLibraryFile) -> Resultado<LibraryFile> {
-        let nome = validate_text("nome", &new.name, LIMIT_NAME_FILE)?;
+        let nome = validate_text("name", &new.name, LIMIT_NAME_FILE)?;
         let descricao = new.description.trim().to_owned();
         if descricao.chars().count() > LIMIT_DESCRIPTION_FILE {
             return Err(StoreError::Domain(poph_types::DomainError::Validation {
-                field: "descrição",
-                reason: format!("use no máximo {LIMIT_DESCRIPTION_FILE} caracteres"),
+                field: "description",
+                reason: format!("use at most {LIMIT_DESCRIPTION_FILE} characters"),
             }));
         }
         let mime = new.mime.trim().to_owned();
         if mime.is_empty() {
             return Err(StoreError::Domain(poph_types::DomainError::Validation {
                 field: "mime",
-                reason: "informe o tipo real do arquivo".to_owned(),
+                reason: "provide the real type of the file".to_owned(),
             }));
         }
         let sha256 = validate_sha256(&new.sha256)?;
@@ -70,7 +70,7 @@ impl Library<'_> {
         if blob_path.is_empty() {
             return Err(StoreError::Domain(poph_types::DomainError::Validation {
                 field: "blob_path",
-                reason: "informe onde o conteúdo foi gravado".to_owned(),
+                reason: "provide where the content was written".to_owned(),
             }));
         }
 
@@ -81,7 +81,7 @@ impl Library<'_> {
         let text_agent = new.agent_id.to_string();
         let size = i64::try_from(new.size_bytes).unwrap_or(i64::MAX);
         self.0.write(move |conn| {
-            belongs(conn, "agents", "agente", &text_org, &text_agent)?;
+            belongs(conn, "agents", "agent", &text_org, &text_agent)?;
             conn.execute(
                 "INSERT INTO file_library
                     (id, org_id, agent_id, name, description, mime, size_bytes, sha256, blob_path,
@@ -92,7 +92,7 @@ impl Library<'_> {
                     now
                 ],
             )
-            .map_err(|error| StoreError::from_write("nome", error))?;
+            .map_err(|error| StoreError::from_write("name", error))?;
             Ok(())
         })?;
         self.get(org, new.agent_id, id)
@@ -191,13 +191,13 @@ fn validate_text(campo: &'static str, value: &str, limit: usize) -> Resultado<St
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
             field: campo,
-            reason: "não pode ficar vazio".to_owned(),
+            reason: "cannot be empty".to_owned(),
         }));
     }
     if clean_value.chars().count() > limit {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
             field: campo,
-            reason: format!("use no máximo {limit} caracteres"),
+            reason: format!("use at most {limit} characters"),
         }));
     }
     Ok(clean_value)
@@ -209,7 +209,7 @@ fn validate_sha256(value: &str) -> Resultado<String> {
     if !valid {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
             field: "sha256",
-            reason: "precisa ser o hash em hexadecimal (64 caracteres)".to_owned(),
+            reason: "must be the hexadecimal hash (64 characters)".to_owned(),
         }));
     }
     Ok(texto)

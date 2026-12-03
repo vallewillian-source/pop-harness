@@ -322,7 +322,7 @@ async fn with_force_deletes_and_item_keeps_stored_price() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     let (product_row, nome, price) = &rows[0];
     assert!(product_row.is_none(), "{rows:?}");
-    assert_eq!(nome, "produto removido do catálogo");
+    assert_eq!(nome, "product removed from the catalogue");
     assert_eq!(*price, 18000);
 }
 

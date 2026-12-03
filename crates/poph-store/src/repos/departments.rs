@@ -23,7 +23,7 @@ impl Departments<'_> {
                  VALUES (?1, ?2, ?3, ?4, 'active', 1, ?5, ?5)",
                 params![text_id, text_org, new.name, new.description, now],
             )
-            .map_err(|error| StoreError::from_write("nome", error))?;
+            .map_err(|error| StoreError::from_write("name", error))?;
             Ok(())
         })?;
         self.get(org, id)
@@ -41,7 +41,7 @@ impl Departments<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "departamento", &id.to_string())
+        super::require(located, "department", &id.to_string())
     }
 
     pub fn by_name(&self, org: OrgId, nome: &str) -> Resultado<Option<Departamento>> {
@@ -111,7 +111,7 @@ impl Departments<'_> {
                     expected_i64
                 ],
             )
-            .map_err(|error| StoreError::from_write("nome", error))
+            .map_err(|error| StoreError::from_write("name", error))
         })?;
         if effect == 0 {
             return Err(self.conflict(org, id, expected));
@@ -131,7 +131,7 @@ impl Departments<'_> {
         })?;
         if deleted == 0 {
             return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                entity: "departamento",
+                entity: "department",
                 id: id.to_string(),
             }));
         }
@@ -146,7 +146,7 @@ impl Departments<'_> {
                 Ok(conflict_or_missing(
                     conn,
                     "departments",
-                    "departamento",
+                    "department",
                     &text_id,
                     &text_org,
                     expected,

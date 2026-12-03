@@ -555,7 +555,7 @@ mod tests {
     fn unknown_format_version_is_rejected() {
         let document = json!({"format": BACKUP_FORMAT, "format_version": 99, "org": {}});
         let error = snapshot_from_document(&document).expect_err("should refuse");
-        assert!(error.contains("versão de formato"), "{error}");
+        assert!(error.contains("unknown format version"), "{error}");
     }
 
     #[test]
@@ -563,11 +563,11 @@ mod tests {
         let document = json!({
             "blobs": [{
                 "sha256": "0".repeat(64),
-                "content_base64": encode(b"conteudo"),
+                "content_base64": encode(b"content"),
             }],
         });
         let error = blobs_from_document(&document).expect_err("should refuse");
-        assert!(error.contains("não confere"), "{error}");
+        assert!(error.contains("does not match"), "{error}");
     }
 
     #[test]

@@ -47,7 +47,7 @@ CREATE INDEX ix_site_events_turn ON site_events (org_id, conversation_id, turn_i
 CREATE TRIGGER site_no_transfer BEFORE UPDATE OF status ON conversations
     WHEN NEW.channel = 'site' AND NEW.status = 'transferred'
     BEGIN
-        SELECT RAISE(ABORT, 'conversa do site não permite transferência');
+        SELECT RAISE(ABORT, 'a site conversation does not allow transfer');
     END;
 
 CREATE TRIGGER site_no_case BEFORE INSERT ON cases
@@ -55,7 +55,7 @@ CREATE TRIGGER site_no_case BEFORE INSERT ON cases
         SELECT 1 FROM conversations WHERE id = NEW.conversation_id AND channel = 'site'
     )
     BEGIN
-        SELECT RAISE(ABORT, 'conversa do site não permite Ficha');
+        SELECT RAISE(ABORT, 'a site conversation does not allow a case');
     END;
 
 CREATE TRIGGER site_no_outbox BEFORE INSERT ON outbox
@@ -64,5 +64,5 @@ CREATE TRIGGER site_no_outbox BEFORE INSERT ON outbox
         WHERE org_id = NEW.org_id AND id = NEW.conversation_id AND channel = 'site'
     )
     BEGIN
-        SELECT RAISE(ABORT, 'conversa do site não permite envio pela fila');
+        SELECT RAISE(ABORT, 'a site conversation does not allow sending through the queue');
     END;

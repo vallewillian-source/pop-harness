@@ -744,7 +744,7 @@ async fn import_same_instance_other_org_is_409() {
         error["details"]["conflicts"][0]
             .as_str()
             .unwrap_or("")
-            .contains("já existe nesta instância"),
+            .contains("already exists in this instance"),
         "{error}"
     );
     let (_, categories) = c

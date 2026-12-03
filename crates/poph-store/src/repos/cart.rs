@@ -63,7 +63,7 @@ impl Carts<'_> {
             belongs(
                 conn,
                 "conversations",
-                "conversa",
+                "conversation",
                 &text_org,
                 &text_conversation,
             )?;
@@ -82,7 +82,7 @@ impl Carts<'_> {
                 .map_err(StoreError::from)?;
             let Some(price) = price else {
                 return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                    entity: "produto disponível para este agente",
+                    entity: "product available for this agent",
                     id: text_product,
                 }));
             };
@@ -165,13 +165,13 @@ impl Carts<'_> {
             belongs(
                 conn,
                 "conversations",
-                "conversa",
+                "conversation",
                 &text_org,
                 &text_conversation,
             )?;
             let cart = cart_open(conn, &text_org, &text_conversation)?.ok_or_else(|| {
                 StoreError::Domain(poph_types::DomainError::NotFound {
-                    entity: "item do carrinho",
+                    entity: "cart item",
                     id: text_product.clone(),
                 })
             })?;
@@ -186,7 +186,7 @@ impl Carts<'_> {
                 .map_err(StoreError::from)?
                 .ok_or_else(|| {
                     StoreError::Domain(poph_types::DomainError::NotFound {
-                        entity: "item do carrinho",
+                        entity: "cart item",
                         id: text_product.clone(),
                     })
                 })?;
@@ -220,7 +220,7 @@ impl Carts<'_> {
             belongs(
                 conn,
                 "conversations",
-                "conversa",
+                "conversation",
                 &text_org,
                 &text_conversation,
             )?;
@@ -247,15 +247,15 @@ fn validate_quantity(quantity: u32) -> Resultado<()> {
         return Ok(());
     }
     Err(StoreError::Domain(poph_types::DomainError::Validation {
-        field: "quantidade",
-        reason: format!("informe de 1 a {LIMIT_QUANTITY} unidades"),
+        field: "quantity",
+        reason: format!("enter from 1 to {LIMIT_QUANTITY} units"),
     }))
 }
 
 fn limit_exceeded() -> StoreError {
     StoreError::Domain(poph_types::DomainError::Validation {
-        field: "quantidade",
-        reason: format!("o carrinho passaria de {LIMIT_QUANTITY} unidades deste produto"),
+        field: "quantity",
+        reason: format!("the cart would exceed {LIMIT_QUANTITY} units of this product"),
     })
 }
 
@@ -307,13 +307,13 @@ fn summary_at(conn: &Connection, org: &str, conversation: &str) -> Resultado<Car
         let (product, nome, quantity, price) = row?;
         let subtotal = quantity
             .checked_mul(price)
-            .ok_or_else(|| StoreError::Internal("subtotal do carrinho estourou".to_owned()))?;
+            .ok_or_else(|| StoreError::Internal("cart subtotal overflowed".to_owned()))?;
         total = total
             .checked_add(subtotal)
-            .ok_or_else(|| StoreError::Internal("total do carrinho estourou".to_owned()))?;
+            .ok_or_else(|| StoreError::Internal("cart total overflowed".to_owned()))?;
         items.push(CartItem {
             product,
-            nome: nome.unwrap_or_else(|| "produto removido do catálogo".to_owned()),
+            nome: nome.unwrap_or_else(|| "product removed from the catalogue".to_owned()),
             quantity: quantity.clamp(0, i64::from(u32::MAX)) as u32,
             price_unit_cents: price,
             subtotal_cents: subtotal,

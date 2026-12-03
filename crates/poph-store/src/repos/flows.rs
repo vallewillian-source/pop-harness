@@ -63,7 +63,7 @@ impl Fluxos<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "fluxo", &id.to_string())
+        super::require(located, "flow", &id.to_string())
     }
 
     pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Option<Fluxo>> {
@@ -131,7 +131,7 @@ impl Fluxos<'_> {
         if change.status == Some(Status::Archived) {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "status",
-                reason: "o fluxo fica `active` ou `inactive`".to_owned(),
+                reason: "the flow is either `active` or `inactive`".to_owned(),
             }));
         }
         if let Some(nome) = &change.name {
@@ -160,7 +160,7 @@ impl Fluxos<'_> {
                     expected_i64
                 ],
             )
-            .map_err(|error| StoreError::from_write("nome", error))
+            .map_err(|error| StoreError::from_write("name", error))
         })?;
         if changed == 0 {
             return Err(self.conflict(org, id, expected));
@@ -184,18 +184,18 @@ impl Fluxos<'_> {
                 .map_err(StoreError::from)?;
             if exists.is_none() {
                 return Err(StoreError::Domain(DomainError::NotFound {
-                    entity: "fluxo",
+                    entity: "flow",
                     id: text_id.clone(),
                 }));
             }
             let active_list = active_executions_of_flow(conn, &text_org, &text_id)?;
             if !active_list.is_empty() && !force {
                 return Err(StoreError::Domain(DomainError::Conflict {
-                    entity: "fluxo",
+                    entity: "flow",
                     id: text_id.clone(),
                     reason: format!(
-                        "tem {} execução(ões) ativa(s) de atendimento; envie force=true para \
-                         abandoná-las e excluir",
+                        "it has {} active case execution(s); send force=true to \
+                         abandon them and delete",
                         active_list.len()
                     ),
                 }));
@@ -243,8 +243,8 @@ impl Fluxos<'_> {
         let text_agent = agent.to_string();
         let text_flow = flow.to_string();
         self.0.write(move |conn| {
-            belongs(conn, "flows", "fluxo", &text_org, &text_flow)?;
-            belongs(conn, "agents", "agente", &text_org, &text_agent)?;
+            belongs(conn, "flows", "flow", &text_org, &text_flow)?;
+            belongs(conn, "agents", "agent", &text_org, &text_agent)?;
             if permission_exists(conn, &text_org, &text_agent, &text_flow)? {
                 return Ok(());
             }
@@ -359,14 +359,14 @@ impl Fluxos<'_> {
                 return Err(conflict_or_missing(
                     conn,
                     "agents",
-                    "agente",
+                    "agent",
                     &text_agent,
                     &text_org,
                     expected,
                 ));
             }
             for text_flow in &texts {
-                belongs(conn, "flows", "fluxo", &text_org, text_flow)?;
+                belongs(conn, "flows", "flow", &text_org, text_flow)?;
             }
             conn.execute(
                 "DELETE FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2",
@@ -391,7 +391,7 @@ impl Fluxos<'_> {
         self.0
             .read(move |conn| {
                 Ok(conflict_or_missing(
-                    conn, "flows", "fluxo", &text_id, &text_org, expected,
+                    conn, "flows", "flow", &text_id, &text_org, expected,
                 ))
             })
             .unwrap_or_else(|error| error)
@@ -413,7 +413,7 @@ fn validate_slug(slug: &str) -> Resultado<()> {
     } else {
         Err(StoreError::Domain(DomainError::Validation {
             field: "slug",
-            reason: "use minúsculas, números e `_`, começando por letra, com 2 a 64 caracteres"
+            reason: "use lowercase letters, digits and `_`, starting with a letter, with 2 to 64 characters"
                 .to_owned(),
         }))
     }
@@ -422,8 +422,8 @@ fn validate_slug(slug: &str) -> Resultado<()> {
 fn validate_name(nome: &str) -> Resultado<()> {
     if nome.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: "nome",
-            reason: "não pode ficar vazio".to_owned(),
+            field: "name",
+            reason: "cannot be empty".to_owned(),
         }));
     }
     Ok(())
