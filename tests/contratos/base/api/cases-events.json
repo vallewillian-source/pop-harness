@@ -5,12 +5,12 @@
       {
         "id": "<uuid>",
         "seq": 1,
-        "tipo": "ficha_aberta",
-        "ator_tipo": "sistema",
-        "ator_ref": null,
-        "execucao_id": null,
+        "kind": "ficha_aberta",
+        "actor_kind": "sistema",
+        "actor_ref": null,
+        "execution_id": null,
         "payload": {},
-        "criado_em": 1700000000000
+        "created_at": 1700000000000
       }
     ],
     "next_cursor": null

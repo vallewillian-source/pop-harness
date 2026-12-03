@@ -93,7 +93,7 @@ async fn start_fake_evolution() -> (String, Arc<AtomicUsize>) {
     let downloads = Arc::new(AtomicUsize::new(0));
     let router = Router::new()
         .route(
-            "/chat/getBase64FromMediaMessage/{instancia}",
+            "/chat/getBase64FromMediaMessage/{instance}",
             post(download_fake_media),
         )
         .with_state(FakeEvolution {
@@ -344,7 +344,7 @@ impl Scenario {
     }
 
     fn message_id(response: &Response) -> MessageId {
-        response.body["mensagem_id"]
+        response.body["message_id"]
             .as_str()
             .expect("mensagem_id na resposta")
             .parse()
@@ -423,7 +423,7 @@ async fn text_records_inbox_conversation_and_message_and_redelivery_does_not_dup
         .deliver(text_event("MSG-TXT-1", "Oi, quero um orçamento"))
         .await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
-    assert_eq!(first.body["situacao"], "nova");
+    assert_eq!(first.body["situation"], "new");
     no_client_data(&first);
 
     assert_eq!(c.pending_count(), 1, "uma entrada na inbox");
@@ -444,9 +444,9 @@ async fn text_records_inbox_conversation_and_message_and_redelivery_does_not_dup
         .deliver(text_event("MSG-TXT-1", "Oi, quero um orçamento"))
         .await;
     assert_eq!(reentrega.status, StatusCode::OK, "{}", reentrega.raw);
-    assert_eq!(reentrega.body["situacao"], "duplicada");
-    assert_eq!(reentrega.body["entrada_id"], first.body["entrada_id"]);
-    assert_eq!(reentrega.body["mensagem_id"], first.body["mensagem_id"]);
+    assert_eq!(reentrega.body["situation"], "duplicate");
+    assert_eq!(reentrega.body["entry_id"], first.body["entry_id"]);
+    assert_eq!(reentrega.body["message_id"], first.body["message_id"]);
     assert_eq!(c.pending_count(), 1, "reentrega não duplica a entrada");
     assert_eq!(
         c.store
@@ -467,7 +467,7 @@ async fn missing_or_wrong_secret_gives_401_without_recording() {
         .webhook("loja", &org, None, text_event("MSG-SEG-1", "oi"))
         .await;
     assert_eq!(missing_secret.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(missing_secret.body["code"], "webhook_nao_autorizado");
+    assert_eq!(missing_secret.body["code"], "webhook_not_authorized");
 
     let wrong = c
         .webhook(
@@ -544,7 +544,7 @@ async fn missing_integration_gives_404_for_message_and_200_without_creating_for_
         .webhook("orfa", &org, Some(WEBHOOK_SECRET), state_event("open"))
         .await;
     assert_eq!(estado.status, StatusCode::OK, "{}", estado.raw);
-    assert_eq!(estado.body["efeito"], "integracao_inexistente");
+    assert_eq!(estado.body["effect"], "integracao_inexistente");
 
     let integrations = c
         .store
@@ -566,7 +566,7 @@ async fn connection_state_updates_integration_without_bumping_version() {
 
     let open = c.deliver(state_event("open")).await;
     assert_eq!(open.status, StatusCode::OK, "{}", open.raw);
-    assert_eq!(open.body["efeito"], "estado");
+    assert_eq!(open.body["effect"], "estado");
     let after_open = c
         .store
         .get_integration(c.org, c.agente, c.integracao)
@@ -628,7 +628,7 @@ async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_down
 
     let reentrega = c.deliver(image_event("MSG-IMG-1", "foto do produto")).await;
     assert_eq!(reentrega.status, StatusCode::OK);
-    assert_eq!(reentrega.body["situacao"], "duplicada");
+    assert_eq!(reentrega.body["situation"], "duplicate");
     assert_eq!(
         c.downloads.load(Ordering::SeqCst),
         1,
@@ -655,7 +655,7 @@ async fn expired_media_keeps_message_text() {
         ))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["situacao"], "nova");
+    assert_eq!(response.body["situation"], "new");
     assert_eq!(
         c.downloads.load(Ordering::SeqCst),
         1,
@@ -701,7 +701,7 @@ async fn recording_failure_gives_503_and_later_redelivery_enters_whole() {
         "{}",
         failure.raw
     );
-    assert_eq!(failure.body["code"], "indisponivel");
+    assert_eq!(failure.body["code"], "unavailable");
     assert_eq!(
         c.pending_count(),
         0,
@@ -718,7 +718,7 @@ async fn recording_failure_gives_503_and_later_redelivery_enters_whole() {
 
     let reenvio = c.deliver(text_event("MSG-FALHA-1", "oi com falha")).await;
     assert_eq!(reenvio.status, StatusCode::OK, "{}", reenvio.raw);
-    assert_eq!(reenvio.body["situacao"], "nova");
+    assert_eq!(reenvio.body["situation"], "new");
     assert_eq!(c.pending_count(), 1);
 }
 
@@ -750,7 +750,7 @@ async fn event_without_effect_gives_200_and_records_nothing() {
         .deliver(json!({"event": "send.message", "instance": "loja", "data": {}}))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["efeito"], "nenhum");
+    assert_eq!(response.body["effect"], "nenhum");
     assert_eq!(c.pending_count(), 0);
 }
 
@@ -795,7 +795,7 @@ async fn connection_state_leaves_one_log_line_with_new_state() {
     let c = Scenario::new("log-estado").await;
     let response = c.deliver(state_event("open")).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["efeito"], "estado");
+    assert_eq!(response.body["effect"], "estado");
 
     tokio::time::sleep(Duration::from_millis(50)).await;
     let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
@@ -919,7 +919,7 @@ async fn real_evolution_223_bodies_change_right_state() {
         }))
         .await;
     assert_eq!(qr.status, StatusCode::OK, "{}", qr.raw);
-    assert_eq!(qr.body["efeito"], "estado");
+    assert_eq!(qr.body["effect"], "estado");
     let waiting = c
         .store
         .get_integration(c.org, c.agente, c.integracao)
@@ -1067,7 +1067,7 @@ async fn name_recording_failure_does_not_stop_message_from_entering() {
         ))
         .await;
     assert_eq!(failure.status, StatusCode::OK, "{}", failure.raw);
-    assert_eq!(failure.body["situacao"], "nova");
+    assert_eq!(failure.body["situation"], "new");
     assert_eq!(c.pending_count(), 1, "a mensagem entrou na inbox");
     assert_eq!(
         c.conversas()[0].customer_name,
@@ -1150,9 +1150,9 @@ async fn device_message_records_once_and_pauses_agent() {
         .deliver(device_event("MSG-AP-1", "já respondi pelo celular"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["efeito"], "aparelho");
-    assert_eq!(response.body["situacao"], "nova");
-    let conversa = response.body["conversa_id"]
+    assert_eq!(response.body["effect"], "aparelho");
+    assert_eq!(response.body["situation"], "new");
+    let conversa = response.body["conversation_id"]
         .as_str()
         .expect("conversa na resposta")
         .to_owned();
@@ -1188,7 +1188,7 @@ async fn device_message_records_once_and_pauses_agent() {
         .deliver(device_event("MSG-AP-1", "já respondi pelo celular"))
         .await;
     assert_eq!(repeated.status, StatusCode::OK, "{}", repeated.raw);
-    assert_eq!(repeated.body["situacao"], "duplicada");
+    assert_eq!(repeated.body["situation"], "duplicate");
     assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 1, "sem duplicar");
     assert_eq!(
         c.count("SELECT COUNT(*) FROM conversations"),
@@ -1228,7 +1228,7 @@ async fn echo_of_own_send_is_discarded() {
 
     let eco = c.deliver(device_event("EVO-ECO-1", "oi")).await;
     assert_eq!(eco.status, StatusCode::OK, "{}", eco.raw);
-    assert_eq!(eco.body["efeito"], "eco");
+    assert_eq!(eco.body["effect"], "eco");
 
     assert_eq!(
         c.count("SELECT COUNT(*) FROM messages"),
@@ -1258,7 +1258,7 @@ async fn org_without_module_keeps_discarding_from_me() {
         .deliver(device_event("MSG-AP-2", "digitada no celular"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["efeito"], "nenhum");
+    assert_eq!(response.body["effect"], "nenhum");
 
     assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 0, "nada gravado");
     assert_eq!(c.count("SELECT COUNT(*) FROM conversations"), 0);

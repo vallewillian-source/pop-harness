@@ -293,7 +293,7 @@ pub async fn show(
     Ok(Json(json!(conversation)))
 }
 
-#[utoipa::path(operation_id = "adapter_message_create", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=MessageBody, responses((status=201, description="Mensagem gravada", body=Value), (status=200, description="Repetição idêntica", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse), (status=409, description="Chave repetida com outro conteúdo ou conversa encerrada", body=crate::ErrorResponse), (status=422, description="Dados recusados", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_message_create", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=MessageBody, responses((status=201, description="Mensagem gravada", body=Value), (status=200, description="Repetição idêntica", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse), (status=409, description="Chave repetida com outro conteúdo ou conversa encerrada", body=crate::ErrorResponse), (status=422, description="Data recusados", body=crate::ErrorResponse)))]
 pub async fn write_message(
     State(state): State<ServerState>,
     identity: Identity,
@@ -377,7 +377,7 @@ pub async fn history(
     ))
 }
 
-#[utoipa::path(operation_id = "adapter_turn_create", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=TurnBody, responses((status=202, description="Turno aceito", body=Value), (status=200, description="Repetição da chave", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse), (status=409, description="Turno em andamento, chave repetida com outro conteúdo ou conversa encerrada", body=crate::ErrorResponse), (status=422, description="Dados recusados", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_turn_create", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=TurnBody, responses((status=202, description="Turno aceito", body=Value), (status=200, description="Repetição da chave", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse), (status=409, description="Turno em andamento, chave repetida com outro conteúdo ou conversa encerrada", body=crate::ErrorResponse), (status=422, description="Data recusados", body=crate::ErrorResponse)))]
 pub async fn submit_turn(
     State(state): State<ServerState>,
     identity: Identity,

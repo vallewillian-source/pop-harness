@@ -556,13 +556,13 @@ mod tests {
 
     #[test]
     fn document_with_other_format_is_rejected() {
-        let document = json!({"formato": "outra-coisa", "versao_formato": 1});
+        let document = json!({"format": "outra-coisa", "format_version": 1});
         assert!(snapshot_from_document(&document).is_err());
     }
 
     #[test]
     fn unknown_format_version_is_rejected() {
-        let document = json!({"formato": BACKUP_FORMAT, "versao_formato": 99, "org": {}});
+        let document = json!({"format": BACKUP_FORMAT, "format_version": 99, "org": {}});
         let error = snapshot_from_document(&document).expect_err("devia recusar");
         assert!(error.contains("versão de formato"), "{error}");
     }
@@ -572,7 +572,7 @@ mod tests {
         let document = json!({
             "blobs": [{
                 "sha256": "0".repeat(64),
-                "conteudo_base64": encode(b"conteudo"),
+                "content_base64": encode(b"conteudo"),
             }],
         });
         let error = blobs_from_document(&document).expect_err("devia recusar");
@@ -592,14 +592,14 @@ mod tests {
         tables.insert(
             "integrations".to_owned(),
             vec![
-                json!({"id": "integ-1", "tem_segredo": true}),
-                json!({"id": "integ-2", "tem_segredo": true}),
+                json!({"id": "integ-1", "has_secret": true}),
+                json!({"id": "integ-2", "has_secret": true}),
             ],
         );
         mark_secrets(&mut tables, &encrypted, Some(&key));
         let rows = &tables["integrations"];
-        assert_eq!(rows[0]["segredos_campos"], json!(["token"]));
-        assert!(rows[1]["segredos_campos"].is_null());
+        assert_eq!(rows[0]["secret_fields"], json!(["token"]));
+        assert!(rows[1]["secret_fields"].is_null());
 
         assert!(
             !serde_json::to_string(&tables)

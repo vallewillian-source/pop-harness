@@ -884,8 +884,8 @@ async fn deleting_linked_category_requires_force() {
         response["message"].as_str().unwrap().contains("force=true"),
         "{response}"
     );
-    assert_eq!(response["details"]["produtos"], 1);
-    assert_eq!(response["details"]["agentes"], 1);
+    assert_eq!(response["details"]["products"], 1);
+    assert_eq!(response["details"]["agents"], 1);
     assert_eq!(
         c.request(Method::GET, &cat_path, TOKEN_GLOBAL, None, None)
             .await
@@ -1676,10 +1676,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         ("patch", "/admin/v1/orgs/{org_id}/flows/{flow_id}"),
         ("delete", "/admin/v1/orgs/{org_id}/flows/{flow_id}"),
         ("post", "/admin/v1/orgs/{org_id}/flows/{flow_id}/publish"),
-        ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs"),
-        ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions"),
-        ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon"),
-        ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close"),
+        ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs"),
+        ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions"),
+        ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon"),
+        ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/close"),
         (
             "post",
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/site-conversations",
@@ -2492,11 +2492,11 @@ async fn reindex_with_real_model_makes_item_searchable_and_preserves_unchanged_i
     let route = format!("/admin/v1/orgs/{oid}/agents/{}/knowledge/reindex", agent.id);
     let (status, body) = c.request(Method::POST, &route, &token, None, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["indexed"]["itens_novos"], 1);
+    assert_eq!(body["indexed"]["items_new"], 1);
     let (status, body) = c.request(Method::POST, &route, &token, None, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["indexed"]["itens_inalterados"], 1);
-    assert_eq!(body["indexed"]["embeddings_gerados"], 0);
+    assert_eq!(body["indexed"]["items_unchanged"], 1);
+    assert_eq!(body["indexed"]["embeddings_generated"], 0);
     let cfg = poph_rag::ModelConfig {
         directory: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/modelos"),
         ..Default::default()
@@ -2986,7 +2986,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
         )
         .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(code(&error), "manifest_indisponivel");
+    assert_eq!(code(&error), "manifest_unavailable");
     assert!(!error.to_string().contains("valor-sensivel-teste"));
     for route in [
         format!("{col}?limit=inválido"),
@@ -3009,7 +3009,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
         )
         .await;
     assert_eq!(st, StatusCode::CREATED, "{v}");
-    assert_eq!(v["tem_segredo"], false);
+    assert_eq!(v["has_secret"], false);
     let id = v["id"].as_str().unwrap();
     let item = format!("{col}/{id}");
     let (st, unknown) = c
@@ -3090,7 +3090,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
         )
         .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(code(&error), "manifest_indisponivel");
+    assert_eq!(code(&error), "manifest_unavailable");
     let (st, v) = c
         .request(
             Method::PATCH,
@@ -3108,7 +3108,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
     assert!(inject.success());
     let (st, v) = c.request(Method::GET, &item, &token_b, None, None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(v["tem_segredo"], true);
+    assert_eq!(v["has_secret"], true);
     assert!(!v.to_string().contains("valor-sensivel-teste"));
     let (st, _) = c.request(Method::DELETE, &item, &token_b, None, None).await;
     assert_eq!(st, StatusCode::OK);
@@ -3478,22 +3478,19 @@ async fn org_isolation_covers_all_published_operations() {
         ),
         ("get", "/admin/v1/orgs/{org_id}/flows/{flow_id}/diff"),
         ("get", "/admin/v1/orgs/{org_id}/flows/{flow_id}/preview"),
-        ("get", "/admin/v1/orgs/{org_id}/fichas"),
-        ("get", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}"),
-        ("get", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/events"),
+        ("get", "/admin/v1/orgs/{org_id}/cases"),
+        ("get", "/admin/v1/orgs/{org_id}/cases/{case_id}"),
+        ("get", "/admin/v1/orgs/{org_id}/cases/{case_id}/events"),
+        ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs"),
         (
             "post",
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions",
         ),
         (
             "post",
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon",
         ),
-        (
-            "post",
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon",
-        ),
-        ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close"),
+        ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/close"),
         ("get", "/admin/v1/orgs/{org_id}/analytics/conversations"),
         ("get", "/admin/v1/orgs/{org_id}/analytics/sla"),
         ("get", "/admin/v1/orgs/{org_id}/usage/tokens"),
@@ -4489,10 +4486,10 @@ async fn reindex_cli_api_parity() {
         .request(Method::POST, &route, TOKEN_GLOBAL, None, None)
         .await;
     assert_eq!(status, StatusCode::OK, "{via_api}");
-    assert_eq!(via_api["indexed"]["itens_novos"], json!(0));
-    assert_eq!(via_api["indexed"]["itens_alterados"], json!(0));
-    assert_eq!(via_api["indexed"]["itens_inalterados"], json!(2));
-    assert_eq!(via_api["indexed"]["embeddings_gerados"], json!(0));
+    assert_eq!(via_api["indexed"]["items_new"], json!(0));
+    assert_eq!(via_api["indexed"]["items_changed"], json!(0));
+    assert_eq!(via_api["indexed"]["items_unchanged"], json!(2));
+    assert_eq!(via_api["indexed"]["embeddings_generated"], json!(0));
 
     c.store()
         .knowledge()
@@ -4511,8 +4508,8 @@ async fn reindex_cli_api_parity() {
         .request(Method::POST, &route, TOKEN_GLOBAL, None, None)
         .await;
     assert_eq!(status, StatusCode::OK, "{via_api}");
-    assert_eq!(via_api["indexed"]["itens_novos"], json!(1));
-    assert_eq!(via_api["indexed"]["itens_inalterados"], json!(2));
+    assert_eq!(via_api["indexed"]["items_new"], json!(1));
+    assert_eq!(via_api["indexed"]["items_unchanged"], json!(2));
     let via_cli = cli_poph(
         &c.directory,
         &[
@@ -4942,7 +4939,7 @@ async fn reopen_closed_conversation_returns_conflict() {
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["code"], "conversa_encerrada");
+    assert_eq!(body["code"], "conversation_closed");
 
     let after = c.store().conversations().get(org, conversation.id).unwrap();
     assert_eq!(after.status, poph_store::ConversationStatus::Closed);

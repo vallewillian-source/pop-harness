@@ -346,7 +346,7 @@ fn load_failure_is_typed_and_cache_remains_usable() {
         matches!(failure, LoadFailure::Divergent { .. }),
         "{failure:?}"
     );
-    assert_eq!(failure.code(), "ir_divergente");
+    assert_eq!(failure.code(), "ir_divergent");
     assert!(
         !cache.contains(&key_tampered),
         "o que diverge não entra no cache"
@@ -358,7 +358,7 @@ fn load_failure_is_typed_and_cache_remains_usable() {
         .load(&key_broken, &ir, quebrada, &limites())
         .expect_err("text quebrado não carrega");
     assert!(matches!(failure, LoadFailure::Form(_)), "{failure:?}");
-    assert_eq!(failure.code(), "flow_invalido");
+    assert_eq!(failure.code(), "invalid_flow");
     assert!(!cache.contains(&key_broken));
 
     let key = RevisionKey::new("pedido", 1, &source);

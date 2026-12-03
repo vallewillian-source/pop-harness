@@ -384,7 +384,7 @@ async fn turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_th
     assert_eq!(
         response.status(),
         StatusCode::OK,
-        "sem 409 turno_em_andamento"
+        "sem 409 turn_in_progress"
     );
     let body = response.text().await.expect("corpo do SSE");
     assert!(body.contains("event: fim"), "o turno novo fecha: {body}");

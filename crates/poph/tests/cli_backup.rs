@@ -388,7 +388,7 @@ fn normalize(table: &str, row: &Value) -> Value {
     }
     let mut row = row.clone();
     if let Some(object) = row.as_object_mut() {
-        for field in ["tem_segredo", "segredos_campos"] {
+        for field in ["has_secret", "secret_fields"] {
             object.remove(field);
         }
     }
@@ -478,16 +478,16 @@ fn export_and_import_rebuild_org_in_a_single_file() {
     assert!(!texto.contains("blob_path"), "caminho de blob no arquivo");
     assert!(!texto.contains("secrets_enc"), "segredo cifrado no arquivo");
     let document: Value = serde_json::from_str(&texto).expect("JSON do backup");
-    assert_eq!(document["formato"], "poph-backup-org");
-    assert_eq!(document["versao_formato"], 2);
-    assert_eq!(document["org_origem"]["slug"], origin.slug);
-    let integration = &document["tabelas"]["integrations"][0];
+    assert_eq!(document["format"], "poph-backup-org");
+    assert_eq!(document["format_version"], 2);
+    assert_eq!(document["source_org"]["slug"], origin.slug);
+    let integration = &document["tables"]["integrations"][0];
     assert_eq!(
-        integration["tem_segredo"], true,
+        integration["has_secret"], true,
         "a marca de que havia segredo"
     );
     assert_eq!(
-        integration["segredos_campos"],
+        integration["secret_fields"],
         serde_json::json!(["token"]),
         "o nome do campo, sem o valor"
     );
@@ -713,7 +713,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
     assert!(error.contains("JSON inválido"), "{error}");
 
     let mut document: Value = serde_json::from_str(&texto).expect("JSON");
-    document["versao_formato"] = serde_json::json!(99);
+    document["format_version"] = serde_json::json!(99);
     let future = destination.dir.join("futuro.json");
     fs::write(&future, document.to_string()).expect("grava");
     let error = destination.failure(&[

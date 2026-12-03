@@ -344,7 +344,7 @@ async fn api(c: &Scenario) -> String {
 }
 
 async fn get_api(base: &str, c: &Scenario, path: &str) -> Value {
-    let url = format!("{base}/admin/v1/orgs/{}/fichas/{}", c.org, path);
+    let url = format!("{base}/admin/v1/orgs/{}/cases/{}", c.org, path);
     let reply = reqwest::Client::new()
         .get(url)
         .bearer_auth(TOKEN)
@@ -399,14 +399,14 @@ async fn example_visit_with_jev_fields_and_http_history() {
     let ficha = c.ficha(conversa);
     let body = get_api(&base, &c, &ficha.id.to_string()).await;
     assert_eq!(body["status"], "open");
-    let run = &body["execucoes"][0];
+    let run = &body["executions"][0];
     assert_eq!(run["status"], "concluida", "{body}");
-    assert_eq!(run["resultado"], "Visita agendada");
-    assert_eq!(run["etapas"][0]["no_id"], "coleta");
-    assert_eq!(run["etapas"][0]["dados"]["endereco"], "Rua Exemplo 1");
-    assert_eq!(run["etapas"][0]["dados"]["periodo"], "tarde");
-    assert_eq!(run["etapas"][0]["atores_que_agiram"], json!(["agente"]));
-    assert_eq!(run["etapas"][1]["no_id"], "confirmacao");
+    assert_eq!(run["result"], "Visita agendada");
+    assert_eq!(run["steps"][0]["no_id"], "coleta");
+    assert_eq!(run["steps"][0]["data"]["endereco"], "Rua Exemplo 1");
+    assert_eq!(run["steps"][0]["data"]["periodo"], "tarde");
+    assert_eq!(run["steps"][0]["actors_that_acted"], json!(["agente"]));
+    assert_eq!(run["steps"][1]["no_id"], "confirmacao");
     let events = get_api(&base, &c, &format!("{}/events", ficha.id)).await;
     assert!(events["items"].as_array().unwrap().len() >= 3, "{events}");
 }
@@ -453,7 +453,7 @@ async fn fake_evolution() -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
         Json(json!({"key":{"id":"ficticio"}}))
     }
     let router = Router::new()
-        .route("/message/sendText/{instancia}", post(send))
+        .route("/message/sendText/{instance}", post(send))
         .with_state(Arc::clone(&sends));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -668,21 +668,21 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
     let base = api(&c).await;
     let ficha = c.ficha(conversa);
     let url = format!(
-        "{base}/admin/v1/orgs/{}/fichas/{}/flow-runs/{}/actions",
+        "{base}/admin/v1/orgs/{}/cases/{}/flow-runs/{}/actions",
         c.org, ficha.id, previous.id
     );
     let reply = reqwest::Client::new()
         .post(url)
         .bearer_auth(TOKEN)
         .header("If-Match", previous.version.to_string())
-        .json(&json!({"acao":"ok", "campos":{}, "chave_idempotencia":"humano-fx35"}))
+        .json(&json!({"action":"ok", "fields":{}, "idempotency_key":"humano-fx35"}))
         .send()
         .await
         .unwrap();
     let status = reply.status();
     let body: Value = reply.json().await.unwrap();
     assert_eq!(status, reqwest::StatusCode::OK, "{body}");
-    assert_eq!(body["resultado"], "Visita agendada");
+    assert_eq!(body["result"], "Visita agendada");
     run(
         &c,
         conversa,
@@ -701,19 +701,16 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
     )
     .await;
     let history = get_api(&base, &c, &ficha.id.to_string()).await;
-    let runs = history["execucoes"].as_array().unwrap();
+    let runs = history["executions"].as_array().unwrap();
     assert_eq!(runs.len(), 2, "{history}");
     let visit = runs
         .iter()
         .find(|r| r["id"] == previous.id.to_string())
         .unwrap();
-    assert_eq!(visit["revisao_id"], previous.revisao_id.to_string());
-    assert_eq!(visit["resultado"], "Visita agendada");
-    assert_eq!(
-        visit["etapas"][1]["atores_que_agiram"],
-        json!(["atendente"])
-    );
-    assert!(runs.iter().any(|r| r["resultado"] == "Normal"));
+    assert_eq!(visit["revision_id"], previous.revisao_id.to_string());
+    assert_eq!(visit["result"], "Visita agendada");
+    assert_eq!(visit["steps"][1]["actors_that_acted"], json!(["atendente"]));
+    assert!(runs.iter().any(|r| r["result"] == "Normal"));
     let events = get_api(&base, &c, &format!("{}/events", ficha.id)).await;
     assert!(events.to_string().contains("atendente"), "{events}");
 }

@@ -9,7 +9,7 @@
         "slug": "ana",
         "description": "Agente de suporte",
         "status": "active",
-        "abre_turno": true,
+        "opens_turn": true,
         "agent_type": "custom",
         "category": "generic",
         "default_department_id": "<uuid>",

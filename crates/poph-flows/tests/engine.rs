@@ -153,7 +153,7 @@ fn motivo(error: &DomainError) -> String {
 fn errors_fields(error: &DomainError) -> Vec<String> {
     match error {
         DomainError::InvalidStepFields { errors, .. } => errors.clone(),
-        other => panic!("esperava campos_invalidos e veio {other:?}"),
+        other => panic!("esperava invalid_fields e veio {other:?}"),
     }
 }
 
@@ -188,9 +188,9 @@ fn start_refuses_ir_pointing_to_missing_step() {
     let error = start(&ir).expect_err("a step de início não existe");
     assert!(
         matches!(error, DomainError::IrDivergent { .. }),
-        "esperava ir_divergente e veio {error:?}"
+        "esperava ir_divergent e veio {error:?}"
     );
-    assert_eq!(error.api_code(), "ir_divergente");
+    assert_eq!(error.api_code(), "ir_divergent");
 }
 
 #[test]
@@ -325,7 +325,7 @@ fn required_field_missing_returns_list_of_what_is_missing() {
     .expect_err("`endereco` é exigido");
 
     let errors = errors_fields(&error);
-    assert_eq!(error.api_code(), "campos_invalidos");
+    assert_eq!(error.api_code(), "invalid_fields");
     assert!(
         errors
             .iter()

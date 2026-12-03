@@ -337,13 +337,13 @@ Columns:
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions/{number}` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/diff` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/preview` | exception: CLI comes in FX-31 | n/a | n/a | yes |
-| Cases | GET | `/admin/v1/orgs/{org_id}/fichas` | exception: CLI comes in FX-31 | n/a | n/a | yes |
-| Cases | GET | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}` | exception: CLI comes in FX-31 | n/a | n/a | yes |
-| Cases | GET | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/events` | exception: CLI comes in FX-31 | n/a | n/a | yes |
-| Cases | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close` | exception: CLI comes in FX-31 | yes | yes | yes |
-| Flow executions | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs` | exception: CLI comes in FX-31 | yes | yes | yes |
-| Flow executions | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions` | exception: CLI comes in FX-31 | yes | yes | yes |
-| Flow executions | POST | `/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon` | exception: CLI comes in FX-31 | yes | yes | yes |
+| Cases | GET | `/admin/v1/orgs/{org_id}/cases` | exception: CLI comes in FX-31 | n/a | n/a | yes |
+| Cases | GET | `/admin/v1/orgs/{org_id}/cases/{case_id}` | exception: CLI comes in FX-31 | n/a | n/a | yes |
+| Cases | GET | `/admin/v1/orgs/{org_id}/cases/{case_id}/events` | exception: CLI comes in FX-31 | n/a | n/a | yes |
+| Cases | POST | `/admin/v1/orgs/{org_id}/cases/{case_id}/close` | exception: CLI comes in FX-31 | yes | yes | yes |
+| Flow executions | POST | `/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs` | exception: CLI comes in FX-31 | yes | yes | yes |
+| Flow executions | POST | `/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions` | exception: CLI comes in FX-31 | yes | yes | yes |
+| Flow executions | POST | `/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon` | exception: CLI comes in FX-31 | yes | yes | yes |
 | Conversation analytics | GET | `/admin/v1/orgs/{org_id}/analytics/conversations` | exception: no equivalent in the CLI | n/a | n/a | yes |
 | SLA analytics | GET | `/admin/v1/orgs/{org_id}/analytics/sla` | exception: no equivalent in the CLI | n/a | n/a | yes |
 | Token usage | GET | `/admin/v1/orgs/{org_id}/usage/tokens` | exception: no equivalent in the CLI | n/a | n/a | yes |

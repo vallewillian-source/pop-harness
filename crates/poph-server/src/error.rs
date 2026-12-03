@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = RespostaErro)]
+#[schema(as = ErrorResponse)]
 #[doc = "Corpo de erro de qualquer rota."]
 pub struct ErrorResponse {
     #[doc = "Código estável (`unauthorized`, `not_found`, `version_conflict`, ...)."]
@@ -146,7 +146,7 @@ impl From<StoreError> for ApiError {
         match &error {
             StoreError::Domain(domain) => Self::from_domain(domain),
             other => {
-                tracing::error!("erro" = %other, "falha no armazenamento ao atender a API");
+                tracing::error!("error" = %other, "falha no armazenamento ao atender a API");
                 Self::internal()
             }
         }

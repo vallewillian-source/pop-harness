@@ -309,7 +309,7 @@ impl Scenario {
             new_state: ExecutionState {
                 status: ExecutionStatus::Active,
                 no_atual: "coleta".to_owned(),
-                dados_json: json!({ "coleta": { "nome": nome } }).to_string(),
+                dados_json: json!({ "coleta": { "name": nome } }).to_string(),
                 acting_actors: vec![ActionActor::Agent],
                 result: None,
                 reason: None,
@@ -317,7 +317,7 @@ impl Scenario {
             events: vec![TransitionEvent {
                 tipo: RecordEventKind::FieldsFilled,
                 ator_tipo: EventActor::Agent,
-                payload_json: json!({ "etapa": "coleta", "campos": ["nome"] }).to_string(),
+                payload_json: json!({ "step": "coleta", "campos": ["name"] }).to_string(),
             }],
             effects: Vec::new(),
             closes_service: false,
@@ -345,7 +345,7 @@ impl Scenario {
         let mut ids = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..100 {
-            let mut path = format!("/admin/v1/orgs/{org}/fichas?limit={limit}{filters}");
+            let mut path = format!("/admin/v1/orgs/{org}/cases?limit={limit}{filters}");
             if let Some(current) = &cursor {
                 path.push_str(&format!("&cursor={current}"));
             }
@@ -440,49 +440,49 @@ async fn isolated_and_combined_filters() {
         ),
         (
             "agente X",
-            format!("&agente={x}"),
+            format!("&agent={x}"),
             vec![f1.clone(), f2.clone()],
         ),
         (
             "agente Y",
-            format!("&agente={y}"),
+            format!("&agent={y}"),
             vec![f3.clone(), f4.clone()],
         ),
         (
-            "canal=whatsapp",
-            "&canal=whatsapp".to_owned(),
+            "channel=whatsapp",
+            "&channel=whatsapp".to_owned(),
             vec![f1.clone(), f3.clone(), f4.clone()],
         ),
         (
-            "canal=console",
-            "&canal=console".to_owned(),
+            "channel=console",
+            "&channel=console".to_owned(),
             vec![f2.clone()],
         ),
         (
-            "status=closed + agente Y + canal=whatsapp",
-            format!("&status=closed&agente={y}&canal=whatsapp"),
+            "status=closed + agente Y + channel=whatsapp",
+            format!("&status=closed&agent={y}&channel=whatsapp"),
             vec![f4.clone()],
         ),
         (
-            "status=open + canal=console",
-            "&status=open&canal=console".to_owned(),
+            "status=open + channel=console",
+            "&status=open&channel=console".to_owned(),
             vec![],
         ),
         (
-            "desde=0",
-            "&desde=0".to_owned(),
+            "since=0",
+            "&since=0".to_owned(),
             vec![f1.clone(), f2.clone(), f3.clone(), f4.clone()],
         ),
         (
-            "desde no futuro",
-            "&desde=9223372036854775807".to_owned(),
+            "since no futuro",
+            "&since=9223372036854775807".to_owned(),
             vec![],
         ),
     ];
     for (nome, filters, expected) in &cases {
         let (status, body) = c
             .get(
-                &format!("/admin/v1/orgs/{org}/fichas?limit=200{filters}"),
+                &format!("/admin/v1/orgs/{org}/cases?limit=200{filters}"),
                 &token,
             )
             .await;
@@ -503,12 +503,12 @@ async fn isolated_and_combined_filters() {
 
     for (filter, campo) in [
         ("status=aberta", "status"),
-        ("agente=nao-e-um-id", ""),
-        ("canal=", "canal"),
-        ("desde=ontem", "desde"),
+        ("agent=nao-e-um-id", ""),
+        ("channel=", "channel"),
+        ("since=ontem", "since"),
     ] {
         let (status, body) = c
-            .get(&format!("/admin/v1/orgs/{org}/fichas?{filter}"), &token)
+            .get(&format!("/admin/v1/orgs/{org}/cases?{filter}"), &token)
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{filter}: {body}");
         assert!(
@@ -536,7 +536,7 @@ async fn cursor_pagination_does_not_repeat_or_skip() {
     }
 
     let (status, body) = c
-        .get(&format!("/admin/v1/orgs/{org}/fichas?limit=200"), &token)
+        .get(&format!("/admin/v1/orgs/{org}/cases?limit=200"), &token)
         .await;
     assert_eq!(status, StatusCode::OK);
     let entire: Vec<String> = body["items"]
@@ -553,7 +553,7 @@ async fn cursor_pagination_does_not_repeat_or_skip() {
 
     let (_, only_x) = c
         .get(
-            &format!("/admin/v1/orgs/{org}/fichas?limit=200&agente={x}"),
+            &format!("/admin/v1/orgs/{org}/cases?limit=200&agent={x}"),
             &token,
         )
         .await;
@@ -564,11 +564,11 @@ async fn cursor_pagination_does_not_repeat_or_skip() {
         .map(item_id)
         .collect();
     assert_eq!(only_x.len(), 5);
-    let paged_x = c.paginate(&org, &token, &format!("&agente={x}"), 2).await;
+    let paged_x = c.paginate(&org, &token, &format!("&agent={x}"), 2).await;
     assert_eq!(paged_x, only_x, "paginação com filtro diferente");
 
     let (_, full_page) = c
-        .get(&format!("/admin/v1/orgs/{org}/fichas?limit=7"), &token)
+        .get(&format!("/admin/v1/orgs/{org}/cases?limit=7"), &token)
         .await;
     assert_eq!(full_page["items"].as_array().unwrap().len(), 7);
     let cursor = full_page["next_cursor"]
@@ -576,7 +576,7 @@ async fn cursor_pagination_does_not_repeat_or_skip() {
         .expect("cursor da página cheia");
     let (_, after) = c
         .get(
-            &format!("/admin/v1/orgs/{org}/fichas?limit=7&cursor={cursor}"),
+            &format!("/admin/v1/orgs/{org}/cases?limit=7&cursor={cursor}"),
             &token,
         )
         .await;
@@ -585,7 +585,7 @@ async fn cursor_pagination_does_not_repeat_or_skip() {
 
     let (status, error) = c
         .get(
-            &format!("/admin/v1/orgs/{org}/fichas?cursor=nao-e-cursor"),
+            &format!("/admin/v1/orgs/{org}/cases?cursor=nao-e-cursor"),
             &token,
         )
         .await;
@@ -611,10 +611,10 @@ async fn case_from_another_org_returns_404_on_read_routes() {
     let missing_id = uuid::Uuid::now_v7().to_string();
 
     for path in [
-        format!("/admin/v1/orgs/{org_a}/fichas/{case_b_text}"),
-        format!("/admin/v1/orgs/{org_a}/fichas/{case_b_text}/events"),
-        format!("/admin/v1/orgs/{org_a}/fichas/{missing_id}"),
-        format!("/admin/v1/orgs/{org_a}/fichas/{missing_id}/events"),
+        format!("/admin/v1/orgs/{org_a}/cases/{case_b_text}"),
+        format!("/admin/v1/orgs/{org_a}/cases/{case_b_text}/events"),
+        format!("/admin/v1/orgs/{org_a}/cases/{missing_id}"),
+        format!("/admin/v1/orgs/{org_a}/cases/{missing_id}/events"),
     ] {
         let (status, body) = c.get(&path, &token_a).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
@@ -622,14 +622,14 @@ async fn case_from_another_org_returns_404_on_read_routes() {
     }
     let (status, body) = c
         .get(
-            &format!("/admin/v1/orgs/{org_a}/fichas/{case_b_text}"),
+            &format!("/admin/v1/orgs/{org_a}/cases/{case_b_text}"),
             TOKEN_GLOBAL,
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 
     let (status, list) = c
-        .get(&format!("/admin/v1/orgs/{org_a}/fichas"), &token_a)
+        .get(&format!("/admin/v1/orgs/{org_a}/cases"), &token_a)
         .await;
     assert_eq!(status, StatusCode::OK);
     let ids: Vec<String> = list["items"]
@@ -641,9 +641,9 @@ async fn case_from_another_org_returns_404_on_read_routes() {
     assert_eq!(ids, vec![case_a.to_string()]);
 
     for path in [
-        format!("/admin/v1/orgs/{org_b}/fichas"),
-        format!("/admin/v1/orgs/{org_b}/fichas/{case_b_text}"),
-        format!("/admin/v1/orgs/{org_b}/fichas/{case_b_text}/events"),
+        format!("/admin/v1/orgs/{org_b}/cases"),
+        format!("/admin/v1/orgs/{org_b}/cases/{case_b_text}"),
+        format!("/admin/v1/orgs/{org_b}/cases/{case_b_text}/events"),
     ] {
         let (status, body) = c.get(&path, &token_a).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
@@ -651,7 +651,7 @@ async fn case_from_another_org_returns_404_on_read_routes() {
 
     let (status, _) = c
         .get(
-            &format!("/admin/v1/orgs/{org_b}/fichas/{case_b_text}"),
+            &format!("/admin/v1/orgs/{org_b}/cases/{case_b_text}"),
             &token_b,
         )
         .await;
@@ -669,7 +669,7 @@ async fn events_in_seq_order_with_pagination() {
     let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
     c.answer_name(&org, &stored, "Ana Teste");
 
-    let path = format!("/admin/v1/orgs/{org}/fichas/{ficha}/events");
+    let path = format!("/admin/v1/orgs/{org}/cases/{ficha}/events");
     let (status, all_events) = c.get(&format!("{path}?limit=200"), &token).await;
     assert_eq!(status, StatusCode::OK, "{all_events}");
     let items = all_events["items"].as_array().unwrap();
@@ -680,7 +680,7 @@ async fn events_in_seq_order_with_pagination() {
     );
     let expected_seqs: Vec<i64> = (1..=seqs.len() as i64).collect();
     assert_eq!(seqs, expected_seqs, "seq fora de ordem ou com buraco");
-    let kinds: Vec<&str> = items.iter().map(|i| i["tipo"].as_str().unwrap()).collect();
+    let kinds: Vec<&str> = items.iter().map(|i| i["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds.first(), Some(&"ficha_aberta"));
     assert!(kinds.contains(&"fluxo_iniciado"), "{kinds:?}");
     assert_eq!(kinds.last(), Some(&"campos_preenchidos"), "{kinds:?}");
@@ -738,33 +738,33 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
     c.answer_name(&org, &stored, "Ana Teste");
 
     let (status, body) = c
-        .get(&format!("/admin/v1/orgs/{org}/fichas/{ficha}"), &token)
+        .get(&format!("/admin/v1/orgs/{org}/cases/{ficha}"), &token)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["id"], ficha.to_string());
     assert_eq!(body["status"], "open");
 
-    let executions = body["execucoes"].as_array().expect("execucoes na Ficha");
+    let executions = body["executions"].as_array().expect("execucoes na Ficha");
     assert_eq!(executions.len(), 1, "{body}");
     let execution = &executions[0];
     assert_eq!(execution["id"], stored.execution.id.to_string());
-    assert_eq!(execution["fluxo_id"], fluxo.to_string());
-    assert_eq!(execution["revisao_id"], revision.to_string());
+    assert_eq!(execution["flow_id"], fluxo.to_string());
+    assert_eq!(execution["revision_id"], revision.to_string());
     assert_eq!(execution["status"], "ativa");
-    assert_eq!(execution["no_atual"], "coleta");
+    assert_eq!(execution["current_node"], "coleta");
 
-    let stages = execution["etapas"].as_array().expect("etapas na execução");
+    let stages = execution["steps"].as_array().expect("etapas na execução");
     assert_eq!(stages.len(), 1, "{execution}");
     assert_eq!(stages[0]["no_id"], "coleta");
-    assert_eq!(stages[0]["ordem"], 1);
+    assert_eq!(stages[0]["order"], 1);
     assert_eq!(stages[0]["status"], "parcial");
     assert_eq!(
-        stages[0]["dados"]["nome"], "Ana Teste",
+        stages[0]["data"]["name"], "Ana Teste",
         "o campo respondido tem de estar na etapa dentro da Ficha: {stages:?}"
     );
-    assert_eq!(stages[0]["atores_que_agiram"], json!(["agente"]));
+    assert_eq!(stages[0]["actors_that_acted"], json!(["agente"]));
 
-    let released = body["permissoes"]["fluxos_liberados_ao_agente"]
+    let released = body["permissions"]["flows_released_to_agent"]
         .as_array()
         .expect("permissões");
     assert_eq!(released.len(), 1, "{body}");
@@ -787,7 +787,7 @@ async fn closed_case_remains_readable() {
     c.close_conversation(&org, &conversa);
 
     let (status, body) = c
-        .get(&format!("/admin/v1/orgs/{org}/fichas/{ficha}"), &token)
+        .get(&format!("/admin/v1/orgs/{org}/cases/{ficha}"), &token)
         .await;
     assert_eq!(
         status,
@@ -795,20 +795,20 @@ async fn closed_case_remains_readable() {
         "Ficha fechada tem de ser legível: {body}"
     );
     assert_eq!(body["status"], "closed");
-    assert!(body["fechada_em"].is_i64(), "{body}");
+    assert!(body["closed_at"].is_i64(), "{body}");
     assert_eq!(
-        body["fechada_por"], "admin",
+        body["closed_by"], "admin",
         "fechar pela conversa grava o autor: {body}"
     );
-    assert!(body["fechada_motivo"].is_string(), "{body}");
-    let execution = &body["execucoes"][0];
+    assert!(body["closed_reason"].is_string(), "{body}");
+    let execution = &body["executions"][0];
     assert_eq!(execution["status"], "abandonada", "{execution}");
-    assert_eq!(execution["motivo_fim"], "atendimento_encerrado");
-    assert_eq!(execution["etapas"][0]["dados"]["nome"], "Ana Teste");
+    assert_eq!(execution["end_reason"], "atendimento_encerrado");
+    assert_eq!(execution["steps"][0]["data"]["name"], "Ana Teste");
 
     let (status, events) = c
         .get(
-            &format!("/admin/v1/orgs/{org}/fichas/{ficha}/events?limit=200"),
+            &format!("/admin/v1/orgs/{org}/cases/{ficha}/events?limit=200"),
             &token,
         )
         .await;
@@ -817,16 +817,13 @@ async fn closed_case_remains_readable() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|i| i["tipo"].as_str().unwrap())
+        .map(|i| i["kind"].as_str().unwrap())
         .collect();
     assert!(kinds.contains(&"execucao_abandonada"), "{kinds:?}");
     assert_eq!(kinds.last(), Some(&"ficha_fechada"), "{kinds:?}");
 
     let (_, closed_cases) = c
-        .get(
-            &format!("/admin/v1/orgs/{org}/fichas?status=closed"),
-            &token,
-        )
+        .get(&format!("/admin/v1/orgs/{org}/cases?status=closed"), &token)
         .await;
     let ids: Vec<String> = closed_cases["items"]
         .as_array()

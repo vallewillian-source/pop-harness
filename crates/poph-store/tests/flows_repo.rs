@@ -538,7 +538,7 @@ fn flow_cap_per_agent_refuses_21st_and_repeating_does_not_count() {
             requested: 21,
         }
     );
-    assert_eq!(error.api_code(), "teto_de_fluxos_por_agente");
+    assert_eq!(error.api_code(), "max_flows_per_agent");
     assert_eq!(error.http_status(), 409);
     assert_eq!(
         store

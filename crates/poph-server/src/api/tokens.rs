@@ -53,7 +53,7 @@ impl TokenJson {
 
 #[doc = " Corpo de criação de token."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = CriarToken)]
+#[schema(as = CreateToken)]
 pub struct CreateToken {
     #[doc = " Rótulo para reconhecer o token (1 a 80 caracteres)."]
     pub label: String,
@@ -61,7 +61,7 @@ pub struct CreateToken {
 
 #[doc = " Resposta da criação: o token e o valor em claro (só aparece aqui)."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = TokenCriadoJson)]
+#[schema(as = TokenCreatedJson)]
 pub struct TokenCreatedJson {
     #[doc = " O registro criado (sem segredo)."]
     pub token: TokenJson,
@@ -80,7 +80,7 @@ pub struct TokenPath {
     get,
     path = "/admin/v1/orgs/{org_id}/tokens",
     tag = "tokens",
-    operation_id = "tokens_listar",
+    operation_id = "tokens_list",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -112,7 +112,7 @@ pub async fn list(
     post,
     path = "/admin/v1/orgs/{org_id}/tokens",
     tag = "tokens",
-    operation_id = "tokens_criar",
+    operation_id = "tokens_create",
     security(("bearer" = [])),
     params(("org_id" = String, Path, description = "Id da org")),
     request_body = CreateToken,
@@ -164,7 +164,7 @@ pub async fn create(
     get,
     path = "/admin/v1/orgs/{org_id}/tokens/{token_id}",
     tag = "tokens",
-    operation_id = "tokens_mostrar",
+    operation_id = "tokens_show",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -192,7 +192,7 @@ pub async fn show(
     delete,
     path = "/admin/v1/orgs/{org_id}/tokens/{token_id}",
     tag = "tokens",
-    operation_id = "tokens_revogar",
+    operation_id = "tokens_revoke",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),

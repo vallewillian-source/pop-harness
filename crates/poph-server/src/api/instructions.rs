@@ -45,7 +45,7 @@ fn existing(e: &ServerState, org: OrgId, id: AgentId) -> Result<Option<Instructi
         Err(error) => Err(error.into()),
     }
 }
-#[utoipa::path(operation_id = "listar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Instruções do agente",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "instructions_list", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Instruções do agente",body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -62,7 +62,7 @@ pub async fn list(
         next_cursor: None,
     }))
 }
-#[utoipa::path(operation_id = "mostrar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Instruções",body=Value)))]
+#[utoipa::path(operation_id = "instructions_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Instruções",body=Value)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -127,7 +127,7 @@ async fn write(
     )?;
     Ok(Json(instructions_json(&i)))
 }
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Criadas",body=Value)))]
+#[utoipa::path(operation_id = "instructions_create", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Criadas",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
@@ -140,7 +140,7 @@ pub async fn create(
         write(e, ident, c, d, 0, "create").await?,
     ))
 }
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Alteradas",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "instructions_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Alteradas",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
@@ -155,7 +155,7 @@ pub async fn update(
     let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de instruções inválido"))?;
     write(e, ident, c, d, version, "update").await
 }
-#[utoipa::path(operation_id = "excluir", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Excluídas",body=Value)))]
+#[utoipa::path(operation_id = "instructions_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Excluídas",body=Value)))]
 pub async fn delete(
     State(e): State<ServerState>,
     ident: Identity,
@@ -171,5 +171,5 @@ pub async fn delete(
         "agent_instructions",
         id.to_string(),
     )?;
-    Ok(Json(json!({"removido":true,"agent_id":id.to_string()})))
+    Ok(Json(json!({"removed":true,"agent_id":id.to_string()})))
 }

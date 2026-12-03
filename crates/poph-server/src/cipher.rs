@@ -76,7 +76,7 @@ impl CipherKey {
         match Self::derive(&value) {
             Ok(chave) => Some(chave),
             Err(failure) => {
-                tracing::warn!("falha" = %failure, "chave de cifra ignorada: segredos de integração não poderão ser gravados");
+                tracing::warn!("failure" = %failure, "chave de cifra ignorada: segredos de integração não poderão ser gravados");
                 None
             }
         }

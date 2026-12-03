@@ -181,7 +181,7 @@ pub async fn receive(
     if !authorized {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "webhook_nao_autorizado",
+            "webhook_not_authorized",
             "webhook recusado: segredo ausente ou inválido",
         ));
     }
@@ -202,7 +202,7 @@ pub async fn receive(
     };
     let decision = interpret(channel.integration, &value, &policy);
     match decision {
-        Decision::Ignored(_) => Ok(Json(json!({"recebido": true, "efeito": "nenhum"}))),
+        Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "nenhum"}))),
         Decision::State(event) => receive_state(&state, &channel, &event),
         Decision::Inbound(inbound) => receive_inbound(&state, &channel, inbound).await,
     }
@@ -214,7 +214,7 @@ fn receive_state(
     event: &StateEvent,
 ) -> Result<Json<Value>, ApiError> {
     let Some(text) = state_label(event) else {
-        return Ok(Json(json!({"recebido": true, "efeito": "nenhum"})));
+        return Ok(Json(json!({"received": true, "effect": "nenhum"})));
     };
     let updated = state
         .store
@@ -227,7 +227,7 @@ fn receive_state(
             "estado recebido para uma integração que não existe nesta org; nada foi criado"
         );
         return Ok(Json(
-            json!({"recebido": true, "efeito": "integracao_inexistente"}),
+            json!({"received": true, "effect": "integracao_inexistente"}),
         ));
     }
     tracing::info!(
@@ -237,7 +237,7 @@ fn receive_state(
         state = text,
         "estado de conexão do WhatsApp atualizado"
     );
-    Ok(Json(json!({"recebido": true, "efeito": "estado"})))
+    Ok(Json(json!({"received": true, "effect": "estado"})))
 }
 
 fn state_label(event: &StateEvent) -> Option<&'static str> {
@@ -298,7 +298,7 @@ async fn receive_inbound(
     tracing::info!(
         target: "poph_server::evolution",
         instance = %channel.instance,
-        status = if matches!(received.situation, Received::New) { "nova" } else { "duplicada" },
+        status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
         attachment_count = received_attachment_count(&received),
         "mensagem do WhatsApp registrada"
     );
@@ -361,7 +361,7 @@ fn receive_from_device(
             instance = %channel.instance,
             "eco do nosso envio descartado"
         );
-        return Ok(Json(json!({"recebido": true, "efeito": "eco"})));
+        return Ok(Json(json!({"received": true, "effect": "eco"})));
     }
 
     let integration = webhook_integration(state, channel)?;
@@ -393,7 +393,7 @@ fn receive_from_device(
     tracing::info!(
         target: "poph_server::evolution",
         instance = %channel.instance,
-        status = if matches!(received.situation, Received::New) { "nova" } else { "duplicada" },
+        status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
         paused = received.just_transferred,
         "mensagem digitada no aparelho registrada"
     );
@@ -402,11 +402,11 @@ fn receive_from_device(
 
 fn device_response(received: &ReceivedFromDevice) -> Value {
     json!({
-        "recebido": true,
-        "efeito": "aparelho",
-        "situacao": if matches!(received.situation, Received::New) { "nova" } else { "duplicada" },
-        "conversa_id": received.conversation.to_string(),
-        "mensagem_id": received.mensagem.id.to_string(),
+        "received": true,
+        "effect": "aparelho",
+        "situation": if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
+        "conversation_id": received.conversation.to_string(),
+        "message_id": received.mensagem.id.to_string(),
     })
 }
 
@@ -418,10 +418,10 @@ fn received_attachment_count(received: &ReceivedWithMessage) -> usize {
 
 fn inbound_response(received: &ReceivedWithMessage) -> Value {
     json!({
-        "recebido": true,
-        "situacao": if matches!(received.situation, Received::New) { "nova" } else { "duplicada" },
-        "entrada_id": received.item.id.to_string(),
-        "mensagem_id": received.mensagem.id.to_string(),
+        "received": true,
+        "situation": if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
+        "entry_id": received.item.id.to_string(),
+        "message_id": received.mensagem.id.to_string(),
     })
 }
 
@@ -543,7 +543,7 @@ fn store_failure(operation: &'static str, error: &poph_store::StoreError) -> Api
 fn unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
-        "indisponivel",
+        "unavailable",
         "não consegui gravar agora; a Evolution deve reenviar a entrega",
     )
 }

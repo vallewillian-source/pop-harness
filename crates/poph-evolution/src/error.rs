@@ -77,7 +77,7 @@ impl EvolutionError {
             | EvolutionError::InvalidResponse(reason)
             | EvolutionError::BlobUnreadable { reason, .. } => IntegrationError::Refused {
                 operation: operation.to_owned(),
-                code: "integracao_invalida".to_owned(),
+                code: "integrinvalid_action".to_owned(),
                 message: reason.clone(),
                 transient: false,
             },

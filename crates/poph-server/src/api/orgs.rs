@@ -44,7 +44,7 @@ pub struct OrgJson {
     #[doc = " Instância dona da org (HR-50b-2). Só aparece com `?cluster=true`; sem o parâmetro, a"]
     #[doc = " resposta é a de sempre, sem este campo."]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instancia: Option<String>,
+    pub instance: Option<String>,
 }
 
 impl OrgJson {
@@ -61,12 +61,12 @@ impl OrgJson {
             created_at: org.created_at,
             updated_at: org.updated_at,
             agents_active_count: 0,
-            instancia: None,
+            instance: None,
         }
     }
 
-    fn on_instance(mut self, instancia: &str) -> Self {
-        self.instancia = Some(instancia.to_owned());
+    fn on_instance(mut self, instance: &str) -> Self {
+        self.instance = Some(instance.to_owned());
         self
     }
 
@@ -79,7 +79,7 @@ impl OrgJson {
 fn items_with_active_agents(
     state: &ServerState,
     orgs: &[Org],
-    instancia: Option<&str>,
+    instance: Option<&str>,
 ) -> Result<Vec<OrgJson>, ApiError> {
     let ids: Vec<OrgId> = orgs.iter().map(|org| org.id).collect();
     let count = state.store.agents().count_active_by_org(&ids)?;
@@ -88,8 +88,8 @@ fn items_with_active_agents(
         .map(|org| {
             let item =
                 OrgJson::of(org).with_active_agents(count.get(&org.id).copied().unwrap_or(0));
-            match instancia {
-                Some(instancia) => item.on_instance(instancia),
+            match instance {
+                Some(instance) => item.on_instance(instance),
                 None => item,
             }
         })
@@ -98,7 +98,7 @@ fn items_with_active_agents(
 
 #[doc = " Lista de orgs. Sem `?cluster=true` é a mesma resposta de sempre (`items` + `next_cursor`);"]
 #[doc = " com o parâmetro, `instancias` soma o estado de cada instância do mapa e cada item traz a sua"]
-#[doc = " instância em `instancia`."]
+#[doc = " instância em `instance`."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = OrgsListJson)]
 pub struct OrgsListJson {
@@ -108,7 +108,7 @@ pub struct OrgsListJson {
     pub next_cursor: Option<String>,
     #[doc = " Estado das instâncias do mapa, quando `?cluster=true`. Ausente sem o parâmetro."]
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "instancias")]
+    #[serde(rename = "instances")]
     pub instance: Option<Vec<InstanceStatusJson>>,
 }
 
@@ -124,24 +124,24 @@ impl OrgsListJson {
 
 #[doc = " Estado de uma instância na listagem com `?cluster=true`."]
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[schema(as = InstanciaStatusJson)]
+#[schema(as = InstanceStatusJson)]
 pub struct InstanceStatusJson {
     #[doc = " Id da instância no mapa."]
     pub id: String,
     #[doc = " Endereço base declarado no mapa."]
     pub url: String,
-    #[doc = " `local` (esta instância), `ok` (respondeu) ou `inacessivel`."]
-    pub situacao: String,
+    #[doc = " `local` (esta instância), `ok` (respondeu) ou `unreachable`."]
+    pub situation: String,
     #[doc = " Quantas orgs desta instância vieram nesta resposta."]
     pub orgs: u32,
     #[doc = " Frase de operação quando a instância não respondeu (nada de segredo nem caminho)."]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mensagem: Option<String>,
+    pub message: Option<String>,
 }
 
 #[doc = " Corpo de criação de org."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = CriarOrg)]
+#[schema(as = CreateOrg)]
 pub struct CreateOrg {
     #[doc = " Nome de exibição (1 a 120 caracteres)."]
     pub name: String,
@@ -154,7 +154,7 @@ pub struct CreateOrg {
 
 #[doc = " Corpo de alteração de org (só o que vier muda)."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
-#[schema(as = AtualizarOrg)]
+#[schema(as = UpdateOrg)]
 pub struct UpdateOrg {
     #[doc = " Novo nome."]
     pub name: Option<String>,
@@ -204,15 +204,15 @@ const PAGE_OF_LIST_REMOTE: u32 = 20;
     get,
     path = "/admin/v1/orgs",
     tag = "orgs",
-    operation_id = "orgs_listar",
+    operation_id = "orgs_list",
     security(("bearer" = [])),
     params(
         ("limit" = Option<u32>, Query, description = "Registros por página (1 a 200, padrão 50); ignorado com `cluster=true`"),
         ("cursor" = Option<String>, Query, description = "Último id da página anterior; ignorado com `cluster=true`"),
-        ("cluster" = Option<bool>, Query, description = "Com `true`, soma as orgs das outras instâncias do mapa (token global) e devolve o estado de cada instância em `instancias`; uma instância fora do ar aparece como `inacessivel` sem derrubar a lista")
+        ("cluster" = Option<bool>, Query, description = "Com `true`, soma as orgs das outras instâncias do mapa (token global) e devolve o estado de cada instância em `instancias`; uma instância fora do ar aparece como `unreachable` sem derrubar a lista")
     ),
     responses(
-        (status = 200, description = "Página de orgs. Cada item traz `agents_active_count` (agentes com `status = active`, `0` quando não há nenhum), nas duas formas da listagem. Com `cluster=true`, `items` traz todas as orgs do cluster (cada uma com `instancia`) e `instancias` traz o estado de cada instância; sem o parâmetro é a página de sempre", body = ListJson<OrgJson>),
+        (status = 200, description = "Página de orgs. Cada item traz `agents_active_count` (agentes com `status = active`, `0` quando não há nenhum), nas duas formas da listagem. Com `cluster=true`, `items` traz todas as orgs do cluster (cada uma com `instance`) e `instancias` traz o estado de cada instância; sem o parâmetro é a página de sempre", body = ListJson<OrgJson>),
         (status = 401, description = "Token ausente ou inválido", body = crate::error::ErrorResponse)
     )
 )]
@@ -263,12 +263,12 @@ async fn list_in_cluster(
             .config
             .instances
             .iter()
-            .find(|instancia| instancia.id.trim() == local)
-            .map(|instancia| instancia.url.trim().to_owned())
+            .find(|instance| instance.id.trim() == local)
+            .map(|instance| instance.url.trim().to_owned())
             .unwrap_or_default(),
-        situacao: "local".to_owned(),
+        situation: "local".to_owned(),
         orgs: u32::try_from(all.len()).unwrap_or(u32::MAX),
-        mensagem: None,
+        message: None,
     }];
 
     let authorization = header
@@ -291,12 +291,12 @@ async fn list_in_cluster(
         .config
         .instances
         .iter()
-        .filter(|instancia| instancia.id.trim() != local)
-        .map(|instancia| {
+        .filter(|instance| instance.id.trim() != local)
+        .map(|instance| {
             let client = client.clone();
             let authorization = authorization.clone();
-            let id = instancia.id.trim().to_owned();
-            let url = instancia.url.trim().to_owned();
+            let id = instance.id.trim().to_owned();
+            let url = instance.url.trim().to_owned();
             async move {
                 let result = instance_orgs(&client, &url, authorization.as_deref()).await;
                 (id, url, result)
@@ -317,17 +317,17 @@ async fn list_in_cluster(
                 instance.push(InstanceStatusJson {
                     id,
                     url,
-                    situacao: "ok".to_owned(),
+                    situation: "ok".to_owned(),
                     orgs: quantity,
-                    mensagem: None,
+                    message: None,
                 });
             }
             Err(reason) => instance.push(InstanceStatusJson {
                 id,
                 url,
-                situacao: "inacessivel".to_owned(),
+                situation: "unreachable".to_owned(),
                 orgs: 0,
-                mensagem: Some(reason),
+                message: Some(reason),
             }),
         }
     }
@@ -399,7 +399,7 @@ async fn instance_orgs(
     post,
     path = "/admin/v1/orgs",
     tag = "orgs",
-    operation_id = "orgs_criar",
+    operation_id = "orgs_create",
     security(("bearer" = [])),
     request_body = CreateOrg,
     responses(
@@ -463,7 +463,7 @@ pub async fn create(
     get,
     path = "/admin/v1/orgs/{org_id}",
     tag = "orgs",
-    operation_id = "orgs_mostrar",
+    operation_id = "orgs_show",
     security(("bearer" = [])),
     params(("org_id" = String, Path, description = "Id da org (UUID v7)")),
     responses(
@@ -491,7 +491,7 @@ pub async fn show(
     patch,
     path = "/admin/v1/orgs/{org_id}",
     tag = "orgs",
-    operation_id = "orgs_atualizar",
+    operation_id = "orgs_update",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -546,7 +546,7 @@ pub async fn update(
     delete,
     path = "/admin/v1/orgs/{org_id}",
     tag = "orgs",
-    operation_id = "orgs_excluir",
+    operation_id = "orgs_delete",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),

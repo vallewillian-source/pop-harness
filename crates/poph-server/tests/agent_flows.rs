@@ -398,7 +398,7 @@ async fn agent_flows_list_replace_version_cap_isolation_and_audit() {
         )
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{body}");
-    assert_eq!(code(&body), "teto_de_fluxos_por_agente");
+    assert_eq!(code(&body), "max_flows_per_agent");
     assert_eq!(c.agent_version(&oa, &ag), 5);
     let (s, body) = c
         .request(

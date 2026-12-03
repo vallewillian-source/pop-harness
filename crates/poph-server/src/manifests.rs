@@ -36,23 +36,23 @@ impl ManifestFailure {
 #[serde(rename_all = "lowercase")]
 pub enum ManifestStatus {
     Ok,
-    #[serde(rename = "indisponivel")]
+    #[serde(rename = "unavailable")]
     Unavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ManifestSummary {
     pub kind: String,
-    #[serde(rename = "situacao")]
+    #[serde(rename = "situation")]
     pub status: ManifestStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "nome")]
+    #[serde(rename = "name")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "versao")]
+    #[serde(rename = "version")]
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "mensagem")]
+    #[serde(rename = "message")]
     pub message: Option<String>,
 }
 

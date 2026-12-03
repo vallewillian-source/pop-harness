@@ -748,7 +748,7 @@ fn load_refuses_tampered_ir_with_divergent_ir() {
                 "o motivo tem de dizer o que divergiu: {motivo}"
             );
         }
-        other => panic!("devia falhar com ir_divergente, e voltou {other:?}"),
+        other => panic!("devia falhar com ir_divergent, e voltou {other:?}"),
     }
 }
 
@@ -763,7 +763,7 @@ fn load_refuses_text_that_does_not_compile() {
                 diagnostics.iter().any(|d| d.code == Code::MissingArgument),
                 "esperava FLX11: {diagnostics:?}"
             );
-            assert_eq!(LoadFailure::Form(diagnostics).code(), "flow_invalido");
+            assert_eq!(LoadFailure::Form(diagnostics).code(), "invalid_flow");
         }
         other => panic!("devia falhar por forma, e voltou {other:?}"),
     }

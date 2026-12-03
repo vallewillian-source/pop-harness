@@ -1,15 +1,15 @@
 {
   "status": 200,
   "body": {
-    "formato": "poph-backup-org",
-    "versao_formato": 2,
-    "exportado_em": 1700000000000,
-    "org_origem": {
+    "format": "poph-backup-org",
+    "format_version": 2,
+    "exported_at": 1700000000000,
+    "source_org": {
       "id": "<uuid>",
       "slug": "contratos",
-      "nome": null
+      "name": "Contratos Ltda"
     },
-    "com_conversas": false,
+    "with_conversations": false,
     "org": {
       "id": "<uuid>",
       "name": "Contratos Ltda",
@@ -20,7 +20,15 @@
       "created_at": 1700000000000,
       "updated_at": 1700000000000
     },
-    "tabelas": {
+    "tables": {
+      "agent_flows": [
+        {
+          "org_id": "<uuid>",
+          "agent_id": "<uuid>",
+          "flow_id": "<uuid>",
+          "released_at": 1700000000000
+        }
+      ],
       "agent_instructions": [
         {
           "agent_id": "<uuid>",
@@ -43,14 +51,6 @@
         }
       ],
       "agent_product_categories": [],
-      "agente_fluxos": [
-        {
-          "org_id": "<uuid>",
-          "agent_id": "<uuid>",
-          "fluxo_id": "<uuid>",
-          "liberado_em": 1700000000000
-        }
-      ],
       "agents": [
         {
           "id": "<uuid>",
@@ -106,35 +106,35 @@
           "created_at": 1700000000000
         }
       ],
-      "fluxo_revisoes": [
+      "flow_revisions": [
         {
           "id": "<uuid>",
           "org_id": "<uuid>",
-          "fluxo_id": "<uuid>",
-          "numero": 1,
+          "flow_id": "<uuid>",
+          "number": 1,
           "fonte": "# Exemplo 1 — o mais simples possível: duas etapas e dois fins, sem decisão.\n# Serve para conferir a forma mínima de um fluxo válido.\nfluxo(\n    id = \"agendar_visita\",\n    nome = \"Agendar visita\",\n    descricao = \"Marca uma visita técnica no endereço do cliente.\",\n    inicio = \"coleta\",\n    gatilho = gatilho(\n        quando = \"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\n        nao_quando = \"Só quer saber preço ou prazo, sem pedir visita.\",\n        exemplos = [\"queria agendar uma visita\", \"pode vir aqui amanhã?\"],\n    ),\n)\n\netapa(\n    id = \"coleta\",\n    nome = \"Coletar dados\",\n    instrucao = \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\n    campos = [\n        campo(\"endereco\", \"Endereço completo\", tipo = \"texto\", obrigatorio = True),\n        campo(\"periodo\", \"Período\", tipo = \"opcao\", opcoes = [\"manhã\", \"tarde\"], obrigatorio = True),\n    ],\n    acoes = [\n        acao(\"confirmar\", \"Dados completos\", exige = [\"endereco\", \"periodo\"], vai_para = \"confirmacao\"),\n        acao(\"desistir\", \"Cliente desistiu\", vai_para = fim(\"desistencia\", resultado = \"Cliente desistiu\")),\n    ],\n)\n\netapa(\n    id = \"confirmacao\",\n    nome = \"Confirmar visita\",\n    instrucao = \"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\n    acoes = [\n        acao(\"ok\", \"Visita combinada\", vai_para = fim(\"concluida\", resultado = \"Visita agendada\")),\n    ],\n)\n",
-          "fonte_sha256": "0d1380f8d0fc350763ad7ef3607aef192e6df12ad91c290dd8f28bfe639befcc",
-          "definicao_json": "{\"schema_versao\":1,\"fluxo\":{\"id\":\"agendar_visita\",\"nome\":\"Agendar visita\",\"descricao\":\"Marca uma visita técnica no endereço do cliente.\"},\"gatilho\":{\"quando\":\"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\"nao_quando\":\"Só quer saber preço ou prazo, sem pedir visita.\",\"exemplos\":[\"queria agendar uma visita\",\"pode vir aqui amanhã?\"]},\"inicio\":\"coleta\",\"etapas\":[{\"id\":\"coleta\",\"nome\":\"Coletar dados\",\"instrucao\":\"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\"atores_acao\":[\"agente\"],\"campos\":[{\"id\":\"endereco\",\"rotulo\":\"Endereço completo\",\"tipo\":\"texto\",\"obrigatorio\":true,\"opcoes\":[],\"ajuda\":null},{\"id\":\"periodo\",\"rotulo\":\"Período\",\"tipo\":\"opcao\",\"obrigatorio\":true,\"opcoes\":[\"manhã\",\"tarde\"],\"ajuda\":null}],\"acoes\":[{\"id\":\"confirmar\",\"rotulo\":\"Dados completos\",\"exige\":[\"endereco\",\"periodo\"],\"ator\":null,\"vai_para\":{\"tipo\":\"etapa\",\"id\":\"confirmacao\"},\"efeitos\":[]},{\"id\":\"desistir\",\"rotulo\":\"Cliente desistiu\",\"exige\":[],\"ator\":null,\"vai_para\":{\"tipo\":\"fim\",\"id\":\"desistencia\",\"resultado\":\"Cliente desistiu\",\"encerra_atendimento\":false},\"efeitos\":[]}],\"ao_entrar\":[]},{\"id\":\"confirmacao\",\"nome\":\"Confirmar visita\",\"instrucao\":\"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\"atores_acao\":[\"agente\"],\"campos\":[],\"acoes\":[{\"id\":\"ok\",\"rotulo\":\"Visita combinada\",\"exige\":[],\"ator\":null,\"vai_para\":{\"tipo\":\"fim\",\"id\":\"concluida\",\"resultado\":\"Visita agendada\",\"encerra_atendimento\":false},\"efeitos\":[]}],\"ao_entrar\":[]}],\"decisoes\":[],\"fins\":[{\"id\":\"desistencia\",\"resultado\":\"Cliente desistiu\",\"encerra_atendimento\":false},{\"id\":\"concluida\",\"resultado\":\"Visita agendada\",\"encerra_atendimento\":false}],\"defs\":[]}",
+          "source_sha256": "0d1380f8d0fc350763ad7ef3607aef192e6df12ad91c290dd8f28bfe639befcc",
+          "definition_json": "{\"schema_versao\":1,\"fluxo\":{\"id\":\"agendar_visita\",\"nome\":\"Agendar visita\",\"descricao\":\"Marca uma visita técnica no endereço do cliente.\"},\"gatilho\":{\"quando\":\"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\"nao_quando\":\"Só quer saber preço ou prazo, sem pedir visita.\",\"exemplos\":[\"queria agendar uma visita\",\"pode vir aqui amanhã?\"]},\"inicio\":\"coleta\",\"etapas\":[{\"id\":\"coleta\",\"nome\":\"Coletar dados\",\"instrucao\":\"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\"atores_acao\":[\"agente\"],\"campos\":[{\"id\":\"endereco\",\"rotulo\":\"Endereço completo\",\"tipo\":\"texto\",\"obrigatorio\":true,\"opcoes\":[],\"ajuda\":null},{\"id\":\"periodo\",\"rotulo\":\"Período\",\"tipo\":\"opcao\",\"obrigatorio\":true,\"opcoes\":[\"manhã\",\"tarde\"],\"ajuda\":null}],\"acoes\":[{\"id\":\"confirmar\",\"rotulo\":\"Dados completos\",\"exige\":[\"endereco\",\"periodo\"],\"ator\":null,\"vai_para\":{\"tipo\":\"etapa\",\"id\":\"confirmacao\"},\"efeitos\":[]},{\"id\":\"desistir\",\"rotulo\":\"Cliente desistiu\",\"exige\":[],\"ator\":null,\"vai_para\":{\"tipo\":\"fim\",\"id\":\"desistencia\",\"resultado\":\"Cliente desistiu\",\"encerra_atendimento\":false},\"efeitos\":[]}],\"ao_entrar\":[]},{\"id\":\"confirmacao\",\"nome\":\"Confirmar visita\",\"instrucao\":\"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\"atores_acao\":[\"agente\"],\"campos\":[],\"acoes\":[{\"id\":\"ok\",\"rotulo\":\"Visita combinada\",\"exige\":[],\"ator\":null,\"vai_para\":{\"tipo\":\"fim\",\"id\":\"concluida\",\"resultado\":\"Visita agendada\",\"encerra_atendimento\":false},\"efeitos\":[]}],\"ao_entrar\":[]}],\"decisoes\":[],\"fins\":[{\"id\":\"desistencia\",\"resultado\":\"Cliente desistiu\",\"encerra_atendimento\":false},{\"id\":\"concluida\",\"resultado\":\"Visita agendada\",\"encerra_atendimento\":false}],\"defs\":[]}",
           "schema_versao": 1,
-          "publicada_em": 1700000000000,
-          "publicada_por": "cli",
-          "resolucoes_json": "{}"
+          "published_at": 1700000000000,
+          "published_by": "cli",
+          "resolutions_json": "{}"
         },
         {
           "id": "<uuid>",
           "org_id": "<uuid>",
-          "fluxo_id": "<uuid>",
-          "numero": 2,
+          "flow_id": "<uuid>",
+          "number": 2,
           "fonte": "# Exemplo 1 — o mais simples possível: duas etapas e dois fins, sem decisão.\n# Serve para conferir a forma mínima de um fluxo válido.\nfluxo(\n    id = \"agendar_visita\",\n    nome = \"Agendar visita\",\n    descricao = \"Marca uma visita técnica no endereço do cliente, com confirmação.\",\n    inicio = \"coleta\",\n    gatilho = gatilho(\n        quando = \"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\n        nao_quando = \"Só quer saber preço ou prazo, sem pedir visita.\",\n        exemplos = [\"queria agendar uma visita\", \"pode vir aqui amanhã?\"],\n    ),\n)\n\netapa(\n    id = \"coleta\",\n    nome = \"Coletar dados\",\n    instrucao = \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\n    campos = [\n        campo(\"endereco\", \"Endereço completo\", tipo = \"texto\", obrigatorio = True),\n        campo(\"periodo\", \"Período\", tipo = \"opcao\", opcoes = [\"manhã\", \"tarde\"], obrigatorio = True),\n    ],\n    acoes = [\n        acao(\"confirmar\", \"Dados completos\", exige = [\"endereco\", \"periodo\"], vai_para = \"confirmacao\"),\n        acao(\"desistir\", \"Cliente desistiu\", vai_para = fim(\"desistencia\", resultado = \"Cliente desistiu\")),\n    ],\n)\n\netapa(\n    id = \"confirmacao\",\n    nome = \"Confirmar visita\",\n    instrucao = \"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\n    acoes = [\n        acao(\"ok\", \"Visita combinada\", vai_para = fim(\"concluida\", resultado = \"Visita agendada\")),\n    ],\n)\n",
-          "fonte_sha256": "17766ede447adf2582a65f2bfec71427b8b13cda0504e29d09a76af33e75b4b3",
-          "definicao_json": "{\"schema_versao\":1,\"fluxo\":{\"id\":\"agendar_visita\",\"nome\":\"Agendar visita\",\"descricao\":\"Marca uma visita técnica no endereço do cliente, com confirmação.\"},\"gatilho\":{\"quando\":\"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\"nao_quando\":\"Só quer saber preço ou prazo, sem pedir visita.\",\"exemplos\":[\"queria agendar uma visita\",\"pode vir aqui amanhã?\"]},\"inicio\":\"coleta\",\"etapas\":[{\"id\":\"coleta\",\"nome\":\"Coletar dados\",\"instrucao\":\"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\"atores_acao\":[\"agente\"],\"campos\":[{\"id\":\"endereco\",\"rotulo\":\"Endereço completo\",\"tipo\":\"texto\",\"obrigatorio\":true,\"opcoes\":[],\"ajuda\":null},{\"id\":\"periodo\",\"rotulo\":\"Período\",\"tipo\":\"opcao\",\"obrigatorio\":true,\"opcoes\":[\"manhã\",\"tarde\"],\"ajuda\":null}],\"acoes\":[{\"id\":\"confirmar\",\"rotulo\":\"Dados completos\",\"exige\":[\"endereco\",\"periodo\"],\"ator\":null,\"vai_para\":{\"tipo\":\"etapa\",\"id\":\"confirmacao\"},\"efeitos\":[]},{\"id\":\"desistir\",\"rotulo\":\"Cliente desistiu\",\"exige\":[],\"ator\":null,\"vai_para\":{\"tipo\":\"fim\",\"id\":\"desistencia\",\"resultado\":\"Cliente desistiu\",\"encerra_atendimento\":false},\"efeitos\":[]}],\"ao_entrar\":[]},{\"id\":\"confirmacao\",\"nome\":\"Confirmar visita\",\"instrucao\":\"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\"atores_acao\":[\"agente\"],\"campos\":[],\"acoes\":[{\"id\":\"ok\",\"rotulo\":\"Visita combinada\",\"exige\":[],\"ator\":null,\"vai_para\":{\"tipo\":\"fim\",\"id\":\"concluida\",\"resultado\":\"Visita agendada\",\"encerra_atendimento\":false},\"efeitos\":[]}],\"ao_entrar\":[]}],\"decisoes\":[],\"fins\":[{\"id\":\"desistencia\",\"resultado\":\"Cliente desistiu\",\"encerra_atendimento\":false},{\"id\":\"concluida\",\"resultado\":\"Visita agendada\",\"encerra_atendimento\":false}],\"defs\":[]}",
+          "source_sha256": "17766ede447adf2582a65f2bfec71427b8b13cda0504e29d09a76af33e75b4b3",
+          "definition_json": "{\"schema_versao\":1,\"fluxo\":{\"id\":\"agendar_visita\",\"nome\":\"Agendar visita\",\"descricao\":\"Marca uma visita técnica no endereço do cliente, com confirmação.\"},\"gatilho\":{\"quando\":\"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\"nao_quando\":\"Só quer saber preço ou prazo, sem pedir visita.\",\"exemplos\":[\"queria agendar uma visita\",\"pode vir aqui amanhã?\"]},\"inicio\":\"coleta\",\"etapas\":[{\"id\":\"coleta\",\"nome\":\"Coletar dados\",\"instrucao\":\"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\"atores_acao\":[\"agente\"],\"campos\":[{\"id\":\"endereco\",\"rotulo\":\"Endereço completo\",\"tipo\":\"texto\",\"obrigatorio\":true,\"opcoes\":[],\"ajuda\":null},{\"id\":\"periodo\",\"rotulo\":\"Período\",\"tipo\":\"opcao\",\"obrigatorio\":true,\"opcoes\":[\"manhã\",\"tarde\"],\"ajuda\":null}],\"acoes\":[{\"id\":\"confirmar\",\"rotulo\":\"Dados completos\",\"exige\":[\"endereco\",\"periodo\"],\"ator\":null,\"vai_para\":{\"tipo\":\"etapa\",\"id\":\"confirmacao\"},\"efeitos\":[]},{\"id\":\"desistir\",\"rotulo\":\"Cliente desistiu\",\"exige\":[],\"ator\":null,\"vai_para\":{\"tipo\":\"fim\",\"id\":\"desistencia\",\"resultado\":\"Cliente desistiu\",\"encerra_atendimento\":false},\"efeitos\":[]}],\"ao_entrar\":[]},{\"id\":\"confirmacao\",\"nome\":\"Confirmar visita\",\"instrucao\":\"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\"atores_acao\":[\"agente\"],\"campos\":[],\"acoes\":[{\"id\":\"ok\",\"rotulo\":\"Visita combinada\",\"exige\":[],\"ator\":null,\"vai_para\":{\"tipo\":\"fim\",\"id\":\"concluida\",\"resultado\":\"Visita agendada\",\"encerra_atendimento\":false},\"efeitos\":[]}],\"ao_entrar\":[]}],\"decisoes\":[],\"fins\":[{\"id\":\"desistencia\",\"resultado\":\"Cliente desistiu\",\"encerra_atendimento\":false},{\"id\":\"concluida\",\"resultado\":\"Visita agendada\",\"encerra_atendimento\":false}],\"defs\":[]}",
           "schema_versao": 1,
-          "publicada_em": 1700000000000,
-          "publicada_por": "cli",
-          "resolucoes_json": "{}"
+          "published_at": 1700000000000,
+          "published_by": "cli",
+          "resolutions_json": "{}"
         }
       ],
-      "fluxos": [
+      "flows": [
         {
           "id": "<uuid>",
           "org_id": "<uuid>",
@@ -142,8 +142,8 @@
           "nome": "Agendar visita",
           "descricao": "Marca a visita tecnica",
           "status": "active",
-          "rascunho_fonte": "# Exemplo 1 — o mais simples possível: duas etapas e dois fins, sem decisão.\n# Serve para conferir a forma mínima de um fluxo válido.\nfluxo(\n    id = \"agendar_visita\",\n    nome = \"Agendar visita\",\n    descricao = \"Marca uma visita técnica no endereço do cliente, com confirmação.\",\n    inicio = \"coleta\",\n    gatilho = gatilho(\n        quando = \"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\n        nao_quando = \"Só quer saber preço ou prazo, sem pedir visita.\",\n        exemplos = [\"queria agendar uma visita\", \"pode vir aqui amanhã?\"],\n    ),\n)\n\netapa(\n    id = \"coleta\",\n    nome = \"Coletar dados\",\n    instrucao = \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\n    campos = [\n        campo(\"endereco\", \"Endereço completo\", tipo = \"texto\", obrigatorio = True),\n        campo(\"periodo\", \"Período\", tipo = \"opcao\", opcoes = [\"manhã\", \"tarde\"], obrigatorio = True),\n    ],\n    acoes = [\n        acao(\"confirmar\", \"Dados completos\", exige = [\"endereco\", \"periodo\"], vai_para = \"confirmacao\"),\n        acao(\"desistir\", \"Cliente desistiu\", vai_para = fim(\"desistencia\", resultado = \"Cliente desistiu\")),\n    ],\n)\n\netapa(\n    id = \"confirmacao\",\n    nome = \"Confirmar visita\",\n    instrucao = \"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\n    acoes = [\n        acao(\"ok\", \"Visita combinada\", vai_para = fim(\"concluida\", resultado = \"Visita agendada\")),\n    ],\n)\n",
-          "revisao_atual": 2,
+          "draft_source": "# Exemplo 1 — o mais simples possível: duas etapas e dois fins, sem decisão.\n# Serve para conferir a forma mínima de um fluxo válido.\nfluxo(\n    id = \"agendar_visita\",\n    nome = \"Agendar visita\",\n    descricao = \"Marca uma visita técnica no endereço do cliente, com confirmação.\",\n    inicio = \"coleta\",\n    gatilho = gatilho(\n        quando = \"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\n        nao_quando = \"Só quer saber preço ou prazo, sem pedir visita.\",\n        exemplos = [\"queria agendar uma visita\", \"pode vir aqui amanhã?\"],\n    ),\n)\n\netapa(\n    id = \"coleta\",\n    nome = \"Coletar dados\",\n    instrucao = \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\n    campos = [\n        campo(\"endereco\", \"Endereço completo\", tipo = \"texto\", obrigatorio = True),\n        campo(\"periodo\", \"Período\", tipo = \"opcao\", opcoes = [\"manhã\", \"tarde\"], obrigatorio = True),\n    ],\n    acoes = [\n        acao(\"confirmar\", \"Dados completos\", exige = [\"endereco\", \"periodo\"], vai_para = \"confirmacao\"),\n        acao(\"desistir\", \"Cliente desistiu\", vai_para = fim(\"desistencia\", resultado = \"Cliente desistiu\")),\n    ],\n)\n\netapa(\n    id = \"confirmacao\",\n    nome = \"Confirmar visita\",\n    instrucao = \"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\n    acoes = [\n        acao(\"ok\", \"Visita combinada\", vai_para = fim(\"concluida\", resultado = \"Visita agendada\")),\n    ],\n)\n",
+          "current_revision": 2,
           "version": 3
         }
       ],
@@ -159,8 +159,8 @@
           "version": 1,
           "created_at": 1700000000000,
           "updated_at": 1700000000000,
-          "tem_segredo": false,
-          "segredos_campos": null
+          "has_secret": false,
+          "secret_fields": null
         }
       ],
       "knowledge_groups": [
@@ -229,7 +229,7 @@
     "blobs": [
       {
         "sha256": "6f58c962397ecb32f05669d1895a6b5be389e5a4055afe89cdb1cc800e565794",
-        "conteudo_base64": "Y29udGV1ZG8gZGUgZXhlbXBsbw=="
+        "content_base64": "Y29udGV1ZG8gZGUgZXhlbXBsbw=="
       }
     ]
   }

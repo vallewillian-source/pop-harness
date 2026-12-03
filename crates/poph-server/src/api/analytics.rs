@@ -32,8 +32,8 @@ pub struct NodeCountJson {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OperationalSummaryJson {
-    pub open_fichas: u64,
-    pub closed_fichas: u64,
+    pub open_cases: u64,
+    pub closed_cases: u64,
     pub open_conversations: u64,
     pub avg_resolution_ms: Option<f64>,
     pub active_flow_nodes: Vec<NodeCountJson>,
@@ -43,7 +43,7 @@ pub struct OperationalSummaryJson {
     get,
     path = "/admin/v1/orgs/{org_id}/analytics/operational-summary",
     tag = "analytics",
-    operation_id = "analytics_resumo_operacional",
+    operation_id = "analytics_summary_operational",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
@@ -72,8 +72,8 @@ pub async fn operational_summary(
     state.store.orgs().get(org)?;
     let summary = state.store.analytics().operational_summary(org, from, to)?;
     Ok(Json(OperationalSummaryJson {
-        open_fichas: summary.open_fichas,
-        closed_fichas: summary.closed_fichas,
+        open_cases: summary.open_fichas,
+        closed_cases: summary.closed_fichas,
         open_conversations: summary.open_conversations,
         avg_resolution_ms: summary.avg_resolution_ms,
         active_flow_nodes: summary

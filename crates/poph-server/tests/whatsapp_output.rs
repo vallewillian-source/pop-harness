@@ -110,8 +110,8 @@ async fn start_fake_evolution(
         calls: Arc::new(AtomicUsize::new(0)),
     };
     let router = Router::new()
-        .route("/message/sendText/{instancia}", post(send_fake))
-        .route("/message/sendMedia/{instancia}", post(send_fake))
+        .route("/message/sendText/{instance}", post(send_fake))
+        .route("/message/sendMedia/{instance}", post(send_fake))
         .with_state(evo.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

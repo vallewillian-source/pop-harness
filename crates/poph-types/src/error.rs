@@ -91,17 +91,17 @@ impl DomainError {
             DomainError::Validation { .. } => "validation_error",
             DomainError::Conflict { .. } => "conflict",
             DomainError::AgentInactive { .. } => "conflict",
-            DomainError::RecordClosed { .. } => "ficha_encerrada",
-            DomainError::ExecutionAlreadyActive { .. } => "execucao_ativa",
-            DomainError::FlowNotAllowed { .. } => "fluxo_nao_liberado",
-            DomainError::InvalidAction { .. } => "acao_invalida",
-            DomainError::InvalidFields { .. } => "campos_invalidos",
-            DomainError::InvalidStepFields { .. } => "campos_invalidos",
-            DomainError::ConversationClosed { .. } => "conversa_encerrada",
-            DomainError::IrDivergent { .. } => "ir_divergente",
-            DomainError::FlowLimitPerAgent { .. } => "teto_de_fluxos_por_agente",
-            DomainError::InvalidRule { .. } => "regra_invalida",
-            DomainError::RuleLimit { .. } => "regra_limite",
+            DomainError::RecordClosed { .. } => "case_closed",
+            DomainError::ExecutionAlreadyActive { .. } => "execution_active",
+            DomainError::FlowNotAllowed { .. } => "flow_not_allowed",
+            DomainError::InvalidAction { .. } => "invalid_action",
+            DomainError::InvalidFields { .. } => "invalid_fields",
+            DomainError::InvalidStepFields { .. } => "invalid_fields",
+            DomainError::ConversationClosed { .. } => "conversation_closed",
+            DomainError::IrDivergent { .. } => "ir_divergent",
+            DomainError::FlowLimitPerAgent { .. } => "max_flows_per_agent",
+            DomainError::InvalidRule { .. } => "invalid_rule",
+            DomainError::RuleLimit { .. } => "rule_limit",
         }
     }
 
@@ -135,7 +135,7 @@ mod tests {
                 DomainError::RecordClosed {
                     id: "ficha-1".to_owned(),
                 },
-                "ficha_encerrada",
+                "case_closed",
                 409,
             ),
             (
@@ -143,7 +143,7 @@ mod tests {
                     ficha_id: "ficha-1".to_owned(),
                     execucao_id: "exec-1".to_owned(),
                 },
-                "execucao_ativa",
+                "execution_active",
                 409,
             ),
             (
@@ -151,7 +151,7 @@ mod tests {
                     fluxo_id: "fluxo-1".to_owned(),
                     agent_id: "agente-1".to_owned(),
                 },
-                "fluxo_nao_liberado",
+                "flow_not_allowed",
                 403,
             ),
             (
@@ -159,7 +159,7 @@ mod tests {
                     action: "confirmar".to_owned(),
                     reason: "só com `periodo` preenchido".to_owned(),
                 },
-                "acao_invalida",
+                "invalid_action",
                 409,
             ),
             (
@@ -167,14 +167,14 @@ mod tests {
                     ficha_id: "ficha-1".to_owned(),
                     errors: vec!["periodo: opção `tarde` não existe".to_owned()],
                 },
-                "campos_invalidos",
+                "invalid_fields",
                 400,
             ),
             (
                 DomainError::ConversationClosed {
                     id: "conversa-1".to_owned(),
                 },
-                "conversa_encerrada",
+                "conversation_closed",
                 409,
             ),
             (
@@ -183,7 +183,7 @@ mod tests {
                     limit: 20,
                     requested: 21,
                 },
-                "teto_de_fluxos_por_agente",
+                "max_flows_per_agent",
                 409,
             ),
             (
@@ -191,7 +191,7 @@ mod tests {
                     fluxo: "agendar_visita".to_owned(),
                     reason: "as etapas diferem da recompilação do texto".to_owned(),
                 },
-                "ir_divergente",
+                "ir_divergent",
                 409,
             ),
             (
@@ -199,14 +199,14 @@ mod tests {
                     reason: "a função `problema_grave` devolveu algo que não é `True`/`False`"
                         .to_owned(),
                 },
-                "regra_invalida",
+                "invalid_rule",
                 400,
             ),
             (
                 DomainError::RuleLimit {
                     reason: "a função `problema_grave` passou do prazo de 200 ms".to_owned(),
                 },
-                "regra_limite",
+                "rule_limit",
                 400,
             ),
         ]
@@ -226,7 +226,7 @@ mod tests {
             step: "coleta".to_owned(),
             errors: vec!["periodo: esperava uma das opções: `manhã`, `tarde`".to_owned()],
         };
-        assert_eq!(error.api_code(), "campos_invalidos");
+        assert_eq!(error.api_code(), "invalid_fields");
         assert_eq!(error.http_status(), 400);
         assert!(
             error.to_string().contains("coleta"),

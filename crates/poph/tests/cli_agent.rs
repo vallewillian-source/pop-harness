@@ -167,7 +167,7 @@ fn cli_creates_agent_with_instructions_and_lists_showing_the_composed_text() {
     without_secret(&text(&created.stdout));
     let json: Value = serde_json::from_slice(&created.stdout).expect("JSON do create");
     assert_eq!(json["agent"]["slug"], "bia-atendente");
-    assert_eq!(json["agent"]["abre_turno"], true);
+    assert_eq!(json["agent"]["opens_turn"], true);
     assert_eq!(
         json["agent"]["default_department_id"],
         scenario.department.as_str()
@@ -356,7 +356,7 @@ fn d05_inactive_agent_stops_opening_turn_via_cli() {
     );
     let json: Value = serde_json::from_slice(&deactivated.stdout).unwrap();
     assert_eq!(json["agent"]["status"], "inactive");
-    assert_eq!(json["agent"]["abre_turno"], false);
+    assert_eq!(json["agent"]["opens_turn"], false);
 
     let shown = scenario.poph(&["--org", &org, "agent", "show", "agente-inativo"]);
     let output = text(&shown.stdout);

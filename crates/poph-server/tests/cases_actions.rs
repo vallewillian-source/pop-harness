@@ -416,10 +416,10 @@ impl Scenario {
     ) -> (StatusCode, Value) {
         self.send_request(
             Method::POST,
-            &format!("/admin/v1/orgs/{org}/fichas/{ficha}/flow-runs"),
+            &format!("/admin/v1/orgs/{org}/cases/{ficha}/flow-runs"),
             token,
             versao,
-            Some(json!({ "fluxo_id": fluxo.to_string(), "chave_idempotencia": chave })),
+            Some(json!({ "flow_id": fluxo.to_string(), "idempotency_key": chave })),
         )
         .await
     }
@@ -438,10 +438,10 @@ impl Scenario {
     ) -> (StatusCode, Value) {
         self.send_request(
             Method::POST,
-            &format!("/admin/v1/orgs/{org}/fichas/{ficha}/flow-runs/{run}/actions"),
+            &format!("/admin/v1/orgs/{org}/cases/{ficha}/flow-runs/{run}/actions"),
             token,
             versao,
-            Some(json!({ "acao": acao, "campos": campos, "chave_idempotencia": chave })),
+            Some(json!({ "action": acao, "campos": campos, "idempotency_key": chave })),
         )
         .await
     }
@@ -459,10 +459,10 @@ impl Scenario {
     ) -> (StatusCode, Value) {
         self.send_request(
             Method::POST,
-            &format!("/admin/v1/orgs/{org}/fichas/{ficha}/flow-runs/{run}/abandon"),
+            &format!("/admin/v1/orgs/{org}/cases/{ficha}/flow-runs/{run}/abandon"),
             token,
             versao,
-            Some(json!({ "motivo": motivo, "chave_idempotencia": chave })),
+            Some(json!({ "reason": motivo, "idempotency_key": chave })),
         )
         .await
     }
@@ -476,7 +476,7 @@ impl Scenario {
     ) -> (StatusCode, Value) {
         self.send_request(
             Method::POST,
-            &format!("/admin/v1/orgs/{org}/fichas/{ficha}/close"),
+            &format!("/admin/v1/orgs/{org}/cases/{ficha}/close"),
             token,
             versao,
             None,
@@ -573,7 +573,7 @@ async fn start_on_closed_case_returns_409() {
         .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "chave-1")
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(code(&body), "ficha_encerrada");
+    assert_eq!(code(&body), "case_closed");
     assert_eq!(c.count_executions(&b.org, ficha), 0);
 }
 
@@ -589,7 +589,7 @@ async fn unreleased_flow_returns_403_and_opens_no_execution() {
         .start_flow(&b.org, &b.token, ficha, Some(versao), other, "chave-1")
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert_eq!(code(&body), "fluxo_nao_liberado");
+    assert_eq!(code(&body), "flow_not_allowed");
     assert_eq!(c.count_executions(&b.org, ficha), 0);
 }
 
@@ -626,7 +626,7 @@ async fn repeating_start_key_does_not_duplicate_even_after_finishing() {
         .await;
     assert_eq!(status, StatusCode::OK, "{repeated}");
     assert_eq!(repeated["id"], first["id"]);
-    assert_eq!(repeated["repetida"], json!(true));
+    assert_eq!(repeated["repeated"], json!(true));
     assert_eq!(c.count_executions(&b.org, ficha), 1);
     assert_eq!(c.count_events(&b.org, ficha), events, "sem evento novo");
 
@@ -685,12 +685,8 @@ async fn attendant_confirms_agent_completes_and_attendant_concludes() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{partial}");
-    assert_eq!(partial["no_atual"], json!("coleta"), "{partial}");
-    assert_eq!(
-        partial["etapas"][0]["status"],
-        json!("parcial"),
-        "{partial}"
-    );
+    assert_eq!(partial["current_node"], json!("coleta"), "{partial}");
+    assert_eq!(partial["steps"][0]["status"], json!("parcial"), "{partial}");
 
     c.agent_acts(
         &b.org,
@@ -715,7 +711,7 @@ async fn attendant_confirms_agent_completes_and_attendant_concludes() {
         .await;
     assert_eq!(status, StatusCode::OK, "{completed}");
     assert_eq!(completed["status"], json!("concluida"), "{completed}");
-    assert_eq!(completed["resultado"], json!("Agendado"));
+    assert_eq!(completed["result"], json!("Agendado"));
 }
 
 #[tokio::test]
@@ -802,7 +798,7 @@ async fn repeating_action_key_returns_same_without_new_event() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{repeated}");
-    assert_eq!(repeated["repetida"], json!(true));
+    assert_eq!(repeated["repeated"], json!(true));
     assert_eq!(c.count_events(&b.org, ficha), events, "sem evento novo");
     assert_eq!(
         c.execution(&b.org, &run).version,
@@ -846,7 +842,7 @@ async fn repeating_open_after_closing_case_returns_same() {
         .await;
     assert_eq!(status, StatusCode::OK, "{repeated}");
     assert_eq!(repeated["id"], first["id"]);
-    assert_eq!(repeated["repetida"], json!(true));
+    assert_eq!(repeated["repeated"], json!(true));
     assert_eq!(c.count_executions(&b.org, ficha), 1);
     assert_eq!(c.count_events(&b.org, ficha), events, "sem evento novo");
 
@@ -888,7 +884,7 @@ async fn agent_only_action_called_by_attendant_returns_409() {
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(code(&body), "acao_invalida");
+    assert_eq!(code(&body), "invalid_action");
     assert_eq!(
         c.execution(&b.org, &run).version,
         read_version,
@@ -934,7 +930,7 @@ async fn abandon_stores_reason_and_repeating_key_does_not_repeat_event() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["status"], json!("abandonada"));
-    assert_eq!(body["motivo_fim"], json!("cliente desistiu"));
+    assert_eq!(body["end_reason"], json!("cliente desistiu"));
     let events = c.count_events(&b.org, ficha);
 
     let (status, repeated) = c
@@ -949,7 +945,7 @@ async fn abandon_stores_reason_and_repeating_key_does_not_repeat_event() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{repeated}");
-    assert_eq!(repeated["repetida"], json!(true));
+    assert_eq!(repeated["repeated"], json!(true));
     assert_eq!(c.count_events(&b.org, ficha), events, "sem evento novo");
 }
 
@@ -1008,10 +1004,7 @@ async fn close_without_conversation_closes_only_case() {
     let (status, body) = c.close(&b.org, &b.token, ficha, Some(versao)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["status"], json!("closed"));
-    assert_eq!(
-        body["fechada_motivo"],
-        json!("encerrada pelo administrador")
-    );
+    assert_eq!(body["closed_reason"], json!("encerrada pelo administrador"));
 
     let (status, body) = c.close(&b.org, &b.token, ficha, Some(versao)).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");

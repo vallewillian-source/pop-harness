@@ -19,7 +19,7 @@ and stay untouched, as does `console/src/i18n/pt-BR/`.
 
 ## Status
 
-As of this dictionary: 1,795 rows, 972 of them renaming and 823 keeping the name, across the 18 classes
+As of this dictionary: 2,100 rows, 1,028 of them renaming and 1,072 keeping the name, across the 18 classes
 below. `python3 scripts/english-names.py --validate` exits 0 with 0 unresolved sources.
 
 ## The four columns
@@ -44,19 +44,19 @@ The shape column is the rule `--validate` enforces with a regular expression; `s
 
 | Class | What it names | Shape | Rows | Renamed | Wave |
 |---|---|---|---|---|---|
-| `term` | A word, or a word of a published name the allowlist keeps whole | `[A-Za-z_$][A-Za-z0-9_$]*` | 173 | 58 | 1 |
-| `identifier` | An OpenAPI schema object, including the generated `ListaJson_*` components | `[A-Za-z_$][A-Za-z0-9_$]*` | 62 | 44 | 1 |
+| `term` | A word, or a word of a published name the allowlist keeps whole | `[A-Za-z_$][A-Za-z0-9_$]*` | 174 | 58 | 1 |
+| `identifier` | An OpenAPI schema object, including the generated `ListJson_*` components | `[A-Za-z_$][A-Za-z0-9_$]*` | 106 | 44 | 1 |
 | `tracing_key` | A `tracing::…!(key = …)` field | `snake_case` | 76 | 5 | 1 |
-| `table` | A SQLite table | `snake_case` | 44 | 12 | 2 |
-| `column` | A SQLite column | `snake_case` | 171 | 41 | 2 |
-| `index` | A SQLite index (`ix_`/`ux_`) | `snake_case` | 82 | 28 | 2 |
-| `trigger` | A SQLite trigger | `snake_case` | 5 | 2 | 2 |
-| `route` | An HTTP route, with `{placeholders}` | `^/…$` | 80 | 7 | 3 |
-| `operation_id` | An OpenAPI `operationId` | `snake_case` | 101 | 85 | 3 |
-| `json_field` | A JSON field of the HTTP API, of the plugin protocol or of the backup format | `snake_case` | 178 | 98 | 3 |
-| `error_code` | A published error code | `snake_case` | 6 | 6 | 3 |
+| `table` | A SQLite table | `snake_case` | 55 | 12 | 2 |
+| `column` | A SQLite column | `snake_case` | 198 | 41 | 2 |
+| `index` | A SQLite index (`ix_`/`ux_`) | `snake_case` | 110 | 28 | 2 |
+| `trigger` | A SQLite trigger | `snake_case` | 7 | 2 | 2 |
+| `route` | An HTTP route, with `{placeholders}` | `^/…$` | 92 | 7 | 3 |
+| `operation_id` | An OpenAPI `operationId` | `snake_case` | 213 | 86 | 3 |
+| `json_field` | A JSON field of the HTTP API, of the plugin protocol or of the backup format | `snake_case` | 205 | 120 | 3 |
+| `error_code` | A published error code | `snake_case` | 39 | 39 | 3 |
 | `cli_command` | A clap command path, and a binary shipped by the project | `kebab-case`, words separated by one space | 110 | 18 | 4 |
-| `cli_flag` | A clap long or short flag | `--kebab-case` | 75 | 17 | 4 |
+| `cli_flag` | A clap long or short flag | `--kebab-case` | 76 | 17 | 4 |
 | `env_var` | A `POPH_*` variable read from the environment | `UPPER_SNAKE` | 49 | 28 | 4 |
 | `config_key` | A `poph.toml` key, dotted | `snake_case` with `.` between sections | 69 | 47 | 4 |
 | `metric` | A `poph_*` metric name | `snake_case` | 37 | 34 | 4 |

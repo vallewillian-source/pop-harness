@@ -278,8 +278,8 @@ async fn product_in_cart_without_force_answers_409_and_keeps_it() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{response}");
     assert_eq!(code(&response), "conflict");
-    assert_eq!(response["details"]["itens_de_carrinho"], 2, "{response}");
-    assert_eq!(response["details"]["carrinhos"], 2, "{response}");
+    assert_eq!(response["details"]["cart_items"], 2, "{response}");
+    assert_eq!(response["details"]["carts"], 2, "{response}");
     assert!(
         response["message"].as_str().unwrap().contains("force=true"),
         "{response}"

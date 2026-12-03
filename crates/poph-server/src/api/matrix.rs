@@ -15,7 +15,7 @@ use crate::state::ServerState;
 
 #[doc = " Como o módulo está numa org."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = EstadoMatrixJson, description = "Como o módulo está numa org.")]
+#[schema(as = MatrixStateJson, description = "Como o módulo está numa org.")]
 pub struct MatrixStateJson {
     #[doc = " Org dona."]
     pub org_id: String,
@@ -38,7 +38,7 @@ pub struct MatrixStateJson {
 
 #[doc = " Atraso do cursor de mensagens da org."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = AtrasoJson, description = "Atraso do cursor de mensagens da org.")]
+#[schema(as = DelayJson, description = "Atraso do cursor de mensagens da org.")]
 pub struct DelayJson {
     #[doc = " Mensagens gravadas depois do cursor e ainda não espelhadas."]
     pub messages: u64,
@@ -48,7 +48,7 @@ pub struct DelayJson {
 
 #[doc = " Espaço de um departamento."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = EspacoJson, description = "Espaço de um departamento.")]
+#[schema(as = SpaceJson, description = "Espaço de um departamento.")]
 pub struct SpaceJson {
     #[doc = " Departamento dono do espaço."]
     pub department_id: String,
@@ -69,7 +69,7 @@ pub struct SpaceJson {
 
 #[doc = " Lista de espaços da org."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = EspacosJson, description = "Lista de espaços da org.")]
+#[schema(as = SpacesJson, description = "Lista de espaços da org.")]
 pub struct SpacesJson {
     #[doc = " Espaços, na ordem de criação."]
     pub items: Vec<SpaceJson>,
@@ -77,7 +77,7 @@ pub struct SpacesJson {
 
 #[doc = " Corpo do `PUT …/matrix`."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = LigarDesligar, description = "Corpo do `PUT …/matrix`.")]
+#[schema(as = EnableDisable, description = "Corpo do `PUT …/matrix`.")]
 pub struct EnableDisable {
     #[doc = " `true` liga o módulo na org (grava o corte do backfill); `false` desliga."]
     pub enabled: bool,
@@ -85,7 +85,7 @@ pub struct EnableDisable {
 
 #[doc = " Corpo do `PUT …/matrix/spaces`."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = LigarEspaco, description = "Corpo do `PUT …/matrix/spaces`.")]
+#[schema(as = EnableSpace, description = "Corpo do `PUT …/matrix/spaces`.")]
 pub struct EnableSpace {
     #[doc = " Departamento dono do espaço (id UUID v7 da própria org)."]
     pub department_id: String,
@@ -102,7 +102,7 @@ pub struct SpacePath {
 
 #[doc = " Resposta do `DELETE …/matrix/spaces/{department}`."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = EspacoDesligadoJson, description = "Resposta do `DELETE …/matrix/spaces/{department}`.")]
+#[schema(as = DisabledSpaceJson, description = "Resposta do `DELETE …/matrix/spaces/{department}`.")]
 pub struct SpaceDisabledJson {
     #[doc = " Departamento do espaço desligado."]
     pub department_id: String,
@@ -144,7 +144,7 @@ pub async fn show(
     put,
     path = "/admin/v1/orgs/{org_id}/matrix",
     tag = "matrix",
-    operation_id = "matrix_atualizar",
+    operation_id = "matrix_update",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -247,7 +247,7 @@ fn with_etag(body: MatrixStateJson, etag: i64) -> Result<Response, ApiError> {
     get,
     path = "/admin/v1/orgs/{org_id}/matrix/spaces",
     tag = "matrix",
-    operation_id = "matrix_espacos_listar",
+    operation_id = "matrix_spaces_list",
     security(("bearer" = [])),
     params(("org_id" = String, Path, description = "Id da org")),
     responses(
@@ -295,7 +295,7 @@ pub async fn list_space(
     put,
     path = "/admin/v1/orgs/{org_id}/matrix/spaces",
     tag = "matrix",
-    operation_id = "matrix_espacos_ligar",
+    operation_id = "matrix_spaces_enable",
     security(("bearer" = [])),
     params(("org_id" = String, Path, description = "Id da org")),
     request_body = EnableSpace,
@@ -363,7 +363,7 @@ pub async fn enable_space(
     delete,
     path = "/admin/v1/orgs/{org_id}/matrix/spaces/{department_id}",
     tag = "matrix",
-    operation_id = "matrix_espacos_desligar",
+    operation_id = "matrix_spaces_disable",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -407,7 +407,7 @@ pub async fn disable_space(
 fn module_disabled() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
-        "matrix_desligado",
+        "matrix_disabled",
         "o módulo Matrix não está ligado nesta instância: suba o `poph serve` com `[matrix] habilitado = true`",
     )
 }
@@ -426,18 +426,18 @@ fn space_error(error: SpaceError) -> ApiError {
         }
         SpaceError::Armazenamento(_) => ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "matrix_indisponivel",
+            "matrix_unavailable",
             "o armazenamento do módulo Matrix não respondeu: tente de novo",
         ),
         SpaceError::Call(call) => match call.classification() {
             poph_matrix::Classification::Transient => ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "synapse_indisponivel",
+                "synapse_unavailable",
                 "o Synapse não respondeu: tente de novo em instantes",
             ),
             poph_matrix::Classification::Definitive => ApiError::new(
                 StatusCode::CONFLICT,
-                "synapse_recusou",
+                "synapse_refused",
                 "o Synapse recusou a operação do espaço: confira o espaço informado no Element",
             ),
         },

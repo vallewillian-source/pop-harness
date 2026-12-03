@@ -13,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["recarregar_cluster"];
+        post: operations["reload_cluster"];
         delete?: never;
         options?: never;
         head?: never;
@@ -28,10 +28,10 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs`. */
-        get: operations["orgs_listar"];
+        get: operations["orgs_list"];
         put?: never;
         /** `POST /admin/v1/orgs` (só token global). */
-        post: operations["orgs_criar"];
+        post: operations["orgs_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -46,15 +46,15 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs/{org_id}`. */
-        get: operations["orgs_mostrar"];
+        get: operations["orgs_show"];
         put?: never;
         post?: never;
         /** `DELETE /admin/v1/orgs/{org_id}?force=true` (só token global). */
-        delete: operations["orgs_excluir"];
+        delete: operations["orgs_delete"];
         options?: never;
         head?: never;
         /** `PATCH /admin/v1/orgs/{org_id}` (exige `If-Match`). */
-        patch: operations["orgs_atualizar"];
+        patch: operations["orgs_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/adapter-conversations/{id}": {
@@ -160,9 +160,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listar"];
+        get: operations["agents_list"];
         put?: never;
-        post: operations["criar"];
+        post: operations["agents_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -176,13 +176,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mostrar"];
+        get: operations["agents_show"];
         put?: never;
         post?: never;
-        delete: operations["excluir"];
+        delete: operations["agents_delete"];
         options?: never;
         head?: never;
-        patch: operations["atualizar"];
+        patch: operations["agents_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations": {
@@ -224,13 +224,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["arquivos_listar"];
+        get: operations["files_list"];
         put?: never;
         /**
          * Põe um arquivo na biblioteca do agente: mesmo caminho da CLI `poph file upload` (limite de
          *     16 MB, tipo real pelo conteúdo, blob por hash), com auditoria da criação.
          */
-        post: operations["arquivos_criar"];
+        post: operations["files_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -244,11 +244,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["arquivos_mostrar"];
+        get: operations["files_show"];
         put?: never;
         post?: never;
         /** Exclui um arquivo da biblioteca e registra o autor da mudança. */
-        delete: operations["arquivos_excluir"];
+        delete: operations["files_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -268,7 +268,7 @@ export interface paths {
          *     outro agente dá `404`; blob ausente no disco também, com a mesma mensagem genérica — a resposta
          *     nunca diz o caminho do blob.
          */
-        get: operations["arquivos_conteudo"];
+        get: operations["files_content"];
         put?: never;
         post?: never;
         delete?: never;
@@ -284,8 +284,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listar"];
-        put: operations["substituir"];
+        get: operations["agent_flows_list"];
+        put: operations["agent_flows_replace"];
         post?: never;
         delete?: never;
         options?: never;
@@ -300,9 +300,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listar"];
+        get: operations["instructions_list"];
         put?: never;
-        post: operations["criar"];
+        post: operations["instructions_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -316,13 +316,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mostrar"];
+        get: operations["instructions_show"];
         put?: never;
         post?: never;
-        delete: operations["excluir"];
+        delete: operations["instructions_delete"];
         options?: never;
         head?: never;
-        patch: operations["atualizar"];
+        patch: operations["instructions_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations": {
@@ -332,9 +332,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listar"];
+        get: operations["integrations_list"];
         put?: never;
-        post: operations["criar"];
+        post: operations["integrations_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -348,13 +348,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mostrar"];
+        get: operations["integrations_show"];
         put?: never;
         post?: never;
-        delete: operations["excluir"];
+        delete: operations["integrations_delete"];
         options?: never;
         head?: never;
-        patch: operations["atualizar"];
+        patch: operations["integrations_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect": {
@@ -366,7 +366,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["desconectar"];
+        post: operations["whatsapp_disconnect"];
         delete?: never;
         options?: never;
         head?: never;
@@ -382,7 +382,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["qrcode"];
+        post: operations["whatsapp_qrcode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -396,7 +396,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["estado"];
+        get: operations["whatsapp_state"];
         put?: never;
         post?: never;
         delete?: never;
@@ -414,7 +414,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["reindexar"];
+        post: operations["knowledge_reindex"];
         delete?: never;
         options?: never;
         head?: never;
@@ -430,8 +430,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["vincular"];
-        delete: operations["desvincular"];
+        post: operations["knowledge_link"];
+        delete: operations["knowledge_unlink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -460,9 +460,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["teste_chat_listar"];
+        get: operations["test_chat_list"];
         put?: never;
-        post: operations["teste_chat_criar"];
+        post: operations["test_chat_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -476,7 +476,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["teste_chat_historico"];
+        get: operations["test_chat_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -494,7 +494,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["teste_chat_mensagem"];
+        post: operations["test_chat_message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -515,7 +515,7 @@ export interface paths {
          *     org (ou de outra conversa/agente da mesma org) dá `404`, e o conteúdo nunca é servido fora do
          *     escopo. Blob ausente no disco também dá `404` com a mesma mensagem genérica.
          */
-        get: operations["teste_chat_anexo_conteudo"];
+        get: operations["test_chat_attachment_content"];
         put?: never;
         post?: never;
         delete?: never;
@@ -533,7 +533,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["teste_chat_reabrir"];
+        post: operations["test_chat_reopen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -563,7 +563,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["analytics_resumo_operacional"];
+        get: operations["analytics_summary_operational"];
         put?: never;
         post?: never;
         delete?: never;
@@ -596,7 +596,7 @@ export interface paths {
             cookie?: never;
         };
         /** `GET …/backup`: devolve o arquivo do retrato da org. */
-        get: operations["backup_exportar"];
+        get: operations["backup_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -615,7 +615,148 @@ export interface paths {
         get?: never;
         put?: never;
         /** `POST …/backup/import`: reconstrói a org do caminho a partir do arquivo do corpo. */
-        post: operations["backup_importar"];
+        post: operations["backup_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /cases`: lista da org, com filtros e cursor. */
+        get: operations["cases_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /cases/{case_id}`: a Ficha, as execuções com as etapas e os campos respondidos, e os
+         *     fluxos liberados ao agente da Ficha.
+         */
+        get: operations["cases_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/cases/{case_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /cases/{case_id}/close`: encerra o atendimento. Fecha a conversa e a Ficha juntas e
+         *     abandona a execução ativa (motivo `atendimento_encerrado`), como o `close` da conversa.
+         * @description `If-Match` é a versão da Ficha. Sem conversa ligada (apagada pela retenção), fecha só a Ficha.
+         *     Ficha já fechada: `409`. Não tem `chave_idempotencia`: repetir depois de fechado responde `409`
+         *     e não gera nada novo.
+         */
+        post: operations["cases_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/cases/{case_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /cases/{case_id}/events`: a linha do tempo da Ficha, em ordem de `seq`. */
+        get: operations["cases_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /cases/{case_id}/flow-runs`: o atendente abre um fluxo na Ficha, sem o Jev.
+         * @description `If-Match` é a versão da Ficha. Abertura nova responde `201`; repetir a chave responde `200` com a
+         *     execução que a primeira chamada abriu. Fluxo não liberado ao agente da Ficha: `403`
+         *     (`flow_not_allowed`, a permissão é conferida pelo store).
+         */
+        post: operations["cases_start_flow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /cases/{case_id}/flow-runs/{run_id}/abandon`: o atendente para a execução onde ela está.
+         * @description Não gera efeito. Execução que já não está ativa: `409`. `If-Match` é a versão da execução.
+         */
+        post: operations["cases_abandon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /cases/{case_id}/flow-runs/{run_id}/actions`: o atendente executa uma ação da etapa atual.
+         * @description `If-Match` é a versão da **execução**. Se o agente andou por cima (outro escrito primeiro), a
+         *     versão não bate e a resposta é `412`: é a corrida atendente × agente. Ação que só o agente pode
+         *     fazer: `409` (`invalid_action`, a recusa do motor). Campo inválido: `400`.
+         */
+        post: operations["cases_action"];
         delete?: never;
         options?: never;
         head?: never;
@@ -630,10 +771,10 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs/{org_id}/categories`. */
-        get: operations["categorias_listar"];
+        get: operations["categories_list"];
         put?: never;
         /** `POST /admin/v1/orgs/{org_id}/categories`. */
-        post: operations["categorias_criar"];
+        post: operations["categories_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -648,7 +789,7 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs/{org_id}/categories/{category_id}`. */
-        get: operations["categorias_mostrar"];
+        get: operations["categories_show"];
         put?: never;
         post?: never;
         /**
@@ -657,11 +798,11 @@ export interface paths {
          *     Sem vínculo, apaga como antes. Com `force=true`, apaga a categoria, os produtos dela e os
          *     vínculos com agentes.
          */
-        delete: operations["categorias_excluir"];
+        delete: operations["categories_delete"];
         options?: never;
         head?: never;
         /** `PATCH /admin/v1/orgs/{org_id}/categories/{category_id}` (exige `If-Match`). */
-        patch: operations["categorias_atualizar"];
+        patch: operations["categories_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/conversations": {
@@ -671,7 +812,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["conversas_listar"];
+        get: operations["conversations_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -687,7 +828,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["conversas_mostrar"];
+        get: operations["conversations_show"];
         put?: never;
         post?: never;
         delete?: never;
@@ -705,7 +846,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["conversas_fechar"];
+        post: operations["conversations_close"];
         delete?: never;
         options?: never;
         head?: never;
@@ -719,7 +860,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mensagens_listar"];
+        get: operations["conversations_messages_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -737,7 +878,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["conversas_reabrir"];
+        post: operations["conversations_reopen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -753,7 +894,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["conversas_transferir"];
+        post: operations["conversations_transfer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -767,7 +908,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["turnos_listar"];
+        get: operations["conversations_turns_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -784,10 +925,10 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs/{org_id}/departments`. */
-        get: operations["departamentos_listar"];
+        get: operations["departments_list"];
         put?: never;
         /** `POST /admin/v1/orgs/{org_id}/departments`. */
-        post: operations["departamentos_criar"];
+        post: operations["departments_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -802,156 +943,15 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs/{org_id}/departments/{department_id}`. */
-        get: operations["departamentos_mostrar"];
+        get: operations["departments_show"];
         put?: never;
         post?: never;
         /** `DELETE /admin/v1/orgs/{org_id}/departments/{department_id}`. */
-        delete: operations["departamentos_excluir"];
+        delete: operations["departments_delete"];
         options?: never;
         head?: never;
         /** `PATCH /admin/v1/orgs/{org_id}/departments/{department_id}` (exige `If-Match`). */
-        patch: operations["departamentos_atualizar"];
-        trace?: never;
-    };
-    "/admin/v1/orgs/{org_id}/fichas": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** `GET /fichas`: lista da org, com filtros e cursor. */
-        get: operations["fichas_listar"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/orgs/{org_id}/fichas/{ficha_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * `GET /fichas/{ficha_id}`: a Ficha, as execuções com as etapas e os campos respondidos, e os
-         *     fluxos liberados ao agente da Ficha.
-         */
-        get: operations["fichas_mostrar"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * `POST /fichas/{ficha_id}/close`: encerra o atendimento. Fecha a conversa e a Ficha juntas e
-         *     abandona a execução ativa (motivo `atendimento_encerrado`), como o `close` da conversa.
-         * @description `If-Match` é a versão da Ficha. Sem conversa ligada (apagada pela retenção), fecha só a Ficha.
-         *     Ficha já fechada: `409`. Não tem `chave_idempotencia`: repetir depois de fechado responde `409`
-         *     e não gera nada novo.
-         */
-        post: operations["fichas_fechar"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** `GET /fichas/{ficha_id}/events`: a linha do tempo da Ficha, em ordem de `seq`. */
-        get: operations["fichas_eventos"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * `POST /fichas/{ficha_id}/flow-runs`: o atendente abre um fluxo na Ficha, sem o Jev.
-         * @description `If-Match` é a versão da Ficha. Abertura nova responde `201`; repetir a chave responde `200` com a
-         *     execução que a primeira chamada abriu. Fluxo não liberado ao agente da Ficha: `403`
-         *     (`fluxo_nao_liberado`, a permissão é conferida pelo store).
-         */
-        post: operations["fichas_iniciar_fluxo"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * `POST /fichas/{ficha_id}/flow-runs/{run_id}/abandon`: o atendente para a execução onde ela está.
-         * @description Não gera efeito. Execução que já não está ativa: `409`. `If-Match` é a versão da execução.
-         */
-        post: operations["fichas_abandonar"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * `POST /fichas/{ficha_id}/flow-runs/{run_id}/actions`: o atendente executa uma ação da etapa atual.
-         * @description `If-Match` é a versão da **execução**. Se o agente andou por cima (outro escrito primeiro), a
-         *     versão não bate e a resposta é `412`: é a corrida atendente × agente. Ação que só o agente pode
-         *     fazer: `409` (`acao_invalida`, a recusa do motor). Campo inválido: `400`.
-         */
-        post: operations["fichas_acao"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
+        patch: operations["departments_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/flows": {
@@ -962,10 +962,10 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /flows`: lista da org, com filtro de situação e cursor. */
-        get: operations["fluxos_listar"];
+        get: operations["flows_list"];
         put?: never;
         /** `POST /flows`: cria o fluxo a partir do script; `publish: true` publica a revisão 1 junto. */
-        post: operations["fluxos_criar"];
+        post: operations["flows_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -982,7 +982,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** `POST /flows/format`: devolve o script na forma canônica (ou os erros, se não compilar). */
-        post: operations["fluxos_formatar"];
+        post: operations["flows_format"];
         delete?: never;
         options?: never;
         head?: never;
@@ -999,7 +999,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** `POST /flows/validate`: compila o script e devolve IR, diagnósticos e resoluções. Não grava. */
-        post: operations["fluxos_validar"];
+        post: operations["flows_validate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1014,15 +1014,15 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /flows/{flow_id}`: detalhe com a revisão que vale hoje. */
-        get: operations["fluxos_mostrar"];
+        get: operations["flows_show"];
         put?: never;
         post?: never;
         /** `DELETE /flows/{flow_id}?force=`: exclui o fluxo; com execução ativa, só com `force=true`. */
-        delete: operations["fluxos_excluir"];
+        delete: operations["flows_delete"];
         options?: never;
         head?: never;
         /** `PATCH /flows/{flow_id}`: nome, descrição, situação e rascunho, com `If-Match`. */
-        patch: operations["fluxos_atualizar"];
+        patch: operations["flows_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/flows/{flow_id}/diff": {
@@ -1038,7 +1038,7 @@ export interface paths {
          * @description A contagem é de execuções **ativas** por revisão (FX-20): é o que diz se publicar agora deixa
          *     alguém no meio de um atendimento na versão antiga.
          */
-        get: operations["fluxos_diff"];
+        get: operations["flows_diff"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1055,7 +1055,7 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /flows/{flow_id}/preview?etapa=`: bloco de prompt que o agente veria naquela etapa. */
-        get: operations["fluxos_preview"];
+        get: operations["flows_preview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1074,7 +1074,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** `POST /flows/{flow_id}/publish`: publica o rascunho (ou o texto do corpo) como revisão nova. */
-        post: operations["fluxos_publicar"];
+        post: operations["flows_publish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1089,7 +1089,7 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /flows/{flow_id}/revisions`: revisões em ordem de número, com cursor por número. */
-        get: operations["fluxos_listar_revisoes"];
+        get: operations["flows_list_revisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1106,7 +1106,7 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /flows/{flow_id}/revisions/{number}`: uma revisão, com o texto e a IR. */
-        get: operations["fluxos_mostrar_revisao"];
+        get: operations["flows_show_revision"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1122,9 +1122,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listar"];
+        get: operations["knowledge_list"];
         put?: never;
-        post: operations["criar"];
+        post: operations["knowledge_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1138,13 +1138,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mostrar"];
+        get: operations["knowledge_show"];
         put?: never;
         post?: never;
-        delete: operations["excluir"];
+        delete: operations["knowledge_delete"];
         options?: never;
         head?: never;
-        patch: operations["atualizar"];
+        patch: operations["knowledge_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/knowledge/{group_id}/items": {
@@ -1154,9 +1154,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listar_itens"];
+        get: operations["knowledge_list_items"];
         put?: never;
-        post: operations["criar_item"];
+        post: operations["knowledge_create_item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1170,13 +1170,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mostrar_item"];
+        get: operations["knowledge_show_item"];
         put?: never;
         post?: never;
-        delete: operations["excluir_item"];
+        delete: operations["knowledge_delete_item"];
         options?: never;
         head?: never;
-        patch: operations["atualizar_item"];
+        patch: operations["knowledge_update_item"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/manifests": {
@@ -1186,7 +1186,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listar_manifests"];
+        get: operations["manifests_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1202,7 +1202,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mostrar"];
+        get: operations["manifests_show"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1221,7 +1221,7 @@ export interface paths {
         /** `GET /admin/v1/orgs/{org_id}/matrix`. */
         get: operations["matrix_status"];
         /** `PUT /admin/v1/orgs/{org_id}/matrix` (exige `If-Match` com o `updated_at` lido antes). */
-        put: operations["matrix_atualizar"];
+        put: operations["matrix_update"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1237,9 +1237,9 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs/{org_id}/matrix/spaces`. */
-        get: operations["matrix_espacos_listar"];
+        get: operations["matrix_spaces_list"];
         /** `PUT /admin/v1/orgs/{org_id}/matrix/spaces` — cria o espaço do departamento ou liga um existente. */
-        put: operations["matrix_espacos_ligar"];
+        put: operations["matrix_spaces_enable"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1258,7 +1258,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** `DELETE /admin/v1/orgs/{org_id}/matrix/spaces/{department_id}`. */
-        delete: operations["matrix_espacos_desligar"];
+        delete: operations["matrix_spaces_disable"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1271,9 +1271,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["produtos_listar"];
+        get: operations["products_list"];
         put?: never;
-        post: operations["criar"];
+        post: operations["products_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1287,7 +1287,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["produtos_mostrar"];
+        get: operations["products_show"];
         put?: never;
         post?: never;
         /**
@@ -1297,10 +1297,10 @@ export interface paths {
          *     de carrinho continuam, com o preço gravado, mas sem o produto (aparecem como "produto removido
          *     do catálogo").
          */
-        delete: operations["produtos_excluir"];
+        delete: operations["products_delete"];
         options?: never;
         head?: never;
-        patch: operations["atualizar"];
+        patch: operations["products_update"];
         trace?: never;
     };
     "/admin/v1/orgs/{org_id}/site-conversations/{id}/events": {
@@ -1391,10 +1391,10 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs/{org_id}/tokens`. */
-        get: operations["tokens_listar"];
+        get: operations["tokens_list"];
         put?: never;
         /** `POST /admin/v1/orgs/{org_id}/tokens` (só token global). */
-        post: operations["tokens_criar"];
+        post: operations["tokens_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1409,11 +1409,11 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /admin/v1/orgs/{org_id}/tokens/{token_id}`. */
-        get: operations["tokens_mostrar"];
+        get: operations["tokens_show"];
         put?: never;
         post?: never;
         /** `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revoga (só token global). */
-        delete: operations["tokens_revogar"];
+        delete: operations["tokens_revoke"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1443,7 +1443,7 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /healthz`. */
-        get: operations["operacao_healthz"];
+        get: operations["operation_healthz"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1460,7 +1460,7 @@ export interface paths {
             cookie?: never;
         };
         /** `GET /metrics` (texto de exposição do Prometheus). */
-        get: operations["operacao_metrics"];
+        get: operations["operation_metrics"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1473,6 +1473,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Corpo de `POST …/abandon`: o motivo (fica no histórico) e a chave. */
+        AbandonmentData: {
+            idempotency_key: string;
+            reason: string;
+        };
+        /** @description Corpo de `POST …/actions`: a ação, os campos que ela grava e a chave. */
+        ActionData: {
+            action: string;
+            fields?: unknown;
+            idempotency_key: string;
+        };
         AgeBucket: {
             /** Format: int64 */
             count: number;
@@ -1480,6 +1491,42 @@ export interface components {
             max_minutes?: number | null;
             /** Format: int64 */
             min_minutes: number;
+        };
+        AgentData: {
+            category?: string | null;
+            department?: string | null;
+            description?: string | null;
+            /** Format: int32 */
+            grouping_window_ms?: number | null;
+            handoff?: boolean | null;
+            handoff_department?: string | null;
+            jev_json?: string | null;
+            /** Format: int32 */
+            max_context_tokens?: number | null;
+            /** Format: int64 */
+            max_output_tokens?: number | null;
+            /** Format: int32 */
+            max_tool_calls?: number | null;
+            /** Format: int32 */
+            max_tool_rounds?: number | null;
+            model?: string | null;
+            name?: string | null;
+            product_category_ids?: string[] | null;
+            provider?: string | null;
+            /** Format: double */
+            rag_min_score?: number | null;
+            /** Format: int32 */
+            rag_top_k?: number | null;
+            slug?: string | null;
+            status?: string | null;
+            /** Format: double */
+            temperature?: number | null;
+            type?: string | null;
+        };
+        /** @description Corpo do `PUT`: a lista inteira de fluxos do agente. */
+        AgentFlowsData: {
+            /** @description Ids dos fluxos que o agente pode usar. O que não estiver na lista sai; máximo 20. */
+            flow_ids: string[];
         };
         AgentJson: {
             agent_id: string;
@@ -1502,62 +1549,8 @@ export interface components {
             /** Format: int64 */
             turn_count: number;
         };
-        /** @description Metadados de arquivo, sem caminho interno ou conteúdo. */
-        ArquivoJson: {
-            agent_id: string;
-            /** Format: int64 */
-            created_at: number;
-            description: string;
-            id: string;
-            mime: string;
-            name: string;
-            org_id: string;
-            sha256: string;
-            /** Format: int64 */
-            size_bytes: number;
-        };
-        /** @description Atraso do cursor de mensagens da org. */
-        AtrasoJson: {
-            /**
-             * Format: int64
-             * @description Mensagens gravadas depois do cursor e ainda não espelhadas.
-             */
-            messages: number;
-            /**
-             * Format: int64
-             * @description Idade, em segundos, da mais antiga delas (`0` quando não há nenhuma pendente).
-             */
-            oldest_seconds: number;
-        };
-        /** @description Corpo de alteração de categoria. */
-        AtualizarCategoria: {
-            /** @description Nova descrição. */
-            description?: string | null;
-            /** @description Novo nome. */
-            name?: string | null;
-            /** @description Nova situação. */
-            status?: string | null;
-        };
-        /** @description Corpo de alteração de departamento. */
-        AtualizarDepartamento: {
-            /** @description Nova descrição. */
-            description?: string | null;
-            /** @description Novo nome. */
-            name?: string | null;
-            /** @description Nova situação. */
-            status?: string | null;
-        };
-        /** @description Corpo de alteração de org (só o que vier muda). */
-        AtualizarOrg: {
-            /** @description Nova configuração (objeto JSON). */
-            config?: Record<string, never> | null;
-            /** @description Novo nome. */
-            name?: string | null;
-            /** @description Nova situação. */
-            status?: string | null;
-        };
         /** @description Categoria na resposta da API. */
-        CategoriaJson: {
+        CategoryJson: {
             /**
              * Format: int64
              * @description Criação (ms).
@@ -1595,29 +1588,25 @@ export interface components {
             by_day: components["schemas"]["DayJson"][];
             summary: components["schemas"]["SummaryJson"];
         };
-        CorpoTransferencia: {
-            department_id?: string | null;
-            reason?: string | null;
-        };
         CreateBody: {
             external_ref: string;
         };
         /** @description Corpo de criação de categoria. */
-        CriarCategoria: {
+        CreateCategory: {
             /** @description Descrição. */
             description?: string | null;
             /** @description Nome (único na org, sem diferenciar maiúsculas). */
             name: string;
         };
         /** @description Corpo de criação de departamento. */
-        CriarDepartamento: {
+        CreateDepartment: {
             /** @description Descrição. */
             description?: string | null;
             /** @description Nome (único na org, sem diferenciar maiúsculas). */
             name: string;
         };
         /** @description Corpo de criação de org. */
-        CriarOrg: {
+        CreateOrg: {
             /** @description Configuração inicial (objeto JSON). */
             config?: Record<string, never> | null;
             /** @description Nome de exibição (1 a 120 caracteres). */
@@ -1626,140 +1615,33 @@ export interface components {
             slug?: string | null;
         };
         /** @description Corpo de criação de token. */
-        CriarToken: {
+        CreateToken: {
             /** @description Rótulo para reconhecer o token (1 a 80 caracteres). */
             label: string;
         };
-        Dados: {
-            markdown?: string | null;
-            structured?: unknown;
-        };
-        /** @description Corpo de `POST …/abandon`: o motivo (fica no histórico) e a chave. */
-        DadosAbandono: {
-            chave_idempotencia: string;
-            motivo: string;
-        };
-        /** @description Corpo de `POST …/actions`: a ação, os campos que ela grava e a chave. */
-        DadosAcao: {
-            acao: string;
-            campos?: unknown;
-            chave_idempotencia: string;
-        };
-        DadosAgente: {
-            category?: string | null;
-            department?: string | null;
-            description?: string | null;
-            /** Format: int32 */
-            grouping_window_ms?: number | null;
-            handoff?: boolean | null;
-            handoff_department?: string | null;
-            jev_json?: string | null;
-            /** Format: int32 */
-            max_context_tokens?: number | null;
-            /** Format: int64 */
-            max_output_tokens?: number | null;
-            /** Format: int32 */
-            max_tool_calls?: number | null;
-            /** Format: int32 */
-            max_tool_rounds?: number | null;
-            model?: string | null;
-            name?: string | null;
-            product_category_ids?: string[] | null;
-            provider?: string | null;
-            /** Format: double */
-            rag_min_score?: number | null;
-            /** Format: int32 */
-            rag_top_k?: number | null;
-            slug?: string | null;
-            status?: string | null;
-            /** Format: double */
-            temperature?: number | null;
-            type?: string | null;
-        };
         /** @description Corpo do `POST /flows`: o script e se a revisão 1 sai junto. */
-        DadosCriacao: {
+        CreationData: {
             /** @description Publicar a revisão 1 na mesma chamada. Padrão: `false` (só o rascunho). */
             publish?: boolean;
             /** @description Texto do script. O `id`, o `nome` e a `descricao` do fluxo vêm dele. */
             source: string;
         };
-        /** @description Corpo do `PUT`: a lista inteira de fluxos do agente. */
-        DadosFluxosAgente: {
-            /** @description Ids dos fluxos que o agente pode usar. O que não estiver na lista sai; máximo 20. */
-            flow_ids: string[];
+        Data: {
+            markdown?: string | null;
+            structured?: unknown;
         };
-        /** @description Corpo de `POST …/flow-runs`: o fluxo a abrir e a chave que torna a abertura repetível. */
-        DadosInicio: {
-            chave_idempotencia: string;
-            fluxo_id: string;
-        };
-        DadosItem: {
-            content?: string | null;
-            group_id?: string | null;
-            /** Format: int64 */
-            position?: number | null;
-            status?: string | null;
-            tags?: string[] | null;
-            title?: string | null;
-        };
-        /**
-         * @description Corpo documentado do `POST …/messages` (multipart). O campo `file` pode repetir.
-         *
-         *     A rota lê o multipart pelos nomes dos campos; o tipo existe para o contrato publicado.
-         */
-        DadosMensagemTeste: {
+        /** @description Versões de esquema lidas do disco. */
+        DatabasesVersion: {
             /**
-             * Format: binary
-             * @description Arquivo do cliente (imagem, PDF ou Office). Pode haver mais de um.
+             * Format: int32
+             * @description Versão do `harness.db`.
              */
-            file: string;
-            /** @description Texto do cliente. Opcional quando há arquivo. */
-            text?: string | null;
-        };
-        /** @description Corpo opcional do pareamento. */
-        DadosPareamento: {
+            harness: number;
             /**
-             * @description Número do WhatsApp que vai parear, só dígitos com DDI (`5511999998888`). Sem ele, o
-             *     pareamento é pelo QR; com ele, a Evolution também devolve o código de 8 caracteres.
+             * Format: int32
+             * @description Versão do `rag.db`.
              */
-            number?: string | null;
-        };
-        /** @description Corpo do `PATCH /flows/{flow_id}`: só o que veio muda. */
-        DadosPatch: {
-            /** @description Nova descrição. */
-            description?: string | null;
-            /** @description Novo nome (não muda o `id` do script). */
-            name?: string | null;
-            /** @description Novo texto do rascunho (pode estar inválido; publicar é que exige script bom). */
-            source?: string | null;
-            /** @description Nova situação: `active` ou `inactive`. */
-            status?: string | null;
-        };
-        DadosProduto: {
-            aliases?: string[] | null;
-            category_id?: string | null;
-            conditions?: string | null;
-            description?: string | null;
-            excludes?: string | null;
-            includes?: string | null;
-            name?: string | null;
-            /** Format: int64 */
-            price_cents?: number | null;
-            price_text?: string | null;
-            slug?: string | null;
-            status?: string | null;
-            tags?: string[] | null;
-            unit?: string | null;
-        };
-        /** @description Corpo do `POST /flows/{flow_id}/publish`. Ausente, publica o rascunho. */
-        DadosPublicacao: {
-            /** @description Texto a publicar em vez do rascunho gravado. */
-            source?: string | null;
-        };
-        /** @description Corpo com um script: `validate` e `format`. */
-        DadosScript: {
-            /** @description Texto do script de fluxo. */
-            source: string;
+            rag: number;
         };
         DayJson: {
             /** Format: int64 */
@@ -1779,8 +1661,21 @@ export interface components {
             /** Format: int64 */
             turn_count: number;
         };
+        /** @description Atraso do cursor de mensagens da org. */
+        DelayJson: {
+            /**
+             * Format: int64
+             * @description Mensagens gravadas depois do cursor e ainda não espelhadas.
+             */
+            messages: number;
+            /**
+             * Format: int64
+             * @description Idade, em segundos, da mais antiga delas (`0` quando não há nenhuma pendente).
+             */
+            oldest_seconds: number;
+        };
         /** @description Departamento na resposta da API. */
-        DepartamentoJson: {
+        DepartmentJson: {
             /**
              * Format: int64
              * @description Criação (ms).
@@ -1808,7 +1703,7 @@ export interface components {
             version: number;
         };
         /** @description Resposta do `DELETE …/matrix/spaces/{department}`. */
-        EspacoDesligadoJson: {
+        DisabledSpaceJson: {
             /** @description Departamento do espaço desligado. */
             department_id: string;
             /** @description Havia espaço gravado e a linha saiu. */
@@ -1819,65 +1714,43 @@ export interface components {
              */
             rooms_forgotten: number;
         };
-        /** @description Espaço de um departamento. */
-        EspacoJson: {
-            /**
-             * @description Alias do departamento no módulo (`#dep_<id>:<servidor>`). Num espaço ligado a um que já
-             *     existia, é o nome do departamento para o módulo — quem deu alias no Element foi o operador.
-             */
-            alias: string;
-            /**
-             * Format: int64
-             * @description Criação da linha (ms).
-             */
-            created_at: number;
-            /** @description Departamento dono do espaço. */
-            department_id: string;
-            /** @description Nome do departamento (o mesmo que o espaço mostra), quando ele ainda existe. */
-            department_name?: string | null;
-            /** @description `auto` (o módulo criou) ou `linked` (já existia no Element). */
-            origin: string;
-            /** @description Id do espaço no Synapse (`!…:servidor`). */
-            space_room_id: string;
-            /**
-             * Format: int64
-             * @description Última alteração da linha (ms).
-             */
-            updated_at: number;
-        };
-        /** @description Lista de espaços da org. */
-        EspacosJson: {
-            /** @description Espaços, na ordem de criação. */
-            items: components["schemas"]["EspacoJson"][];
-        };
-        /** @description Como o módulo está numa org. */
-        EstadoMatrixJson: {
-            /** @description O que ainda falta espelhar nesta org. */
-            backlog: components["schemas"]["AtrasoJson"];
-            /** @description O módulo desta instância está falando com o Synapse? `null` = módulo não configurado aqui. */
-            connected?: boolean | null;
-            /** @description Módulo ligado nesta org (`matrix_orgs.enabled`). */
+        /** @description Corpo do `PUT …/matrix`. */
+        EnableDisable: {
+            /** @description `true` liga o módulo na org (grava o corte do backfill); `false` desliga. */
             enabled: boolean;
+        };
+        /** @description Corpo do `PUT …/matrix/spaces`. */
+        EnableSpace: {
+            /** @description Departamento dono do espaço (id UUID v7 da própria org). */
+            department_id: string;
             /**
-             * Format: int64
-             * @description Corte do backfill (ms): só o que foi gravado depois disto é espelhado. `null` quando a org
-             *     nunca ligou o módulo.
+             * @description Espaço que já existe no Element: id `!…` ou alias `#…`. Ausente = o módulo cria o espaço
+             *     pelo alias do departamento.
              */
-            enabled_at?: number | null;
-            /** @description Motivo curto da falha mais recente (nunca texto de cliente), ou `null`. */
-            last_failure?: string | null;
-            /** @description Org dona. */
+            space?: string | null;
+        };
+        /** @description Corpo de erro de qualquer rota. */
+        ErrorResponse: {
+            /** @description Código estável (`unauthorized`, `not_found`, `version_conflict`, ...). */
+            code: string;
+            /** @description Contexto adicional (campo, versão esperada e atual, org). Pode ser `null`. */
+            details: unknown;
+            /** @description Mensagem legível, em português. */
+            message: string;
+        };
+        /** @description Metadados de arquivo, sem caminho interno ou conteúdo. */
+        FileJson: {
+            agent_id: string;
+            /** Format: int64 */
+            created_at: number;
+            description: string;
+            id: string;
+            mime: string;
+            name: string;
             org_id: string;
-            /**
-             * Format: int64
-             * @description Quantas mensagens estão isoladas em `matrix_falhas`.
-             */
-            pending_failures: number;
-            /**
-             * Format: int64
-             * @description Última alteração da linha (ms) — é o valor que vai no `If-Match` do `PUT`.
-             */
-            updated_at: number;
+            sha256: string;
+            /** Format: int64 */
+            size_bytes: number;
         };
         /** @description Resposta do `/healthz`. */
         HealthJson: {
@@ -1887,7 +1760,7 @@ export interface components {
              */
             cluster_map_fingerprint?: string | null;
             /** @description Versão de esquema de cada banco. */
-            databases: components["schemas"]["VersaoBancos"];
+            databases: components["schemas"]["DatabasesVersion"];
             /** @description Nome desta instância no `cluster.toml` (HR-50b-2). Ausente no modo instância única. */
             instance_id?: string | null;
             /** @description `ok` quando os bancos respondem; `degraded` quando não. */
@@ -1901,38 +1774,98 @@ export interface components {
             version: string;
         };
         /** @description Estado de uma instância na listagem com `?cluster=true`. */
-        InstanciaStatusJson: {
+        InstanceStatusJson: {
             /** @description Id da instância no mapa. */
             id: string;
             /** @description Frase de operação quando a instância não respondeu (nada de segredo nem caminho). */
-            mensagem?: string | null;
+            message?: string | null;
             /**
              * Format: int32
              * @description Quantas orgs desta instância vieram nesta resposta.
              */
             orgs: number;
-            /** @description `local` (esta instância), `ok` (respondeu) ou `inacessivel`. */
-            situacao: string;
+            /** @description `local` (esta instância), `ok` (respondeu) ou `unreachable`. */
+            situation: string;
             /** @description Endereço base declarado no mapa. */
             url: string;
         };
-        /** @description Corpo do `PUT …/matrix`. */
-        LigarDesligar: {
-            /** @description `true` liga o módulo na org (grava o corte do backfill); `false` desliga. */
-            enabled: boolean;
-        };
-        /** @description Corpo do `PUT …/matrix/spaces`. */
-        LigarEspaco: {
-            /** @description Departamento dono do espaço (id UUID v7 da própria org). */
-            department_id: string;
-            /**
-             * @description Espaço que já existe no Element: id `!…` ou alias `#…`. Ausente = o módulo cria o espaço
-             *     pelo alias do departamento.
-             */
-            space?: string | null;
+        ItemData: {
+            content?: string | null;
+            group_id?: string | null;
+            /** Format: int64 */
+            position?: number | null;
+            status?: string | null;
+            tags?: string[] | null;
+            title?: string | null;
         };
         /** @description Página de resultados. */
-        ListaJson_ArquivoJson: {
+        ListJson_CategoryJson: {
+            /** @description Os registros desta página. */
+            items: {
+                /**
+                 * Format: int64
+                 * @description Criação (ms).
+                 */
+                created_at: number;
+                /** @description Descrição. */
+                description: string;
+                /** @description Id (UUID v7). */
+                id: string;
+                /** @description Nome. */
+                name: string;
+                /** @description Org dona. */
+                org_id: string;
+                /** @description `active`, `inactive` ou `archived`. */
+                status: string;
+                /**
+                 * Format: int64
+                 * @description Última alteração (ms).
+                 */
+                updated_at: number;
+                /**
+                 * Format: int64
+                 * @description Versão para `If-Match`.
+                 */
+                version: number;
+            }[];
+            /** @description Cursor para a próxima página; `null` quando esta é a última. */
+            next_cursor?: string | null;
+        };
+        /** @description Página de resultados. */
+        ListJson_DepartmentJson: {
+            /** @description Os registros desta página. */
+            items: {
+                /**
+                 * Format: int64
+                 * @description Criação (ms).
+                 */
+                created_at: number;
+                /** @description Descrição. */
+                description: string;
+                /** @description Id (UUID v7). */
+                id: string;
+                /** @description Nome. */
+                name: string;
+                /** @description Org dona. */
+                org_id: string;
+                /** @description `active`, `inactive` ou `archived`. */
+                status: string;
+                /**
+                 * Format: int64
+                 * @description Última alteração (ms).
+                 */
+                updated_at: number;
+                /**
+                 * Format: int64
+                 * @description Versão para `If-Match`.
+                 */
+                version: number;
+            }[];
+            /** @description Cursor para a próxima página; `null` quando esta é a última. */
+            next_cursor?: string | null;
+        };
+        /** @description Página de resultados. */
+        ListJson_FileJson: {
             /** @description Os registros desta página. */
             items: {
                 agent_id: string;
@@ -1951,73 +1884,7 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @description Página de resultados. */
-        ListaJson_CategoriaJson: {
-            /** @description Os registros desta página. */
-            items: {
-                /**
-                 * Format: int64
-                 * @description Criação (ms).
-                 */
-                created_at: number;
-                /** @description Descrição. */
-                description: string;
-                /** @description Id (UUID v7). */
-                id: string;
-                /** @description Nome. */
-                name: string;
-                /** @description Org dona. */
-                org_id: string;
-                /** @description `active`, `inactive` ou `archived`. */
-                status: string;
-                /**
-                 * Format: int64
-                 * @description Última alteração (ms).
-                 */
-                updated_at: number;
-                /**
-                 * Format: int64
-                 * @description Versão para `If-Match`.
-                 */
-                version: number;
-            }[];
-            /** @description Cursor para a próxima página; `null` quando esta é a última. */
-            next_cursor?: string | null;
-        };
-        /** @description Página de resultados. */
-        ListaJson_DepartamentoJson: {
-            /** @description Os registros desta página. */
-            items: {
-                /**
-                 * Format: int64
-                 * @description Criação (ms).
-                 */
-                created_at: number;
-                /** @description Descrição. */
-                description: string;
-                /** @description Id (UUID v7). */
-                id: string;
-                /** @description Nome. */
-                name: string;
-                /** @description Org dona. */
-                org_id: string;
-                /** @description `active`, `inactive` ou `archived`. */
-                status: string;
-                /**
-                 * Format: int64
-                 * @description Última alteração (ms).
-                 */
-                updated_at: number;
-                /**
-                 * Format: int64
-                 * @description Versão para `If-Match`.
-                 */
-                version: number;
-            }[];
-            /** @description Cursor para a próxima página; `null` quando esta é a última. */
-            next_cursor?: string | null;
-        };
-        /** @description Página de resultados. */
-        ListaJson_OrgJson: {
+        ListJson_OrgJson: {
             /** @description Os registros desta página. */
             items: {
                 /**
@@ -2043,7 +1910,7 @@ export interface components {
                  * @description Instância dona da org (HR-50b-2). Só aparece com `?cluster=true`; sem o parâmetro, a
                  *     resposta é a de sempre, sem este campo.
                  */
-                instancia?: string | null;
+                instance?: string | null;
                 /** @description Nome de exibição. */
                 name: string;
                 /** @description Identificador na URL. */
@@ -2065,7 +1932,7 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @description Página de resultados. */
-        ListaJson_TokenJson: {
+        ListJson_TokenJson: {
             /** @description Os registros desta página. */
             items: {
                 /**
@@ -2091,18 +1958,47 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @description Página de resultados. */
-        ListaJson_Value: {
+        ListJson_Value: {
             /** @description Os registros desta página. */
             items: unknown[];
             /** @description Cursor para a próxima página; `null` quando esta é a última. */
             next_cursor?: string | null;
+        };
+        /** @description Como o módulo está numa org. */
+        MatrixStateJson: {
+            /** @description O que ainda falta espelhar nesta org. */
+            backlog: components["schemas"]["DelayJson"];
+            /** @description O módulo desta instância está falando com o Synapse? `null` = módulo não configurado aqui. */
+            connected?: boolean | null;
+            /** @description Módulo ligado nesta org (`matrix_orgs.enabled`). */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Corte do backfill (ms): só o que foi gravado depois disto é espelhado. `null` quando a org
+             *     nunca ligou o módulo.
+             */
+            enabled_at?: number | null;
+            /** @description Motivo curto da falha mais recente (nunca texto de cliente), ou `null`. */
+            last_failure?: string | null;
+            /** @description Org dona. */
+            org_id: string;
+            /**
+             * Format: int64
+             * @description Quantas mensagens estão isoladas em `matrix_falhas`.
+             */
+            pending_failures: number;
+            /**
+             * Format: int64
+             * @description Última alteração da linha (ms) — é o valor que vai no `If-Match` do `PUT`.
+             */
+            updated_at: number;
         };
         MessageBody: {
             idempotency_key: string;
             text: string;
         };
         /** @description Resumo de métricas (forma JSON; o `/metrics` devolve texto Prometheus). */
-        MetricasJson: {
+        MetricsJson: {
             /**
              * Format: int64
              * @description Agentes com configuração carregada na memória.
@@ -2139,11 +2035,11 @@ export interface components {
             /** Format: double */
             avg_resolution_ms?: number | null;
             /** Format: int64 */
-            closed_fichas: number;
+            closed_cases: number;
+            /** Format: int64 */
+            open_cases: number;
             /** Format: int64 */
             open_conversations: number;
-            /** Format: int64 */
-            open_fichas: number;
         };
         /** @description Org na resposta da API. */
         OrgJson: {
@@ -2170,7 +2066,7 @@ export interface components {
              * @description Instância dona da org (HR-50b-2). Só aparece com `?cluster=true`; sem o parâmetro, a
              *     resposta é a de sempre, sem este campo.
              */
-            instancia?: string | null;
+            instance?: string | null;
             /** @description Nome de exibição. */
             name: string;
             /** @description Identificador na URL. */
@@ -2188,30 +2084,102 @@ export interface components {
              */
             version: number;
         };
-        /** @description Corpo de erro de qualquer rota. */
-        RespostaErro: {
-            /** @description Código estável (`unauthorized`, `not_found`, `version_conflict`, ...). */
-            code: string;
-            /** @description Contexto adicional (campo, versão esperada e atual, org). Pode ser `null`. */
-            details: unknown;
-            /** @description Mensagem legível, em português. */
-            message: string;
+        /** @description Corpo opcional do pareamento. */
+        PairingData: {
+            /**
+             * @description Número do WhatsApp que vai parear, só dígitos com DDI (`5511999998888`). Sem ele, o
+             *     pareamento é pelo QR; com ele, a Evolution também devolve o código de 8 caracteres.
+             */
+            number?: string | null;
+        };
+        /** @description Corpo do `PATCH /flows/{flow_id}`: só o que veio muda. */
+        PatchData: {
+            /** @description Nova descrição. */
+            description?: string | null;
+            /** @description Novo nome (não muda o `id` do script). */
+            name?: string | null;
+            /** @description Novo texto do rascunho (pode estar inválido; publicar é que exige script bom). */
+            source?: string | null;
+            /** @description Nova situação: `active` ou `inactive`. */
+            status?: string | null;
+        };
+        ProductData: {
+            aliases?: string[] | null;
+            category_id?: string | null;
+            conditions?: string | null;
+            description?: string | null;
+            excludes?: string | null;
+            includes?: string | null;
+            name?: string | null;
+            /** Format: int64 */
+            price_cents?: number | null;
+            price_text?: string | null;
+            slug?: string | null;
+            status?: string | null;
+            tags?: string[] | null;
+            unit?: string | null;
+        };
+        /** @description Corpo do `POST /flows/{flow_id}/publish`. Ausente, publica o rascunho. */
+        PublicationData: {
+            /** @description Texto a publicar em vez do rascunho gravado. */
+            source?: string | null;
+        };
+        /** @description Corpo com um script: `validate` e `format`. */
+        ScriptData: {
+            /** @description Texto do script de fluxo. */
+            source: string;
         };
         SlaReportJson: {
             age_buckets: components["schemas"]["AgeBucket"][];
             stale_items: components["schemas"]["StaleItem"][];
         };
+        /** @description Espaço de um departamento. */
+        SpaceJson: {
+            /**
+             * @description Alias do departamento no módulo (`#dep_<id>:<servidor>`). Num espaço ligado a um que já
+             *     existia, é o nome do departamento para o módulo — quem deu alias no Element foi o operador.
+             */
+            alias: string;
+            /**
+             * Format: int64
+             * @description Criação da linha (ms).
+             */
+            created_at: number;
+            /** @description Departamento dono do espaço. */
+            department_id: string;
+            /** @description Nome do departamento (o mesmo que o espaço mostra), quando ele ainda existe. */
+            department_name?: string | null;
+            /** @description `auto` (o módulo criou) ou `linked` (já existia no Element). */
+            origin: string;
+            /** @description Id do espaço no Synapse (`!…:servidor`). */
+            space_room_id: string;
+            /**
+             * Format: int64
+             * @description Última alteração da linha (ms).
+             */
+            updated_at: number;
+        };
+        /** @description Lista de espaços da org. */
+        SpacesJson: {
+            /** @description Espaços, na ordem de criação. */
+            items: components["schemas"]["SpaceJson"][];
+        };
         StaleItem: {
             /** Format: int64 */
             age_ms: number;
+            case_id: string;
             channel: string;
             client_name?: string | null;
             conversation_id?: string | null;
             current_step_key?: string | null;
-            ficha_id: string;
             /** Format: int64 */
             idle_ms: number;
             peer?: string | null;
+        };
+        /** @description Corpo de `POST …/flow-runs`: o fluxo a abrir e a chave que torna a abertura repetível. */
+        StartData: {
+            flow_id: string;
+            idempotency_key: string;
         };
         SummaryJson: {
             /** Format: double */
@@ -2219,7 +2187,7 @@ export interface components {
             /** Format: int64 */
             closed: number;
             /** Format: double */
-            conversation_to_ficha_rate?: number | null;
+            conversation_to_case_rate?: number | null;
             /** Format: int64 */
             open: number;
             /** Format: int64 */
@@ -2227,8 +2195,22 @@ export interface components {
             /** Format: int64 */
             transferred: number;
         };
+        /**
+         * @description Corpo documentado do `POST …/messages` (multipart). O campo `file` pode repetir.
+         *
+         *     A rota lê o multipart pelos nomes dos campos; o tipo existe para o contrato publicado.
+         */
+        TestMessageData: {
+            /**
+             * Format: binary
+             * @description Arquivo do cliente (imagem, PDF ou Office). Pode haver mais de um.
+             */
+            file: string;
+            /** @description Texto do cliente. Opcional quando há arquivo. */
+            text?: string | null;
+        };
         /** @description Resposta da criação: o token e o valor em claro (só aparece aqui). */
-        TokenCriadoJson: {
+        TokenCreatedJson: {
             /** @description O registro criado (sem segredo). */
             token: components["schemas"]["TokenJson"];
             /** @description Valor do token, no formato `poph_<uuid>_<segredo>`. **Só aparece nesta resposta.** */
@@ -2267,24 +2249,42 @@ export interface components {
             /** Format: int64 */
             turn_count: number;
         };
+        TransferBody: {
+            department_id?: string | null;
+            reason?: string | null;
+        };
         TurnBody: {
             author_name?: string | null;
             external_message_id?: string | null;
             idempotency_key: string;
             text: string;
         };
-        /** @description Versões de esquema lidas do disco. */
-        VersaoBancos: {
-            /**
-             * Format: int32
-             * @description Versão do `harness.db`.
-             */
-            harness: number;
-            /**
-             * Format: int32
-             * @description Versão do `rag.db`.
-             */
-            rag: number;
+        /** @description Corpo de alteração de categoria. */
+        UpdateCategory: {
+            /** @description Nova descrição. */
+            description?: string | null;
+            /** @description Novo nome. */
+            name?: string | null;
+            /** @description Nova situação. */
+            status?: string | null;
+        };
+        /** @description Corpo de alteração de departamento. */
+        UpdateDepartment: {
+            /** @description Nova descrição. */
+            description?: string | null;
+            /** @description Novo nome. */
+            name?: string | null;
+            /** @description Nova situação. */
+            status?: string | null;
+        };
+        /** @description Corpo de alteração de org (só o que vier muda). */
+        UpdateOrg: {
+            /** @description Nova configuração (objeto JSON). */
+            config?: Record<string, never> | null;
+            /** @description Novo nome. */
+            name?: string | null;
+            /** @description Nova situação. */
+            status?: string | null;
         };
     };
     responses: never;
@@ -2295,7 +2295,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    recarregar_cluster: {
+    reload_cluster: {
         parameters: {
             query?: never;
             header?: never;
@@ -2319,7 +2319,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description token de org (a recarga exige token global) */
@@ -2328,19 +2328,19 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    orgs_listar: {
+    orgs_list: {
         parameters: {
             query?: {
                 /** @description Registros por página (1 a 200, padrão 50); ignorado com `cluster=true` */
                 limit?: number;
                 /** @description Último id da página anterior; ignorado com `cluster=true` */
                 cursor?: string;
-                /** @description Com `true`, soma as orgs das outras instâncias do mapa (token global) e devolve o estado de cada instância em `instancias`; uma instância fora do ar aparece como `inacessivel` sem derrubar a lista */
+                /** @description Com `true`, soma as orgs das outras instâncias do mapa (token global) e devolve o estado de cada instância em `instancias`; uma instância fora do ar aparece como `unreachable` sem derrubar a lista */
                 cluster?: boolean;
             };
             header?: never;
@@ -2349,13 +2349,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Página de orgs. Cada item traz `agents_active_count` (agentes com `status = active`, `0` quando não há nenhum), nas duas formas da listagem. Com `cluster=true`, `items` traz todas as orgs do cluster (cada uma com `instancia`) e `instancias` traz o estado de cada instância; sem o parâmetro é a página de sempre */
+            /** @description Página de orgs. Cada item traz `agents_active_count` (agentes com `status = active`, `0` quando não há nenhum), nas duas formas da listagem. Com `cluster=true`, `items` traz todas as orgs do cluster (cada uma com `instance`) e `instancias` traz o estado de cada instância; sem o parâmetro é a página de sempre */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_OrgJson"];
+                    "application/json": components["schemas"]["ListJson_OrgJson"];
                 };
             };
             /** @description Token ausente ou inválido */
@@ -2364,12 +2364,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    orgs_criar: {
+    orgs_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -2378,7 +2378,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CriarOrg"];
+                "application/json": components["schemas"]["CreateOrg"];
             };
         };
         responses: {
@@ -2397,7 +2397,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Token de org não cria org */
@@ -2406,7 +2406,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Slug já existe */
@@ -2415,12 +2415,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    orgs_mostrar: {
+    orgs_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -2447,7 +2447,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org não encontrada */
@@ -2456,12 +2456,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    orgs_excluir: {
+    orgs_delete: {
         parameters: {
             query?: {
                 /** @description Confirma a exclusão de org com conteúdo */
@@ -2489,12 +2489,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    orgs_atualizar: {
+    orgs_update: {
         parameters: {
             query?: never;
             header: {
@@ -2509,7 +2509,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AtualizarOrg"];
+                "application/json": components["schemas"]["UpdateOrg"];
             };
         };
         responses: {
@@ -2528,7 +2528,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Faltou If-Match */
@@ -2537,7 +2537,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2569,7 +2569,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2604,7 +2604,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Cursor ou limite inválido */
@@ -2613,7 +2613,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2648,7 +2648,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2693,7 +2693,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Chave repetida com outro conteúdo ou conversa encerrada */
@@ -2702,16 +2702,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Dados recusados */
+            /** @description Data recusados */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2756,7 +2756,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Turno em andamento, chave repetida com outro conteúdo ou conversa encerrada */
@@ -2765,16 +2765,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Dados recusados */
+            /** @description Data recusados */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2807,7 +2807,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2840,12 +2840,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    listar: {
+    agents_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -2865,12 +2865,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    criar: {
+    agents_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -2881,7 +2881,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosAgente"];
+                "application/json": components["schemas"]["AgentData"];
             };
         };
         responses: {
@@ -2896,7 +2896,7 @@ export interface operations {
             };
         };
     };
-    mostrar: {
+    agents_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -2919,7 +2919,7 @@ export interface operations {
             };
         };
     };
-    excluir: {
+    agents_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -2942,7 +2942,7 @@ export interface operations {
             };
         };
     };
-    atualizar: {
+    agents_update: {
         parameters: {
             query?: never;
             header: {
@@ -2956,7 +2956,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosAgente"];
+                "application/json": components["schemas"]["AgentData"];
             };
         };
         responses: {
@@ -2975,7 +2975,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -3020,7 +3020,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Canal ou dados recusados */
@@ -3029,7 +3029,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -3065,7 +3065,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Cursor ou limite inválido */
@@ -3074,12 +3074,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    arquivos_listar: {
+    files_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -3100,7 +3100,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_ArquivoJson"];
+                    "application/json": components["schemas"]["ListJson_FileJson"];
                 };
             };
             /** @description Org de outro token */
@@ -3109,12 +3109,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    arquivos_criar: {
+    files_create: {
         parameters: {
             query: {
                 filename: string;
@@ -3140,7 +3140,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArquivoJson"];
+                    "application/json": components["schemas"]["FileJson"];
                 };
             };
             /** @description Arquivo ou parâmetro inválido */
@@ -3149,7 +3149,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org de outro token */
@@ -3158,12 +3158,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    arquivos_mostrar: {
+    files_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -3182,7 +3182,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArquivoJson"];
+                    "application/json": components["schemas"]["FileJson"];
                 };
             };
             /** @description Não encontrado */
@@ -3191,12 +3191,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    arquivos_excluir: {
+    files_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -3224,12 +3224,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    arquivos_conteudo: {
+    files_content: {
         parameters: {
             query?: never;
             header?: never;
@@ -3257,7 +3257,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Arquivo ou conteúdo não encontrado */
@@ -3266,12 +3266,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    listar: {
+    agent_flows_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -3289,7 +3289,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
             /** @description Agente não encontrado nesta org */
@@ -3298,12 +3298,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    substituir: {
+    agent_flows_replace: {
         parameters: {
             query?: never;
             header: {
@@ -3317,7 +3317,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosFluxosAgente"];
+                "application/json": components["schemas"]["AgentFlowsData"];
             };
         };
         responses: {
@@ -3336,16 +3336,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Mais de 20 fluxos por agente (teto_de_fluxos_por_agente) */
+            /** @description Mais de 20 fluxos por agente (max_flows_per_agent) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description If-Match diferente da versão atual do agente */
@@ -3354,7 +3354,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Falta o If-Match */
@@ -3363,12 +3363,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    listar: {
+    instructions_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -3386,12 +3386,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    criar: {
+    instructions_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -3403,7 +3403,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Dados"];
+                "application/json": components["schemas"]["Data"];
             };
         };
         responses: {
@@ -3418,7 +3418,7 @@ export interface operations {
             };
         };
     };
-    mostrar: {
+    instructions_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -3441,7 +3441,7 @@ export interface operations {
             };
         };
     };
-    excluir: {
+    instructions_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -3464,7 +3464,7 @@ export interface operations {
             };
         };
     };
-    atualizar: {
+    instructions_update: {
         parameters: {
             query?: never;
             header: {
@@ -3478,7 +3478,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Dados"];
+                "application/json": components["schemas"]["Data"];
             };
         };
         responses: {
@@ -3497,12 +3497,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    listar: {
+    integrations_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -3523,12 +3523,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    criar: {
+    integrations_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -3540,7 +3540,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Dados"];
+                "application/json": components["schemas"]["Data"];
             };
         };
         responses: {
@@ -3555,7 +3555,7 @@ export interface operations {
             };
         };
     };
-    mostrar: {
+    integrations_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -3579,7 +3579,7 @@ export interface operations {
             };
         };
     };
-    excluir: {
+    integrations_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -3603,7 +3603,7 @@ export interface operations {
             };
         };
     };
-    atualizar: {
+    integrations_update: {
         parameters: {
             query?: never;
             header: {
@@ -3618,7 +3618,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Dados"];
+                "application/json": components["schemas"]["Data"];
             };
         };
         responses: {
@@ -3637,12 +3637,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    desconectar: {
+    whatsapp_disconnect: {
         parameters: {
             query?: never;
             header: {
@@ -3672,12 +3672,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    qrcode: {
+    whatsapp_qrcode: {
         parameters: {
             query?: never;
             header: {
@@ -3692,7 +3692,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosPareamento"];
+                "application/json": components["schemas"]["PairingData"];
             };
         };
         responses: {
@@ -3711,12 +3711,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    estado: {
+    whatsapp_state: {
         parameters: {
             query?: never;
             header?: never;
@@ -3740,7 +3740,7 @@ export interface operations {
             };
         };
     };
-    reindexar: {
+    knowledge_reindex: {
         parameters: {
             query?: never;
             header?: never;
@@ -3763,7 +3763,7 @@ export interface operations {
             };
         };
     };
-    vincular: {
+    knowledge_link: {
         parameters: {
             query?: never;
             header?: never;
@@ -3787,7 +3787,7 @@ export interface operations {
             };
         };
     };
-    desvincular: {
+    knowledge_unlink: {
         parameters: {
             query?: never;
             header?: never;
@@ -3851,12 +3851,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    teste_chat_listar: {
+    test_chat_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -3877,12 +3877,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    teste_chat_criar: {
+    test_chat_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -3909,12 +3909,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    teste_chat_historico: {
+    test_chat_history: {
         parameters: {
             query?: never;
             header?: never;
@@ -3942,12 +3942,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    teste_chat_mensagem: {
+    test_chat_message: {
         parameters: {
             query?: never;
             header?: never;
@@ -3987,7 +3987,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Turno indisponível (sem chave do modelo) */
@@ -3996,12 +3996,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    teste_chat_anexo_conteudo: {
+    test_chat_attachment_content: {
         parameters: {
             query?: never;
             header?: never;
@@ -4031,7 +4031,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Anexo ou conteúdo não encontrado */
@@ -4040,12 +4040,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    teste_chat_reabrir: {
+    test_chat_reopen: {
         parameters: {
             query?: never;
             header: {
@@ -4075,7 +4075,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -4110,7 +4110,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             422: {
@@ -4118,12 +4118,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    analytics_resumo_operacional: {
+    analytics_summary_operational: {
         parameters: {
             query: {
                 /** @description Começo da janela, em milissegundos desde 1970 */
@@ -4154,7 +4154,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description `from` ou `to` ausente ou inválido, ou `from` não anterior a `to` */
@@ -4163,7 +4163,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -4197,7 +4197,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             422: {
@@ -4205,16 +4205,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    backup_exportar: {
+    backup_export: {
         parameters: {
             query?: {
                 /** @description Inclui conversas, mensagens, turnos, as duas filas e os carrinhos (padrão: `false`) */
-                com_conversas?: boolean;
+                with_conversations?: boolean;
             };
             header?: never;
             path: {
@@ -4239,7 +4239,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Sem token */
@@ -4248,7 +4248,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org de outro token */
@@ -4257,7 +4257,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org não encontrada */
@@ -4266,7 +4266,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Arquivo da biblioteca sem conteúdo no disco */
@@ -4275,16 +4275,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    backup_importar: {
+    backup_import: {
         parameters: {
             query?: {
-                /** @description Autoriza a importação a atualizar linhas que já existem na org (padrão: `false`, que recusa com `409 importacao_sobrescreve` e nada grava) */
-                sobrescrever?: boolean;
+                /** @description Autoriza a importação a atualizar linhas que já existem na org (padrão: `false`, que recusa com `409 import_overwrites` e nada grava) */
+                overwrite?: boolean;
             };
             header?: never;
             path: {
@@ -4314,7 +4314,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Sem token */
@@ -4323,7 +4323,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org de outro token */
@@ -4332,7 +4332,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org de destino não encontrada */
@@ -4341,16 +4341,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description `importacao_sobrescreve` (atualizaria linhas existentes sem `sobrescrever=true`), conflito de chave natural ou arquivo da biblioteca sem conteúdo no disco; nada foi gravado */
+            /** @description `import_overwrites` (atualizaria linhas existentes sem `sobrescrever=true`), conflito de chave natural ou arquivo da biblioteca sem conteúdo no disco; nada foi gravado */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Arquivo acima do limite */
@@ -4359,12 +4359,441 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    categorias_listar: {
+    cases_list: {
+        parameters: {
+            query?: {
+                /** @description `open` ou `closed` */
+                status?: string;
+                /** @description Id do agente da Ficha (UUID v7) */
+                agent?: string;
+                /** @description Canal da conversa, por exemplo `whatsapp` */
+                channel?: string;
+                /** @description Só Fichas abertas a partir deste instante, em milissegundos desde 1970 */
+                since?: number;
+                /** @description De 1 a 200; padrão 50 */
+                limit?: number;
+                /** @description `next_cursor` da página anterior */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de Fichas: `items` e `next_cursor` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListJson_Value"];
+                };
+            };
+            /** @description Filtro ou cursor inválido (`status`, `agente`, `canal`, `desde`, `limit` ou `cursor`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cases_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Ficha com as execuções, as etapas com os campos respondidos (W6) e os fluxos liberados ao agente */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Ficha inexistente ou de outra org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cases_close: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versão atual da Ficha ou da execução, como lida antes */
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ficha fechada (e a conversa, quando há); a execução ativa vai para `abandonada` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Ficha inexistente ou de outra org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ficha já fechada (`case_closed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Versão da Ficha diferente da atual */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Falta o `If-Match` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cases_events: {
+        parameters: {
+            query?: {
+                /** @description De 1 a 200; padrão 50 */
+                limit?: number;
+                /** @description `next_cursor` da página anterior */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Linha do tempo da Ficha em ordem de `seq`: `items` e `next_cursor` (um `seq`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListJson_Value"];
+                };
+            };
+            /** @description Cursor inválido */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ficha inexistente ou de outra org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cases_start_flow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versão atual da Ficha ou da execução, como lida antes */
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartData"];
+            };
+        };
+        responses: {
+            /** @description Chave já usada: devolve a execução que a primeira chamada abriu, com `repetida: true` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Execução aberta na etapa de início do fluxo */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Chave de idempotência vazia ou corpo inválido */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Fluxo não liberado ao agente da Ficha (`flow_not_allowed`); nada é aberto */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ficha ou fluxo inexistente na org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ficha fechada (`case_closed`) ou fluxo sem revisão publicada (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Versão da Ficha diferente da atual */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Falta o `If-Match` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cases_abandon: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versão atual da Ficha ou da execução, como lida antes */
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                case_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbandonmentData"];
+            };
+        };
+        responses: {
+            /** @description Execução abandonada; não gera efeito */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Chave vazia ou corpo inválido */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Execução fora da Ficha ou da org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Execução que já não está ativa, ou Ficha fechada (`case_closed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Versão da execução diferente da atual */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Falta o `If-Match` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cases_action: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versão atual da Ficha ou da execução, como lida antes */
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                case_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionData"];
+            };
+        };
+        responses: {
+            /** @description Execução depois da ação; chave repetida devolve a execução atual, sem evento nem efeito novo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Chave vazia ou campos inválidos (`invalid_fields`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Execução fora da Ficha ou da org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Ação que só o agente pode fazer (`invalid_action`) ou Ficha fechada (`case_closed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Versão da execução diferente da atual (corrida com o agente) */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Falta o `If-Match` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    categories_list: {
         parameters: {
             query?: {
                 /** @description Registros por página (1 a 200) */
@@ -4387,7 +4816,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_CategoriaJson"];
+                    "application/json": components["schemas"]["ListJson_CategoryJson"];
                 };
             };
             /** @description Org de outro token */
@@ -4396,12 +4825,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    categorias_criar: {
+    categories_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -4413,7 +4842,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CriarCategoria"];
+                "application/json": components["schemas"]["CreateCategory"];
             };
         };
         responses: {
@@ -4423,7 +4852,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoriaJson"];
+                    "application/json": components["schemas"]["CategoryJson"];
                 };
             };
             /** @description Campo inválido */
@@ -4432,7 +4861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org não encontrada */
@@ -4441,12 +4870,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    categorias_mostrar: {
+    categories_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -4466,7 +4895,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoriaJson"];
+                    "application/json": components["schemas"]["CategoryJson"];
                 };
             };
             /** @description Categoria não encontrada */
@@ -4475,12 +4904,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    categorias_excluir: {
+    categories_delete: {
         parameters: {
             query?: {
                 /** @description Confirma a exclusão de categoria com produtos ou agentes vinculados (apaga os produtos dela) */
@@ -4510,7 +4939,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Categoria tem produtos ou agentes vinculados e faltou force */
@@ -4519,12 +4948,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    categorias_atualizar: {
+    categories_update: {
         parameters: {
             query?: never;
             header: {
@@ -4541,7 +4970,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AtualizarCategoria"];
+                "application/json": components["schemas"]["UpdateCategory"];
             };
         };
         responses: {
@@ -4551,7 +4980,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoriaJson"];
+                    "application/json": components["schemas"]["CategoryJson"];
                 };
             };
             /** @description Versão desatualizada */
@@ -4560,7 +4989,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Faltou If-Match */
@@ -4569,12 +4998,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    conversas_listar: {
+    conversations_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -4598,7 +5027,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
             /** @description Parâmetro inválido */
@@ -4607,12 +5036,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    conversas_mostrar: {
+    conversations_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -4635,7 +5064,7 @@ export interface operations {
             };
         };
     };
-    conversas_fechar: {
+    conversations_close: {
         parameters: {
             query?: never;
             header: {
@@ -4664,7 +5093,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Conversa já fechada */
@@ -4673,7 +5102,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Versão desatualizada */
@@ -4682,7 +5111,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Faltou If-Match */
@@ -4691,12 +5120,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    mensagens_listar: {
+    conversations_messages_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -4717,12 +5146,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    conversas_reabrir: {
+    conversations_reopen: {
         parameters: {
             query?: never;
             header: {
@@ -4745,13 +5174,13 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Conversa encerrada (`conversa_encerrada`): não reabre; nada muda */
+            /** @description Conversa encerrada (`conversation_closed`): não reabre; nada muda */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Versão desatualizada */
@@ -4760,12 +5189,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    conversas_transferir: {
+    conversations_transfer: {
         parameters: {
             query?: never;
             header?: never;
@@ -4777,7 +5206,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CorpoTransferencia"];
+                "application/json": components["schemas"]["TransferBody"];
             };
         };
         responses: {
@@ -4796,7 +5225,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Conversa ou departamento fora da org */
@@ -4805,21 +5234,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversa encerrada (`conversa_encerrada`): não transfere; nada muda */
+            /** @description Conversa encerrada (`conversation_closed`): não transfere; nada muda */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    turnos_listar: {
+    conversations_turns_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -4840,12 +5269,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    departamentos_listar: {
+    departments_list: {
         parameters: {
             query?: {
                 /** @description Registros por página (1 a 200) */
@@ -4868,7 +5297,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_DepartamentoJson"];
+                    "application/json": components["schemas"]["ListJson_DepartmentJson"];
                 };
             };
             /** @description Org de outro token */
@@ -4877,12 +5306,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    departamentos_criar: {
+    departments_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -4894,7 +5323,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CriarDepartamento"];
+                "application/json": components["schemas"]["CreateDepartment"];
             };
         };
         responses: {
@@ -4904,7 +5333,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DepartamentoJson"];
+                    "application/json": components["schemas"]["DepartmentJson"];
                 };
             };
             /** @description Campo inválido */
@@ -4913,12 +5342,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    departamentos_mostrar: {
+    departments_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -4938,7 +5367,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DepartamentoJson"];
+                    "application/json": components["schemas"]["DepartmentJson"];
                 };
             };
             /** @description Departamento não encontrado */
@@ -4947,12 +5376,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    departamentos_excluir: {
+    departments_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -4979,12 +5408,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    departamentos_atualizar: {
+    departments_update: {
         parameters: {
             query?: never;
             header: {
@@ -5001,7 +5430,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AtualizarDepartamento"];
+                "application/json": components["schemas"]["UpdateDepartment"];
             };
         };
         responses: {
@@ -5011,7 +5440,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DepartamentoJson"];
+                    "application/json": components["schemas"]["DepartmentJson"];
                 };
             };
             /** @description Versão desatualizada */
@@ -5020,441 +5449,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fichas_listar: {
-        parameters: {
-            query?: {
-                /** @description `open` ou `closed` */
-                status?: string;
-                /** @description Id do agente da Ficha (UUID v7) */
-                agente?: string;
-                /** @description Canal da conversa, por exemplo `whatsapp` */
-                canal?: string;
-                /** @description Só Fichas abertas a partir deste instante, em milissegundos desde 1970 */
-                desde?: number;
-                /** @description De 1 a 200; padrão 50 */
-                limit?: number;
-                /** @description `next_cursor` da página anterior */
-                cursor?: string;
-            };
-            header?: never;
-            path: {
-                org_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Página de Fichas: `items` e `next_cursor` */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
-                };
-            };
-            /** @description Filtro ou cursor inválido (`status`, `agente`, `canal`, `desde`, `limit` ou `cursor`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-        };
-    };
-    fichas_mostrar: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                org_id: string;
-                ficha_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A Ficha com as execuções, as etapas com os campos respondidos (W6) e os fluxos liberados ao agente */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Ficha inexistente ou de outra org */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-        };
-    };
-    fichas_fechar: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Versão atual da Ficha ou da execução, como lida antes */
-                "If-Match": string;
-            };
-            path: {
-                org_id: string;
-                ficha_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Ficha fechada (e a conversa, quando há); a execução ativa vai para `abandonada` */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Ficha inexistente ou de outra org */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Ficha já fechada (`ficha_encerrada`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Versão da Ficha diferente da atual */
-            412: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Falta o `If-Match` */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-        };
-    };
-    fichas_eventos: {
-        parameters: {
-            query?: {
-                /** @description De 1 a 200; padrão 50 */
-                limit?: number;
-                /** @description `next_cursor` da página anterior */
-                cursor?: string;
-            };
-            header?: never;
-            path: {
-                org_id: string;
-                ficha_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Linha do tempo da Ficha em ordem de `seq`: `items` e `next_cursor` (um `seq`) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
-                };
-            };
-            /** @description Cursor inválido */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Ficha inexistente ou de outra org */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-        };
-    };
-    fichas_iniciar_fluxo: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Versão atual da Ficha ou da execução, como lida antes */
-                "If-Match": string;
-            };
-            path: {
-                org_id: string;
-                ficha_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DadosInicio"];
-            };
-        };
-        responses: {
-            /** @description Chave já usada: devolve a execução que a primeira chamada abriu, com `repetida: true` */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Execução aberta na etapa de início do fluxo */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Chave de idempotência vazia ou corpo inválido */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Fluxo não liberado ao agente da Ficha (`fluxo_nao_liberado`); nada é aberto */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Ficha ou fluxo inexistente na org */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Ficha fechada (`ficha_encerrada`) ou fluxo sem revisão publicada (`conflict`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Versão da Ficha diferente da atual */
-            412: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Falta o `If-Match` */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-        };
-    };
-    fichas_abandonar: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Versão atual da Ficha ou da execução, como lida antes */
-                "If-Match": string;
-            };
-            path: {
-                org_id: string;
-                ficha_id: string;
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DadosAbandono"];
-            };
-        };
-        responses: {
-            /** @description Execução abandonada; não gera efeito */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Chave vazia ou corpo inválido */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Execução fora da Ficha ou da org */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Execução que já não está ativa, ou Ficha fechada (`ficha_encerrada`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Versão da execução diferente da atual */
-            412: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Falta o `If-Match` */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-        };
-    };
-    fichas_acao: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Versão atual da Ficha ou da execução, como lida antes */
-                "If-Match": string;
-            };
-            path: {
-                org_id: string;
-                ficha_id: string;
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DadosAcao"];
-            };
-        };
-        responses: {
-            /** @description Execução depois da ação; chave repetida devolve a execução atual, sem evento nem efeito novo */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Chave vazia ou campos inválidos (`campos_invalidos`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Execução fora da Ficha ou da org */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Ação que só o agente pode fazer (`acao_invalida`) ou Ficha fechada (`ficha_encerrada`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Versão da execução diferente da atual (corrida com o agente) */
-            412: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-            /** @description Falta o `If-Match` */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RespostaErro"];
-                };
-            };
-        };
-    };
-    fluxos_listar: {
+    flows_list: {
         parameters: {
             query?: {
                 /** @description `active` ou `inactive` */
@@ -5478,7 +5478,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
             /** @description `status` ou `cursor` inválido */
@@ -5487,12 +5487,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_criar: {
+    flows_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -5503,7 +5503,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosCriacao"];
+                "application/json": components["schemas"]["CreationData"];
             };
         };
         responses: {
@@ -5516,27 +5516,27 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Teto de fluxos da org atingido (`teto_de_fluxos_por_org`), com `details.flows` e `details.limit` */
+            /** @description Teto de fluxos da org atingido (`max_flows_per_org`), com `details.flows` e `details.limit` */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Script não passa na validação (`fluxo_invalido`), com a lista de diagnósticos; nada é gravado */
+            /** @description Script não passa na validação (`invalid_flow`), com a lista de diagnósticos; nada é gravado */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_formatar: {
+    flows_format: {
         parameters: {
             query?: never;
             header?: never;
@@ -5547,7 +5547,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosScript"];
+                "application/json": components["schemas"]["ScriptData"];
             };
         };
         responses: {
@@ -5566,21 +5566,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Script não compila (`fluxo_invalido`), com a lista de diagnósticos */
+            /** @description Script não compila (`invalid_flow`), com a lista de diagnósticos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_validar: {
+    flows_validate: {
         parameters: {
             query?: never;
             header?: never;
@@ -5591,7 +5591,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosScript"];
+                "application/json": components["schemas"]["ScriptData"];
             };
         };
         responses: {
@@ -5610,12 +5610,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_mostrar: {
+    flows_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -5642,12 +5642,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_excluir: {
+    flows_delete: {
         parameters: {
             query?: {
                 /** @description `true` abandona as execuções ativas e exclui; padrão `false` */
@@ -5677,7 +5677,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Fluxo inexistente ou de outra org */
@@ -5686,7 +5686,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Há execução ativa e `force` não veio; `details.active_runs` traz a contagem, nada é apagado */
@@ -5695,12 +5695,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_atualizar: {
+    flows_update: {
         parameters: {
             query?: never;
             header: {
@@ -5715,7 +5715,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosPatch"];
+                "application/json": components["schemas"]["PatchData"];
             };
         };
         responses: {
@@ -5734,7 +5734,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Fluxo inexistente ou de outra org */
@@ -5743,7 +5743,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Versão do fluxo diferente da atual */
@@ -5752,7 +5752,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Falta o `If-Match` */
@@ -5761,18 +5761,18 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_diff: {
+    flows_diff: {
         parameters: {
             query?: {
                 /** @description Número da revisão antiga (padrão: a atual menos 1) */
-                de?: string;
+                from?: string;
                 /** @description Número da revisão nova (padrão: a atual) */
-                para?: string;
+                to?: string;
             };
             header?: never;
             path: {
@@ -5798,7 +5798,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Revisão inexistente ou fluxo de outra org */
@@ -5807,25 +5807,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Fluxo sem revisão publicada (`fluxo_nao_publicado`) ou IR que não confere com o texto (`ir_divergente`) */
+            /** @description Fluxo sem revisão publicada (`flow_not_published`) ou IR que não confere com o texto (`ir_divergent`) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_preview: {
+    flows_preview: {
         parameters: {
             query?: {
                 /** @description Id da etapa; padrão: a etapa de início */
-                etapa?: string;
+                step?: string;
             };
             header?: never;
             path: {
@@ -5851,21 +5851,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description IR que não confere com o texto publicado (`ir_divergente`) */
+            /** @description IR que não confere com o texto publicado (`ir_divergent`) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_publicar: {
+    flows_publish: {
         parameters: {
             query?: never;
             header: {
@@ -5880,7 +5880,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["DadosPublicacao"] | null;
+                "application/json": components["schemas"]["PublicationData"] | null;
             };
         };
         responses: {
@@ -5899,7 +5899,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Fluxo inexistente ou de outra org */
@@ -5908,7 +5908,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Versão do fluxo diferente da atual; nada é gravado */
@@ -5917,16 +5917,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Script não passa na validação (`fluxo_invalido`), com a lista de diagnósticos; nada é gravado */
+            /** @description Script não passa na validação (`invalid_flow`), com a lista de diagnósticos; nada é gravado */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Falta o `If-Match` */
@@ -5935,12 +5935,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_listar_revisoes: {
+    flows_list_revisions: {
         parameters: {
             query?: {
                 /** @description De 1 a 200; padrão 50 */
@@ -5963,7 +5963,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
             /** @description `cursor` inválido */
@@ -5972,7 +5972,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Fluxo inexistente ou de outra org */
@@ -5981,12 +5981,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    fluxos_mostrar_revisao: {
+    flows_show_revision: {
         parameters: {
             query?: never;
             header?: never;
@@ -6015,7 +6015,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Revisão inexistente ou fluxo de outra org */
@@ -6024,12 +6024,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    listar: {
+    knowledge_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -6049,12 +6049,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    criar: {
+    knowledge_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -6065,7 +6065,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Dados"];
+                "application/json": components["schemas"]["Data"];
             };
         };
         responses: {
@@ -6080,7 +6080,7 @@ export interface operations {
             };
         };
     };
-    mostrar: {
+    knowledge_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -6103,7 +6103,7 @@ export interface operations {
             };
         };
     };
-    excluir: {
+    knowledge_delete: {
         parameters: {
             query?: {
                 force?: boolean;
@@ -6128,7 +6128,7 @@ export interface operations {
             };
         };
     };
-    atualizar: {
+    knowledge_update: {
         parameters: {
             query?: never;
             header: {
@@ -6142,7 +6142,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Dados"];
+                "application/json": components["schemas"]["Data"];
             };
         };
         responses: {
@@ -6161,12 +6161,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    listar_itens: {
+    knowledge_list_items: {
         parameters: {
             query?: {
                 limit?: number;
@@ -6187,12 +6187,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    criar_item: {
+    knowledge_create_item: {
         parameters: {
             query?: never;
             header?: never;
@@ -6204,7 +6204,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosItem"];
+                "application/json": components["schemas"]["ItemData"];
             };
         };
         responses: {
@@ -6219,7 +6219,7 @@ export interface operations {
             };
         };
     };
-    mostrar_item: {
+    knowledge_show_item: {
         parameters: {
             query?: never;
             header?: never;
@@ -6243,7 +6243,7 @@ export interface operations {
             };
         };
     };
-    excluir_item: {
+    knowledge_delete_item: {
         parameters: {
             query?: never;
             header?: never;
@@ -6267,7 +6267,7 @@ export interface operations {
             };
         };
     };
-    atualizar_item: {
+    knowledge_update_item: {
         parameters: {
             query?: never;
             header: {
@@ -6282,7 +6282,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosItem"];
+                "application/json": components["schemas"]["ItemData"];
             };
         };
         responses: {
@@ -6301,12 +6301,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    listar_manifests: {
+    manifests_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -6328,7 +6328,7 @@ export interface operations {
             };
         };
     };
-    mostrar: {
+    manifests_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -6355,7 +6355,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Plugin declarado que não respondeu ao handshake */
@@ -6364,7 +6364,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -6387,7 +6387,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EstadoMatrixJson"];
+                    "application/json": components["schemas"]["MatrixStateJson"];
                 };
             };
             /** @description Sem token */
@@ -6396,7 +6396,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Token de outra org */
@@ -6405,7 +6405,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org inexistente */
@@ -6414,12 +6414,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    matrix_atualizar: {
+    matrix_update: {
         parameters: {
             query?: never;
             header: {
@@ -6434,7 +6434,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LigarDesligar"];
+                "application/json": components["schemas"]["EnableDisable"];
             };
         };
         responses: {
@@ -6444,7 +6444,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EstadoMatrixJson"];
+                    "application/json": components["schemas"]["MatrixStateJson"];
                 };
             };
             /** @description Sem token */
@@ -6453,7 +6453,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Token de outra org */
@@ -6462,7 +6462,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org inexistente */
@@ -6471,7 +6471,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description `If-Match` desatualizado */
@@ -6480,7 +6480,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Sem o cabeçalho `If-Match` */
@@ -6489,12 +6489,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    matrix_espacos_listar: {
+    matrix_spaces_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -6512,7 +6512,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EspacosJson"];
+                    "application/json": components["schemas"]["SpacesJson"];
                 };
             };
             /** @description Sem token */
@@ -6521,7 +6521,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Token de outra org */
@@ -6530,7 +6530,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org inexistente */
@@ -6539,12 +6539,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    matrix_espacos_ligar: {
+    matrix_spaces_enable: {
         parameters: {
             query?: never;
             header?: never;
@@ -6556,7 +6556,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LigarEspaco"];
+                "application/json": components["schemas"]["EnableSpace"];
             };
         };
         responses: {
@@ -6566,7 +6566,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EspacoJson"];
+                    "application/json": components["schemas"]["SpaceJson"];
                 };
             };
             /** @description Departamento ou espaço inválido */
@@ -6575,7 +6575,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Sem token */
@@ -6584,7 +6584,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Token de outra org */
@@ -6593,7 +6593,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org ou departamento inexistente */
@@ -6602,7 +6602,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Sem permissão no espaço, ou módulo desligado nesta instância */
@@ -6611,7 +6611,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Synapse ou armazenamento não respondeu; tente de novo */
@@ -6620,12 +6620,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    matrix_espacos_desligar: {
+    matrix_spaces_disable: {
         parameters: {
             query?: never;
             header?: never;
@@ -6645,7 +6645,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EspacoDesligadoJson"];
+                    "application/json": components["schemas"]["DisabledSpaceJson"];
                 };
             };
             /** @description Sem token */
@@ -6654,7 +6654,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Token de outra org */
@@ -6663,7 +6663,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org ou departamento inexistente */
@@ -6672,12 +6672,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    produtos_listar: {
+    products_list: {
         parameters: {
             query?: {
                 limit?: number;
@@ -6698,12 +6698,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_Value"];
+                    "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
         };
     };
-    criar: {
+    products_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -6714,7 +6714,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosProduto"];
+                "application/json": components["schemas"]["ProductData"];
             };
         };
         responses: {
@@ -6729,7 +6729,7 @@ export interface operations {
             };
         };
     };
-    produtos_mostrar: {
+    products_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -6756,12 +6756,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    produtos_excluir: {
+    products_delete: {
         parameters: {
             query?: {
                 /** @description Confirma a exclusão de produto que está em itens de carrinho */
@@ -6793,7 +6793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Produto está em itens de carrinho e faltou force */
@@ -6802,12 +6802,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    atualizar: {
+    products_update: {
         parameters: {
             query?: never;
             header: {
@@ -6821,7 +6821,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DadosProduto"];
+                "application/json": components["schemas"]["ProductData"];
             };
         };
         responses: {
@@ -6840,7 +6840,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -6875,7 +6875,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -6911,7 +6911,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -6946,7 +6946,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -6991,7 +6991,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Agente ou dados recusados */
@@ -7000,7 +7000,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -7033,7 +7033,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -7066,12 +7066,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    tokens_listar: {
+    tokens_list: {
         parameters: {
             query?: {
                 /** @description Registros por página (1 a 200) */
@@ -7094,7 +7094,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListaJson_TokenJson"];
+                    "application/json": components["schemas"]["ListJson_TokenJson"];
                 };
             };
             /** @description Org de outro token */
@@ -7103,12 +7103,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    tokens_criar: {
+    tokens_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -7120,7 +7120,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CriarToken"];
+                "application/json": components["schemas"]["CreateToken"];
             };
         };
         responses: {
@@ -7130,7 +7130,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenCriadoJson"];
+                    "application/json": components["schemas"]["TokenCreatedJson"];
                 };
             };
             /** @description Só token global cria token */
@@ -7139,7 +7139,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org não encontrada */
@@ -7148,12 +7148,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    tokens_mostrar: {
+    tokens_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -7182,12 +7182,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    tokens_revogar: {
+    tokens_revoke: {
         parameters: {
             query?: never;
             header?: never;
@@ -7214,7 +7214,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -7246,7 +7246,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             422: {
@@ -7254,12 +7254,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RespostaErro"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    operacao_healthz: {
+    operation_healthz: {
         parameters: {
             query?: never;
             header?: never;
@@ -7288,7 +7288,7 @@ export interface operations {
             };
         };
     };
-    operacao_metrics: {
+    operation_metrics: {
         parameters: {
             query?: never;
             header?: never;

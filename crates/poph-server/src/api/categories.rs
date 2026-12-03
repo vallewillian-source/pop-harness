@@ -16,7 +16,7 @@ use crate::state::ServerState;
 
 #[doc = " Categoria na resposta da API."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = CategoriaJson)]
+#[schema(as = CategoryJson)]
 pub struct CategoryJson {
     #[doc = " Id (UUID v7)."]
     pub id: String,
@@ -53,7 +53,7 @@ impl CategoryJson {
 
 #[doc = " Corpo de criação de categoria."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = CriarCategoria)]
+#[schema(as = CreateCategory)]
 pub struct CreateCategory {
     #[doc = " Nome (único na org, sem diferenciar maiúsculas)."]
     pub name: String,
@@ -63,7 +63,7 @@ pub struct CreateCategory {
 
 #[doc = " Corpo de alteração de categoria."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
-#[schema(as = AtualizarCategoria)]
+#[schema(as = UpdateCategory)]
 pub struct UpdateCategory {
     #[doc = " Novo nome."]
     pub name: Option<String>,
@@ -84,7 +84,7 @@ pub struct CategoryPath {
     get,
     path = "/admin/v1/orgs/{org_id}/categories",
     tag = "categories",
-    operation_id = "categorias_listar",
+    operation_id = "categories_list",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -116,7 +116,7 @@ pub async fn list(
     post,
     path = "/admin/v1/orgs/{org_id}/categories",
     tag = "categories",
-    operation_id = "categorias_criar",
+    operation_id = "categories_create",
     security(("bearer" = [])),
     params(("org_id" = String, Path, description = "Id da org")),
     request_body = CreateCategory,
@@ -159,7 +159,7 @@ pub async fn create(
     get,
     path = "/admin/v1/orgs/{org_id}/categories/{category_id}",
     tag = "categories",
-    operation_id = "categorias_mostrar",
+    operation_id = "categories_show",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -187,7 +187,7 @@ pub async fn show(
     patch,
     path = "/admin/v1/orgs/{org_id}/categories/{category_id}",
     tag = "categories",
-    operation_id = "categorias_atualizar",
+    operation_id = "categories_update",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -296,7 +296,7 @@ fn count_links(
     delete,
     path = "/admin/v1/orgs/{org_id}/categories/{category_id}",
     tag = "categories",
-    operation_id = "categorias_excluir",
+    operation_id = "categories_delete",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path, description = "Id da org"),
@@ -327,7 +327,7 @@ pub async fn delete(
                  excluir apaga os produtos dela e tira a categoria dos agentes. \
                  Para confirmar, repita com force=true"
             ))
-            .with_details(json!({ "produtos": products, "agentes": agents })));
+            .with_details(json!({ "products": products, "agents": agents })));
         }
     }
     state.store.categories().delete(org, id)?;

@@ -797,7 +797,7 @@ async fn execution_active_not_question_judge() {
     assert!(request(&requests[0], "Flow in progress: Agendar visita."));
     let turno = scenario.last_turn(conversa);
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "execucao_ativa");
+    assert_eq!(stored["fluxo"]["resultado"], "execution_active");
 }
 
 #[tokio::test]

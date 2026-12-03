@@ -24,7 +24,7 @@ pub struct AgentPath {
 #[doc = " Corpo do `PUT`: a lista inteira de fluxos do agente."]
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(as = DadosFluxosAgente)]
+#[schema(as = AgentFlowsData)]
 pub struct FlowAgentData {
     #[doc = " Ids dos fluxos que o agente pode usar. O que não estiver na lista sai; máximo 20."]
     flow_ids: Vec<String>,
@@ -39,7 +39,7 @@ fn flow_json(f: &Fluxo) -> Value {
     })
 }
 
-#[utoipa::path(operation_id = "listar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/flows",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Fluxos liberados ao agente, em ordem de slug",body=ListJson<Value>),(status=404,description="Agente não encontrado nesta org",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "agent_flows_list", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/flows",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Fluxos liberados ao agente, em ordem de slug",body=ListJson<Value>),(status=404,description="Agente não encontrado nesta org",body=crate::error::ErrorResponse)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -62,7 +62,7 @@ pub async fn list(
     }))
 }
 
-#[utoipa::path(operation_id = "substituir", put,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/flows",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=FlowAgentData,responses((status=200,description="Lista de fluxos do agente substituída: o que entrou, o que saiu e a versão nova do agente",body=Value),(status=404,description="Agente ou fluxo não encontrado nesta org",body=crate::error::ErrorResponse),(status=409,description="Mais de 20 fluxos por agente (teto_de_fluxos_por_agente)",body=crate::error::ErrorResponse),(status=412,description="If-Match diferente da versão atual do agente",body=crate::error::ErrorResponse),(status=428,description="Falta o If-Match",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "agent_flows_replace", put,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/flows",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=FlowAgentData,responses((status=200,description="Lista de fluxos do agente substituída: o que entrou, o que saiu e a versão nova do agente",body=Value),(status=404,description="Agente ou fluxo não encontrado nesta org",body=crate::error::ErrorResponse),(status=409,description="Mais de 20 fluxos por agente (max_flows_per_agent)",body=crate::error::ErrorResponse),(status=412,description="If-Match diferente da versão atual do agente",body=crate::error::ErrorResponse),(status=428,description="Falta o If-Match",body=crate::error::ErrorResponse)))]
 pub async fn replace(
     State(e): State<ServerState>,
     ident: Identity,

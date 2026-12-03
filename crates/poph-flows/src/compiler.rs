@@ -92,8 +92,8 @@ pub enum LoadFailure {
 impl LoadFailure {
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Form(_) => "flow_invalido",
-            Self::Divergent { .. } => "ir_divergente",
+            Self::Form(_) => "invalid_flow",
+            Self::Divergent { .. } => "ir_divergent",
         }
     }
 }

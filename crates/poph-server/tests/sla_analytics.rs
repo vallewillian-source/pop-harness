@@ -214,8 +214,8 @@ async fn sla_boundaries_order_and_authorization() {
         body["age_buckets"],
         json!([{"min_minutes":0,"max_minutes":1,"count":1},{"min_minutes":1,"max_minutes":2,"count":1},{"min_minutes":2,"max_minutes":3,"count":1},{"min_minutes":3,"max_minutes":null,"count":1}])
     );
-    assert_eq!(body["stale_items"][0]["ficha_id"], "b");
-    assert_eq!(body["stale_items"][1]["ficha_id"], "a");
+    assert_eq!(body["stale_items"][0]["case_id"], "b");
+    assert_eq!(body["stale_items"][1]["case_id"], "a");
     assert_eq!(body["stale_items"][1]["current_step_key"], "review");
     assert_eq!(body["stale_items"][2]["idle_ms"], 30000);
     assert_eq!(body["stale_items"].as_array().expect("items").len(), 3);

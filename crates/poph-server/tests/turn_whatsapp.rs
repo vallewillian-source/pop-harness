@@ -134,8 +134,8 @@ async fn send_fake(
 
 async fn start_fake_evolution(evo: FakeEvolution) -> String {
     let router = Router::new()
-        .route("/message/sendText/{instancia}", post(send_fake))
-        .route("/message/sendMedia/{instancia}", post(send_fake))
+        .route("/message/sendText/{instance}", post(send_fake))
+        .route("/message/sendMedia/{instance}", post(send_fake))
         .with_state(evo);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -562,7 +562,7 @@ async fn redelivery_of_same_event_does_not_open_second_turn() {
     let servidor = scenario.start(vec![response(REPLY)], true).await;
 
     let (_, first_one) = servidor.webhook(text_event("MSG-REENT-1", QUESTION)).await;
-    assert_eq!(first_one["situacao"], "nova");
+    assert_eq!(first_one["situation"], "new");
     wait("a primeira resposta sair", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
@@ -570,7 +570,7 @@ async fn redelivery_of_same_event_does_not_open_second_turn() {
 
     let (status, second_one) = servidor.webhook(text_event("MSG-REENT-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(second_one["situacao"], "duplicada");
+    assert_eq!(second_one["situation"], "duplicate");
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     assert_eq!(servidor.llm_received(), 1, "a reentrega não abre turno");
@@ -670,8 +670,8 @@ async fn device_message_is_not_answered_by_agent() {
 
     let (status, body) = servidor.webhook(device_event("MSG-AP-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["efeito"], "aparelho");
-    assert_eq!(body["situacao"], "nova");
+    assert_eq!(body["effect"], "aparelho");
+    assert_eq!(body["situation"], "new");
 
     tokio::time::sleep(Duration::from_millis(250)).await;
     assert_eq!(servidor.llm_received(), 0, "o modelo não é chamado");

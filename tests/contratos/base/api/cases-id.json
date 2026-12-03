@@ -4,17 +4,17 @@
     "id": "<uuid>",
     "conversation_id": "<uuid>",
     "agent_id": "<uuid>",
-    "canal": "whatsapp",
-    "peer_externo": "5521000000000",
+    "channel": "whatsapp",
+    "external_peer": "5521000000000",
     "status": "open",
-    "aberta_em": 1700000000000,
-    "fechada_em": null,
-    "fechada_por": null,
-    "fechada_motivo": null,
+    "opened_at": 1700000000000,
+    "closed_at": null,
+    "closed_by": null,
+    "closed_reason": null,
     "version": 1,
-    "execucoes": [],
-    "permissoes": {
-      "fluxos_liberados_ao_agente": [
+    "executions": [],
+    "permissions": {
+      "flows_released_to_agent": [
         {
           "id": "<uuid>",
           "slug": "agendar_visita",

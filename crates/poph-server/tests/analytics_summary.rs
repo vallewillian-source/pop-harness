@@ -284,8 +284,8 @@ async fn empty_org_answers_zeros() {
         .get(&format!("{}?from=1000&to=2000", summary_path(&org)), &token)
         .await;
     assert_eq!(status, StatusCode::OK, "summary: {body}");
-    assert_eq!(as_integer(&body, "open_fichas"), 0);
-    assert_eq!(as_integer(&body, "closed_fichas"), 0);
+    assert_eq!(as_integer(&body, "open_cases"), 0);
+    assert_eq!(as_integer(&body, "closed_cases"), 0);
     assert_eq!(as_integer(&body, "open_conversations"), 0);
     assert_eq!(body["avg_resolution_ms"], Value::Null);
     assert_eq!(
@@ -315,12 +315,12 @@ async fn the_window_cuts_open_and_closed_cases() {
         .await;
     assert_eq!(status, StatusCode::OK, "summary: {body}");
     assert_eq!(
-        as_integer(&body, "open_fichas"),
+        as_integer(&body, "open_cases"),
         2,
         "opened before `to`, not cut by `from`: {body}"
     );
     assert_eq!(
-        as_integer(&body, "closed_fichas"),
+        as_integer(&body, "closed_cases"),
         2,
         "`[from, to)`: the ones closed at 1000 and 1200 are in; 900 and 2000 are out: {body}"
     );
@@ -344,7 +344,7 @@ async fn the_mean_comes_from_the_cases_closed_in_the_window() {
         .get(&format!("{}?from=0&to=2000000", summary_path(&org)), &token)
         .await;
     assert_eq!(status, StatusCode::OK, "summary: {body}");
-    assert_eq!(as_integer(&body, "closed_fichas"), 2);
+    assert_eq!(as_integer(&body, "closed_cases"), 2);
     assert_eq!(body["avg_resolution_ms"], 900_000.0, "mean: {body}");
 }
 
@@ -407,8 +407,8 @@ async fn two_orgs_do_not_leak_into_each_other() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "first summary: {body}");
-    assert_eq!(as_integer(&body, "open_fichas"), 2);
-    assert_eq!(as_integer(&body, "closed_fichas"), 1);
+    assert_eq!(as_integer(&body, "open_cases"), 2);
+    assert_eq!(as_integer(&body, "closed_cases"), 1);
     assert_eq!(
         as_integer(&body, "open_conversations"),
         2,
@@ -422,8 +422,8 @@ async fn two_orgs_do_not_leak_into_each_other() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "second summary: {body}");
-    assert_eq!(as_integer(&body, "open_fichas"), 0);
-    assert_eq!(as_integer(&body, "closed_fichas"), 1);
+    assert_eq!(as_integer(&body, "open_cases"), 0);
+    assert_eq!(as_integer(&body, "closed_cases"), 1);
     assert_eq!(as_integer(&body, "open_conversations"), 0);
 }
 

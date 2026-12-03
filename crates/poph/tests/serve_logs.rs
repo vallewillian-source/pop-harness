@@ -257,7 +257,7 @@ fn server_logs_webhook_operation_without_sensitive_data() {
         .find(|row| row.contains("mensagem do WhatsApp registrada"))
         .unwrap_or_default();
     assert!(
-        row.contains("nova"),
+        row.contains("new"),
         "o rastro não diz que a mensagem entrou como nova: {row}"
     );
 

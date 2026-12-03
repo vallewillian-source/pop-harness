@@ -126,8 +126,8 @@ async fn start_fake_evolution(
         calls: Arc::new(AtomicUsize::new(0)),
     };
     let router = Router::new()
-        .route("/message/sendText/{instancia}", post(send_fake))
-        .route("/message/sendMedia/{instancia}", post(send_fake))
+        .route("/message/sendText/{instance}", post(send_fake))
+        .route("/message/sendMedia/{instance}", post(send_fake))
         .with_state(evo.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -1221,7 +1221,7 @@ async fn calendar_create_sends_literal_context_body_and_headers() {
         json!({
             "context": {
                 "org_id": scenario.org.to_string(),
-                "ficha_id": scenario.ficha.to_string(),
+                "case_id": scenario.ficha.to_string(),
                 "execution_id": execution.to_string(),
                 "effect_id": effect.id.to_string(),
                 "effect_key": "acao:boas_vindas.agendar/0",
@@ -1283,7 +1283,7 @@ async fn calendar_minimal_create_and_remove_omit_absent_members() {
         .find(|call| call.body["operation"] == "remove")
         .expect("chamada de remoção");
     assert!(remove.body.get("event").is_none(), "remove não leva evento");
-    assert_eq!(remove.body["context"]["ficha_id"], json!(other.to_string()));
+    assert_eq!(remove.body["context"]["case_id"], json!(other.to_string()));
     task.abort();
 }
 

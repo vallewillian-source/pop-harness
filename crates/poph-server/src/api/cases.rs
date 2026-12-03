@@ -47,7 +47,7 @@ pub struct OrgPath {
 #[derive(Deserialize)]
 pub struct CasePath {
     org_id: String,
-    #[serde(rename = "ficha_id")]
+    #[serde(rename = "case_id")]
     case_id: String,
 }
 
@@ -56,11 +56,11 @@ pub struct CasesQuery {
     limit: Option<u32>,
     cursor: Option<String>,
     status: Option<String>,
-    #[serde(rename = "agente")]
+    #[serde(rename = "agent")]
     agent: Option<String>,
-    #[serde(rename = "canal")]
+    #[serde(rename = "channel")]
     channel: Option<String>,
-    #[serde(rename = "desde")]
+    #[serde(rename = "since")]
     since: Option<String>,
 }
 
@@ -70,19 +70,19 @@ pub struct EventsQuery {
     cursor: Option<String>,
 }
 
-#[doc = " `GET /fichas`: lista da org, com filtros e cursor."]
+#[doc = " `GET /cases`: lista da org, com filtros e cursor."]
 #[utoipa::path(
     get,
-    path = "/admin/v1/orgs/{org_id}/fichas",
-    tag = "fichas",
-    operation_id = "fichas_listar",
+    path = "/admin/v1/orgs/{org_id}/cases",
+    tag = "cases",
+    operation_id = "cases_list",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
         ("status" = Option<String>, Query, description = "`open` ou `closed`"),
-        ("agente" = Option<String>, Query, description = "Id do agente da Ficha (UUID v7)"),
-        ("canal" = Option<String>, Query, description = "Canal da conversa, por exemplo `whatsapp`"),
-        ("desde" = Option<i64>, Query, description = "Só Fichas abertas a partir deste instante, em milissegundos desde 1970"),
+        ("agent" = Option<String>, Query, description = "Id do agente da Ficha (UUID v7)"),
+        ("channel" = Option<String>, Query, description = "Canal da conversa, por exemplo `whatsapp`"),
+        ("since" = Option<i64>, Query, description = "Só Fichas abertas a partir deste instante, em milissegundos desde 1970"),
         ("limit" = Option<u32>, Query, description = "De 1 a 200; padrão 50"),
         ("cursor" = Option<String>, Query, description = "`next_cursor` da página anterior"),
     ),
@@ -111,17 +111,17 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[doc = " `GET /fichas/{ficha_id}`: a Ficha, as execuções com as etapas e os campos respondidos, e os"]
+#[doc = " `GET /cases/{case_id}`: a Ficha, as execuções com as etapas e os campos respondidos, e os"]
 #[doc = " fluxos liberados ao agente da Ficha."]
 #[utoipa::path(
     get,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}",
-    tag = "fichas",
-    operation_id = "fichas_mostrar",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}",
+    tag = "cases",
+    operation_id = "cases_show",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
     ),
     responses(
         (status = 200, description = "A Ficha com as execuções, as etapas com os campos respondidos (W6) e os fluxos liberados ao agente", body = Value),
@@ -140,16 +140,16 @@ pub async fn show(
     Ok(Json(body))
 }
 
-#[doc = " `GET /fichas/{ficha_id}/events`: a linha do tempo da Ficha, em ordem de `seq`."]
+#[doc = " `GET /cases/{case_id}/events`: a linha do tempo da Ficha, em ordem de `seq`."]
 #[utoipa::path(
     get,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/events",
-    tag = "fichas",
-    operation_id = "fichas_eventos",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/events",
+    tag = "cases",
+    operation_id = "cases_events",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
         ("limit" = Option<u32>, Query, description = "De 1 a 200; padrão 50"),
         ("cursor" = Option<String>, Query, description = "`next_cursor` da página anterior"),
     ),
@@ -192,7 +192,7 @@ fn query_filter(q: &CasesQuery) -> Result<RecordFilter, ApiError> {
         None => None,
         Some(text) if text.trim().is_empty() => {
             return Err(ApiError::validation(
-                "canal",
+                "channel",
                 "informe o canal, por exemplo whatsapp",
             ));
         }
@@ -201,7 +201,7 @@ fn query_filter(q: &CasesQuery) -> Result<RecordFilter, ApiError> {
     let since = match q.since.as_deref() {
         None => None,
         Some(text) => Some(text.trim().parse::<i64>().map_err(|_| {
-            ApiError::validation("desde", "use milissegundos desde 1970, como número inteiro")
+            ApiError::validation("since", "use milissegundos desde 1970, como número inteiro")
         })?),
     };
     Ok(RecordFilter {
@@ -230,57 +230,57 @@ fn seq_cursor(cursor: Option<&str>) -> Result<Option<i64>, ApiError> {
 #[derive(Deserialize)]
 pub struct ExecutionPath {
     org_id: String,
-    #[serde(rename = "ficha_id")]
+    #[serde(rename = "case_id")]
     case_id: String,
     run_id: String,
 }
 
 #[doc = " Corpo de `POST …/flow-runs`: o fluxo a abrir e a chave que torna a abertura repetível."]
 #[derive(Debug, Deserialize, ToSchema)]
-#[schema(as = DadosInicio)]
+#[schema(as = StartData)]
 pub struct StartData {
-    #[serde(rename = "fluxo_id")]
+    #[serde(rename = "flow_id")]
     flow_id: String,
-    #[serde(rename = "chave_idempotencia")]
+    #[serde(rename = "idempotency_key")]
     idempotency_key: String,
 }
 
 #[doc = " Corpo de `POST …/actions`: a ação, os campos que ela grava e a chave."]
 #[derive(Debug, Deserialize, ToSchema)]
-#[schema(as = DadosAcao)]
+#[schema(as = ActionData)]
 pub struct ActionData {
-    #[serde(rename = "acao")]
+    #[serde(rename = "action")]
     action: String,
-    #[serde(default, rename = "campos")]
+    #[serde(default, rename = "fields")]
     fields: Option<Value>,
-    #[serde(rename = "chave_idempotencia")]
+    #[serde(rename = "idempotency_key")]
     idempotency_key: String,
 }
 
 #[doc = " Corpo de `POST …/abandon`: o motivo (fica no histórico) e a chave."]
 #[derive(Debug, Deserialize, ToSchema)]
-#[schema(as = DadosAbandono)]
+#[schema(as = AbandonmentData)]
 pub struct AbandonmentData {
-    #[serde(rename = "motivo")]
+    #[serde(rename = "reason")]
     reason: String,
-    #[serde(rename = "chave_idempotencia")]
+    #[serde(rename = "idempotency_key")]
     idempotency_key: String,
 }
 
-#[doc = " `POST /fichas/{ficha_id}/flow-runs`: o atendente abre um fluxo na Ficha, sem o Jev."]
+#[doc = " `POST /cases/{case_id}/flow-runs`: o atendente abre um fluxo na Ficha, sem o Jev."]
 #[doc = " "]
 #[doc = " `If-Match` é a versão da Ficha. Abertura nova responde `201`; repetir a chave responde `200` com a"]
 #[doc = " execução que a primeira chamada abriu. Fluxo não liberado ao agente da Ficha: `403`"]
-#[doc = " (`fluxo_nao_liberado`, a permissão é conferida pelo store)."]
+#[doc = " (`flow_not_allowed`, a permissão é conferida pelo store)."]
 #[utoipa::path(
     post,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs",
-    tag = "fichas",
-    operation_id = "fichas_iniciar_fluxo",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs",
+    tag = "cases",
+    operation_id = "cases_start_flow",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
         ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
     ),
     request_body = StartData,
@@ -288,9 +288,9 @@ pub struct AbandonmentData {
         (status = 201, description = "Execução aberta na etapa de início do fluxo", body = Value),
         (status = 200, description = "Chave já usada: devolve a execução que a primeira chamada abriu, com `repetida: true`", body = Value),
         (status = 400, description = "Chave de idempotência vazia ou corpo inválido", body = crate::error::ErrorResponse),
-        (status = 403, description = "Fluxo não liberado ao agente da Ficha (`fluxo_nao_liberado`); nada é aberto", body = crate::error::ErrorResponse),
+        (status = 403, description = "Fluxo não liberado ao agente da Ficha (`flow_not_allowed`); nada é aberto", body = crate::error::ErrorResponse),
         (status = 404, description = "Ficha ou fluxo inexistente na org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Ficha fechada (`ficha_encerrada`) ou fluxo sem revisão publicada (`conflict`)", body = crate::error::ErrorResponse),
+        (status = 409, description = "Ficha fechada (`case_closed`) ou fluxo sem revisão publicada (`conflict`)", body = crate::error::ErrorResponse),
         (status = 412, description = "Versão da Ficha diferente da atual", body = crate::error::ErrorResponse),
         (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
     )
@@ -386,29 +386,29 @@ pub async fn start_flow(
     ))
 }
 
-#[doc = " `POST /fichas/{ficha_id}/flow-runs/{run_id}/actions`: o atendente executa uma ação da etapa atual."]
+#[doc = " `POST /cases/{case_id}/flow-runs/{run_id}/actions`: o atendente executa uma ação da etapa atual."]
 #[doc = " "]
 #[doc = " `If-Match` é a versão da **execução**. Se o agente andou por cima (outro escrito primeiro), a"]
 #[doc = " versão não bate e a resposta é `412`: é a corrida atendente × agente. Ação que só o agente pode"]
-#[doc = " fazer: `409` (`acao_invalida`, a recusa do motor). Campo inválido: `400`."]
+#[doc = " fazer: `409` (`invalid_action`, a recusa do motor). Campo inválido: `400`."]
 #[utoipa::path(
     post,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions",
-    tag = "fichas",
-    operation_id = "fichas_acao",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions",
+    tag = "cases",
+    operation_id = "cases_action",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
         ("run_id" = String, Path),
         ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
     ),
     request_body = ActionData,
     responses(
         (status = 200, description = "Execução depois da ação; chave repetida devolve a execução atual, sem evento nem efeito novo", body = Value),
-        (status = 400, description = "Chave vazia ou campos inválidos (`campos_invalidos`)", body = crate::error::ErrorResponse),
+        (status = 400, description = "Chave vazia ou campos inválidos (`invalid_fields`)", body = crate::error::ErrorResponse),
         (status = 404, description = "Execução fora da Ficha ou da org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Ação que só o agente pode fazer (`acao_invalida`) ou Ficha fechada (`ficha_encerrada`)", body = crate::error::ErrorResponse),
+        (status = 409, description = "Ação que só o agente pode fazer (`invalid_action`) ou Ficha fechada (`case_closed`)", body = crate::error::ErrorResponse),
         (status = 412, description = "Versão da execução diferente da atual (corrida com o agente)", body = crate::error::ErrorResponse),
         (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
     )
@@ -501,18 +501,18 @@ pub async fn apply_action(
     )?))
 }
 
-#[doc = " `POST /fichas/{ficha_id}/flow-runs/{run_id}/abandon`: o atendente para a execução onde ela está."]
+#[doc = " `POST /cases/{case_id}/flow-runs/{run_id}/abandon`: o atendente para a execução onde ela está."]
 #[doc = " "]
 #[doc = " Não gera efeito. Execução que já não está ativa: `409`. `If-Match` é a versão da execução."]
 #[utoipa::path(
     post,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon",
-    tag = "fichas",
-    operation_id = "fichas_abandonar",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon",
+    tag = "cases",
+    operation_id = "cases_abandon",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
         ("run_id" = String, Path),
         ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
     ),
@@ -521,7 +521,7 @@ pub async fn apply_action(
         (status = 200, description = "Execução abandonada; não gera efeito", body = Value),
         (status = 400, description = "Chave vazia ou corpo inválido", body = crate::error::ErrorResponse),
         (status = 404, description = "Execução fora da Ficha ou da org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Execução que já não está ativa, ou Ficha fechada (`ficha_encerrada`)", body = crate::error::ErrorResponse),
+        (status = 409, description = "Execução que já não está ativa, ou Ficha fechada (`case_closed`)", body = crate::error::ErrorResponse),
         (status = 412, description = "Versão da execução diferente da atual", body = crate::error::ErrorResponse),
         (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
     )
@@ -598,7 +598,7 @@ pub async fn abandon(
     )?))
 }
 
-#[doc = " `POST /fichas/{ficha_id}/close`: encerra o atendimento. Fecha a conversa e a Ficha juntas e"]
+#[doc = " `POST /cases/{case_id}/close`: encerra o atendimento. Fecha a conversa e a Ficha juntas e"]
 #[doc = " abandona a execução ativa (motivo `atendimento_encerrado`), como o `close` da conversa."]
 #[doc = " "]
 #[doc = " `If-Match` é a versão da Ficha. Sem conversa ligada (apagada pela retenção), fecha só a Ficha."]
@@ -606,19 +606,19 @@ pub async fn abandon(
 #[doc = " e não gera nada novo."]
 #[utoipa::path(
     post,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close",
-    tag = "fichas",
-    operation_id = "fichas_fechar",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/close",
+    tag = "cases",
+    operation_id = "cases_close",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
         ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
     ),
     responses(
         (status = 200, description = "Ficha fechada (e a conversa, quando há); a execução ativa vai para `abandonada`", body = Value),
         (status = 404, description = "Ficha inexistente ou de outra org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Ficha já fechada (`ficha_encerrada`)", body = crate::error::ErrorResponse),
+        (status = 409, description = "Ficha já fechada (`case_closed`)", body = crate::error::ErrorResponse),
         (status = 412, description = "Versão da Ficha diferente da atual", body = crate::error::ErrorResponse),
         (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
     )
@@ -678,7 +678,7 @@ fn key_required(text: &str) -> Result<String, ApiError> {
     let clean = text.trim();
     if clean.is_empty() {
         return Err(ApiError::validation(
-            "chave_idempotencia",
+            "idempotency_key",
             "informe uma chave: repetir a mesma tem de devolver o mesmo resultado",
         ));
     }
@@ -810,8 +810,8 @@ fn execution_response(
 ) -> Result<Value, ApiError> {
     let step: Vec<ExecutionStep> = e.store.executions().stages(org, execution.id)?;
     let mut body = execution_json(execution, &step);
-    body["repetida"] = json!(repeated);
-    body["eventos"] = Value::Array(events.iter().map(event_json).collect());
+    body["repeated"] = json!(repeated);
+    body["events"] = Value::Array(events.iter().map(event_json).collect());
     Ok(body)
 }
 

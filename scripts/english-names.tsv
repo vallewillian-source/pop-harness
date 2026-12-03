@@ -339,12 +339,18 @@ tests/contratos/base/db/migrate-empty.json	tests/contracts/base/db/migrate-empty
 tests/contratos/base/db/rag-schema.txt	tests/contracts/base/db/rag-schema.txt	file_path	file path
 tests/contratos/base/flows/agendar_visita.ir.json	tests/contracts/base/flows/schedule_visit.ir.json	file_path	file path
 tests/contratos/base/flows/agendar_visita.star	tests/contracts/base/flows/schedule_visit.star	file_path	frozen example, file path
+tests/contratos/base/flows/confirm_delivery.star	tests/contratos/base/flows/confirm_delivery.star	file_path	allowlist path
 tests/contratos/base/flows/confirmar_entrega.ir.json	tests/contracts/base/flows/confirm_delivery.ir.json	file_path	file path
 tests/contratos/base/flows/confirmar_entrega.star	tests/contracts/base/flows/confirm_delivery.star	file_path	frozen example, file path
+tests/contratos/base/flows/schedule_visit.star	tests/contratos/base/flows/schedule_visit.star	file_path	allowlist path
+tests/contratos/base/flows/triage_support.star	tests/contratos/base/flows/triage_support.star	file_path	allowlist path
 tests/contratos/base/flows/triagem_suporte.ir.json	tests/contracts/base/flows/triage_support.ir.json	file_path	file path
 tests/contratos/base/flows/triagem_suporte.star	tests/contracts/base/flows/triage_support.star	file_path	frozen example, file path
 tests/contratos/base/metrics/types.txt	tests/contracts/base/metrics/types.txt	file_path	file path
 tests/contratos/base/openapi/openapi.json	tests/contracts/base/openapi/openapi.json	file_path	file path
+tests/flows/examples/confirm_delivery.star	tests/flows/examples/confirm_delivery.star	file_path	allowlist path
+tests/flows/examples/schedule_visit.star	tests/flows/examples/schedule_visit.star	file_path	allowlist path
+tests/flows/examples/triage_support.star	tests/flows/examples/triage_support.star	file_path	allowlist path
 tests/fluxos/exemplos/agendar_visita.star	tests/flows/examples/schedule_visit.star	file_path	frozen example, file path
 tests/fluxos/exemplos/confirmar_entrega.star	tests/flows/examples/confirm_delivery.star	file_path	frozen example, file path
 tests/fluxos/exemplos/triagem_suporte.star	tests/flows/examples/triage_support.star	file_path	frozen example, file path
@@ -521,6 +527,7 @@ poph-plugin-eco	poph-plugin-eco	cli_command	binary
 --rag-top-k	--rag-top-k	cli_flag	cli flag
 --remoto	--remote	cli_flag	cli flag
 --saida	--output	cli_flag	cli flag
+--since	--since	cli_flag	published flag cli
 --slug	--slug	cli_flag	cli flag
 --sobrescrever	--overwrite	cli_flag	cli flag
 --somente-endereco	--address-only	cli_flag	cli flag
@@ -540,10 +547,15 @@ poph-plugin-eco	poph-plugin-eco	cli_command	binary
 /admin/v1/orgs	/admin/v1/orgs	route	route
 /admin/v1/orgs/{org_id}	/admin/v1/orgs/{org_id}	route	route
 /admin/v1/orgs/{org_id}/adapter-conversations/{id}	/admin/v1/orgs/{org_id}/adapter-conversations/{id}	route	route
+/admin/v1/orgs/{org_id}/adapter-conversations/{id}/events	/admin/v1/orgs/{org_id}/adapter-conversations/{id}/events	route	published rota
 /admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages	/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages	route	route
+/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns	/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns	route	published rota
+/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}	/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}	route	published rota
+/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}/cancel	/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}/cancel	route	published rota
 /admin/v1/orgs/{org_id}/agents	/admin/v1/orgs/{org_id}/agents	route	route
 /admin/v1/orgs/{org_id}/agents/{agent_id}	/admin/v1/orgs/{org_id}/agents/{agent_id}	route	route
 /admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations	/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations	route	route
+/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events	/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events	route	published rota
 /admin/v1/orgs/{org_id}/agents/{agent_id}/files	/admin/v1/orgs/{org_id}/agents/{agent_id}/files	route	route
 /admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}	/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}	route	route
 /admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content	/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content	route	route
@@ -568,6 +580,13 @@ poph-plugin-eco	poph-plugin-eco	cli_command	binary
 /admin/v1/orgs/{org_id}/analytics/sla	/admin/v1/orgs/{org_id}/analytics/sla	route	route
 /admin/v1/orgs/{org_id}/backup	/admin/v1/orgs/{org_id}/backup	route	route
 /admin/v1/orgs/{org_id}/backup/import	/admin/v1/orgs/{org_id}/backup/import	route	route
+/admin/v1/orgs/{org_id}/cases	/admin/v1/orgs/{org_id}/cases	route	published rota
+/admin/v1/orgs/{org_id}/cases/{case_id}	/admin/v1/orgs/{org_id}/cases/{case_id}	route	published rota
+/admin/v1/orgs/{org_id}/cases/{case_id}/close	/admin/v1/orgs/{org_id}/cases/{case_id}/close	route	published rota
+/admin/v1/orgs/{org_id}/cases/{case_id}/events	/admin/v1/orgs/{org_id}/cases/{case_id}/events	route	published rota
+/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs	/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs	route	published rota
+/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon	/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon	route	published rota
+/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions	/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions	route	published rota
 /admin/v1/orgs/{org_id}/categories	/admin/v1/orgs/{org_id}/categories	route	route
 /admin/v1/orgs/{org_id}/categories/{category_id}	/admin/v1/orgs/{org_id}/categories/{category_id}	route	route
 /admin/v1/orgs/{org_id}/conversations	/admin/v1/orgs/{org_id}/conversations	route	route
@@ -749,6 +768,7 @@ adapter_events	adapter_events	table	table
 adapter_message_keys	adapter_message_keys	table	table
 adapter_turns	adapter_turns	table	table
 admin_tokens	admin_tokens	table	table
+agent_flows	agent_flows	table	published tabela
 agent_instructions	agent_instructions	table	table
 agent_knowledge_groups	agent_knowledge_groups	table	table
 agent_product_categories	agent_product_categories	table	table
@@ -758,11 +778,17 @@ attachments	attachments	table	table; same English name as anexos
 audit_log	audit_log	table	table
 cart_items	cart_items	table	table; same English name as itens_de_carrinho
 carts	carts	table	table; same English name as carrinhos
+case_events	case_events	table	published tabela
+cases	cases	table	published tabela
 conversations	conversations	table	table, backup format key; same English name as conversas
 departments	departments	table	table
 ficha_eventos	case_events	table	table
 fichas	cases	table	table, backup format key
 file_library	file_library	table	table, backup format key
+flow_effects	flow_effects	table	published tabela
+flow_execution_steps	flow_execution_steps	table	published tabela
+flow_executions	flow_executions	table	published tabela
+flow_revisions	flow_revisions	table	published tabela
 fluxo_efeitos	flow_effects	table	table
 fluxo_execucao_etapas	flow_execution_steps	table	table
 fluxo_execucoes	flow_executions	table	table
@@ -774,11 +800,15 @@ knowledge_groups	knowledge_groups	table	table, backup format key
 knowledge_items	knowledge_items	table	table
 matrix_avisos_falha	matrix_failure_notices	table	table
 matrix_estado	matrix_state	table	table
+matrix_failure_notices	matrix_failure_notices	table	published tabela
+matrix_failures	matrix_failures	table	published tabela
 matrix_falhas	matrix_failures	table	table
+matrix_media	matrix_media	table	published tabela
 matrix_midia	matrix_media	table	table
 matrix_orgs	matrix_orgs	table	table
 matrix_rooms	matrix_rooms	table	table
 matrix_spaces	matrix_spaces	table	table
+matrix_state	matrix_state	table	published tabela
 messages	messages	table	table, json field
 orgs	orgs	table	table, json field
 outbox	outbox	table	table, tracing key
@@ -791,6 +821,8 @@ turns	turns	table	table
 site_no_case	site_no_case	trigger	trigger
 site_no_outbox	site_no_outbox	trigger	trigger
 site_no_transfer	site_no_transfer	trigger	trigger
+tr_flow_revisions_without_delete	tr_flow_revisions_without_delete	trigger	published gatilho
+tr_flow_revisions_without_update	tr_flow_revisions_without_update	trigger	published gatilho
 tr_fluxo_revisoes_sem_delete	tr_flow_revisions_without_delete	trigger	trigger
 tr_fluxo_revisoes_sem_update	tr_flow_revisions_without_update	trigger	trigger
 ix_adapter_conversations_ref	ix_adapter_conversations_ref	index	index
@@ -799,6 +831,7 @@ ix_adapter_message_keys_message	ix_adapter_message_keys_message	index	index
 ix_adapter_turns_active	ix_adapter_turns_active	index	index
 ix_adapter_turns_conversation	ix_adapter_turns_conversation	index	index
 ix_admin_tokens_org	ix_admin_tokens_org	index	index
+ix_agent_flows_flow	ix_agent_flows_flow	index	published indice
 ix_agent_instructions_org	ix_agent_instructions_org	index	index
 ix_agent_knowledge_groups_org	ix_agent_knowledge_groups_org	index	index
 ix_agent_product_categories_org	ix_agent_product_categories_org	index	index
@@ -808,29 +841,43 @@ ix_attachments_message	ix_attachments_message	index	index
 ix_audit_log_org	ix_audit_log_org	index	index
 ix_audit_log_time	ix_audit_log_time	index	index
 ix_cart_items_cart	ix_cart_items_cart	index	index
+ix_cases_org_agent	ix_cases_org_agent	index	published indice
+ix_cases_org_status	ix_cases_org_status	index	published indice
+ix_cases_org_status_closed_at	ix_cases_org_status_closed_at	index	published indice
 ix_conversations_agent	ix_conversations_agent	index	index
 ix_conversations_atualizada	ix_conversations_updated	index	index
 ix_conversations_org_peer_id	ix_conversations_org_peer_id	index	index
 ix_conversations_peer	ix_conversations_peer	index	index
 ix_conversations_status	ix_conversations_status	index	index
+ix_conversations_updated	ix_conversations_updated	index	published indice
 ix_fichas_org_agente	ix_cases_org_agent	index	index
 ix_fichas_org_status	ix_cases_org_status	index	index
 ix_fichas_org_status_fechada_em	ix_cases_org_status_closed_at	index	index
 ix_file_library_agent	ix_file_library_agent	index	index
+ix_flow_effects_org	ix_flow_effects_org	index	published indice
+ix_flow_effects_queue	ix_flow_effects_queue	index	published indice
+ix_flow_executions_case	ix_flow_executions_case	index	published indice
+ix_flow_executions_org_status_current_node	ix_flow_executions_org_status_current_node	index	published indice
+ix_flow_executions_revision	ix_flow_executions_revision	index	published indice
+ix_flows_org_status	ix_flows_org_status	index	published indice
 ix_fluxo_efeitos_fila	ix_flow_effects_queue	index	index
 ix_fluxo_efeitos_org	ix_flow_effects_org	index	index
 ix_fluxo_execucoes_ficha	ix_flow_executions_case	index	index
 ix_fluxo_execucoes_org_status_no_atual	ix_flow_executions_org_status_current_node	index	index
 ix_fluxo_execucoes_revisao	ix_flow_executions_revision	index	index
 ix_fluxos_org_status	ix_flows_org_status	index	index
+ix_inbox_next_attempt_at	ix_inbox_next_attempt_at	index	published indice
 ix_inbox_pending	ix_inbox_pending	index	index
 ix_inbox_proxima_tentativa	ix_inbox_next_attempt_at	index	index
 ix_integrations_agent	ix_integrations_agent	index	index
 ix_knowledge_items_group	ix_knowledge_items_group	index	index
+ix_matrix_failures_org_time	ix_matrix_failures_org_time	index	published indice
 ix_matrix_falhas_org_time	ix_matrix_failures_org_time	index	index
+ix_matrix_media_pending	ix_matrix_media_pending	index	published indice
 ix_matrix_midia_pendentes	ix_matrix_media_pending	index	index
 ix_matrix_rooms_org_state	ix_matrix_rooms_org_state	index	index
 ix_messages_conversation	ix_messages_conversation	index	index
+ix_messages_human_turn	ix_messages_human_turn	index	published indice
 ix_messages_turno_humano	ix_messages_human_turn	index	index
 ix_orgs_status	ix_orgs_status	index	index
 ix_outbox_state	ix_outbox_state	index	index
@@ -843,6 +890,10 @@ ux_agents_org_id	ux_agents_org_id	index	index
 ux_agents_slug	ux_agents_slug	index	index
 ux_carts_open	ux_carts_open	index	index
 ux_carts_org_id	ux_carts_org_id	index	index
+ux_case_events_idem	ux_case_events_idem	index	published indice
+ux_case_events_seq	ux_case_events_seq	index	published indice
+ux_cases_conversation	ux_cases_conversation	index	published indice
+ux_cases_org_id	ux_cases_org_id	index	published indice
 ux_conversations_org_id	ux_conversations_org_id	index	index
 ux_departments_name	ux_departments_name	index	index
 ux_departments_org_id	ux_departments_org_id	index	index
@@ -850,6 +901,13 @@ ux_ficha_eventos_idem	ux_case_events_idem	index	index
 ux_ficha_eventos_seq	ux_case_events_seq	index	index
 ux_fichas_conversa	ux_cases_conversation	index	index
 ux_fichas_org_id	ux_cases_org_id	index	index
+ux_flow_effects_key	ux_flow_effects_key	index	published indice
+ux_flow_execution_steps_order	ux_flow_execution_steps_order	index	published indice
+ux_flow_executions_active	ux_flow_executions_active	index	published indice
+ux_flow_executions_org_id	ux_flow_executions_org_id	index	published indice
+ux_flow_revisions_number	ux_flow_revisions_number	index	published indice
+ux_flows_org_id	ux_flows_org_id	index	published indice
+ux_flows_slug	ux_flows_slug	index	published indice
 ux_fluxo_efeitos_chave	ux_flow_effects_key	index	index
 ux_fluxo_execucao_etapas_ordem	ux_flow_execution_steps_order	index	index
 ux_fluxo_execucoes_ativa	ux_flow_executions_active	index	index
@@ -860,7 +918,9 @@ ux_fluxos_slug	ux_flows_slug	index	index
 ux_inbox_external	ux_inbox_external	index	index
 ux_knowledge_groups_name	ux_knowledge_groups_name	index	index
 ux_knowledge_groups_org_id	ux_knowledge_groups_org_id	index	index
+ux_matrix_failures_org_message	ux_matrix_failures_org_message	index	published indice
 ux_matrix_falhas_org_message	ux_matrix_failures_org_message	index	index
+ux_matrix_media_event	ux_matrix_media_event	index	published indice
 ux_matrix_midia_evento	ux_matrix_media_event	index	index
 ux_matrix_rooms_room_id	ux_matrix_rooms_room_id	index	index
 ux_matrix_spaces_org_alias	ux_matrix_spaces_org_alias	index	index
@@ -879,6 +939,8 @@ aberta_em	opened_at	column	column
 action	action	column	column, tracing key; same English name as acao
 actor_id	actor_id	column	column
 actor_kind	actor_kind	column	column; same English name as ator_tipo
+actor_ref	actor_ref	column	published coluna
+actors_that_acted_json	actors_that_acted_json	column	published coluna
 agent_id	agent_id	column	column, json field
 agent_type	agent_type	column	column
 alias	alias	column	column, json field
@@ -892,6 +954,7 @@ author_name	author_name	column	column
 blob_path	blob_path	column	column
 canal	channel	column	column
 cart_id	cart_id	column	column
+case_id	case_id	column	published coluna
 category	category	column	column, json field; same English name as categoria
 category_id	category_id	column	column, json field
 channel	channel	column	column, json field; same English name as canal
@@ -899,6 +962,11 @@ chave	key	column	column
 chave_idempotencia	idempotency_key	column	column, json field
 client_name	client_name	column	column, json field
 client_name_espelhado	client_name_mirrored	column	column
+client_name_mirrored	client_name_mirrored	column	published coluna
+closed_at	closed_at	column	published coluna
+closed_by	closed_by	column	published coluna
+closed_reason	closed_reason	column	published coluna
+completed_at	completed_at	column	published coluna
 concluiu_em	finished_at	column	column
 conditions	conditions	column	column, json field; same English name as condicoes
 config_json	config_json	column	column
@@ -910,9 +978,13 @@ conversations_cursor_id	conversations_cursor_id	column	column
 cost_micros	cost_micros	column	column
 create_case	create_case	column	column
 created_at	created_at	column	column, json field
+current_node	current_node	column	published coluna
+current_revision	current_revision	column	published coluna
 dados_json	data_json	column	column
+data_json	data_json	column	published coluna
 default_department_id	default_department_id	column	column
 definicao_json	definition_json	column	column
+definition_json	definition_json	column	published coluna
 deleted_at	deleted_at	column	column
 department_id	department_id	column	column, json field, tracing key; same English name as departamento_id
 derived_from_json	derived_from_json	column	column
@@ -920,9 +992,12 @@ description	description	column	column, json field; same English name as descrica
 desfecho	outcome	column	column
 detail_json	detail_json	column	column
 direction	direction	column	column
+draft_source	draft_source	column	published coluna
 enabled	enabled	column	column, json field
 enabled_at	enabled_at	column	column, json field
+end_reason	end_reason	column	published coluna
 engine_turn_id	engine_turn_id	column	column
+entered_at	entered_at	column	published coluna
 entity	entity	column	column
 entity_id	entity_id	column	column
 entrou_em	entered_at	column	column
@@ -933,6 +1008,7 @@ estado	state	column	column, operation id
 event_id	event_id	column	column
 excludes	excludes	column	column, json field
 execucao_id	execution_id	column	column
+execution_id	execution_id	column	published coluna
 external_id	external_id	column	column; same English name as id_externo
 external_message_id	external_message_id	column	column
 external_peer	external_peer	column	column; same English name as peer_externo
@@ -946,6 +1022,7 @@ ficha_id	case_id	column	column, json field
 finalizada_em	completed_at	column	column
 fingerprint	fingerprint	column	column, tracing key
 finished_at	finished_at	column	column; same English name as concluiu_em
+flow_id	flow_id	column	published coluna
 fluxo_id	flow_id	column	column, json field
 fonte_sha256	source_sha256	column	column
 group_id	group_id	column	column, json field
@@ -958,6 +1035,7 @@ iniciada_em	started_at	column	column
 input_tokens	input_tokens	column	column, json field, tracing key
 integration_id	integration_id	column	column
 jev_json	jev_json	column	column, json field
+key	key	column	published coluna
 kind	kind	column	column, plugin protocol term, tracing key; same English name as tipo
 label	label	column	column, json field; same English name as rotulo
 last_error	last_error	column	column; same English name as ultimo_erro
@@ -985,10 +1063,13 @@ next_attempt_at	next_attempt_at	column	column; same English name as proxima_tent
 no_atual	current_node	column	column
 no_id	no_id	column	column
 numero	number	column	column
+opened_at	opened_at	column	published coluna
 ordem	order	column	column
+order	order	column	published coluna
 org_id	org_id	column	column, json field
 origin	origin	column	column, json field; same English name as origem
 outbox_id	outbox_id	column	column, tracing key
+outcome	outcome	column	published coluna
 output_tokens	output_tokens	column	column, json field, tracing key
 payload_json	payload_json	column	column
 peer_externo	external_peer	column	column
@@ -1001,15 +1082,20 @@ provider	provider	column	column, json field; same English name as provedor
 proxima_tentativa	next_attempt_at	column	column
 publicada_em	published_at	column	column
 publicada_por	published_by	column	column
+published_at	published_at	column	published coluna
+published_by	published_by	column	published coluna
 quantity	quantity	column	column
 rag_min_score	rag_min_score	column	column, json field
 rag_top_k	rag_top_k	column	column, json field
 rascunho_fonte	draft_source	column	column
 received_at	received_at	column	column
 redacted_at	redacted_at	column	column
+registered_at	registered_at	column	published coluna
 registrado_em	registered_at	column	column
+released_at	released_at	column	published coluna
 reply_message_id	reply_message_id	column	column
 resolucoes_json	resolutions_json	column	column
+resolutions_json	resolutions_json	column	published coluna
 result	result	column	column; same English name as resultado
 retrieved_json	retrieved_json	column	column
 revisao_atual	current_revision	column	column
@@ -1023,6 +1109,7 @@ seq	seq	column	column
 sha256	sha256	column	column, json field
 size_bytes	size_bytes	column	column, json field, tracing key
 slug	slug	column	column, json field
+source_sha256	source_sha256	column	published coluna
 source_type	source_type	column	column
 space_room_id	space_room_id	column	column, json field
 started_at	started_at	column	column; same English name as iniciada_em
@@ -1201,11 +1288,24 @@ turno	turn	config_key	config key
 turno.atraso_falha_modelo_ms	turn.model_failure_delay_ms	config_key	config key
 turno.intervalo_despacho_ms	turn.dispatch_interval_ms	config_key	config key
 turno.tentativas_falha_modelo	turn.model_failure_attempts	config_key	config key
+adapter_agent_conversation_events	adapter_agent_conversation_events	operation_id	published operation id
 adapter_conversation_create	adapter_conversation_create	operation_id	operation id
+adapter_conversation_events	adapter_conversation_events	operation_id	published operation id
 adapter_conversation_show	adapter_conversation_show	operation_id	operation id
 adapter_message_create	adapter_message_create	operation_id	operation id
 adapter_message_history	adapter_message_history	operation_id	operation id
+adapter_turn_cancel	adapter_turn_cancel	operation_id	published operation id
+adapter_turn_create	adapter_turn_create	operation_id	published operation id
+adapter_turn_show	adapter_turn_show	operation_id	published operation id
+agent_flows_list	agent_flows_list	operation_id	published operation id
+agent_flows_replace	agent_flows_replace	operation_id	published operation id
+agents_create	agents_create	operation_id	published operation id
+agents_delete	agents_delete	operation_id	published operation id
+agents_list	agents_list	operation_id	published operation id
+agents_show	agents_show	operation_id	published operation id
+agents_update	agents_update	operation_id	published operation id
 analytics_resumo_operacional	analytics_summary_operational	operation_id	operation id
+analytics_summary_operational	analytics_summary_operational	operation_id	published operation id
 arquivos_conteudo	files_content	operation_id	operation id
 arquivos_criar	files_create	operation_id	operation id
 arquivos_excluir	files_delete	operation_id	operation id
@@ -1213,20 +1313,41 @@ arquivos_listar	files_list	operation_id	operation id
 arquivos_mostrar	files_show	operation_id	operation id
 atualizar	update	operation_id	operation id
 atualizar_item	update_item	operation_id	operation id
+backup_export	backup_export	operation_id	published operation id
 backup_exportar	backup_export	operation_id	operation id
+backup_import	backup_import	operation_id	published operation id
 backup_importar	backup_import	operation_id	operation id
 cancel	cancel	operation_id	operation id
+cases_abandon	cases_abandon	operation_id	published operation id
+cases_action	cases_action	operation_id	published operation id
+cases_close	cases_close	operation_id	published operation id
+cases_events	cases_events	operation_id	published operation id
+cases_list	cases_list	operation_id	published operation id
+cases_show	cases_show	operation_id	published operation id
+cases_start_flow	cases_start_flow	operation_id	published operation id
 categorias_atualizar	categories_update	operation_id	operation id
 categorias_criar	categories_create	operation_id	operation id
 categorias_excluir	categories_delete	operation_id	operation id
 categorias_listar	categories_list	operation_id	operation id
 categorias_mostrar	categories_show	operation_id	operation id
+categories_create	categories_create	operation_id	published operation id
+categories_delete	categories_delete	operation_id	published operation id
+categories_list	categories_list	operation_id	published operation id
+categories_show	categories_show	operation_id	published operation id
+categories_update	categories_update	operation_id	published operation id
 conversas_fechar	conversations_close	operation_id	operation id
 conversas_listar	conversations_list	operation_id	operation id
 conversas_mostrar	conversations_show	operation_id	operation id
 conversas_reabrir	conversations_reopen	operation_id	operation id
 conversas_transferir	conversations_transfer	operation_id	operation id
 conversation_analytics	conversation_analytics	operation_id	operation id
+conversations_close	conversations_close	operation_id	published operation id
+conversations_list	conversations_list	operation_id	published operation id
+conversations_messages_list	conversations_messages_list	operation_id	published operation id
+conversations_reopen	conversations_reopen	operation_id	published operation id
+conversations_show	conversations_show	operation_id	published operation id
+conversations_transfer	conversations_transfer	operation_id	published operation id
+conversations_turns_list	conversations_turns_list	operation_id	published operation id
 create	create	operation_id	operation id; same English name as criar
 criar	create	operation_id	operation id
 criar_item	create_item	operation_id	operation id
@@ -1235,6 +1356,11 @@ departamentos_criar	departments_create	operation_id	operation id
 departamentos_excluir	departments_delete	operation_id	operation id
 departamentos_listar	departments_list	operation_id	operation id
 departamentos_mostrar	departments_show	operation_id	operation id
+departments_create	departments_create	operation_id	published operation id
+departments_delete	departments_delete	operation_id	published operation id
+departments_list	departments_list	operation_id	published operation id
+departments_show	departments_show	operation_id	published operation id
+departments_update	departments_update	operation_id	published operation id
 desconectar	disconnect	operation_id	operation id
 desvincular	unlink	operation_id	operation id
 events	events	operation_id	operation id, tracing key
@@ -1248,6 +1374,23 @@ fichas_fechar	cases_close	operation_id	operation id
 fichas_iniciar_fluxo	cases_start_flow	operation_id	operation id
 fichas_listar	cases_list	operation_id	operation id
 fichas_mostrar	cases_show	operation_id	operation id
+files_content	files_content	operation_id	published operation id
+files_create	files_create	operation_id	published operation id
+files_delete	files_delete	operation_id	published operation id
+files_list	files_list	operation_id	published operation id
+files_show	files_show	operation_id	published operation id
+flows_create	flows_create	operation_id	published operation id
+flows_delete	flows_delete	operation_id	published operation id
+flows_diff	flows_diff	operation_id	published operation id
+flows_format	flows_format	operation_id	published operation id
+flows_list	flows_list	operation_id	published operation id
+flows_list_revisions	flows_list_revisions	operation_id	published operation id
+flows_preview	flows_preview	operation_id	published operation id
+flows_publish	flows_publish	operation_id	published operation id
+flows_show	flows_show	operation_id	published operation id
+flows_show_revision	flows_show_revision	operation_id	published operation id
+flows_update	flows_update	operation_id	published operation id
+flows_validate	flows_validate	operation_id	published operation id
 fluxos_atualizar	flows_update	operation_id	operation id
 fluxos_criar	flows_create	operation_id	operation id
 fluxos_diff	flows_diff	operation_id	operation id
@@ -1261,47 +1404,104 @@ fluxos_preview	flows_preview	operation_id	operation id
 fluxos_publicar	flows_publish	operation_id	operation id
 fluxos_validar	flows_validate	operation_id	operation id
 history	history	operation_id	operation id
+instructions_create	instructions_create	operation_id	published operation id
+instructions_delete	instructions_delete	operation_id	published operation id
+instructions_list	instructions_list	operation_id	published operation id
+instructions_show	instructions_show	operation_id	published operation id
+instructions_update	instructions_update	operation_id	published operation id
+integrations_create	integrations_create	operation_id	published operation id
+integrations_delete	integrations_delete	operation_id	published operation id
+integrations_list	integrations_list	operation_id	published operation id
+integrations_show	integrations_show	operation_id	published operation id
+integrations_update	integrations_update	operation_id	published operation id
+knowledge_create	knowledge_create	operation_id	published operation id
+knowledge_create_item	knowledge_create_item	operation_id	published operation id
+knowledge_delete	knowledge_delete	operation_id	published operation id
+knowledge_delete_item	knowledge_delete_item	operation_id	published operation id
+knowledge_link	knowledge_link	operation_id	published operation id
+knowledge_list	knowledge_list	operation_id	published operation id
+knowledge_list_items	knowledge_list_items	operation_id	published operation id
+knowledge_reindex	knowledge_reindex	operation_id	published operation id
+knowledge_show	knowledge_show	operation_id	published operation id
+knowledge_show_item	knowledge_show_item	operation_id	published operation id
+knowledge_unlink	knowledge_unlink	operation_id	published operation id
+knowledge_update	knowledge_update	operation_id	published operation id
+knowledge_update_item	knowledge_update_item	operation_id	published operation id
 listar	list	operation_id	operation id
 listar_itens	list_items	operation_id	operation id
 listar_manifests	list_manifests	operation_id	operation id
+manifests_list	manifests_list	operation_id	published operation id
+manifests_show	manifests_show	operation_id	published operation id
 matrix_atualizar	matrix_update	operation_id	operation id
 matrix_espacos_desligar	matrix_spaces_disable	operation_id	operation id
 matrix_espacos_ligar	matrix_spaces_enable	operation_id	operation id
 matrix_espacos_listar	matrix_spaces_list	operation_id	operation id
+matrix_spaces_disable	matrix_spaces_disable	operation_id	published operation id
+matrix_spaces_enable	matrix_spaces_enable	operation_id	published operation id
+matrix_spaces_list	matrix_spaces_list	operation_id	published operation id
 matrix_status	matrix_status	operation_id	operation id
+matrix_update	matrix_update	operation_id	published operation id
 mensagens_listar	messages_list	operation_id	operation id
 mostrar	show	operation_id	operation id
 mostrar_item	show_item	operation_id	operation id
 operacao_healthz	operation_healthz	operation_id	operation id
 operacao_metrics	operation_metrics	operation_id	operation id
+operacao_openapi	operation_openapi	operation_id	operation id
+operation_healthz	operation_healthz	operation_id	published operation id
+operation_metrics	operation_metrics	operation_id	published operation id
 orgs_atualizar	orgs_update	operation_id	operation id
+orgs_create	orgs_create	operation_id	published operation id
 orgs_criar	orgs_create	operation_id	operation id
+orgs_delete	orgs_delete	operation_id	published operation id
 orgs_excluir	orgs_delete	operation_id	operation id
+orgs_list	orgs_list	operation_id	published operation id
 orgs_listar	orgs_list	operation_id	operation id
 orgs_mostrar	orgs_show	operation_id	operation id
+orgs_show	orgs_show	operation_id	published operation id
+orgs_update	orgs_update	operation_id	published operation id
+products_create	products_create	operation_id	published operation id
+products_delete	products_delete	operation_id	published operation id
+products_list	products_list	operation_id	published operation id
+products_show	products_show	operation_id	published operation id
+products_update	products_update	operation_id	published operation id
 produtos_excluir	products_delete	operation_id	operation id
 produtos_listar	products_list	operation_id	operation id
 produtos_mostrar	products_show	operation_id	operation id
 qrcode	qrcode	operation_id	operation id
 recarregar_cluster	reload_cluster	operation_id	operation id
 reindexar	reindex	operation_id	operation id
+reload_cluster	reload_cluster	operation_id	published operation id
 sla_analytics	sla_analytics	operation_id	operation id
 submit	submit	operation_id	operation id
 substituir	replace	operation_id	operation id
+test_chat_attachment_content	test_chat_attachment_content	operation_id	published operation id
+test_chat_create	test_chat_create	operation_id	published operation id
+test_chat_history	test_chat_history	operation_id	published operation id
+test_chat_list	test_chat_list	operation_id	published operation id
+test_chat_message	test_chat_message	operation_id	published operation id
+test_chat_reopen	test_chat_reopen	operation_id	published operation id
 teste_chat_anexo_conteudo	test_chat_attachment_content	operation_id	operation id
 teste_chat_criar	test_chat_create	operation_id	operation id
 teste_chat_historico	test_chat_history	operation_id	operation id
 teste_chat_listar	test_chat_list	operation_id	operation id
 teste_chat_mensagem	test_chat_message	operation_id	operation id
 teste_chat_reabrir	test_chat_reopen	operation_id	operation id
+tokens_create	tokens_create	operation_id	published operation id
 tokens_criar	tokens_create	operation_id	operation id
+tokens_list	tokens_list	operation_id	published operation id
 tokens_listar	tokens_list	operation_id	operation id
 tokens_mostrar	tokens_show	operation_id	operation id
 tokens_revogar	tokens_revoke	operation_id	operation id
+tokens_revoke	tokens_revoke	operation_id	published operation id
+tokens_show	tokens_show	operation_id	published operation id
 turn	turn	operation_id	operation id; same English name as turno
 turnos_listar	turns_list	operation_id	operation id
 usage_tokens	usage_tokens	operation_id	operation id
 vincular	link	operation_id	operation id
+whatsapp_disconnect	whatsapp_disconnect	operation_id	published operation id
+whatsapp_qrcode	whatsapp_qrcode	operation_id	published operation id
+whatsapp_state	whatsapp_state	operation_id	published operation id
+abre_turno	opens_turn	json_field	published JSON field of the HTTP API
 active_flow_nodes	active_flow_nodes	json_field	json field
 age_buckets	age_buckets	json_field	json field
 age_ms	age_ms	json_field	json field
@@ -1329,6 +1529,7 @@ carrinhos	carts	json_field	harness response field
 categoria	category	json_field	harness response field
 chamada	call	json_field	harness response field
 closed	closed	json_field	json field
+closed_cases	closed_cases	json_field	published campo json
 closed_fichas	closed_cases	json_field	json field
 cluster_map_fingerprint	cluster_map_fingerprint	json_field	json field
 code	code	json_field	json field; same English name as codigo
@@ -1339,9 +1540,13 @@ config	config	json_field	json field, plugin protocol term
 configuracao	configuration	json_field	plugin protocol term
 connected	connected	json_field	json field
 conteudo	content	json_field	harness response field
+conversa_id	conversation_id	json_field	published JSON field of the HTTP API
+conversation_to_case_rate	conversation_to_case_rate	json_field	published campo json
 conversation_to_ficha_rate	conversation_to_case_rate	json_field	json field
 count	count	json_field	json field
 criada	created	json_field	harness response field
+criado_em	created_at	json_field	published JSON field of the HTTP API
+criticidade	severity	json_field	published JSON field of the HTTP API
 current_step_key	current_step_key	json_field	json field
 databases	databases	json_field	json field
 date	date	json_field	json field
@@ -1351,22 +1556,31 @@ department_name	department_name	json_field	json field
 depois	after	json_field	harness response field
 despedida	farewell	json_field	harness response field
 details	details	json_field	json field
+detalhe	detail	json_field	published JSON field of the HTTP API
 duracao_ms	duration_ms	json_field	harness response field
 embeddings_gerados	embeddings_generated	json_field	harness response field
 entrada	entry	json_field	harness response field
+entrada_id	entry_id	json_field	published JSON field of the HTTP API
 escolha	choice	json_field	harness response field
 escolha_do_jev	jev_choice	json_field	harness response field
 evento	event	json_field	plugin protocol term
+eventos	events	json_field	published JSON field of the HTTP API
+execucoes	executions	json_field	published JSON field of the HTTP API
+exemplificacao	example	json_field	published JSON field of the HTTP API
 expira_em	expires_at	json_field	harness response field
 exportado_em	exported_at	json_field	backup format key
 falha	failure	json_field	harness response field
+fields	fields	json_field	published campo json
 fila_ms	queue_ms	json_field	harness response field
 file	file	json_field	json field, tracing key; same English name as arquivo
 file_in	file_in	json_field	plugin protocol term
 file_out	file_out	json_field	plugin protocol term
 fingerprint_antes	fingerprint_before	json_field	harness response field
 fingerprint_depois	fingerprint_after	json_field	harness response field
+fingerprint_mapa	map_fingerprint	json_field	published JSON field of the HTTP API
+fingerprint_recebido	fingerprint_received	json_field	published JSON field of the HTTP API
 flow_ids	flow_ids	json_field	json field
+fluxos_liberados_ao_agente	flows_released_to_agent	json_field	published JSON field of the HTTP API
 formato	format	json_field	backup format key; same English name as formatar
 g7_acao	g7_action	json_field	harness response field
 g7_resposta	g7_response	json_field	harness response field
@@ -1376,10 +1590,14 @@ harness	harness	json_field	json field
 id_externo	external_id	json_field	plugin protocol term, tracing key
 idle_ms	idle_ms	json_field	json field
 image_in	image_in	json_field	plugin protocol term
+indisponivel	unavailable	json_field	published JSON field of the HTTP API
 informado	informed	json_field	harness response field
 inseridas	inserted	json_field	harness response field
 instance_id	instance_id	json_field	json field
 instancia	instance	json_field	json field, plugin protocol term
+instancia_declarada	declared_instance	json_field	published JSON field of the HTTP API
+instancia_dona	owner_instance	json_field	published JSON field of the HTTP API
+instancia_local	local_instance	json_field	published JSON field of the HTTP API
 instancias	instances	json_field	harness response field
 instancias_adicionadas	instances_added	json_field	harness response field
 instancias_removidas	instances_removed	json_field	harness response field
@@ -1400,6 +1618,7 @@ max_minutes	max_minutes	json_field	json field
 max_texto_bytes	max_text_bytes	json_field	plugin protocol term
 max_tool_calls	max_tool_calls	json_field	json field
 memory_bytes	memory_bytes	json_field	json field
+mensagem_id	message_id	json_field	published JSON field of the HTTP API
 message	message	json_field	json field; same English name as mensagem
 metadados	metadata	json_field	plugin protocol term
 min_minutes	min_minutes	json_field	json field
@@ -1413,15 +1632,18 @@ number	number	json_field	json field; same English name as numero
 ocorrido_em	occurred_at	json_field	plugin protocol term
 oldest_seconds	oldest_seconds	json_field	json field
 open	open	json_field	json field
+open_cases	open_cases	json_field	published campo json
 open_conversations	open_conversations	json_field	json field
 open_fichas	open_cases	json_field	json field
 org	org	json_field	plugin protocol term, backup format key, tracing key
 org_origem	source_org	json_field	backup format key
 orgs_que_trocaram	orgs_that_swapped	json_field	harness response field
 origem	origin	json_field	harness response field
+pagina	page	json_field	published JSON field of the HTTP API
 peer	peer	json_field	json field, plugin protocol term
 pending_failures	pending_failures	json_field	json field
 perguntas	questions	json_field	harness response field
+permissoes	permissions	json_field	published JSON field of the HTTP API
 preco_centavos	price_cents	json_field	harness response field
 preco_texto	price_text	json_field	harness response field
 primeiro_texto_ms	first_text_ms	json_field	harness response field
@@ -1437,10 +1659,12 @@ queued_turns	queued_turns	json_field	json field
 rag	rag	json_field	json field
 read_receipt	read_receipt	json_field	plugin protocol term
 reason	reason	json_field	json field, tracing key; same English name as motivo
+recebido	received	json_field	published JSON field of the HTTP API
 relevancia	relevance	json_field	harness response field
 remetente	sender	json_field	plugin protocol term
 removed	removed	json_field	json field, tracing key; same English name as removido
 removido	removed	json_field	harness response field
+repetida	repeated	json_field	published JSON field of the HTTP API
 reply_to	reply_to	json_field	plugin protocol term
 resposta_segura	response_safe	json_field	harness response field
 revisao	revision	json_field	harness response field
@@ -1455,6 +1679,7 @@ segunda_escolha	second_choice	json_field	harness response field
 similaridade	similarity	json_field	harness response field
 situacao	situation	json_field	json field
 situacoes_de_handoff	handoff_situations	json_field	harness response field
+situation	situation	json_field	published campo json
 source	source	json_field	json field; same English name as fonte
 space	space	json_field	json field; same English name as espaco
 stale_items	stale_items	json_field	json field
@@ -1462,6 +1687,7 @@ structured	structured	json_field	json field
 tabelas	tables	json_field	backup format key
 tags	tags	json_field	json field
 tem_segredo	has_secret	json_field	harness response field
+tentativa	attempt	json_field	published JSON field of the HTTP API
 tipos_aceitos	accepted_kinds	json_field	plugin protocol term
 token	token	json_field	json field
 total	total	json_field	json field, allowlisted word
@@ -1480,11 +1706,44 @@ url	url	json_field	json field, tracing key
 value	value	json_field	json field; same English name as valor
 versao	version	json_field	plugin protocol term
 versao_formato	format_version	json_field	backup format key
+acao_invalida	invalid_action	error_code	published error code
+assinatura_invalida	invalid_signature	error_code	published error code
+backup_incompleto	backup_incomplete	error_code	published error code
+campos_invalidos	invalid_fields	error_code	published error code
+cifra_falhou	cipher_failed	error_code	published error code
+cifra_indisponivel	cipher_unavailable	error_code	published error code
+cluster_invalido	invalid_cluster	error_code	published error code
+conversa_encerrada	conversation_closed	error_code	published error code
+corpo_invalido	invalid_body	error_code	published error code
+evolution_falhou	evolution_failed	error_code	published error code
 evolution_indisponivel	evolution_unavailable	error_code	error code
 evolution_recusou	evolution_refused	error_code	error code
+evolution_resposta_invalida	evolution_invalid_response	error_code	published error code
 evolution_sem_qr	evolution_without_qr	error_code	error code
+execucao_ativa	execution_active	error_code	published error code
+ficha_encerrada	case_closed	error_code	published error code
+fluxo_invalido	invalid_flow	error_code	published error code
+fluxo_nao_liberado	flow_not_allowed	error_code	published error code
+fluxo_nao_publicado	flow_not_published	error_code	published error code
+importacao_sobrescreve	import_overwrites	error_code	published error code
+instancia_fora	instance_outside	error_code	published error code
 integracao_nao_e_whatsapp	integration_not_whatsapp	error_code	error code
+ir_divergente	ir_divergent	error_code	published error code
+manifest_indisponivel	manifest_unavailable	error_code	published error code
 manifesto_indisponivel	manifest_unavailable	error_code	error code
+mapa_divergente	map_divergent	error_code	published error code
+matrix_desligado	matrix_disabled	error_code	published error code
+matrix_indisponivel	matrix_unavailable	error_code	published error code
+regra_invalida	invalid_rule	error_code	published error code
+regra_limite	rule_limit	error_code	published error code
+rota_em_laco	forwarding_loop	error_code	published error code
+synapse_indisponivel	synapse_unavailable	error_code	published error code
+synapse_recusou	synapse_refused	error_code	published error code
+teto_de_fluxos_por_agente	max_flows_per_agent	error_code	published error code
+teto_de_fluxos_por_org	max_flows_per_org	error_code	published error code
+turno_em_andamento	turn_in_progress	error_code	published error code
+turno_indisponivel	turn_unavailable	error_code	published error code
+webhook_nao_autorizado	webhook_not_authorized	error_code	published error code
 whatsapp_nao_configurado	whatsapp_not_configured	error_code	error code
 agente	agent	tracing_key	tracing key
 already_deleted	already_deleted	tracing_key	tracing key
@@ -1562,7 +1821,11 @@ txn	txn	tracing_key	tracing key
 unchanged	unchanged	tracing_key	tracing key
 variable	variable	tracing_key	tracing key
 wait_seconds	wait_seconds	tracing_key	tracing key
+AbandonmentData	AbandonmentData	identifier	published schema openapi
+ActionData	ActionData	identifier	published schema openapi
 AgeBucket	AgeBucket	identifier	schema object
+AgentData	AgentData	identifier	published schema openapi
+AgentFlowsData	AgentFlowsData	identifier	published schema openapi
 AgentJson	AgentJson	identifier	schema object
 AgentUsageJson	AgentUsageJson	identifier	schema object
 ArquivoJson	FileJson	identifier	schema object
@@ -1571,10 +1834,16 @@ AtualizarCategoria	UpdateCategory	identifier	schema object
 AtualizarDepartamento	UpdateDepartment	identifier	schema object
 AtualizarOrg	UpdateOrg	identifier	schema object
 CategoriaJson	CategoryJson	identifier	schema object
+CategoryJson	CategoryJson	identifier	published schema openapi
 ChannelJson	ChannelJson	identifier	schema object
 ConversationReportJson	ConversationReportJson	identifier	schema object
 CorpoTransferencia	TransferBody	identifier	schema object
 CreateBody	CreateBody	identifier	schema object
+CreateCategory	CreateCategory	identifier	published schema openapi
+CreateDepartment	CreateDepartment	identifier	published schema openapi
+CreateOrg	CreateOrg	identifier	published schema openapi
+CreateToken	CreateToken	identifier	published schema openapi
+CreationData	CreationData	identifier	published schema openapi
 CriarCategoria	CreateCategory	identifier	schema object
 CriarDepartamento	CreateDepartment	identifier	schema object
 CriarOrg	CreateOrg	identifier	schema object
@@ -1593,17 +1862,34 @@ DadosPatch	PatchData	identifier	schema object
 DadosProduto	ProductData	identifier	schema object
 DadosPublicacao	PublicationData	identifier	schema object
 DadosScript	ScriptData	identifier	schema object
+Data	Data	identifier	published schema openapi
+DatabasesVersion	DatabasesVersion	identifier	published schema openapi
 DayJson	DayJson	identifier	schema object
 DayUsageJson	DayUsageJson	identifier	schema object
+DelayJson	DelayJson	identifier	published schema openapi
 DepartamentoJson	DepartmentJson	identifier	schema object
+DepartmentJson	DepartmentJson	identifier	published schema openapi
+DisabledSpaceJson	DisabledSpaceJson	identifier	published schema openapi
+EnableDisable	EnableDisable	identifier	published schema openapi
+EnableSpace	EnableSpace	identifier	published schema openapi
+ErrorResponse	ErrorResponse	identifier	published schema openapi
 EspacoDesligadoJson	DisabledSpaceJson	identifier	schema object
 EspacoJson	SpaceJson	identifier	schema object
 EspacosJson	SpacesJson	identifier	schema object
 EstadoMatrixJson	MatrixStateJson	identifier	schema object
+FileJson	FileJson	identifier	published schema openapi
 HealthJson	HealthJson	identifier	schema object
+InstanceStatusJson	InstanceStatusJson	identifier	published schema openapi
 InstanciaStatusJson	InstanceStatusJson	identifier	schema object
+ItemData	ItemData	identifier	published schema openapi
 LigarDesligar	EnableDisable	identifier	schema object
 LigarEspaco	EnableSpace	identifier	schema object
+ListJson_CategoryJson	ListJson_CategoryJson	identifier	published schema openapi
+ListJson_DepartmentJson	ListJson_DepartmentJson	identifier	published schema openapi
+ListJson_FileJson	ListJson_FileJson	identifier	published schema openapi
+ListJson_OrgJson	ListJson_OrgJson	identifier	published schema openapi
+ListJson_TokenJson	ListJson_TokenJson	identifier	published schema openapi
+ListJson_Value	ListJson_Value	identifier	published schema openapi
 ListaJson	ListJson	identifier	schema object
 ListaJson_ArquivoJson	ListJson_FileJson	identifier	schema object
 ListaJson_CategoriaJson	ListJson_CategoryJson	identifier	schema object
@@ -1611,18 +1897,35 @@ ListaJson_DepartamentoJson	ListJson_DepartmentJson	identifier	schema object
 ListaJson_OrgJson	ListJson_OrgJson	identifier	schema object
 ListaJson_TokenJson	ListJson_TokenJson	identifier	schema object
 ListaJson_Value	ListJson_Value	identifier	schema object
+MatrixStateJson	MatrixStateJson	identifier	published schema openapi
 MessageBody	MessageBody	identifier	schema object
 MetricasJson	MetricsJson	identifier	schema object
+MetricsJson	MetricsJson	identifier	published schema openapi
 NodeCountJson	NodeCountJson	identifier	schema object
 OperationalSummaryJson	OperationalSummaryJson	identifier	schema object
 OrgJson	OrgJson	identifier	schema object
+PairingData	PairingData	identifier	published schema openapi
+PatchData	PatchData	identifier	published schema openapi
+ProductData	ProductData	identifier	published schema openapi
+PublicationData	PublicationData	identifier	published schema openapi
 RespostaErro	ErrorResponse	identifier	schema object
+ScriptData	ScriptData	identifier	published schema openapi
 SlaReportJson	SlaReportJson	identifier	schema object
+SpaceJson	SpaceJson	identifier	published schema openapi
+SpacesJson	SpacesJson	identifier	published schema openapi
 StaleItem	StaleItem	identifier	schema object
+StartData	StartData	identifier	published schema openapi
 SummaryJson	SummaryJson	identifier	schema object
+TestMessageData	TestMessageData	identifier	published schema openapi
+TokenCreatedJson	TokenCreatedJson	identifier	published schema openapi
 TokenCriadoJson	TokenCreatedJson	identifier	schema object
 TokenJson	TokenJson	identifier	schema object
 TokenUsageJson	TokenUsageJson	identifier	schema object
+TransferBody	TransferBody	identifier	published schema openapi
+TurnBody	TurnBody	identifier	published schema openapi
+UpdateCategory	UpdateCategory	identifier	published schema openapi
+UpdateDepartment	UpdateDepartment	identifier	published schema openapi
+UpdateOrg	UpdateOrg	identifier	published schema openapi
 VersaoBancos	DatabasesVersion	identifier	schema object
 V	V	term	word of a published name
 a	a	term	allowlisted word
@@ -1767,6 +2070,7 @@ search	search	term	word of a published name
 serve	serve	term	word of a published name
 show	show	term	word of a published name; same English name as mostrar
 simultaneos	simultaneous	term	word of a published name
+since	since	term	allowlist name
 site	site	term	word of a published name
 sla	sla	term	word of a published name
 sobrescrever	overwrite	term	word of a published name

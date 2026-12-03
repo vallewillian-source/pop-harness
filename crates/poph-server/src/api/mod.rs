@@ -117,29 +117,29 @@ pub fn router(state: ServerState) -> Router {
             "/admin/v1/orgs/{org_id}/flows/{flow_id}/preview",
             get(flows::preview),
         )
-        .route("/admin/v1/orgs/{org_id}/fichas", get(cases::list))
+        .route("/admin/v1/orgs/{org_id}/cases", get(cases::list))
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}",
             get(cases::show),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/events",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/events",
             get(cases::events),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs",
             axum::routing::post(cases::start_flow),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions",
             axum::routing::post(cases::apply_action),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon",
             axum::routing::post(cases::abandon),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/close",
             axum::routing::post(cases::close),
         )
         .route("/admin/v1/orgs/{org_id}/analytics/conversations", get(conversation_analytics::report))
@@ -352,7 +352,7 @@ pub fn router(state: ServerState) -> Router {
         .route("/healthz", get(health::healthz))
         .route("/metrics", get(health::metrics))
         .route(
-            "/webhook/evolution/{org_id}/{instancia}",
+            "/webhook/evolution/{org_id}/{instance}",
             axum::routing::post(crate::evolution::receive).layer(
                 axum::extract::DefaultBodyLimit::max(poph_evolution::DEFAULT_BODY_CAP as usize),
             ),
@@ -585,12 +585,12 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "categories", description = "Categorias de produto"),
         (name = "departments", description = "Departamentos"),
         (name = "test-chat", description = "Chat de teste do Console (SSE e anexos)"),
-        (name = "operacao", description = "Saúde, métricas e contrato"),
+        (name = "operation", description = "Saúde, métricas e contrato"),
         (name = "backup", description = "Exportar e importar a organização num arquivo único"),
         (name = "cluster", description = "Roteamento estático entre instâncias (cluster.toml)"),
         (name = "matrix", description = "Módulo Matrix: estado por org e espaços por departamento"),
         (name = "flows", description = "Fluxos: script, validação, publicação, revisões, diff e preview"),
-        (name = "fichas", description = "Fichas do atendimento, execuções de fluxo e ações humanas"),
+        (name = "cases", description = "Fichas do atendimento, execuções de fluxo e ações humanas"),
         (name = "usage", description = "Uso agregado de tokens"),
         (name = "analytics", description = "Leitura agregada do atendimento: contadores e execuções ativas por nó"),
         (name = "adapter-conversations", description = "Conversas de adaptadores confiáveis: e-mail e POP Bot, com Ficha opcional"),

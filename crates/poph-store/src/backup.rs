@@ -358,7 +358,7 @@ fn read_org(conn: &Connection, org: OrgId) -> Resultado<Value> {
 
 fn read_table(conn: &Connection, table: &str, org: OrgId) -> Resultado<Vec<Value>> {
     let sql = if table == "integrations" {
-        "SELECT *, secrets_enc IS NOT NULL AS tem_segredo FROM integrations \
+        "SELECT *, secrets_enc IS NOT NULL AS has_secret FROM integrations \
          WHERE org_id = ?1 ORDER BY rowid"
             .to_owned()
     } else {
@@ -408,7 +408,7 @@ fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> Resulta
         object.remove("blob_path");
     }
     if table == "integrations"
-        && let Some(value) = object.get_mut("tem_segredo")
+        && let Some(value) = object.get_mut("has_secret")
     {
         *value = Value::Bool(value.as_i64().is_some_and(|numero| numero != 0));
     }
@@ -478,7 +478,7 @@ fn import(
         if table.name == "integrations" {
             let with_secret = rows
                 .iter()
-                .filter(|row| row.get("tem_segredo") == Some(&Value::Bool(true)))
+                .filter(|row| row.get("has_secret") == Some(&Value::Bool(true)))
                 .count() as u64;
             report.secrets_to_reenter += with_secret;
         }
@@ -771,8 +771,8 @@ fn write_row(
 ) -> Resultado<bool> {
     let mut object = row_object(table.name, row)?;
     if table.name == "integrations" {
-        object.remove("tem_segredo");
-        object.remove("segredos_campos");
+        object.remove("has_secret");
+        object.remove("secret_fields");
     }
     object.insert("org_id".to_owned(), Value::String(org_id.to_string()));
     if table.name == "file_library" || table.name == "attachments" {
@@ -1271,7 +1271,7 @@ mod tests {
         }
         let document = crate::backup_document::document(&old, true, 0, &BTreeMap::new(), &|_| None);
         let mut document = document;
-        document["versao_formato"] = Value::from(1);
+        document["format_version"] = Value::from(1);
         let old = crate::backup_document::document_snapshot(&document).unwrap();
         let old_target = database();
         old_target
