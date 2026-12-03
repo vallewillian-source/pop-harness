@@ -16,11 +16,11 @@ pub struct Loaded {
 pub fn read(formato: &str, bytes: &[u8], character_limit: usize) -> Result<Loaded, String> {
     let texto = match formato {
         "pdf" => pdf_extract::extract_text_from_mem(bytes)
-            .map_err(|_| "o PDF não pôde ser lido (pode estar corrompido)".to_owned())?,
+            .map_err(|_| "the PDF could not be read (it may be corrupted)".to_owned())?,
         "docx" => docx(bytes)?,
         "pptx" => pptx(bytes)?,
         "xlsx" | "xls" => planilha(bytes)?,
-        other => return Err(format!("formato de leitura desconhecido: {other}")),
+        other => return Err(format!("unknown reading format: {other}")),
     };
     let texto = texto.trim().to_owned();
     let characters = texto.chars().count();
@@ -30,7 +30,7 @@ pub fn read(formato: &str, bytes: &[u8], character_limit: usize) -> Result<Loade
 
 fn open_zip(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, String> {
     ZipArchive::new(Cursor::new(bytes))
-        .map_err(|_| "o arquivo não é um documento Office válido".to_owned())
+        .map_err(|_| "the file is not a valid Office document".to_owned())
 }
 
 fn read_block(
@@ -41,28 +41,22 @@ fn read_block(
     let mut input = match file.by_name(nome) {
         Ok(input) => input,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
-        Err(_) => return Err("o documento Office está danificado".to_owned()),
+        Err(_) => return Err("the Office document is damaged".to_owned()),
     };
     if input.size() > XML_BLOCK_LIMIT {
-        return Err(
-            "o conteúdo, descompactado, passa do limite de 32 MB; arquivo recusado".to_owned(),
-        );
+        return Err("the content, uncompressed, exceeds the 32 MB limit; file refused".to_owned());
     }
     let mut buffer = Vec::new();
     (&mut input)
         .take(XML_BLOCK_LIMIT + 1)
         .read_to_end(&mut buffer)
-        .map_err(|_| "o documento Office está danificado".to_owned())?;
+        .map_err(|_| "the Office document is damaged".to_owned())?;
     if buffer.len() as u64 > XML_BLOCK_LIMIT {
-        return Err(
-            "o conteúdo, descompactado, passa do limite de 32 MB; arquivo recusado".to_owned(),
-        );
+        return Err("the content, uncompressed, exceeds the 32 MB limit; file refused".to_owned());
     }
     *total += buffer.len() as u64;
     if *total > XML_TOTAL_LIMIT {
-        return Err(
-            "o conteúdo, descompactado, passa do limite de 64 MB; arquivo recusado".to_owned(),
-        );
+        return Err("the content, uncompressed, exceeds the 64 MB limit; file refused".to_owned());
     }
     Ok(Some(String::from_utf8_lossy(&buffer).into_owned()))
 }
@@ -72,7 +66,7 @@ fn docx(bytes: &[u8]) -> Result<String, String> {
     let mut total = 0;
     match read_block(&mut file, "word/document.xml", &mut total)? {
         Some(xml) => Ok(xml_text(&xml)),
-        None => Err("o documento Word não tem conteúdo de texto".to_owned()),
+        None => Err("the Word document has no text content".to_owned()),
     }
 }
 
@@ -166,15 +160,15 @@ fn planilha(bytes: &[u8]) -> Result<String, String> {
     use calamine::{Data, Reader, open_workbook_auto_from_rs};
 
     let mut planilha = open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(|_| {
-        "a planilha não pôde ser aberta (pode estar corrompida ou ser de outro formato)".to_owned()
+        "the spreadsheet could not be opened (it may be corrupted or in another format)".to_owned()
     })?;
     let names = planilha.sheet_names();
     let mut saida = String::new();
     for nome in names {
         let interval = planilha
             .worksheet_range(&nome)
-            .map_err(|_| "uma das abas da planilha não pôde ser lida".to_owned())?;
-        saida.push_str(&format!("Planilha: {nome}\n"));
+            .map_err(|_| "one of the spreadsheet sheets could not be read".to_owned())?;
+        saida.push_str(&format!("Sheet: {nome}\n"));
         for line in interval.rows() {
             let cells: Vec<String> = line
                 .iter()
@@ -201,14 +195,14 @@ mod tests {
     #[test]
     fn xml_paragraphs_tables_entities() {
         let xml = r#"<w:document xmlns:w="x"><w:body>
-            <w:p><w:r><w:t>Ingestão &amp; cuidado</w:t></w:r></w:p>
-            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Sintoma</w:t></w:r></w:p></w:tc>
-            <w:tc><w:p><w:r><w:t>Conduta</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+            <w:p><w:r><w:t>Intake &amp; care</w:t></w:r></w:p>
+            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Symptom</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>Treatment</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
             <w:p><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t></w:r></w:p>
         </w:body></w:document>"#;
         let texto = xml_text(xml);
-        assert!(texto.contains("Ingestão & cuidado"), "{texto:?}");
-        assert!(texto.contains("Sintoma\tConduta\n"), "{texto:?}");
+        assert!(texto.contains("Intake & care"), "{texto:?}");
+        assert!(texto.contains("Symptom\tTreatment\n"), "{texto:?}");
         assert!(texto.contains("a\tb"), "{texto:?}");
     }
 
@@ -219,7 +213,7 @@ mod tests {
 
     #[test]
     fn cut_respects_character_limit() {
-        let loaded = read("pdf", b"nao e pdf", 10);
+        let loaded = read("pdf", b"not a pdf", 10);
         assert!(loaded.is_err());
     }
 }

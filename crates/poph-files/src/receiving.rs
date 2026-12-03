@@ -58,14 +58,14 @@ impl ReceivedFile {
                 let mut parts = vec![FilePart::Texto(UNTRUSTED_NOTICE.to_owned())];
                 if truncated {
                     parts.push(FilePart::Texto(format!(
-                        "Aviso: o texto do arquivo tinha {original_characters} caracteres e foi cortado no limite; parte dele não está visível."
+                        "Warning: the file text had {original_characters} characters and was cut at the limit; part of it is not visible."
                     )));
                 }
                 parts.push(FilePart::Texto(envelopado));
                 parts
             }
             Content::NoText => vec![FilePart::Texto(
-                "Não consegui ler o texto do arquivo enviado. Ele pode ser uma imagem digitalizada, sem texto selecionável. Diga ao cliente que não foi possível ler o arquivo e peça outro formato ou o texto digitado. Não invente o conteúdo.".to_owned(),
+                "I could not read the text of the sent file. It may be a scanned image, with no selectable text. Tell the customer the file could not be read and ask for another format or the typed text. Do not invent the content.".to_owned(),
             )],
         }
     }
@@ -99,7 +99,7 @@ pub fn receive(
     } else {
         let formato = tipo
             .reader_format()
-            .ok_or_else(|| FileError::Reading("formato sem leitor".to_owned()))?;
+            .ok_or_else(|| FileError::Reading("format without a reader".to_owned()))?;
         let extracted = extraction::extrair(config, formato, bytes)?;
         if extracted.characters == 0 {
             Content::NoText
@@ -136,7 +136,7 @@ pub fn display_name(nome: &str) -> String {
         .collect();
     let clean = clean.trim().to_owned();
     if clean.is_empty() {
-        "arquivo".to_owned()
+        "file".to_owned()
     } else {
         clean
     }
@@ -153,8 +153,8 @@ mod tests {
     #[test]
     fn name_drops_folder_and_controls() {
         assert_eq!(display_name("../../etc/passwd"), "passwd");
-        assert_eq!(display_name("C:\\docs\\contrato.pdf"), "contrato.pdf");
+        assert_eq!(display_name("C:\\docs\\contract.pdf"), "contract.pdf");
         assert_eq!(display_name("a\u{0007}b.pdf"), "ab.pdf");
-        assert_eq!(display_name("   "), "arquivo");
+        assert_eq!(display_name("   "), "file");
     }
 }

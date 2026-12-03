@@ -62,7 +62,7 @@ fn fake_manifest() -> Value {
         "protocolo": 1,
         "capacidades": { "text": true },
         "limites": {},
-        "configuracao": {
+        "configuration": {
             "type": "object",
             "properties": {
                 "remetente": { "type": "string", "minLength": 1, "title": "Remetente" },
@@ -72,7 +72,7 @@ fn fake_manifest() -> Value {
             },
             "required": ["remetente"]
         },
-        "segredos": {
+        "secrets": {
             "type": "object",
             "properties": {
                 "token": { "type": "string", "title": "Token" }
@@ -336,11 +336,11 @@ async fn manifest_comes_from_handshake_and_is_cached() {
     assert_eq!(body["kind"], "fake");
     assert_eq!(body["nome"], "Test plugin");
     assert_eq!(
-        body["configuracao"]["required"],
+        body["configuration"]["required"],
         json!(["remetente"]),
         "the configuration schema is the plugin one"
     );
-    assert_eq!(body["segredos"]["required"], json!(["token"]));
+    assert_eq!(body["secrets"]["required"], json!(["token"]));
     assert_eq!(
         c.plugin_starts(),
         1,
@@ -750,7 +750,7 @@ async fn other_org_token_cannot_read_manifest() {
 fn public_manifest_types_serialize() {
     let manifesto = fake_manifest();
     let texto = serde_json::to_string(&manifesto).expect("JSON");
-    assert!(texto.contains("configuracao"));
+    assert!(texto.contains("configuration"));
 }
 
 #[tokio::test]

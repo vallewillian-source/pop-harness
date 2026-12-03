@@ -12,8 +12,8 @@ pub enum OutboundFamily {
 impl OutboundFamily {
     pub fn code(self) -> &'static str {
         match self {
-            Self::Image => "imagem",
-            Self::Document => "documento",
+            Self::Image => "image",
+            Self::Document => "document",
             Self::Audio => "audio",
             Self::Video => "video",
         }
@@ -45,8 +45,8 @@ impl OutboundType {
 
     pub fn default_name(self) -> &'static str {
         match self.family {
-            OutboundFamily::Image => "imagem",
-            OutboundFamily::Document => "arquivo",
+            OutboundFamily::Image => "image",
+            OutboundFamily::Document => "file",
             OutboundFamily::Audio => "audio",
             OutboundFamily::Video => "video",
         }
@@ -99,7 +99,7 @@ pub fn classify(bytes: &[u8], nome: &str) -> Result<OutboundType, FileError> {
         && BLOCKED_EXTENSIONS.contains(&ext)
     {
         return Err(FileError::UnsupportedType(format!(
-            "o nome termina em .{ext}, que é extensão de programa ou script"
+            "the name ends in .{ext}, which is a program or script extension"
         )));
     }
 
@@ -119,7 +119,7 @@ pub fn classify(bytes: &[u8], nome: &str) -> Result<OutboundType, FileError> {
 fn detectar(bytes: &[u8]) -> Result<OutboundType, FileError> {
     let Some(inferido) = infer::get(bytes) else {
         return Err(FileError::UnsupportedType(
-            "o conteúdo não é um dos tipos que o cliente recebe (imagem, PDF, Office, áudio ou vídeo)"
+            "the content is not one of the types the customer receives (image, PDF, Office, audio or video)"
                 .to_owned(),
         ));
     };
@@ -128,7 +128,7 @@ fn detectar(bytes: &[u8]) -> Result<OutboundType, FileError> {
     if mime == "application/zip" {
         let Some(office) = office_by_package(bytes) else {
             return Err(FileError::UnsupportedType(
-                "o conteúdo é um arquivo compactado, que não vai ao cliente".to_owned(),
+                "the content is a compressed file, which does not go to the customer".to_owned(),
             ));
         };
         mime = office.mime();
@@ -136,7 +136,7 @@ fn detectar(bytes: &[u8]) -> Result<OutboundType, FileError> {
 
     from_mime(mime).ok_or_else(|| {
         FileError::UnsupportedType(format!(
-            "o conteúdo é {mime}, que não é um dos tipos que o cliente recebe"
+            "the content is {mime}, which is not one of the types the customer receives"
         ))
     })
 }
@@ -240,32 +240,32 @@ mod tests {
 
     #[test]
     fn image_pdf_and_office_unchanged() {
-        let png = classify(PNG, "foto.png").expect("PNG é imagem");
+        let png = classify(PNG, "photo.png").expect("PNG is an image");
         assert_eq!(png.mime(), "image/png");
         assert_eq!(png.family(), OutboundFamily::Image);
         assert!(png.is_image());
-        assert_eq!(png.default_name(), "imagem");
+        assert_eq!(png.default_name(), "image");
 
-        let pdf = classify(PDF, "laudo.pdf").expect("PDF é documento");
+        let pdf = classify(PDF, "report.pdf").expect("PDF is a document");
         assert_eq!(pdf.mime(), "application/pdf");
         assert_eq!(pdf.family(), OutboundFamily::Document);
         assert!(!pdf.is_image());
-        assert_eq!(pdf.default_name(), "arquivo");
+        assert_eq!(pdf.default_name(), "file");
     }
 
     #[test]
     fn audio_and_video_listed_with_real_mime() {
-        let audio = classify(&ogg_opus(), "voice-message.ogg").expect("OGG/Opus é áudio");
+        let audio = classify(&ogg_opus(), "voice-message.ogg").expect("OGG/Opus is audio");
         assert_eq!(audio.family(), OutboundFamily::Audio);
         assert_eq!(
             audio.mime(),
             "audio/ogg",
-            "o áudio do Element é contêiner OGG"
+            "the Element audio is an OGG container"
         );
         assert_eq!(audio.code(), "audio");
         assert_eq!(audio.default_name(), "audio");
 
-        let video = classify(&mp4(), "video.mp4").expect("MP4 é vídeo");
+        let video = classify(&mp4(), "video.mp4").expect("MP4 is a video");
         assert_eq!(video.mime(), "video/mp4");
         assert_eq!(video.family(), OutboundFamily::Video);
         assert_eq!(video.code(), "video");
@@ -274,8 +274,8 @@ mod tests {
 
     #[test]
     fn audio_named_mp4_is_not_misleading() {
-        let audio = classify(&ogg_opus(), "gravacao.mp4")
-            .expect("áudio e vídeo são o mesmo grupo para nome enganoso");
+        let audio = classify(&ogg_opus(), "recording.mp4")
+            .expect("audio and video are the same group for a misleading name");
         assert_eq!(audio.family(), OutboundFamily::Audio);
     }
 
@@ -283,37 +283,37 @@ mod tests {
     fn refused_content_stays_refused() {
         let zip = b"PK\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
         assert!(matches!(
-            classify(zip, "pacote.zip"),
+            classify(zip, "package.zip"),
             Err(FileError::UnsupportedType(_))
         ));
         assert!(matches!(
-            classify(b"apenas um texto qualquer\n", "notas.txt"),
+            classify(b"just some text\n", "notes.txt"),
             Err(FileError::UnsupportedType(_))
         ));
         assert!(matches!(
-            classify(PNG, "abrir.sh"),
+            classify(PNG, "open.sh"),
             Err(FileError::UnsupportedType(_))
         ));
     }
 
     #[test]
     fn misleading_name_refused_for_other_group() {
-        let error = classify(PNG, "laudo.pdf").expect_err("imagem chamada de PDF");
+        let error = classify(PNG, "report.pdf").expect_err("image named as PDF");
         assert!(
             matches!(error, FileError::MisleadingExtension { .. }),
             "{error:?}"
         );
-        let error = classify(PDF, "foto.png").expect_err("PDF chamado de imagem");
+        let error = classify(PDF, "photo.png").expect_err("PDF named as image");
         assert!(
             matches!(error, FileError::MisleadingExtension { .. }),
             "{error:?}"
         );
-        let error = classify(&ogg_opus(), "laudo.pdf").expect_err("áudio chamado de PDF");
+        let error = classify(&ogg_opus(), "report.pdf").expect_err("audio named as PDF");
         assert!(
             matches!(error, FileError::MisleadingExtension { .. }),
             "{error:?}"
         );
-        let error = classify(PDF, "contrato.docx").expect_err("PDF chamado de Word");
+        let error = classify(PDF, "contract.docx").expect_err("PDF named as Word");
         assert!(
             matches!(error, FileError::MisleadingExtension { .. }),
             "{error:?}"

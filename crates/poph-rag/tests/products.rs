@@ -20,7 +20,7 @@ fn available_model(nome: &str) -> Option<PathBuf> {
     if folder.join("model_int8.onnx").is_file() && folder.join("tokenizer.json").is_file() {
         return Some(folder);
     }
-    eprintln!("PULADO ({nome}): modelo não instalado; rode `poph model install` antes");
+    eprintln!("SKIPPED ({nome}): model not installed; run `poph model install` first");
     None
 }
 
@@ -33,8 +33,8 @@ impl TempFolder {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path =
-            std::env::temp_dir().join(format!("poph-produtos-{nome}-{}-{now}", std::process::id()));
-        fs::create_dir_all(&path).expect("cria a pasta temporária");
+            std::env::temp_dir().join(format!("poph-products-{nome}-{}-{now}", std::process::id()));
+        fs::create_dir_all(&path).expect("create the temporary folder");
         Self(path)
     }
 
@@ -59,27 +59,30 @@ struct Labeled {
 
 fn fixture() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
     let raw: Value = serde_json::from_str(include_str!("fixtures/products_labeled.json"))
-        .expect("fixtura é JSON válido");
-    let products = raw["produtos"]
+        .expect("the fixture is valid JSON");
+    let products = raw["products"]
         .as_array()
-        .expect("produtos")
+        .expect("products")
         .iter()
         .map(|product| Labeled {
             id: product["id"].as_str().expect("id").to_owned(),
-            nome: product["nome"].as_str().expect("nome").to_owned(),
+            nome: product["name"].as_str().expect("name").to_owned(),
             aliases: string_list(&product["aliases"]),
-            descricao: product["descricao"].as_str().expect("descricao").to_owned(),
+            descricao: product["description"]
+                .as_str()
+                .expect("description")
+                .to_owned(),
             tags: string_list(&product["tags"]),
         })
         .collect();
-    let queries = raw["consultas"]
+    let queries = raw["queries"]
         .as_array()
-        .expect("consultas")
+        .expect("queries")
         .iter()
         .map(|query| {
             (
-                query["consulta"].as_str().expect("consulta").to_owned(),
-                string_list(&query["esperado"]),
+                query["query"].as_str().expect("query").to_owned(),
+                string_list(&query["expected"]),
             )
         })
         .collect();
@@ -89,22 +92,19 @@ fn fixture() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
 fn string_list(value: &Value) -> Vec<String> {
     value
         .as_array()
-        .expect("lista")
+        .expect("list")
         .iter()
-        .map(|item| item.as_str().expect("texto").to_owned())
+        .map(|item| item.as_str().expect("text").to_owned())
         .collect()
 }
 
 fn product_text(product: &Labeled) -> String {
     let mut texto = product.nome.clone();
     if !product.aliases.is_empty() {
-        texto.push_str(&format!(
-            "\nTambém chamado de: {}",
-            product.aliases.join(", ")
-        ));
+        texto.push_str(&format!("\nAlso known as: {}", product.aliases.join(", ")));
     }
     if !product.descricao.trim().is_empty() {
-        texto.push_str(&format!("\nDescrição: {}", product.descricao.trim()));
+        texto.push_str(&format!("\nDescription: {}", product.descricao.trim()));
     }
     if !product.tags.is_empty() {
         texto.push_str(&format!("\nTags: {}", product.tags.join(", ")));
@@ -118,8 +118,8 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
         return;
     };
     let (products, queries) = fixture();
-    assert_eq!(products.len(), 12, "a fixtura tem 12 produtos");
-    assert_eq!(queries.len(), 20, "a fixtura tem 20 consultas");
+    assert_eq!(products.len(), 12, "the fixture has 12 products");
+    assert_eq!(queries.len(), 20, "the fixture has 20 queries");
 
     let folder = TempFolder::new("top3");
     let embedder: Arc<dyn Embedder> = Arc::new(
@@ -130,10 +130,10 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
             },
             None,
         )
-        .expect("abre o modelo"),
+        .expect("open the model"),
     );
     let (index, _) =
-        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("abre o índice");
+        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
     let agente = AgentId::generate();
 
@@ -152,7 +152,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
     index
         .index_products(org, agente, &for_index)
         .await
-        .expect("indexa a fixtura");
+        .expect("index the fixture");
 
     let config = SearchConfig {
         top_k: 3,
@@ -173,7 +173,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
         let vector = index
             .search_products_vector(org, agente, query, 3)
             .await
-            .expect("busca vetorial");
+            .expect("vector search");
         if vector.iter().any(|hit| expected.contains(&hit.product)) {
             vector_hits += 1;
         } else {
@@ -183,7 +183,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
         let hybrid = index
             .search_products(org, agente, query, &config)
             .await
-            .expect("busca híbrida");
+            .expect("hybrid search");
         if hybrid.iter().any(|hit| expected.contains(&hit.product)) {
             hybrid_hits += 1;
         } else {
@@ -193,71 +193,73 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
 
     let total = queries.len();
     eprintln!(
-        "acerto top-3 (produtos): só vetor {vector_hits}/{total} ({:.1}%); híbrida \
+        "top-3 accuracy (products): vector only {vector_hits}/{total} ({:.1}%); hybrid \
          {hybrid_hits}/{total} ({:.1}%)",
         vector_hits as f64 * 100.0 / total as f64,
         hybrid_hits as f64 * 100.0 / total as f64,
     );
     if !vector_misses.is_empty() {
-        eprintln!("falhas do vetor: {vector_misses:?}");
+        eprintln!("vector misses: {vector_misses:?}");
     }
     if !hybrid_misses.is_empty() {
-        eprintln!("falhas da híbrida: {hybrid_misses:?}");
+        eprintln!("hybrid misses: {hybrid_misses:?}");
     }
     assert!(
         hybrid_hits >= vector_hits,
-        "a busca híbrida de produtos precisa acertar pelo menos tanto quanto a vetorial \
-         (híbrida {hybrid_hits}, vetor {vector_hits})"
+        "the product hybrid search must hit at least as much as the vector one \
+         (hybrid {hybrid_hits}, vector {vector_hits})"
     );
 }
 
 #[tokio::test]
 async fn changing_price_keeps_index_hash() {
-    let folder = TempFolder::new("preco");
+    let folder = TempFolder::new("price");
     let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
     let (index, _) =
-        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("abre o índice");
+        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
     let agente = AgentId::generate();
     let product = ProductRag {
         id: ProductId::generate(),
-        nome: "Dedetização de baratas".to_owned(),
-        texto: "Dedetização de baratas\nTambém chamado de: baratas, barata".to_owned(),
+        nome: "Cockroach pest control".to_owned(),
+        texto: "Cockroach pest control\nAlso known as: cockroaches, cockroach".to_owned(),
         versao: 1,
     };
     index
         .index_products(org, agente, std::slice::from_ref(&product))
         .await
         .expect("indexa");
-    let before = index.indexed_products(org, agente).expect("lê os hashes");
+    let before = index
+        .indexed_products(org, agente)
+        .expect("read the hashes");
 
     let after = index
         .index_products(org, agente, std::slice::from_ref(&product))
         .await
-        .expect("reindexa");
+        .expect("reindex");
     assert_eq!(after.changed_items, 0);
-    assert_eq!(after.generated_embeddings, 0, "nada foi reembedado");
+    assert_eq!(after.generated_embeddings, 0, "nothing was re-embedded");
     assert_eq!(before, index.indexed_products(org, agente).expect("hashes"));
 }
 
 #[tokio::test]
 async fn product_removed_from_list_disappears_from_index() {
-    let folder = TempFolder::new("sai");
+    let folder = TempFolder::new("leaves");
     let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
     let (index, _) =
-        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("abre o índice");
+        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
     let agente = AgentId::generate();
     let roaches = ProductRag {
         id: ProductId::generate(),
-        nome: "Dedetização de baratas".to_owned(),
-        texto: "Dedetização de baratas\nTambém chamado de: baratas".to_owned(),
+        nome: "Cockroach pest control".to_owned(),
+        texto: "Cockroach pest control\nAlso known as: cockroaches".to_owned(),
         versao: 1,
     };
     let termites = ProductRag {
         id: ProductId::generate(),
-        nome: "Dedetização de cupins".to_owned(),
-        texto: "Dedetização de cupins\nTambém chamado de: cupins".to_owned(),
+        nome: "Termite pest control".to_owned(),
+        texto: "Termite pest control\nAlso known as: termites".to_owned(),
         versao: 1,
     };
     index
@@ -270,22 +272,22 @@ async fn product_removed_from_list_disappears_from_index() {
         depth: 20,
     };
     let hits = index
-        .search_products(org, agente, "cupins", &config)
+        .search_products(org, agente, "termites", &config)
         .await
-        .expect("busca");
+        .expect("search");
     assert!(hits.iter().any(|hit| hit.product == termites.id));
 
     let report = index
         .index_products(org, agente, std::slice::from_ref(&roaches))
         .await
-        .expect("reindexa");
+        .expect("reindex");
     assert_eq!(report.removed_items, 1);
     let hits = index
-        .search_products(org, agente, "cupins", &config)
+        .search_products(org, agente, "termites", &config)
         .await
-        .expect("busca");
+        .expect("search");
     assert!(
         hits.iter().all(|hit| hit.product != termites.id),
-        "produto fora da lista não volta da busca"
+        "a product outside the list does not come back from the search"
     );
 }

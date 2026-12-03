@@ -1,6 +1,6 @@
 [package]
 name = "poph-rag"
-description = "RAG do POP Harness: embedding local (ONNX Runtime, int8), fila com lote e limite por org, e instalação do modelo. Único crate com FFI do embedding (D-08, D-09)."
+description = "POP Harness RAG: local embedding (ONNX Runtime, int8), batch queue with a per-org limit, and model installation. The only crate with the embedding FFI (D-08, D-09)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

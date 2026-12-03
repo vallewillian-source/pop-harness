@@ -18,7 +18,7 @@ use poph_matrix::users::{Ghost, GhostIds};
 use poph_types::{AgentId, ConversationId, DepartmentId, MatrixConfig, OrgId, Secret};
 use serde_json::{Value, json};
 
-const CANARIO: &str = "CANARIO-MX12-nao-pode-vazar";
+const CANARIO: &str = "CANARY-MX12-cannot-leak";
 const SERVER: &str = "matrix-dev.local";
 const ATTENDANT: &str = "@ana:matrix-dev.local";
 
@@ -61,7 +61,7 @@ impl FakeState {
 
 fn reply(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -106,7 +106,7 @@ fn initial_powers(criador: &str, sobreposto: Option<&Value>) -> Value {
         "invite": 0,
     });
     if let Some(sobreposto) = sobreposto.filter(|value| value.is_object()) {
-        for (key, value) in sobreposto.as_object().expect("objeto") {
+        for (key, value) in sobreposto.as_object().expect("object") {
             base[key.clone()] = value.clone();
         }
     }
@@ -149,7 +149,7 @@ async fn attend(
     body: String,
 ) -> Response {
     let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-    let mut guard = state.lock().expect("trava do Synapse falso");
+    let mut guard = state.lock().expect("fake Synapse lock");
 
     guard.http_requests.push(uri.path().to_owned());
 
@@ -161,7 +161,7 @@ async fn attend(
     if authorization != format!("Bearer {}", guard.expected_token) {
         return reply(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         );
     }
 
@@ -183,7 +183,7 @@ async fn attend(
                 guard.fail_next_creation = false;
                 return reply(
                     503,
-                    json!({ "errcode": "M_UNKNOWN", "error": "Synapse fora do ar" }),
+                    json!({ "errcode": "M_UNKNOWN", "error": "Synapse down" }),
                 );
             }
             let alias = body["room_alias_name"]
@@ -232,7 +232,7 @@ async fn attend(
                 Some(room) => reply(200, json!({ "room_id": room })),
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias não encontrado" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias not found" }),
                 ),
             }
         }
@@ -241,7 +241,7 @@ async fn attend(
                 guard.fail_invitations -= 1;
                 return reply(
                     503,
-                    json!({ "errcode": "M_UNKNOWN", "error": "indisponível no momento" }),
+                    json!({ "errcode": "M_UNKNOWN", "error": "currently unavailable" }),
                 );
             }
             match guard.rooms.get_mut(room) {
@@ -253,7 +253,7 @@ async fn attend(
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -270,7 +270,7 @@ async fn attend(
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -286,7 +286,7 @@ async fn attend(
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -307,7 +307,7 @@ async fn attend(
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -329,7 +329,7 @@ async fn attend(
                 ),
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -340,12 +340,12 @@ async fn attend(
                     Some(body) => reply(200, body.clone()),
                     None => reply(
                         404,
-                        json!({ "errcode": "M_NOT_FOUND", "error": "Evento de estado ausente" }),
+                        json!({ "errcode": "M_NOT_FOUND", "error": "Missing state event" }),
                     ),
                 },
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -354,7 +354,7 @@ async fn attend(
             let Some(target) = guard.rooms.get_mut(room) else {
                 return reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 );
             };
             if !target.members.contains(&who) {
@@ -373,11 +373,11 @@ async fn attend(
                 );
             }
             target.state.insert((kind.clone(), key), body);
-            reply(200, json!({ "event_id": "$estado" }))
+            reply(200, json!({ "event_id": "$state" }))
         }
         _ => reply(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     }
 }
@@ -395,7 +395,7 @@ impl FakePort {
     fn space_of(&self, org: OrgId, department: DepartmentId) -> Option<StoredSpace> {
         self.0
             .lock()
-            .expect("trava")
+            .expect("lock")
             .spaces
             .get(&(org, department))
             .cloned()
@@ -404,7 +404,7 @@ impl FakePort {
     fn room_space(&self, org: OrgId, conversation: ConversationId) -> Option<String> {
         self.0
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms_space
             .get(&(org, conversation))
             .cloned()
@@ -428,7 +428,7 @@ impl SpacesPort for FakePort {
         alias: &str,
         origin: SpaceOrigin,
     ) -> Result<StoredSpace, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         let stored = guard
             .spaces
             .entry((org, department))
@@ -454,7 +454,7 @@ impl SpacesPort for FakePort {
         conversation: ConversationId,
         space: Option<&str>,
     ) -> Result<(), PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         match space {
             Some(space) => {
                 guard
@@ -482,7 +482,7 @@ struct Scenario {
 
 impl Scenario {
     fn with_state(&self) -> std::sync::MutexGuard<'_, FakeState> {
-        self.state.lock().expect("trava do Synapse falso")
+        self.state.lock().expect("fake Synapse lock")
     }
 
     fn client(&self) -> MatrixClient {
@@ -492,9 +492,9 @@ impl Scenario {
                 SERVER,
                 Secret::new(CANARIO.to_owned()),
             )
-            .expect("configuração do cliente"),
+            .expect("client configuration"),
         )
-        .expect("cliente")
+        .expect("client")
     }
 
     async fn conversation_room(&self) -> String {
@@ -507,7 +507,7 @@ impl Scenario {
                 },
             )
             .await
-            .expect("createRoom da sala")
+            .expect("room createRoom")
     }
 
     async fn operator_space(&self, bot_inside: bool) -> String {
@@ -516,19 +516,19 @@ impl Scenario {
             .create_room(
                 ATTENDANT,
                 &CreateRoom {
-                    name: Some("Espaço do operador".to_owned()),
+                    name: Some("Operator space".to_owned()),
                     creation_content: Some(json!({ "type": "m.space" })),
                     ..CreateRoom::default()
                 },
             )
             .await
-            .expect("createRoom do espaço do operador");
+            .expect("operator space createRoom");
         if bot_inside {
             client
                 .invite(ATTENDANT, &space, &self.bot)
                 .await
-                .expect("convite do bot");
-            client.enter(&self.bot, &space).await.expect("join do bot");
+                .expect("bot invite");
+            client.enter(&self.bot, &space).await.expect("bot join");
         }
         space
     }
@@ -547,7 +547,7 @@ impl Scenario {
                 }),
             )
             .await
-            .expect("power levels do espaço");
+            .expect("space power levels");
     }
 
     async fn person_in_space(&self, person: &str, space: &str) {
@@ -555,8 +555,8 @@ impl Scenario {
         client
             .invite(ATTENDANT, space, person)
             .await
-            .expect("convite da pessoa");
-        client.enter(person, space).await.expect("join da pessoa");
+            .expect("person invite");
+        client.enter(person, space).await.expect("person join");
     }
 
     fn with_room(&self, room: &str) -> RoomForSpace {
@@ -565,7 +565,7 @@ impl Scenario {
             conversation: self.conversation(),
             room: room.to_owned(),
             agent: self.agent.clone(),
-            department: Some(self.department("Comercial")),
+            department: Some(self.department("Sales")),
             existing: None,
         }
     }
@@ -596,12 +596,10 @@ async fn scenario() -> Scenario {
         .with_state(Arc::clone(&state));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço local");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("local address");
     tokio::spawn(async move {
-        axum::serve(listener, app)
-            .await
-            .expect("Synapse falso no ar");
+        axum::serve(listener, app).await.expect("fake Synapse up");
     });
 
     let config = MatrixConfig {
@@ -620,11 +618,11 @@ async fn scenario() -> Scenario {
                 hs_token: Secret::new(CANARIO.to_owned()),
             },
         )
-        .expect("configuração do cliente"),
+        .expect("client configuration"),
     )
-    .expect("cliente");
+    .expect("client");
     let ids = GhostIds::new("ph", SERVER).expect("ids");
-    let agent = ids.agent(&AgentId::generate().to_string()).expect("agente");
+    let agent = ids.agent(&AgentId::generate().to_string()).expect("agent");
     let bot = ids.bot().user_id().to_owned();
     let port = FakePort::default();
     let spaces = Spaces::with(client, ids, port.clone()).with_limits(InviteLimits::with(
@@ -651,37 +649,34 @@ async fn creates_space_when_missing_and_repeat_does_not_create_second() {
     let scenario = scenario().await;
     let room = scenario.conversation_room().await;
     let mut givens = scenario.with_room(&room);
-    let department = givens.department.clone().expect("departamento");
+    let department = givens.department.clone().expect("department");
     let alias = department_alias(SERVER, department.id);
 
-    let first = scenario.spaces.place(&givens).await.expect("posicionar");
+    let first = scenario.spaces.place(&givens).await.expect("position");
     let space = match first {
         Position::Positioned { space, moved, .. } => {
-            assert!(!moved, "a sala não veio de outro espaço");
+            assert!(!moved, "the room did not come from another space");
             space
         }
-        other_one => panic!("esperava Posicionada, veio {other_one:?}"),
+        other_one => panic!("expected Positioned, got {other_one:?}"),
     };
 
     {
         let guard = scenario.with_state();
-        assert_eq!(guard.creations, 2, "a sala da conversa e o espaço");
+        assert_eq!(guard.creations, 2, "the conversation room and the space");
         assert_eq!(
             guard.count("/createRoom"),
             2,
-            "dois createRoom no total; o espaço vem pelo alias"
+            "two createRoom in total; the space comes through the alias"
         );
-        let no_synapse = guard.rooms.get(&space).expect("espaço no Synapse");
+        let no_synapse = guard.rooms.get(&space).expect("space in Synapse");
         assert_eq!(no_synapse.kind.as_deref(), Some("m.space"));
-        assert_eq!(no_synapse.name.as_deref(), Some("Comercial"));
-        assert_eq!(
-            no_synapse.topico.as_deref(),
-            Some("Departamento · Comercial")
-        );
+        assert_eq!(no_synapse.name.as_deref(), Some("Sales"));
+        assert_eq!(no_synapse.topico.as_deref(), Some("Department · Sales"));
         assert_eq!(
             guard.alias_room(&alias).map(String::as_str),
             Some(space.as_str()),
-            "o espaço nasceu com o alias do departamento"
+            "the space was born with the department alias"
         );
         assert_eq!(
             no_synapse
@@ -689,19 +684,19 @@ async fn creates_space_when_missing_and_repeat_does_not_create_second() {
                 .get(&(DEPARTMENT_KIND.to_owned(), String::new()))
                 .map(|body| body["department_id"].clone()),
             Some(json!(department.id.to_string())),
-            "o espaço diz qual departamento ele é"
+            "the space says which department it is"
         );
         let child = no_synapse
             .state
             .get(&(CHILD_KIND.to_owned(), room.clone()))
-            .expect("m.space.child do espaço");
+            .expect("space m.space.child");
         assert_eq!(child["via"], json!([SERVER]));
 
-        let of_room = guard.rooms.get(&room).expect("sala");
+        let of_room = guard.rooms.get(&room).expect("room");
         let parent = of_room
             .state
             .get(&(PARENT_KIND.to_owned(), space.clone()))
-            .expect("m.space.parent da sala");
+            .expect("room m.space.parent");
         assert_eq!(parent["via"], json!([SERVER]));
         assert_eq!(parent["canonical"], json!(true));
         let rules = of_room
@@ -714,7 +709,7 @@ async fn creates_space_when_missing_and_repeat_does_not_create_second() {
     }
 
     let before = scenario.with_state().http_requests.len();
-    let second = scenario.spaces.place(&givens).await.expect("repetir");
+    let second = scenario.spaces.place(&givens).await.expect("repeat");
     assert_eq!(
         second,
         Position::AlreadyPositioned {
@@ -724,23 +719,23 @@ async fn creates_space_when_missing_and_repeat_does_not_create_second() {
     assert_eq!(
         scenario.with_state().http_requests.len(),
         before,
-        "sala já posicionada não fala com o Synapse"
+        "a room already positioned does not talk to Synapse"
     );
-    assert_eq!(scenario.with_state().creations, 2, "nenhum segundo espaço");
+    assert_eq!(scenario.with_state().creations, 2, "no second space");
     assert_eq!(
         scenario
             .port
             .space_of(givens.org, department.id)
-            .expect("gravado")
+            .expect("stored")
             .origin,
         SpaceOrigin::Automatic
     );
 
     givens.department = Some(DepartmentSpace {
         id: department.id,
-        name: "Comercial e Vendas".to_owned(),
+        name: "Sales and Marketing".to_owned(),
     });
-    let third = scenario.spaces.place(&givens).await.expect("renomeado");
+    let third = scenario.spaces.place(&givens).await.expect("renamed");
     assert_eq!(
         third,
         Position::AlreadyPositioned {
@@ -757,44 +752,44 @@ async fn links_space_that_already_exists_in_element() {
     let existing = scenario.operator_space(true).await;
     scenario.give_bot_power(&existing, 50).await;
     let mut givens = scenario.with_room(&room);
-    let department = givens.department.clone().expect("departamento");
+    let department = givens.department.clone().expect("department");
     givens.existing = Some(existing.clone());
 
-    let position = scenario.spaces.place(&givens).await.expect("ligar");
+    let position = scenario.spaces.place(&givens).await.expect("link");
     assert!(
         matches!(&position, Position::Positioned { space, .. } if *space == existing),
-        "esperava a sala no espaço do operador, veio {position:?}"
+        "expected the room in the operator space, got {position:?}"
     );
 
     {
         let guard = scenario.with_state();
-        assert_eq!(guard.creations, 2, "só a sala e o espaço do operador");
+        assert_eq!(guard.creations, 2, "only the room and the operator space");
         assert!(
             guard
                 .rooms
                 .get(&existing)
-                .expect("espaço")
+                .expect("space")
                 .state
                 .contains_key(&(CHILD_KIND.to_owned(), room.clone())),
-            "o filho foi escrito no espaço existente"
+            "the child was written in the existing space"
         );
         assert!(
             !guard
                 .aliases
                 .contains_key(&department_alias(SERVER, department.id)),
-            "ligar a um espaço existente não cria alias novo"
+            "linking to an existing space creates no new alias"
         );
     }
 
     let stored = scenario
         .port
         .space_of(givens.org, department.id)
-        .expect("gravado");
+        .expect("stored");
     assert_eq!(stored.room_id, existing);
     assert_eq!(stored.origin, SpaceOrigin::Linked);
 
     let before = scenario.with_state().http_requests.len();
-    let repeated = scenario.spaces.place(&givens).await.expect("repetir");
+    let repeated = scenario.spaces.place(&givens).await.expect("repeat");
     assert_eq!(
         repeated,
         Position::AlreadyPositioned {
@@ -810,46 +805,46 @@ async fn linking_space_without_bot_inside_gives_clear_error_and_stores_nothing()
     let room = scenario.conversation_room().await;
     let existing = scenario.operator_space(false).await;
     let mut givens = scenario.with_room(&room);
-    let department = givens.department.clone().expect("departamento");
+    let department = givens.department.clone().expect("department");
     givens.existing = Some(existing);
 
     let error = scenario
         .spaces
         .place(&givens)
         .await
-        .expect_err("sem o bot no espaço tem que falhar");
+        .expect_err("without the bot in the space it has to fail");
     match &error {
         SpaceError::WithoutPermission { what_is_missing } => {
             assert!(
                 what_is_missing.contains(&scenario.bot),
-                "o erro diz qual usuário convidar: {what_is_missing}"
+                "the error says which user to invite: {what_is_missing}"
             );
             assert!(
-                what_is_missing.contains("convide") && what_is_missing.contains("Element"),
-                "o erro diz o que fazer: {what_is_missing}"
+                what_is_missing.contains("invite") && what_is_missing.contains("Element"),
+                "the error says what to do: {what_is_missing}"
             );
             assert!(
-                what_is_missing.contains("não é membro"),
-                "o erro diz que falta o convite, não o poder: {what_is_missing}"
+                what_is_missing.contains("not a member"),
+                "the error says the invite is missing, not the power: {what_is_missing}"
             );
         }
-        other => panic!("esperava SemPermissao, veio {other:?}"),
+        other => panic!("expected WithoutPermission, got {other:?}"),
     }
     assert_eq!(
         error.classification(),
         poph_matrix::error::Classification::Transient,
-        "falta de permissão volta a ser tentada depois da correção do operador"
+        "a missing permission is tried again after the operator fixes it"
     );
     assert!(
         scenario.port.space_of(givens.org, department.id).is_none(),
-        "espaço sem permissão não é gravado"
+        "a space without permission is not stored"
     );
     assert!(
         scenario
             .port
             .room_space(givens.org, givens.conversation)
             .is_none(),
-        "a sala não é dada como posicionada"
+        "the room is not taken as positioned"
     );
 }
 
@@ -872,7 +867,7 @@ async fn linking_space_where_bot_lacks_power_gives_clear_error() {
             }),
         )
         .await
-        .expect("power levels do espaço");
+        .expect("space power levels");
     let mut givens = scenario.with_room(&room);
     givens.existing = Some(existing);
 
@@ -880,15 +875,15 @@ async fn linking_space_where_bot_lacks_power_gives_clear_error() {
         .spaces
         .place(&givens)
         .await
-        .expect_err("sem poder tem que falhar");
+        .expect_err("without power it has to fail");
     match &error {
         SpaceError::WithoutPermission { what_is_missing } => {
             assert!(
-                what_is_missing.contains("poder") && what_is_missing.contains("50"),
-                "o erro explica o poder que falta: {what_is_missing}"
+                what_is_missing.contains("power") && what_is_missing.contains("50"),
+                "the error explains the missing power: {what_is_missing}"
             );
         }
-        other => panic!("esperava SemPermissao, veio {other:?}"),
+        other => panic!("expected WithoutPermission, got {other:?}"),
     }
 }
 
@@ -901,57 +896,53 @@ async fn moves_room_when_department_changes() {
         .spaces
         .place(&givens)
         .await
-        .expect("no espaço do comercial");
+        .expect("in the sales space");
     let Position::Positioned { space: old, .. } = commercial else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
 
-    givens.department = Some(scenario.department("Suporte"));
-    let fresh = scenario
-        .spaces
-        .place(&givens)
-        .await
-        .expect("mover de espaço");
+    givens.department = Some(scenario.department("Support"));
+    let fresh = scenario.spaces.place(&givens).await.expect("move space");
     let Position::Positioned {
         space: new, moved, ..
     } = fresh
     else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
-    assert!(moved, "a sala veio de outro espaço");
+    assert!(moved, "the room came from another space");
     assert_ne!(new, old);
 
     let guard = scenario.with_state();
     let in_old = guard
         .rooms
         .get(&old)
-        .expect("espaço antigo")
+        .expect("old space")
         .state
         .get(&(CHILD_KIND.to_owned(), room.clone()))
-        .expect("o filho continua escrito, mas vazio");
+        .expect("the child is still written, but empty");
     assert_eq!(
         in_old,
         &json!({}),
-        "conteúdo vazio é como o Matrix tira o filho do espaço"
+        "empty content is how Matrix removes the child from the space"
     );
     assert!(
         guard
             .rooms
             .get(&new)
-            .expect("espaço novo")
+            .expect("new space")
             .state
             .get(&(CHILD_KIND.to_owned(), room.clone()))
             .is_some_and(|body| body["via"] == json!([SERVER])),
-        "a sala entrou no espaço novo"
+        "the room entered the new space"
     );
-    let of_room = guard.rooms.get(&room).expect("sala");
+    let of_room = guard.rooms.get(&room).expect("room");
     assert_eq!(
         of_room
             .state
             .get(&(PARENT_KIND.to_owned(), old.clone()))
             .cloned(),
         Some(json!({})),
-        "o pai antigo foi removido"
+        "the old parent was removed"
     );
     assert_eq!(
         of_room
@@ -959,7 +950,7 @@ async fn moves_room_when_department_changes() {
             .get(&(PARENT_KIND.to_owned(), new.clone()))
             .map(|body| body["canonical"].clone()),
         Some(json!(true)),
-        "o pai novo aponta para o espaço novo"
+        "the new parent points to the new space"
     );
     drop(guard);
     assert_eq!(
@@ -976,12 +967,12 @@ async fn conversation_without_department_does_not_fail_and_does_not_talk_to_syna
 
     let mut givens = scenario.with_room(&room);
     givens.department = None;
-    let position = scenario.spaces.place(&givens).await.expect("sem dep");
+    let position = scenario.spaces.place(&givens).await.expect("without dept");
     assert_eq!(position, Position::WithoutDepartment);
     assert_eq!(
         scenario.with_state().http_requests.len(),
         before,
-        "sem departamento, nenhuma chamada de espaço"
+        "without a department, no space call"
     );
     assert!(
         scenario
@@ -1001,13 +992,13 @@ async fn room_left_without_department_leaves_space() {
     let room = scenario.conversation_room().await;
     let mut givens = scenario.with_room(&room);
     let Position::Positioned { space, .. } =
-        scenario.spaces.place(&givens).await.expect("no espaço")
+        scenario.spaces.place(&givens).await.expect("in the space")
     else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
 
     givens.department = None;
-    let position = scenario.spaces.place(&givens).await.expect("sem dep");
+    let position = scenario.spaces.place(&givens).await.expect("without dept");
     assert_eq!(
         position,
         Position::Removed {
@@ -1020,11 +1011,11 @@ async fn room_left_without_department_leaves_space() {
             guard
                 .rooms
                 .get(&space)
-                .expect("espaço")
+                .expect("space")
                 .state
                 .get(&(CHILD_KIND.to_owned(), room.clone())),
             Some(&json!({})),
-            "o filho foi removido do espaço"
+            "the child was removed from the space"
         );
     }
     assert!(
@@ -1040,41 +1031,41 @@ async fn invites_space_members_in_limited_batch() {
     let scenario = scenario().await;
     let room = scenario.conversation_room().await;
     let mut givens = scenario.with_room(&room);
-    let department = givens.department.clone().expect("departamento");
+    let department = givens.department.clone().expect("department");
     let existing = scenario.operator_space(true).await;
     scenario.give_bot_power(&existing, 50).await;
     givens.existing = Some(existing);
 
-    let persons: Vec<String> = (0..6).map(|n| format!("@atendente{n}:{SERVER}")).collect();
+    let persons: Vec<String> = (0..6).map(|n| format!("@attendant{n}:{SERVER}")).collect();
     for person in &persons {
         scenario
-            .person_in_space(person, givens.existing.as_deref().expect("espaço"))
+            .person_in_space(person, givens.existing.as_deref().expect("space"))
             .await;
     }
 
-    let position = scenario.spaces.place(&givens).await.expect("posicionar");
+    let position = scenario.spaces.place(&givens).await.expect("position");
     let Position::Positioned {
         guests,
         failed_invitations,
         ..
     } = position
     else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
-    assert_eq!(guests, 4, "só o teto da passagem é convidado");
+    assert_eq!(guests, 4, "only the pass cap is invited");
     assert_eq!(failed_invitations, 0);
 
     {
         let guard = scenario.with_state();
-        let guests_in_room = &guard.rooms.get(&room).expect("sala").guests;
+        let guests_in_room = &guard.rooms.get(&room).expect("room").guests;
         assert_eq!(guests_in_room.len(), 4);
         assert!(
             !guests_in_room.contains(&scenario.bot),
-            "o bot não é convidado para a sala da conversa"
+            "the bot is not invited to the conversation room"
         );
         assert!(
             !guests_in_room.contains(scenario.agent.user_id()),
-            "o agente já está na sala e não é convidado"
+            "the agent is already in the room and is not invited"
         );
     }
     assert!(scenario.port.space_of(givens.org, department.id).is_some());
@@ -1083,7 +1074,7 @@ async fn invites_space_members_in_limited_batch() {
         .with_state()
         .rooms
         .get(&room)
-        .expect("sala")
+        .expect("room")
         .guests
         .iter()
         .cloned()
@@ -1093,25 +1084,25 @@ async fn invites_space_members_in_limited_batch() {
             .client()
             .enter(&person, &room)
             .await
-            .expect("join de quem aceitou");
+            .expect("join of those who accepted");
     }
 
-    scenario.port.0.lock().expect("trava").rooms_space.clear();
-    let position = scenario.spaces.place(&givens).await.expect("segunda");
+    scenario.port.0.lock().expect("lock").rooms_space.clear();
+    let position = scenario.spaces.place(&givens).await.expect("second");
     let Position::Positioned { guests, .. } = position else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
-    assert_eq!(guests, 3, "só quem ainda estava de fora");
+    assert_eq!(guests, 3, "only those still outside");
     assert_eq!(
         scenario
             .with_state()
             .rooms
             .get(&room)
-            .expect("sala")
+            .expect("room")
             .guests
             .len(),
         7,
-        "todos os membros do espaço foram convidados ao todo"
+        "all space members were invited in total"
     );
 }
 
@@ -1120,62 +1111,54 @@ async fn failed_invite_does_not_store_link_and_next_pass_completes() {
     let scenario = scenario().await;
     let room = scenario.conversation_room().await;
     let mut givens = scenario.with_room(&room);
-    let department = givens.department.clone().expect("departamento");
+    let department = givens.department.clone().expect("department");
     let existing = scenario.operator_space(true).await;
     scenario.give_bot_power(&existing, 50).await;
     givens.existing = Some(existing.clone());
 
-    let persons: Vec<String> = (0..2).map(|n| format!("@atendente{n}:{SERVER}")).collect();
+    let persons: Vec<String> = (0..2).map(|n| format!("@attendant{n}:{SERVER}")).collect();
     for person in &persons {
         scenario.person_in_space(person, &existing).await;
     }
 
     scenario.with_state().fail_invitations = 1;
-    let first = scenario
-        .spaces
-        .place(&givens)
-        .await
-        .expect("primeira passagem");
+    let first = scenario.spaces.place(&givens).await.expect("first pass");
     let Position::Positioned {
         failed_invitations,
         moved,
         ..
     } = first
     else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
-    assert_eq!(failed_invitations, 1, "um convite falhou");
-    assert!(!moved, "a sala não é dada como movida");
+    assert_eq!(failed_invitations, 1, "one invite failed");
+    assert!(!moved, "the room is not taken as moved");
     assert!(
         scenario
             .port
             .room_space(givens.org, givens.conversation)
             .is_none(),
-        "convite pendente não pode gravar o vínculo: a passagem seguinte sairia por JaPosicionada"
+        "a pending invite cannot record the link: the next pass would go out as AlreadyPositioned"
     );
 
-    let second = scenario
-        .spaces
-        .place(&givens)
-        .await
-        .expect("segunda passagem");
+    let second = scenario.spaces.place(&givens).await.expect("second pass");
     let Position::Positioned {
         failed_invitations,
         space,
         ..
     } = second
     else {
-        panic!("esperava Posicionada na retomada");
+        panic!("expected Positioned on the resumption");
     };
     assert_eq!(
         failed_invitations, 0,
-        "a retomada não deixa convite pendente"
+        "the resumption leaves no pending invite"
     );
     let guests_in_room: Vec<String> = scenario
         .with_state()
         .rooms
         .get(&room)
-        .expect("sala")
+        .expect("room")
         .guests
         .iter()
         .cloned()
@@ -1183,7 +1166,7 @@ async fn failed_invite_does_not_store_link_and_next_pass_completes() {
     for person in &persons {
         assert!(
             guests_in_room.contains(person),
-            "{person} não foi convidado na passagem seguinte"
+            "{person} was not invited on the next pass"
         );
     }
     assert_eq!(
@@ -1192,24 +1175,20 @@ async fn failed_invite_does_not_store_link_and_next_pass_completes() {
             .room_space(givens.org, givens.conversation)
             .as_deref(),
         Some(space.as_str()),
-        "com os convites fechados, o vínculo é gravado"
+        "with the invites closed, the link is recorded"
     );
     assert!(scenario.port.space_of(givens.org, department.id).is_some());
 
     let before = scenario.with_state().http_requests.len();
-    let third = scenario
-        .spaces
-        .place(&givens)
-        .await
-        .expect("terceira passagem");
+    let third = scenario.spaces.place(&givens).await.expect("third pass");
     assert!(
         matches!(third, Position::AlreadyPositioned { .. }),
-        "esperava JaPosicionada"
+        "expected AlreadyPositioned"
     );
     assert_eq!(
         scenario.with_state().http_requests.len(),
         before,
-        "nada foi escrito no Synapse"
+        "nothing was written in Synapse"
     );
 }
 
@@ -1219,9 +1198,9 @@ async fn room_appears_under_space_in_synapse_hierarchy() {
     let room = scenario.conversation_room().await;
     let givens = scenario.with_room(&room);
     let Position::Positioned { space, .. } =
-        scenario.spaces.place(&givens).await.expect("posicionar")
+        scenario.spaces.place(&givens).await.expect("position")
     else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
 
     let children = scenario
@@ -1229,7 +1208,7 @@ async fn room_appears_under_space_in_synapse_hierarchy() {
         .hierarquia(scenario.agent.user_id(), &space)
         .await
         .expect("hierarchy");
-    assert_eq!(children, vec![room], "a sala está sob o espaço");
+    assert_eq!(children, vec![room], "the room is under the space");
 }
 
 #[tokio::test]
@@ -1243,7 +1222,7 @@ async fn transient_synapse_failure_does_not_store_link() {
         .spaces
         .place(&givens)
         .await
-        .expect_err("Synapse fora do ar");
+        .expect_err("Synapse down");
     assert_eq!(
         error.classification(),
         poph_matrix::error::Classification::Transient
@@ -1261,7 +1240,7 @@ async fn transient_synapse_failure_does_not_store_link() {
             .is_none()
     );
 
-    let position = scenario.spaces.place(&givens).await.expect("retomada");
+    let position = scenario.spaces.place(&givens).await.expect("resumption");
     assert!(matches!(position, Position::Positioned { .. }));
 }
 
@@ -1270,12 +1249,12 @@ async fn given_space_invalid_is_contract_error() {
     let scenario = scenario().await;
     let room = scenario.conversation_room().await;
     let mut givens = scenario.with_room(&room);
-    givens.existing = Some("sala-sem-id-nem-alias".to_owned());
+    givens.existing = Some("room-without-id-or-alias".to_owned());
     let error = scenario
         .spaces
         .place(&givens)
         .await
-        .expect_err("referência inválida");
+        .expect_err("invalid reference");
     assert!(
         matches!(error, SpaceError::InvalidSpace { .. }),
         "{error:?}"
@@ -1296,29 +1275,29 @@ async fn transfer_with_empty_record_removes_room_from_old_space() {
     let scenario = scenario().await;
     let room = scenario.conversation_room().await;
     let mut givens = scenario.with_room(&room);
-    givens.department = Some(scenario.department("Comercial"));
+    givens.department = Some(scenario.department("Sales"));
     let Position::Positioned { space: old, .. } = scenario
         .spaces
         .place(&givens)
         .await
-        .expect("no espaço do comercial")
+        .expect("in the sales space")
     else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
 
     scenario
         .port
         .set_room_space(givens.org, givens.conversation, None)
         .await
-        .expect("registro vazio");
+        .expect("empty record");
 
-    givens.department = Some(scenario.department("Suporte"));
+    givens.department = Some(scenario.department("Support"));
     let writes_in_old_before = requests_with(&scenario, &format!("{old}/state/{CHILD_KIND}/"));
     let fresh = scenario
         .spaces
         .place(&givens)
         .await
-        .expect("transferência com registro vazio");
+        .expect("transfer with an empty record");
     let Position::Positioned {
         space: new,
         moved,
@@ -1326,9 +1305,12 @@ async fn transfer_with_empty_record_removes_room_from_old_space() {
         ..
     } = fresh.clone()
     else {
-        panic!("esperava Posicionada sem convite falho, veio {fresh:?}");
+        panic!("expected Positioned without a failed invite, got {fresh:?}");
     };
-    assert!(moved, "a sala veio do espaço antigo, mesmo sem o registro");
+    assert!(
+        moved,
+        "the room came from the old space, even without the record"
+    );
     assert_ne!(new, old);
 
     {
@@ -1338,13 +1320,13 @@ async fn transfer_with_empty_record_removes_room_from_old_space() {
                 .state
                 .get(&(CHILD_KIND.to_owned(), room.clone())),
             Some(&json!({})),
-            "o m.space.child sai do espaço antigo"
+            "the m.space.child leaves the old space"
         );
         let of_room = &guard.rooms[&room];
         assert_eq!(
             of_room.state.get(&(PARENT_KIND.to_owned(), old.clone())),
             Some(&json!({})),
-            "o m.space.parent do espaço antigo sai da sala"
+            "the old space m.space.parent leaves the room"
         );
         assert_eq!(
             of_room
@@ -1352,25 +1334,25 @@ async fn transfer_with_empty_record_removes_room_from_old_space() {
                 .get(&(PARENT_KIND.to_owned(), new.clone()))
                 .map(|body| body["canonical"].clone()),
             Some(json!(true)),
-            "o m.space.parent do espaço novo fica na sala"
+            "the new space m.space.parent stays in the room"
         );
     }
     let client = scenario.client();
     let under_old = client
         .hierarquia(&scenario.bot, &old)
         .await
-        .expect("hierarquia do antigo");
+        .expect("old hierarchy");
     assert!(
         !under_old.contains(&room),
-        "a sala não aparece mais sob o espaço antigo"
+        "the room no longer appears under the old space"
     );
     let under_new = client
         .hierarquia(&scenario.bot, &new)
         .await
-        .expect("hierarquia do novo");
+        .expect("new hierarchy");
     assert!(
         under_new.contains(&room),
-        "a sala aparece sob o espaço novo"
+        "the room appears under the new space"
     );
     assert_eq!(
         scenario.port.room_space(givens.org, givens.conversation),
@@ -1381,26 +1363,26 @@ async fn transfer_with_empty_record_removes_room_from_old_space() {
     assert_eq!(
         old_writes,
         writes_in_old_before + 1,
-        "a transferência tirou o m.space.child do espaço antigo com uma escrita só"
+        "the transfer took the m.space.child out of the old space with a single write"
     );
     scenario
         .port
         .set_room_space(givens.org, givens.conversation, None)
         .await
-        .expect("registro vazio de novo");
+        .expect("empty record again");
     let repeated = scenario
         .spaces
         .place(&givens)
         .await
-        .expect("repetir com registro vazio");
+        .expect("repeat with an empty record");
     assert!(
         matches!(repeated, Position::Positioned { moved: false, .. }),
-        "repetir não move a sala de novo, veio {repeated:?}"
+        "repeating does not move the room again, got {repeated:?}"
     );
     assert_eq!(
         requests_with(&scenario, &format!("{old}/state/{CHILD_KIND}/")),
         old_writes,
-        "o espaço antigo não recebe escrita de novo"
+        "the old space receives no new write"
     );
 }
 
@@ -1409,56 +1391,52 @@ async fn transfer_with_empty_record_and_failed_invite_only_leaves_old_on_next_pa
     let scenario = scenario().await;
     let room = scenario.conversation_room().await;
     let mut givens = scenario.with_room(&room);
-    givens.department = Some(scenario.department("Comercial"));
+    givens.department = Some(scenario.department("Sales"));
     let Position::Positioned { space: old, .. } = scenario
         .spaces
         .place(&givens)
         .await
-        .expect("no espaço do comercial")
+        .expect("in the sales space")
     else {
-        panic!("esperava Posicionada");
+        panic!("expected Positioned");
     };
     scenario
         .port
         .set_room_space(givens.org, givens.conversation, None)
         .await
-        .expect("registro vazio");
+        .expect("empty record");
 
     let support = scenario.operator_space(true).await;
     scenario.give_bot_power(&support, 50).await;
     scenario
-        .person_in_space("@atendente0:matrix-dev.local", &support)
+        .person_in_space("@attendant0:matrix-dev.local", &support)
         .await;
-    givens.department = Some(scenario.department("Suporte"));
+    givens.department = Some(scenario.department("Support"));
     givens.existing = Some(support.clone());
 
     scenario.with_state().fail_invitations = 1;
-    let first = scenario
-        .spaces
-        .place(&givens)
-        .await
-        .expect("primeira passagem");
+    let first = scenario.spaces.place(&givens).await.expect("first pass");
     let Position::Positioned {
         failed_invitations: 1,
         moved: false,
         ..
     } = first
     else {
-        panic!("esperava um convite falho, veio {first:?}");
+        panic!("expected a failed invite, got {first:?}");
     };
     assert!(
         scenario
             .port
             .room_space(givens.org, givens.conversation)
             .is_none(),
-        "convite pendente não grava o vínculo"
+        "a pending invite does not record the link"
     );
     assert!(
         scenario.with_state().rooms[&old]
             .state
             .get(&(CHILD_KIND.to_owned(), room.clone()))
             .is_some_and(|body| body != &json!({})),
-        "com convite pendente a sala ainda não saiu do espaço antigo"
+        "with a pending invite the room did not leave the old space yet"
     );
 
     scenario.with_state().fail_invitations = 0;
@@ -1474,7 +1452,7 @@ async fn transfer_with_empty_record_and_failed_invite_only_leaves_old_on_next_pa
         ..
     } = second
     else {
-        panic!("esperava a sala movida na passagem seguinte, veio {second:?}");
+        panic!("expected the room moved on the next pass, got {second:?}");
     };
     assert_eq!(space, support);
     assert_eq!(
@@ -1486,7 +1464,7 @@ async fn transfer_with_empty_record_and_failed_invite_only_leaves_old_on_next_pa
             .state
             .get(&(CHILD_KIND.to_owned(), room.clone())),
         Some(&json!({})),
-        "na passagem seguinte a sala sai do espaço antigo"
+        "on the next pass the room leaves the old space"
     );
 }
 
@@ -1495,43 +1473,39 @@ async fn transfer_with_filled_record_does_not_read_room_state() {
     let scenario = scenario().await;
     let room = scenario.conversation_room().await;
     let mut givens = scenario.with_room(&room);
-    givens.department = Some(scenario.department("Comercial"));
+    givens.department = Some(scenario.department("Sales"));
     scenario
         .spaces
         .place(&givens)
         .await
-        .expect("no espaço do comercial");
+        .expect("in the sales space");
 
-    givens.department = Some(scenario.department("Suporte"));
+    givens.department = Some(scenario.department("Support"));
     let before = scenario.with_state().http_requests.len();
     let fresh = scenario
         .spaces
         .place(&givens)
         .await
-        .expect("transferência com registro");
+        .expect("transfer with a record");
     assert!(
         matches!(fresh, Position::Positioned { moved: true, .. }),
-        "veio {fresh:?}"
+        "got {fresh:?}"
     );
     let after: Vec<String> = scenario.with_state().http_requests[before..].to_vec();
     assert!(
         !after.iter().any(|path| path.ends_with("/state")),
-        "com o registro preenchido, a transferência não lê o estado inteiro da sala: {after:?}"
+        "with a filled record, the transfer does not read the whole room state: {after:?}"
     );
 
     let before_repeated = scenario.with_state().http_requests.len();
-    let repeated = scenario
-        .spaces
-        .place(&givens)
-        .await
-        .expect("passagem repetida");
+    let repeated = scenario.spaces.place(&givens).await.expect("repeated pass");
     assert!(
         matches!(repeated, Position::AlreadyPositioned { .. }),
-        "veio {repeated:?}"
+        "got {repeated:?}"
     );
     assert_eq!(
         scenario.with_state().http_requests.len(),
         before_repeated,
-        "a passagem repetida não fala com o Synapse"
+        "the repeated pass does not talk to Synapse"
     );
 }

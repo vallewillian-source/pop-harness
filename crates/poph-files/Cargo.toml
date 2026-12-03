@@ -1,6 +1,6 @@
 [package]
 name = "poph-files"
-description = "Arquivos do POP Harness (HR-23): recebimento com limite de tamanho, tipo real pelo conteúdo, blob por hash, imagens como partes do LLM e texto de PDF/Office extraído em processo isolado com limite de tempo e memória."
+description = "POP Harness files (HR-23): intake with a size limit, real type from the content, blob by hash, images as LLM parts and PDF/Office text extracted in an isolated process with a time and memory limit."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

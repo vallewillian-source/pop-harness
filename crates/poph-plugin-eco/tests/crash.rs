@@ -22,10 +22,10 @@ impl Drop for Cleanup {
 }
 
 fn unique_copy() -> (Cleanup, PathBuf, String) {
-    let directory = temporary_dir("queda-bin");
+    let directory = temporary_dir("crash-bin");
     let name = format!("plugin-eco-{}-{}", std::process::id(), now_ms());
     let destination = directory.join(&name);
-    std::fs::copy(plugin_binary(), &destination).expect("copia o binário do plugin");
+    std::fs::copy(plugin_binary(), &destination).expect("copy the plugin binary");
     (Cleanup(directory), destination, name)
 }
 
@@ -40,25 +40,25 @@ fn kill(name: &str) -> bool {
     let output = Command::new("pkill")
         .args(["-9", "-f", name])
         .output()
-        .expect("executa o pkill");
+        .expect("run pkill");
     output.status.success()
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn kill_9_on_the_plugin_does_not_drop_the_supervisor_and_the_message_comes_back() {
     let (_cleanup, program, name) = unique_copy();
-    let scenario = Scenario::new("queda", &program, Some("5511999999999")).await;
+    let scenario = Scenario::new("crash", &program, Some("5511999999999")).await;
     let transport: SendByChannel = scenario.transport();
 
-    scenario.enqueue_text(TurnId::generate(), "antes");
+    scenario.enqueue_text(TurnId::generate(), "before");
     let report = scenario
         .flow
         .send_pending(scenario.org, &transport)
         .await
-        .expect("envia o primeiro texto");
+        .expect("send the first text");
     assert_eq!(report.sent, 1, "{report:?}");
     scenario
-        .wait_until("a primeira mensagem chegar", || {
+        .wait_until("the first message arrives", || {
             scenario.inbox.counters().stored >= 1
         })
         .await;
@@ -71,10 +71,10 @@ async fn kill_9_on_the_plugin_does_not_drop_the_supervisor_and_the_message_comes
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(killed, "não achei o processo do plugin para matar");
+    assert!(killed, "did not find the plugin process to kill");
 
     let turn = TurnId::generate();
-    let item = scenario.enqueue_text(turn, "depois da queda");
+    let item = scenario.enqueue_text(turn, "after the crash");
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut attempts = 0;
     loop {
@@ -83,46 +83,46 @@ async fn kill_9_on_the_plugin_does_not_drop_the_supervisor_and_the_message_comes
             .flow
             .send_pending(scenario.org, &transport)
             .await
-            .expect("o ciclo de envio termina mesmo com o plugin caindo");
+            .expect("the send cycle ends even with the plugin falling");
         if scenario.item_state(item.id) == poph_store::OutboxState::Sent {
             break;
         }
         assert!(
             !scenario.supervisor.state().is_closed(),
-            "o supervisor não pode desistir do plugin: {:?}",
+            "the supervisor cannot give up on the plugin: {:?}",
             scenario.supervisor.state()
         );
         assert!(
             Instant::now() < deadline,
-            "o item não foi entregue depois da queda (estado {:?}, tentativas {attempts})",
+            "the item was not delivered after the crash (state {:?}, attempts {attempts})",
             scenario.item_state(item.id)
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
     scenario
-        .wait_until("o plugin voltar a ficar pronto", || {
+        .wait_until("the plugin becomes ready again", || {
             scenario.supervisor.state() == IntegrationState::Ready
         })
         .await;
     let counters = scenario.supervisor.counters();
     assert!(
         counters.restarts >= 1,
-        "esperava pelo menos um reinício: {counters:?}"
+        "expected at least one restart: {counters:?}"
     );
 
     scenario
-        .wait_until("a segunda mensagem chegar", || {
+        .wait_until("the second message arrives", || {
             scenario.inbox.counters().stored >= 2
         })
         .await;
     let messages = scenario.messages();
     assert_eq!(messages.len(), 2, "{messages:#?}");
-    assert_eq!(messages[0].texto, "setna");
-    assert_eq!(messages[1].texto, "adeuq ad sioped");
+    assert_eq!(messages[0].texto, "erofeb");
+    assert_eq!(messages[1].texto, "hsarc eht retfa");
     assert_eq!(scenario.inbox.counters().duplicated, 0);
 
-    let health = scenario.channel.health().await.expect("consulta a saúde");
+    let health = scenario.channel.health().await.expect("check the health");
     assert!(health.ok, "{health:?}");
 
     scenario.shutdown().await;

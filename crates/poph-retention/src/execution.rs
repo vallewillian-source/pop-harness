@@ -113,7 +113,7 @@ fn sweep_one(warehouse: &dyn Warehouse, org: &OrgRetention, options: &Options) -
     let Some(cutoff) = cutoff_ms(options.now_ms, dias) else {
         let mut report = base(
             Situacao::Skipped,
-            Some("retenção 0: nada é apagado nesta org".to_owned()),
+            Some("retention 0: nothing is deleted in this org".to_owned()),
         );
         report.dias = Some(dias);
         return report;
@@ -165,7 +165,7 @@ fn sweep_one(warehouse: &dyn Warehouse, org: &OrgRetention, options: &Options) -
         "arquivos_apagados": deleted,
     });
     if let Err(error) = warehouse.record_audit(org.id, &options.ator_tipo, &detail.to_string()) {
-        reasons.push(format!("auditoria não gravada: {error}"));
+        reasons.push(format!("audit not recorded: {error}"));
     }
 
     let situacao = if reasons.is_empty() {

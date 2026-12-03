@@ -12,11 +12,9 @@ impl TempFolder {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let path = std::env::temp_dir().join(format!(
-            "poph-rag-teste-{nome}-{}-{now}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&path).expect("cria a pasta temporária");
+        let path =
+            std::env::temp_dir().join(format!("poph-rag-test-{nome}-{}-{now}", std::process::id()));
+        fs::create_dir_all(&path).expect("create the temporary folder");
         Self(path)
     }
 
@@ -34,8 +32,8 @@ impl Drop for TempFolder {
 #[test]
 fn wrong_checksum_blocks_model_startup_with_clear_error() {
     let folder = TempFolder::new("checksum");
-    fs::write(folder.path().join("model_int8.onnx"), b"nao sou o modelo").expect("escreve");
-    fs::write(folder.path().join("tokenizer.json"), b"nem o tokenizador").expect("escreve");
+    fs::write(folder.path().join("model_int8.onnx"), b"I am not the model").expect("escreve");
+    fs::write(folder.path().join("tokenizer.json"), b"nor the tokenizer").expect("escreve");
 
     let error = OrtEmbedder::open_model(
         &ModelConfig {
@@ -45,7 +43,7 @@ fn wrong_checksum_blocks_model_startup_with_clear_error() {
         None,
     )
     .err()
-    .expect("não pode subir com checksum errado");
+    .expect("it cannot start with the wrong checksum");
 
     match &error {
         RagError::ChecksumMismatch {
@@ -60,22 +58,22 @@ fn wrong_checksum_blocks_model_startup_with_clear_error() {
             );
             assert_ne!(actual, expected);
         }
-        other => panic!("erro inesperado: {other:?}"),
+        other => panic!("unexpected error: {other:?}"),
     }
     let texto = error.to_string();
     assert!(
         texto.contains("poph model install"),
-        "a mensagem deve dizer o que fazer: {texto}"
+        "the message must say what to do: {texto}"
     );
     assert!(
         !texto.contains(&folder.path().display().to_string()),
-        "a mensagem não pode trazer o caminho do modelo"
+        "the message cannot carry the model path"
     );
 }
 
 #[test]
 fn missing_model_suggests_running_install() {
-    let folder = TempFolder::new("ausente");
+    let folder = TempFolder::new("missing");
 
     let error = OrtEmbedder::open_model(
         &ModelConfig {
@@ -85,7 +83,7 @@ fn missing_model_suggests_running_install() {
         None,
     )
     .err()
-    .expect("sem modelo não sobe");
+    .expect("without a model it does not start");
 
     assert_eq!(
         error,
@@ -98,18 +96,18 @@ fn missing_model_suggests_running_install() {
 
 #[test]
 fn file_check_accepts_correct_sha_and_rejects_incorrect_sha() {
-    let folder = TempFolder::new("conferir");
+    let folder = TempFolder::new("check");
     let file = folder.path().join("abc.txt");
     fs::write(&file, b"abc").expect("escreve");
     let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
-    assert_eq!(file_sha256(&file).expect("lê"), expected);
+    assert_eq!(file_sha256(&file).expect("read"), expected);
     assert_eq!(
-        verify_file(folder.path(), "abc.txt", expected).expect("confere"),
+        verify_file(folder.path(), "abc.txt", expected).expect("check"),
         expected
     );
 
     let error =
-        verify_file(folder.path(), "abc.txt", &"0".repeat(64)).expect_err("sha errado é recusado");
+        verify_file(folder.path(), "abc.txt", &"0".repeat(64)).expect_err("a wrong sha is refused");
     assert!(matches!(error, RagError::ChecksumMismatch { ref file, .. } if file == "abc.txt"));
 }

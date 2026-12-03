@@ -142,11 +142,11 @@ pub enum SpaceError {
     Call(#[from] CallError),
     #[error(transparent)]
     Armazenamento(#[from] PortError),
-    #[error("falta permissão para pôr a sala no espaço: {what_is_missing}")]
+    #[error("missing permission to put the room in the space: {what_is_missing}")]
     WithoutPermission { what_is_missing: String },
-    #[error("espaço informado inválido: {reason}")]
+    #[error("invalid space informed: {reason}")]
     InvalidSpace { reason: &'static str },
-    #[error("falha interna do módulo Matrix: {reason}")]
+    #[error("internal failure of the Matrix module: {reason}")]
     Internal { reason: String },
 }
 
@@ -268,7 +268,7 @@ impl<P: SpacesPort> Spaces<P> {
     pub async fn place(&self, givens: &RoomForSpace) -> Result<Position, SpaceError> {
         if givens.room.trim().is_empty() {
             return Err(SpaceError::InvalidSpace {
-                reason: "a sala da conversa está vazia",
+                reason: "the conversation room is empty",
             });
         }
         let current = self
@@ -339,7 +339,7 @@ impl<P: SpacesPort> Spaces<P> {
         let body = CreateRoom {
             room_alias_name: Some(localpart_do_alias(department.id)),
             name: Some(department.space_name()),
-            topic: Some(format!("Departamento · {}", department.space_name())),
+            topic: Some(format!("Department · {}", department.space_name())),
             creation_content: Some(json!({ "type": SPACE_KIND })),
             preset: Some("private_chat".to_owned()),
             ..CreateRoom::default()
@@ -362,7 +362,7 @@ impl<P: SpacesPort> Spaces<P> {
         }
         Err(SpaceError::Internal {
             reason: format!(
-                "o alias `{alias}` apareceu em uso e sumiu do diretório em {ALIAS_ATTEMPTS} tentativas"
+                "the alias `{alias}` showed as in use and disappeared from the directory in {ALIAS_ATTEMPTS} attempts"
             ),
         })
     }
@@ -395,14 +395,14 @@ impl<P: SpacesPort> Spaces<P> {
             return Ok(reference.to_owned());
         }
         Err(SpaceError::InvalidSpace {
-            reason: "informe o id do espaço (`!…`) ou o alias dele (`#…`)",
+            reason: "inform the space id (`!…`) or its alias (`#…`)",
         })
     }
 
     async fn check_permission(&self, space: &str) -> Result<(), SpaceError> {
         let members = self.client.members(&self.bot, space).await?;
         if !members.contains_key(&self.bot) {
-            return Err(self.without_permission(space, "ele não é membro do espaço"));
+            return Err(self.without_permission(space, "it is not a member of the space"));
         }
         let powers = self
             .client
@@ -414,7 +414,7 @@ impl<P: SpacesPort> Spaces<P> {
             return Err(self.without_permission(
                 space,
                 &format!(
-                    "o poder dele no espaço é {power} e escrever `{CHILD_KIND}` exige {necessario}"
+                    "its power in the space is {power} and writing `{CHILD_KIND}` requires {necessario}"
                 ),
             ));
         }
@@ -424,8 +424,8 @@ impl<P: SpacesPort> Spaces<P> {
     fn without_permission(&self, space: &str, reason: &str) -> SpaceError {
         SpaceError::WithoutPermission {
             what_is_missing: format!(
-                "no Element, convide {} para o espaço {space} e dê a ele poder {DEFAULT_STATE_POWER} \
-                 para eventos de estado ({reason})",
+                "in Element, invite {} to the space {space} and give it power {DEFAULT_STATE_POWER} \
+                 for state events ({reason})",
                 self.bot
             ),
         }
@@ -435,8 +435,7 @@ impl<P: SpacesPort> Spaces<P> {
         match self.client.space_child(&self.bot, space, room, None).await {
             Ok(_) => Ok(()),
             Err(error) if errcode(&error) == Some(ERRCODE_FORBIDDEN) => {
-                Err(self
-                    .without_permission(space, "o Synapse recusou a escrita do `m.space.child`"))
+                Err(self.without_permission(space, "Synapse refused the write of `m.space.child`"))
             }
             Err(error) => Err(error.into()),
         }
@@ -580,10 +579,10 @@ impl<P: SpacesPort> Spaces<P> {
 
 impl<P: SpacesPort> fmt::Debug for Spaces<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Espacos")
-            .field("cliente", &self.client)
+        f.debug_struct("Spaces")
+            .field("client", &self.client)
             .field("bot", &self.bot)
-            .field("limites", &self.limits)
+            .field("limits", &self.limits)
             .finish()
     }
 }
@@ -656,9 +655,9 @@ mod tests {
         let id = DepartmentId::generate();
         let department = DepartmentSpace {
             id,
-            name: "  Comercial   Rio ".to_owned(),
+            name: "  Sales   Rio ".to_owned(),
         };
-        assert_eq!(department.space_name(), "Comercial Rio");
+        assert_eq!(department.space_name(), "Sales Rio");
         let without_name = DepartmentSpace {
             id,
             name: "   ".to_owned(),
@@ -679,7 +678,7 @@ mod tests {
             "state_default": 50,
         });
         assert_eq!(user_power(&powers, "@ph_as_bot:dev"), 60);
-        assert_eq!(user_power(&powers, "@outro:dev"), 5);
+        assert_eq!(user_power(&powers, "@other:dev"), 5);
         assert_eq!(event_level(&powers, CHILD_KIND), 70);
         assert_eq!(event_level(&powers, "m.room.name"), 50);
     }
@@ -696,11 +695,11 @@ mod tests {
     #[test]
     fn missing_permission_is_transient_so_room_joins_after_fix() {
         let error = SpaceError::WithoutPermission {
-            what_is_missing: "convide o bot".to_owned(),
+            what_is_missing: "invite the bot".to_owned(),
         };
         assert_eq!(error.classification(), Classification::Transient);
         let invalid = SpaceError::InvalidSpace {
-            reason: "nem id nem alias",
+            reason: "neither id nor alias",
         };
         assert_eq!(invalid.classification(), Classification::Definitive);
     }

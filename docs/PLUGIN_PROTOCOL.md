@@ -214,19 +214,19 @@ fn main() {
 ```
 
 The real plugin used to test the contract is `tests/fixtures/plugin_fixture.rs` (modes `normal`,
-`trava_no_handshake` (hangs at handshake), `trava_no_comando` (hangs on command), `trava_no_primeiro_comando` (hangs on
-first command), `cai_depois_do_handshake` (crashes after handshake), `cai_no_primeiro_comando` (crashes on first
-command), `cai_em_todo_comando` (crashes on every command), `lixo` (garbage), `protocolo_errado` (wrong protocol),
-`manifesto_invalido` (invalid manifest)). The mode names are identifiers used by the tests, so they stay as they are.
+`hang_on_handshake` (hangs at handshake), `hang_on_command` (hangs on command), `hang_on_first_command` (hangs on
+first command), `crashes_after_handshake` (crashes after handshake), `crashes_on_first_command` (crashes on first
+command), `crashes_on_every_command` (crashes on every command), `junk` (garbage), `wrong_protocol` (wrong protocol),
+`invalid_manifest` (invalid manifest)). The mode names are identifiers used by the tests.
 It exists only for the tests: the distribution package (`scripts/build-dist.sh`) does not include it.
 
 The fixture also honours `config.dump_dir`: it writes there `args.txt`, `env.txt`, `secrets.txt` (secret
-names and lengths only — the value is never written to disk) and `comandos.jsonl`, plus the marker files
-`travado-uma-vez` and `caido-uma-vez` for the "first command only" modes, and `saiu.txt` on `encerrar`.
+names and lengths only — the value is never written to disk) and `commands.jsonl`, plus the marker files
+`stuck-once` and `crashed-once` for the "first command only" modes, and `exit.txt` on `encerrar`.
 That dump is how the tests prove what actually **arrived** in the plugin: that the secret travels only in
-the handshake and never through argv or the inherited environment. The `lixo` mode prints one non-JSON
+the handshake and never through argv or the inherited environment. The `junk` mode prints one non-JSON
 line and one 2 MiB line (above the 1 MiB cap); both must be discarded and counted as junk. With the cap of
-three consecutive failures, `cai_em_todo_comando` makes the supervisor mark the integration down and stop
+three consecutive failures, `crashes_on_every_command` makes the supervisor mark the integration down and stop
 restarting it.
 
 ## 8. How the Harness uses the contract

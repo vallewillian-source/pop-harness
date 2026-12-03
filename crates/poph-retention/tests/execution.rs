@@ -51,7 +51,7 @@ impl Warehouse for Fake {
             .iter()
             .find(|o| o.id == id)
             .cloned()
-            .ok_or_else(|| RetentionError::Database("org não encontrada".to_owned()))
+            .ok_or_else(|| RetentionError::Database("org not found".to_owned()))
     }
     fn sweep(
         &self,
@@ -75,7 +75,7 @@ impl Warehouse for Fake {
         detail_json: &str,
     ) -> Result<(), RetentionError> {
         if self.audit_fails {
-            return Err(RetentionError::Database("disco cheio".to_owned()));
+            return Err(RetentionError::Database("disk full".to_owned()));
         }
         self.audits
             .borrow_mut()
@@ -114,7 +114,7 @@ fn dry_run_lists_the_orphan_and_deletes_nothing() {
     let base = tempfile::tempdir().unwrap();
     let folder = base.path().join("org-a");
     write_file(&folder, SHA_ORPHAN, 90 * DAY_MS);
-    let a = org("alfa", "{}");
+    let a = org("alpha", "{}");
     let mut fake = Fake::with_orgs(vec![(a.clone(), folder.clone())]);
     fake.sweeps.insert(
         a.id,
@@ -133,10 +133,10 @@ fn dry_run_lists_the_orphan_and_deletes_nothing() {
     assert_eq!(report.deleted_files, 0);
     assert!(
         folder.join(SHA_ORPHAN).exists(),
-        "dry-run não pode apagar arquivo"
+        "dry-run cannot delete a file"
     );
     let call = fake.calls.borrow()[0];
-    assert!(call.2, "o banco recebe a simulação");
+    assert!(call.2, "the database receives the simulation");
     assert_eq!(call.1, NOW_MS - 30 * DAY_MS);
     let (_, _, detail) = &fake.audits.borrow()[0];
     assert!(detail.contains("\"simulacao\":true"), "{detail}");
@@ -149,7 +149,7 @@ fn execution_deletes_only_the_orphan_and_audits_counts() {
     let folder = base.path().join("org-a");
     write_file(&folder, SHA_ORPHAN, 90 * DAY_MS);
     write_file(&folder, SHA_LIVE, 90 * DAY_MS);
-    let a = org("alfa", "{}");
+    let a = org("alpha", "{}");
     let mut fake = Fake::with_orgs(vec![(a.clone(), folder.clone())]);
     fake.sweeps.insert(
         a.id,
@@ -170,7 +170,7 @@ fn execution_deletes_only_the_orphan_and_audits_counts() {
     assert_eq!(report.situacao, Situacao::Swept);
     assert_eq!(report.deleted_files, 1);
     assert!(!folder.join(SHA_ORPHAN).exists());
-    assert!(folder.join(SHA_LIVE).exists(), "arquivo com dono fica");
+    assert!(folder.join(SHA_LIVE).exists(), "a file with an owner stays");
     let (_, actor, detail) = fake.audits.borrow()[0].clone();
     assert_eq!(actor, "cli");
     let json: serde_json::Value = serde_json::from_str(&detail).unwrap();
@@ -195,10 +195,13 @@ fn zero_retention_skips_the_org_without_calling_the_database() {
     let report = run_org(&fake, a.id, &options_for(false)).unwrap();
 
     assert_eq!(report.situacao, Situacao::Skipped);
-    assert!(fake.calls.borrow().is_empty(), "org com 0 não vai ao banco");
+    assert!(
+        fake.calls.borrow().is_empty(),
+        "an org with 0 does not go to the database"
+    );
     assert!(
         folder.join(SHA_ORPHAN).exists(),
-        "org com 0 não perde arquivo"
+        "an org with 0 loses no file"
     );
     assert!(fake.audits.borrow().is_empty());
 }
@@ -206,12 +209,12 @@ fn zero_retention_skips_the_org_without_calling_the_database() {
 #[test]
 fn invalid_config_skips_only_that_org() {
     let base = tempfile::tempdir().unwrap();
-    let bad_folder = base.path().join("ruim");
-    let good_folder = base.path().join("boa");
+    let bad_folder = base.path().join("bad");
+    let good_folder = base.path().join("good");
     write_file(&bad_folder, SHA_ORPHAN, 90 * DAY_MS);
     write_file(&good_folder, SHA_ORPHAN, 90 * DAY_MS);
-    let bad = org("ruim", r#"{"retencao":{"dias":-5}}"#);
-    let good = org("boa", "{}");
+    let bad = org("bad", r#"{"retencao":{"dias":-5}}"#);
+    let good = org("good", "{}");
     let fake = Fake::with_orgs(vec![
         (bad.clone(), bad_folder.clone()),
         (good.clone(), good_folder.clone()),
@@ -219,19 +222,19 @@ fn invalid_config_skips_only_that_org() {
 
     let report = run_all(&fake, &options_for(false)).unwrap();
 
-    let bad_report = report.orgs.iter().find(|o| o.slug == "ruim").unwrap();
-    let good_report = report.orgs.iter().find(|o| o.slug == "boa").unwrap();
+    let bad_report = report.orgs.iter().find(|o| o.slug == "bad").unwrap();
+    let good_report = report.orgs.iter().find(|o| o.slug == "good").unwrap();
     assert_eq!(bad_report.situacao, Situacao::Failed);
     assert!(
         bad_report
             .motivo
             .as_deref()
             .unwrap()
-            .contains("não pode ser negativo")
+            .contains("cannot be negative")
     );
     assert!(
         bad_folder.join(SHA_ORPHAN).exists(),
-        "org ruim não perde nada"
+        "a bad org loses nothing"
     );
     assert_eq!(good_report.situacao, Situacao::Swept);
     assert!(!good_folder.join(SHA_ORPHAN).exists());
@@ -243,11 +246,11 @@ fn database_failure_deletes_no_file() {
     let base = tempfile::tempdir().unwrap();
     let folder = base.path().join("org-a");
     write_file(&folder, SHA_ORPHAN, 90 * DAY_MS);
-    let a = org("alfa", "{}");
+    let a = org("alpha", "{}");
     let mut fake = Fake::with_orgs(vec![(a.clone(), folder.clone())]);
     fake.sweeps.insert(
         a.id,
-        Err(RetentionError::Database("banco ocupado".to_owned())),
+        Err(RetentionError::Database("database busy".to_owned())),
     );
 
     let report = run_org(&fake, a.id, &options_for(false)).unwrap();
@@ -255,7 +258,7 @@ fn database_failure_deletes_no_file() {
     assert_eq!(report.situacao, Situacao::Failed);
     assert!(
         folder.join(SHA_ORPHAN).exists(),
-        "banco falhou: arquivo fica"
+        "the database failed: the file stays"
     );
     assert!(fake.audits.borrow().is_empty());
 }
@@ -265,7 +268,7 @@ fn audit_failure_shows_in_the_report() {
     let base = tempfile::tempdir().unwrap();
     let folder = base.path().join("org-a");
     write_file(&folder, SHA_ORPHAN, 90 * DAY_MS);
-    let a = org("alfa", "{}");
+    let a = org("alpha", "{}");
     let mut fake = Fake::with_orgs(vec![(a.clone(), folder.clone())]);
     fake.audit_fails = true;
 
@@ -277,7 +280,7 @@ fn audit_failure_shows_in_the_report() {
             .motivo
             .as_deref()
             .unwrap()
-            .contains("auditoria não gravada")
+            .contains("audit not recorded")
     );
 }
 
@@ -288,7 +291,7 @@ fn org_does_not_touch_another_orgs_folder() {
     let folder_b = base.path().join("org-b");
     write_file(&folder_a, SHA_ORPHAN, 90 * DAY_MS);
     write_file(&folder_b, SHA_ORPHAN, 90 * DAY_MS);
-    let a = org("alfa", "{}");
+    let a = org("alpha", "{}");
     let b = org("beta", "{}");
     let fake = Fake::with_orgs(vec![
         (a.clone(), folder_a.clone()),
@@ -300,7 +303,7 @@ fn org_does_not_touch_another_orgs_folder() {
     assert!(!folder_a.join(SHA_ORPHAN).exists());
     assert!(
         folder_b.join(SHA_ORPHAN).exists(),
-        "a org B não é varrida nesta chamada"
+        "org B is not swept in this call"
     );
     assert!(fake.calls.borrow().iter().all(|c| c.0 == a.id));
 }
@@ -310,7 +313,7 @@ fn recent_file_stays_even_without_owner() {
     let base = tempfile::tempdir().unwrap();
     let folder = base.path().join("org-a");
     write_file(&folder, SHA_ORPHAN, 10 * 60_000);
-    let a = org("alfa", "{}");
+    let a = org("alpha", "{}");
     let fake = Fake::with_orgs(vec![(a.clone(), folder.clone())]);
 
     let report = run_org(&fake, a.id, &options_for(false)).unwrap();

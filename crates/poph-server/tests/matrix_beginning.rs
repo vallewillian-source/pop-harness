@@ -1146,7 +1146,7 @@ async fn attendant_file_is_wired_in_server() {
         .expect("the notice is in the room");
     assert_eq!(
         notice["body"],
-        json!("Não consegui enviar o arquivo ao cliente: o evento não trouxe o arquivo"),
+        json!("I could not send the file to the customer: the event did not bring the file"),
         "the server blob folder is enabled in the receiver"
     );
 

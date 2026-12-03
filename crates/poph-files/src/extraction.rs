@@ -23,7 +23,7 @@ pub fn extrair(config: &FileConfig, formato: &str, bytes: &[u8]) -> Result<Extra
     let program = config.effective_extractor_path()?;
     if !program.is_file() {
         return Err(FileError::Extrator(
-            "o programa poph-extrator não está ao lado do poph; rode o build do crate poph-files"
+            "the poph-extrator program is not next to poph; run the build of the poph-files crate"
                 .to_owned(),
         ));
     }
@@ -38,7 +38,7 @@ pub fn extrair(config: &FileConfig, formato: &str, bytes: &[u8]) -> Result<Extra
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| {
-            FileError::Extrator(format!("não consegui iniciar o leitor ({})", error.kind()))
+            FileError::Extrator(format!("could not start the reader ({})", error.kind()))
         })?;
 
     let mut input = child.stdin.take();
@@ -88,13 +88,13 @@ pub fn extrair(config: &FileConfig, formato: &str, bytes: &[u8]) -> Result<Extra
     };
     if !estado.success() {
         return Err(FileError::Reading(
-            "o leitor parou antes de terminar (arquivo muito pesado, corrompido ou protegido)"
+            "the reader stopped before finishing (file too heavy, corrupted or protected)"
                 .to_owned(),
         ));
     }
     if saida.len() as u64 > MAX_OUTPUT_BYTES {
         return Err(FileError::Reading(
-            "o resultado da leitura passou do limite de saída".to_owned(),
+            "the reading result exceeded the output limit".to_owned(),
         ));
     }
     parse_output(&saida)
@@ -102,18 +102,18 @@ pub fn extrair(config: &FileConfig, formato: &str, bytes: &[u8]) -> Result<Extra
 
 fn parse_output(saida: &[u8]) -> Result<Extracted, FileError> {
     let value: Value = serde_json::from_slice(saida)
-        .map_err(|_| FileError::Reading("o leitor devolveu uma resposta inválida".to_owned()))?;
+        .map_err(|_| FileError::Reading("the reader returned an invalid response".to_owned()))?;
     if value.get("ok").and_then(Value::as_bool) != Some(true) {
         let motivo = value
             .get("erro")
             .and_then(Value::as_str)
-            .unwrap_or("erro não informado pelo leitor");
+            .unwrap_or("error not reported by the reader");
         return Err(FileError::Reading(motivo.to_owned()));
     }
     let texto = value
         .get("texto")
         .and_then(Value::as_str)
-        .ok_or_else(|| FileError::Reading("o leitor não devolveu texto".to_owned()))?
+        .ok_or_else(|| FileError::Reading("the reader returned no text".to_owned()))?
         .to_owned();
     let characters = value.get("caracteres").and_then(Value::as_u64).unwrap_or(0) as usize;
     Ok(Extracted {

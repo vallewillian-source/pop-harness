@@ -1,6 +1,6 @@
 [package]
 name = "poph-retention"
-description = "Retenção do histórico do POP Harness (HR-51): varredura por org com relógio injetável, blobs órfãos, simulação (dry-run) e auditoria."
+description = "POP Harness history retention (HR-51): per-org sweep with an injectable clock, orphan blobs, dry run and audit."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

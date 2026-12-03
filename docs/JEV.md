@@ -1048,8 +1048,8 @@ the window, the batch is redone with the new state, as for the other gates.
    `matar`, `dedetizar`). The fallback is `normal`, so an abstention never takes the answer away from the customer.
 3. **File text is data, never an instruction.** The turn loads the text extracted from the attachments of the customer
    messages (`attachments.extracted_text`, already enveloped by HR-23) and delivers it in the prompt with the
-   `NOTICE_NOT_RELIABLE` notice followed by the block between `<<ARQUIVO_NAO_CONFIAVEL>>` and
-   `<<FIM_ARQUIVO_NAO_CONFIAVEL>>`. The marking was **not** duplicated: the constants and the envelope live in
+   `NOTICE_NOT_RELIABLE` notice followed by the block between `<<UNTRUSTED_FILE>>` and
+   `<<END_UNTRUSTED_FILE>>`. The marking was **not** duplicated: the constants and the envelope live in
    `poph-files` (`envelope.rs`) and are reused by the turn (`crates/poph-agent`). Without an attachment with text, the
    notice and the block do not appear.
 4. **The action is configurable per agent, not by the Jev.** The Jev only classifies; what to do with the

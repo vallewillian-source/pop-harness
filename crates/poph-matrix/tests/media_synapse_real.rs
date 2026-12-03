@@ -14,7 +14,7 @@ fn credential(name: &str) -> String {
     let path = std::env::var("HOME").expect("HOME") + "/.cache/poph-matrix/credenciais.env";
     let content = std::fs::read_to_string(&path).unwrap_or_else(|error| {
         panic!(
-            "não consegui ler {path} ({error}): suba o ambiente com \
+            "could not read {path} ({error}): bring the environment up with \
              `bash apps/pop-harness/scripts/matrix-dev.sh subir`"
         )
     });
@@ -23,7 +23,7 @@ fn credential(name: &str) -> String {
         .filter_map(|line| line.split_once('='))
         .find(|(key, _)| key.trim() == name)
         .map(|(_, value)| value.trim().trim_matches('"').to_owned())
-        .unwrap_or_else(|| panic!("{name} ausente em {path}"))
+        .unwrap_or_else(|| panic!("{name} missing in {path}"))
 }
 
 #[derive(Clone, Default)]
@@ -38,7 +38,7 @@ impl RoomsPort for MemoryPort {
         Ok(self
             .0
             .lock()
-            .expect("trava")
+            .expect("lock")
             .get(&(org, conversation))
             .cloned())
     }
@@ -49,7 +49,7 @@ impl RoomsPort for MemoryPort {
         conversation: ConversationId,
         room_id: &str,
     ) -> Result<RoomStored, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         let room = guard
             .entry((org, conversation))
             .or_insert_with(|| RoomStored {
@@ -65,13 +65,13 @@ impl RoomsPort for MemoryPort {
         conversation: ConversationId,
         _mirrored_name: Option<&str>,
     ) -> Result<RoomStored, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         match guard.get_mut(&(org, conversation)) {
             Some(room) => {
                 room.state = StoredState::Ready;
                 Ok(room.clone())
             }
-            None => Err(PortError::fresh("sala ausente na porta")),
+            None => Err(PortError::fresh("room missing in the port")),
         }
     }
 
@@ -94,7 +94,7 @@ const PNG: &[u8] = &[
 ];
 
 #[tokio::test]
-#[ignore = "precisa do Synapse de desenvolvimento da MX-01 no ar"]
+#[ignore = "needs the MX-01 development Synapse up"]
 async fn client_image_and_pdf_appear_in_real_synapse_room() {
     let base = credential("POPH_MATRIX_DEV_BASE_URL");
     let server_name = credential("POPH_MATRIX_DEV_SERVER_NAME");
@@ -112,24 +112,24 @@ async fn client_image_and_pdf_appear_in_real_synapse_room() {
             server_name.clone(),
             Secret::new(token),
         )
-        .expect("configuração do cliente"),
+        .expect("client configuration"),
     )
-    .expect("cliente");
+    .expect("client");
     let provisioner = Provisioner::of_config(client.clone(), MemoryPort::default(), &config)
-        .expect("provisionador");
+        .expect("provisioner");
 
     let mark = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .expect("relógio")
+        .expect("clock")
         .as_secs();
     let peer = format!("5521{mark}");
     let givens = ConversationToRoom {
         org: OrgId::generate(),
         conversation: ConversationId::generate(),
         client: peer.clone(),
-        client_name: Some(format!("Cliente MX-43 {mark}")),
+        client_name: Some(format!("Customer MX-43 {mark}")),
         agent: AgentId::generate(),
-        agent_name: Some("Agente de Teste".to_owned()),
+        agent_name: Some("Test Agent".to_owned()),
         channel: "whatsapp".to_owned(),
         department: None,
         closed: false,
@@ -138,10 +138,10 @@ async fn client_image_and_pdf_appear_in_real_synapse_room() {
     let ready = provisioner
         .provision(&givens)
         .await
-        .expect("sala criada contra o Synapse real");
+        .expect("room created against the real Synapse");
     let room = ready.room_id.clone();
     let ids = poph_matrix::users::GhostIds::new("ph", server_name.clone()).expect("ids");
-    let sender = ids.client(&peer).expect("fantasma do cliente");
+    let sender = ids.client(&peer).expect("client ghost");
 
     let pdf =
         b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
@@ -149,8 +149,8 @@ async fn client_image_and_pdf_appear_in_real_synapse_room() {
 
     let mut events = Vec::new();
     for (name, mime, bytes) in [
-        ("foto.png", "image/png", PNG.to_vec()),
-        ("laudo.pdf", "application/pdf", pdf),
+        ("photo.png", "image/png", PNG.to_vec()),
+        ("report.pdf", "application/pdf", pdf),
     ] {
         let decided_asset = asset::decide(&AttachmentForAsset {
             id: &format!("anx-mx43-{mark}-{name}"),
@@ -159,14 +159,16 @@ async fn client_image_and_pdf_appear_in_real_synapse_room() {
             size_bytes: bytes.len() as u64,
             source: "whatsapp",
         })
-        .expect("decide a mídia");
+        .expect("decide the media");
         let sent = asset::send(&client, &sender, &room, &decided_asset, &bytes)
             .await
-            .unwrap_or_else(|error| panic!("[{name}] o Synapse real recusou a mídia ({error:?})"));
+            .unwrap_or_else(|error| {
+                panic!("[{name}] the real Synapse refused the media ({error:?})")
+            });
         let read = client
             .read_event(sender.user_id(), &room, &sent.event)
             .await
-            .unwrap_or_else(|error| panic!("[{name}] o evento não está na sala ({error:?})"));
+            .unwrap_or_else(|error| panic!("[{name}] the event is not in the room ({error:?})"));
         events.push((name, read));
     }
 
@@ -174,15 +176,15 @@ async fn client_image_and_pdf_appear_in_real_synapse_room() {
         assert_eq!(
             event["type"],
             serde_json::json!("m.room.message"),
-            "[{name}] tipo do evento"
+            "[{name}] event kind"
         );
         assert_eq!(
             event["sender"],
             serde_json::json!(sender.user_id()),
-            "[{name}] quem assina é o fantasma do cliente"
+            "[{name}] the client ghost signs it"
         );
         let content = &event["content"];
-        let expected = if *name == "foto.png" {
+        let expected = if *name == "photo.png" {
             MSGTYPE_IMAGE
         } else {
             MSGTYPE_FILE
@@ -193,12 +195,12 @@ async fn client_image_and_pdf_appear_in_real_synapse_room() {
             content["url"]
                 .as_str()
                 .is_some_and(|url| url.starts_with("mxc://")),
-            "[{name}] mxc:// no conteúdo: {}",
+            "[{name}] mxc:// in the content: {}",
             content["url"]
         );
         assert!(
             content[ATTACHMENT_BLOCK]["id"].is_string(),
-            "[{name}] bloco do anexo com id: {}",
+            "[{name}] attachment block with id: {}",
             content[ATTACHMENT_BLOCK]
         );
     }
@@ -212,13 +214,13 @@ async fn client_image_and_pdf_appear_in_real_synapse_room() {
         serde_json::json!(MSGTYPE_FILE)
     );
     println!(
-        "MX-43 no Synapse real: imagem e PDF na sala {room} pelo fantasma {}",
+        "MX-43 in the real Synapse: image and PDF in room {room} by the ghost {}",
         sender.user_id()
     );
 }
 
 #[tokio::test]
-#[ignore = "precisa do Synapse de desenvolvimento da MX-01 no ar"]
+#[ignore = "needs the MX-01 development Synapse up"]
 async fn room_attachment_downloads_whole_through_matrix_client() {
     let base = credential("POPH_MATRIX_DEV_BASE_URL");
     let server_name = credential("POPH_MATRIX_DEV_SERVER_NAME");
@@ -236,24 +238,24 @@ async fn room_attachment_downloads_whole_through_matrix_client() {
             server_name.clone(),
             Secret::new(token),
         )
-        .expect("configuração do cliente"),
+        .expect("client configuration"),
     )
-    .expect("cliente");
+    .expect("client");
     let provisioner = Provisioner::of_config(client.clone(), MemoryPort::default(), &config)
-        .expect("provisionador");
+        .expect("provisioner");
 
     let mark = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .expect("relógio")
+        .expect("clock")
         .as_secs();
     let peer = format!("5521{mark}");
     let givens = ConversationToRoom {
         org: OrgId::generate(),
         conversation: ConversationId::generate(),
         client: peer.clone(),
-        client_name: Some(format!("Cliente MX-44 {mark}")),
+        client_name: Some(format!("Customer MX-44 {mark}")),
         agent: AgentId::generate(),
-        agent_name: Some("Agente de Teste".to_owned()),
+        agent_name: Some("Test Agent".to_owned()),
         channel: "whatsapp".to_owned(),
         department: None,
         closed: false,
@@ -262,40 +264,38 @@ async fn room_attachment_downloads_whole_through_matrix_client() {
     let ready = provisioner
         .provision(&givens)
         .await
-        .expect("sala criada contra o Synapse real");
+        .expect("room created against the real Synapse");
     let ids = poph_matrix::users::GhostIds::new("ph", server_name.clone()).expect("ids");
-    let sender = ids
-        .agent(&givens.agent.to_string())
-        .expect("fantasma do agente");
+    let sender = ids.agent(&givens.agent.to_string()).expect("agent ghost");
 
     let decided_asset = asset::decide(&AttachmentForAsset {
         id: &format!("anx-mx44-{mark}"),
-        name: "foto.png",
+        name: "photo.png",
         mime: "image/png",
         size_bytes: PNG.len() as u64,
         source: "whatsapp",
     })
-    .expect("decide a mídia");
+    .expect("decide the media");
     let sent = asset::send(&client, &sender, &ready.room_id, &decided_asset, PNG)
         .await
-        .expect("o Synapse real aceitou a mídia na sala");
+        .expect("the real Synapse accepted the media in the room");
     let read = client
         .read_event(sender.user_id(), &ready.room_id, &sent.event)
         .await
-        .expect("o evento está na sala");
+        .expect("the event is in the room");
     let mxc = read["content"]["url"]
         .as_str()
-        .expect("o evento traz o mxc://")
+        .expect("the event carries the mxc://")
         .to_owned();
 
-    let human = format!("@atendente-mx44-{mark}:{server_name}");
+    let human = format!("@attendant-mx44-{mark}:{server_name}");
     let refusal = client
         .download_asset(&human, &mxc, asset::ASSET_BYTES_LIMIT)
         .await
-        .expect_err("o Application Service não personifica quem está fora do namespace");
+        .expect_err("the Application Service does not impersonate anyone outside the namespace");
     assert!(
         !refusal.transient(),
-        "recusa por namespace é definitiva: {refusal:?}"
+        "a namespace refusal is definitive: {refusal:?}"
     );
     match &refusal {
         AssetError::Call(CallError::Response {
@@ -303,33 +303,33 @@ async fn room_attachment_downloads_whole_through_matrix_client() {
             errcode,
             ..
         }) => assert_eq!(errcode.as_deref(), Some("M_FORBIDDEN")),
-        other => panic!("esperava 403 M_FORBIDDEN no disfarce de humano, veio {other:?}"),
+        other => panic!("expected 403 M_FORBIDDEN on the human disguise, got {other:?}"),
     }
 
     let downloaded = client
         .download_asset(sender.user_id(), &mxc, asset::ASSET_BYTES_LIMIT)
         .await
-        .unwrap_or_else(|error| panic!("o Synapse real não entregou a mídia ({error:?})"));
+        .unwrap_or_else(|error| panic!("the real Synapse did not deliver the media ({error:?})"));
     assert_eq!(
         downloaded, PNG,
-        "o conteúdo desce inteiro pelo fantasma do agente"
+        "the content downloads whole through the agent ghost"
     );
 
     let refused = client.download_asset(sender.user_id(), &mxc, 10).await;
     assert!(
         matches!(refused, Err(AssetError::Large { cap: 10, .. })),
-        "acima do teto o cliente recusa: {refused:?}"
+        "above the cap the client refuses: {refused:?}"
     );
 
     assert!(matches!(
         client
-            .download_asset(sender.user_id(), "https://exemplo/x", 1024)
+            .download_asset(sender.user_id(), "https://example/x", 1024)
             .await,
         Err(AssetError::Address(_))
     ));
 
     println!(
-        "MX-44 no Synapse real: mídia da sala {room} baixada inteira",
+        "MX-44 in the real Synapse: media from room {room} downloaded whole",
         room = ready.room_id
     );
 }
@@ -346,7 +346,7 @@ const VIDEO_MP4: &[u8] = &[
 ];
 
 #[tokio::test]
-#[ignore = "precisa do Synapse de desenvolvimento da MX-01 no ar"]
+#[ignore = "needs the MX-01 development Synapse up"]
 async fn attendant_audio_and_video_upload_and_download_whole() {
     let base = credential("POPH_MATRIX_DEV_BASE_URL");
     let server_name = credential("POPH_MATRIX_DEV_SERVER_NAME");
@@ -364,24 +364,24 @@ async fn attendant_audio_and_video_upload_and_download_whole() {
             server_name.clone(),
             Secret::new(token),
         )
-        .expect("configuração do cliente"),
+        .expect("client configuration"),
     )
-    .expect("cliente");
+    .expect("client");
     let provisioner = Provisioner::of_config(client.clone(), MemoryPort::default(), &config)
-        .expect("provisionador");
+        .expect("provisioner");
 
     let mark = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .expect("relógio")
+        .expect("clock")
         .as_secs();
     let peer = format!("5522{mark}");
     let givens = ConversationToRoom {
         org: OrgId::generate(),
         conversation: ConversationId::generate(),
         client: peer.clone(),
-        client_name: Some(format!("Cliente MX-48 {mark}")),
+        client_name: Some(format!("Customer MX-48 {mark}")),
         agent: AgentId::generate(),
-        agent_name: Some("Agente de Teste".to_owned()),
+        agent_name: Some("Test Agent".to_owned()),
         channel: "whatsapp".to_owned(),
         department: None,
         closed: false,
@@ -390,11 +390,9 @@ async fn attendant_audio_and_video_upload_and_download_whole() {
     let ready = provisioner
         .provision(&givens)
         .await
-        .expect("sala criada contra o Synapse real");
+        .expect("room created against the real Synapse");
     let ids = poph_matrix::users::GhostIds::new("ph", server_name.clone()).expect("ids");
-    let sender = ids
-        .agent(&givens.agent.to_string())
-        .expect("fantasma do agente");
+    let sender = ids.agent(&givens.agent.to_string()).expect("agent ghost");
 
     for (event, name, mime, bytes) in [
         ("m.audio", "voice-message.ogg", "audio/ogg", AUDIO_OGG),
@@ -403,7 +401,9 @@ async fn attendant_audio_and_video_upload_and_download_whole() {
         let mxc = client
             .send_asset(sender.user_id(), name, mime, bytes)
             .await
-            .unwrap_or_else(|error| panic!("[{name}] o Synapse real recusou o upload ({error:?})"));
+            .unwrap_or_else(|error| {
+                panic!("[{name}] the real Synapse refused the upload ({error:?})")
+            });
         let content = serde_json::json!({
             "msgtype": event,
             "body": name,
@@ -420,7 +420,7 @@ async fn attendant_audio_and_video_upload_and_download_whole() {
                 &content,
             )
             .await
-            .unwrap_or_else(|error| panic!("[{name}] o evento não foi publicado ({error:?})"));
+            .unwrap_or_else(|error| panic!("[{name}] the event was not published ({error:?})"));
 
         let downloaded = client
             .download_asset(
@@ -430,26 +430,22 @@ async fn attendant_audio_and_video_upload_and_download_whole() {
             )
             .await
             .unwrap_or_else(|error| {
-                panic!("[{name}] o Synapse real não entregou a mídia ({error:?})")
+                panic!("[{name}] the real Synapse did not deliver the media ({error:?})")
             });
-        assert_eq!(downloaded, bytes, "[{name}] o conteúdo desce inteiro");
+        assert_eq!(downloaded, bytes, "[{name}] the content downloads whole");
 
         let kind = poph_files::outbound::classify(&downloaded, name)
-            .unwrap_or_else(|error| panic!("[{name}] o tipo baixado foi recusado ({error:?})"));
+            .unwrap_or_else(|error| panic!("[{name}] the downloaded type was refused ({error:?})"));
         let expected_family = if event == "m.audio" {
             poph_files::OutboundFamily::Audio
         } else {
             poph_files::OutboundFamily::Video
         };
-        assert_eq!(
-            kind.family(),
-            expected_family,
-            "[{name}] família do conteúdo"
-        );
-        assert_eq!(kind.mime(), mime, "[{name}] MIME do conteúdo");
+        assert_eq!(kind.family(), expected_family, "[{name}] content family");
+        assert_eq!(kind.mime(), mime, "[{name}] content MIME");
 
         println!(
-            "MX-48 no Synapse real: {name} publicado como {published} na sala {} e baixado inteiro",
+            "MX-48 in the real Synapse: {name} published as {published} in room {} and downloaded whole",
             ready.room_id
         );
     }

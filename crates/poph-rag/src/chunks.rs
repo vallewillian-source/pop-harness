@@ -205,7 +205,7 @@ mod tests {
     use super::*;
 
     fn sentence(n: usize) -> String {
-        format!("Frase número {n} com um pouco de texto para o trecho.")
+        format!("Sentence number {n} with a bit of text for the chunk.")
     }
 
     #[test]
@@ -216,28 +216,25 @@ mod tests {
 
     #[test]
     fn short_text_becomes_one_normalized_chunk() {
-        let chunks = split("Primeira   linha.\n\nSegundo parágrafo!");
-        assert_eq!(
-            chunks,
-            vec!["Primeira linha.\nSegundo parágrafo!".to_owned()]
-        );
+        let chunks = split("First   line.\n\nSecond paragraph!");
+        assert_eq!(chunks, vec!["First line.\nSecond paragraph!".to_owned()]);
     }
 
     #[test]
     fn all_text_appears_within_chunk_size_limit() {
         let text = (1..=120).map(sentence).collect::<Vec<_>>().join(" ");
         let chunks = split(&text);
-        assert!(chunks.len() > 10, "deveria gerar vários trechos");
+        assert!(chunks.len() > 10, "it should generate several chunks");
         for chunk in &chunks {
             assert!(
                 char_count(chunk) <= CHUNK_SIZE_CHARS,
-                "trecho grande demais: {chunk}"
+                "chunk too large: {chunk}"
             );
         }
         for n in 1..=120 {
             assert!(
-                chunks.iter().any(|t| t.contains(&format!("número {n} "))),
-                "a frase {n} sumiu"
+                chunks.iter().any(|t| t.contains(&format!("number {n} "))),
+                "sentence {n} disappeared"
             );
         }
     }
@@ -254,7 +251,7 @@ mod tests {
             });
             assert!(
                 shared.is_some(),
-                "trechos vizinhos sem sobreposição: {before:?} / {after:?}"
+                "adjacent chunks without overlap: {before:?} / {after:?}"
             );
             assert!(shared.unwrap_or(0) <= OVERLAP_CHARS);
         }
@@ -286,23 +283,23 @@ mod tests {
             tokenizer_sha256: "bb".to_owned(),
             chunker_version: CHUNKER_VERSION,
         };
-        let h = source_hash(&base, "Titulo", "Texto");
-        assert_eq!(h, source_hash(&base, "Titulo", "Texto"));
-        assert_ne!(h, source_hash(&base, "Outro", "Texto"));
-        assert_ne!(h, source_hash(&base, "Titulo", "Outro"));
+        let h = source_hash(&base, "Title", "Text");
+        assert_eq!(h, source_hash(&base, "Title", "Text"));
+        assert_ne!(h, source_hash(&base, "Other", "Text"));
+        assert_ne!(h, source_hash(&base, "Title", "Other"));
         let other_model = ModelIdentity {
             model_sha256: "cc".to_owned(),
             ..base.clone()
         };
-        assert_ne!(h, source_hash(&other_model, "Titulo", "Texto"));
+        assert_ne!(h, source_hash(&other_model, "Title", "Text"));
     }
 
     #[test]
     fn embedding_text_starts_with_title() {
         assert_eq!(
-            embedding_text("Prazo", "Entrega em 3 dias."),
-            "Prazo\nEntrega em 3 dias."
+            embedding_text("Deadline", "Delivery in 3 days."),
+            "Deadline\nDelivery in 3 days."
         );
-        assert_eq!(embedding_text("  ", "Só o texto."), "Só o texto.");
+        assert_eq!(embedding_text("  ", "Only the text."), "Only the text.");
     }
 }

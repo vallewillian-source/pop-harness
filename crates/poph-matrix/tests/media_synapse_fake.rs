@@ -12,7 +12,7 @@ use poph_matrix::client::{ClientConfig, MatrixClient};
 use poph_types::Secret;
 use serde_json::{Value, json};
 
-const CANARIO: &str = "CANARIO-MX43-nao-pode-vazar";
+const CANARIO: &str = "CANARY-MX43-cannot-leak";
 
 const SERVER: &str = "matrix-dev.local";
 
@@ -44,7 +44,7 @@ struct FakeState {
 
 fn reply(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -85,7 +85,7 @@ async fn attend(
     if authorization != format!("Bearer {CANARIO}") {
         return reply(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         );
     }
     let query = uri.query().unwrap_or_default().to_owned();
@@ -116,7 +116,7 @@ async fn attend(
         };
         return reply(
             200,
-            json!({ "content_uri": format!("mxc://{SERVER}/midia{n}") }),
+            json!({ "content_uri": format!("mxc://{SERVER}/media{n}") }),
         );
     }
 
@@ -130,10 +130,7 @@ async fn attend(
         && parts.len() == position + 3
     {
         if *state.refuse_send.lock().unwrap() {
-            return reply(
-                403,
-                json!({ "errcode": "M_FORBIDDEN", "error": "recusado" }),
-            );
+            return reply(403, json!({ "errcode": "M_FORBIDDEN", "error": "refused" }));
         }
         let room = parts[position - 1].clone();
         let kind = parts[position + 1].clone();
@@ -160,8 +157,8 @@ async fn raise(state: Arc<FakeState>) -> (String, tokio::task::JoinHandle<()>) {
     let app = Router::new().fallback(attend).with_state(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta livre");
-    let address = listener.local_addr().expect("endereço").to_string();
+        .expect("free port");
+    let address = listener.local_addr().expect("address").to_string();
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
@@ -170,20 +167,20 @@ async fn raise(state: Arc<FakeState>) -> (String, tokio::task::JoinHandle<()>) {
 
 fn client(base: &str) -> MatrixClient {
     MatrixClient::new(
-        ClientConfig::new(base, SERVER, Secret::new(CANARIO.to_owned())).expect("configuração"),
+        ClientConfig::new(base, SERVER, Secret::new(CANARIO.to_owned())).expect("configuration"),
     )
-    .expect("cliente")
+    .expect("client")
 }
 
 fn ghost() -> poph_matrix::users::Ghost {
     poph_matrix::users::GhostIds::new("ph", SERVER)
         .expect("ids")
         .client("5521988887777")
-        .expect("fantasma do cliente")
+        .expect("client ghost")
 }
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nconteudo-de-imagem";
-const PDF: &[u8] = b"%PDF-1.4\nlaudo\n%%EOF\n";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nimage-content";
+const PDF: &[u8] = b"%PDF-1.4\nreport\n%%EOF\n";
 
 fn asset_of(name: &str, mime: &str, bytes: &[u8]) -> asset::Asset {
     let size = bytes.len() as u64;
@@ -194,7 +191,7 @@ fn asset_of(name: &str, mime: &str, bytes: &[u8]) -> asset::Asset {
         size_bytes: size,
         source: "whatsapp",
     })
-    .expect("decide a mídia")
+    .expect("decide the media")
 }
 
 #[tokio::test]
@@ -203,25 +200,25 @@ async fn image_and_pdf_upload_through_client_ghost_and_become_event_with_block()
     let (base, task) = raise(Arc::clone(&state)).await;
     let client = client(&base);
     let sender = ghost();
-    let room = "!sala1:matrix-dev.local";
+    let room = "!room1:matrix-dev.local";
 
-    let image = asset_of("foto.jpg", "image/jpeg", PNG);
+    let image = asset_of("photo.jpg", "image/jpeg", PNG);
     let event_image = asset::send(&client, &sender, room, &image, PNG)
         .await
-        .expect("imagem sobe e vira evento");
+        .expect("the image uploads and becomes an event");
 
-    let pdf = asset_of("laudo.pdf", "application/pdf", PDF);
+    let pdf = asset_of("report.pdf", "application/pdf", PDF);
     let event_pdf = asset::send(&client, &sender, room, &pdf, PDF)
         .await
-        .expect("pdf sobe e vira evento");
-    assert_ne!(event_image, event_pdf, "dois eventos diferentes");
+        .expect("the pdf uploads and becomes an event");
+    assert_ne!(event_image, event_pdf, "two different events");
 
     let uploads = state.uploads.lock().unwrap().clone();
     assert_eq!(uploads.len(), 2);
     assert_eq!(uploads[0].path, "/_matrix/media/v3/upload");
     assert_eq!(
         uploads[0].query,
-        "filename=foto.jpg&user_id=%40ph_wa_5521988887777%3Amatrix-dev.local"
+        "filename=photo.jpg&user_id=%40ph_wa_5521988887777%3Amatrix-dev.local"
     );
     assert_eq!(uploads[0].mime, "image/jpeg");
     assert_eq!(uploads[0].bytes, PNG);
@@ -229,48 +226,48 @@ async fn image_and_pdf_upload_through_client_ghost_and_become_event_with_block()
     assert_eq!(uploads[1].bytes, PDF);
     assert!(
         uploads[0].authorization.starts_with("Bearer "),
-        "o token vai no `Authorization`"
+        "the token goes in `Authorization`"
     );
 
     let events = state.events.lock().unwrap().clone();
     let image_in_room = events
-        .get(&(room.to_owned(), asset::asset_txn("anx-foto.jpg")))
-        .expect("evento da imagem")
+        .get(&(room.to_owned(), asset::asset_txn("anx-photo.jpg")))
+        .expect("image event")
         .clone();
     assert_eq!(image_in_room.kind, "m.room.message");
     assert_eq!(image_in_room.room, room);
     assert!(
         image_in_room.query.contains("user_id="),
-        "o evento sai com o disfarce do fantasma"
+        "the event goes out under the ghost disguise"
     );
     assert_eq!(image_in_room.body["msgtype"], json!(MSGTYPE_IMAGE));
-    assert_eq!(image_in_room.body["body"], json!("foto.jpg"));
+    assert_eq!(image_in_room.body["body"], json!("photo.jpg"));
     assert_eq!(
         image_in_room.body["url"],
-        json!("mxc://matrix-dev.local/midia1")
+        json!("mxc://matrix-dev.local/media1")
     );
     assert_eq!(
         image_in_room.body[ATTACHMENT_BLOCK],
-        json!({ "id": "anx-foto.jpg", "source": "whatsapp" })
+        json!({ "id": "anx-photo.jpg", "source": "whatsapp" })
     );
 
     let pdf_in_room = events
-        .get(&(room.to_owned(), asset::asset_txn("anx-laudo.pdf")))
-        .expect("evento do pdf")
+        .get(&(room.to_owned(), asset::asset_txn("anx-report.pdf")))
+        .expect("pdf event")
         .clone();
     assert_eq!(pdf_in_room.body["msgtype"], json!(MSGTYPE_FILE));
     assert_eq!(
         pdf_in_room.body["url"],
-        json!("mxc://matrix-dev.local/midia2")
+        json!("mxc://matrix-dev.local/media2")
     );
     assert_eq!(
         pdf_in_room.body[ATTACHMENT_BLOCK]["id"],
-        json!("anx-laudo.pdf")
+        json!("anx-report.pdf")
     );
 
     assert!(
         !format!("{events:?}").contains(CANARIO),
-        "token nunca no evento"
+        "token never in the event"
     );
     task.abort();
 }
@@ -281,20 +278,20 @@ async fn repeating_same_attachment_creates_no_second_event() {
     let (base, task) = raise(Arc::clone(&state)).await;
     let client = client(&base);
     let sender = ghost();
-    let room = "!sala1:matrix-dev.local";
-    let asset = asset_of("foto.png", "image/png", PNG);
+    let room = "!room1:matrix-dev.local";
+    let asset = asset_of("photo.png", "image/png", PNG);
 
     let first = asset::send(&client, &sender, room, &asset, PNG)
         .await
-        .expect("primeira");
+        .expect("first");
     let second = asset::send(&client, &sender, room, &asset, PNG)
         .await
-        .expect("repetição");
+        .expect("repetition");
     assert_eq!(
         first.event, second.event,
-        "o mesmo `txnId` devolve o mesmo evento"
+        "the same `txnId` returns the same event"
     );
-    assert_ne!(first.mxc, second.mxc, "cada upload gera um `mxc` novo");
+    assert_ne!(first.mxc, second.mxc, "each upload generates a new `mxc`");
     assert_eq!(state.events.lock().unwrap().len(), 1);
     task.abort();
 }
@@ -305,14 +302,14 @@ async fn old_route_gone_falls_back_to_new_upload_route() {
     *state.old_route_gone.lock().unwrap() = true;
     let (base, task) = raise(Arc::clone(&state)).await;
     let client = client(&base);
-    let asset = asset_of("laudo.pdf", "application/pdf", PDF);
+    let asset = asset_of("report.pdf", "application/pdf", PDF);
 
-    asset::send(&client, &ghost(), "!sala1:matrix-dev.local", &asset, PDF)
+    asset::send(&client, &ghost(), "!room1:matrix-dev.local", &asset, PDF)
         .await
-        .expect("a rota nova aceita");
+        .expect("the new route accepts");
 
     let uploads = state.uploads.lock().unwrap().clone();
-    assert_eq!(uploads.len(), 1, "só a rota nova registrou o arquivo");
+    assert_eq!(uploads.len(), 1, "only the new route recorded the file");
     assert_eq!(uploads[0].path, "/_matrix/client/v1/media/upload");
     task.abort();
 }
@@ -323,18 +320,18 @@ async fn definitive_event_refusal_returns_as_definitive_error() {
     *state.refuse_send.lock().unwrap() = true;
     let (base, task) = raise(Arc::clone(&state)).await;
     let client = client(&base);
-    let asset = asset_of("foto.jpg", "image/jpeg", PNG);
+    let asset = asset_of("photo.jpg", "image/jpeg", PNG);
 
-    let error = asset::send(&client, &ghost(), "!sala1:matrix-dev.local", &asset, PNG)
+    let error = asset::send(&client, &ghost(), "!room1:matrix-dev.local", &asset, PNG)
         .await
-        .expect_err("403 no envio");
+        .expect_err("403 on the send");
     assert_eq!(
         error.classification(),
         poph_matrix::error::Classification::Definitive
     );
     let text = format!("{error}");
     assert!(!text.contains(CANARIO));
-    assert!(!text.contains("conteudo-de-imagem"));
+    assert!(!text.contains("image-content"));
     task.abort();
 }
 
@@ -343,13 +340,13 @@ async fn wrong_token_does_not_upload_file() {
     let state = Arc::new(FakeState::default());
     let (base, task) = raise(Arc::clone(&state)).await;
     let client = MatrixClient::new(
-        ClientConfig::new(&base, SERVER, Secret::new("outro-token".to_owned()))
-            .expect("configuração"),
+        ClientConfig::new(&base, SERVER, Secret::new("other-token".to_owned()))
+            .expect("configuration"),
     )
-    .expect("cliente");
-    let asset = asset_of("foto.jpg", "image/jpeg", PNG);
+    .expect("client");
+    let asset = asset_of("photo.jpg", "image/jpeg", PNG);
 
-    let error = asset::send(&client, &ghost(), "!sala1:matrix-dev.local", &asset, PNG)
+    let error = asset::send(&client, &ghost(), "!room1:matrix-dev.local", &asset, PNG)
         .await
         .expect_err("401");
     assert_eq!(

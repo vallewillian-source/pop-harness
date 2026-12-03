@@ -17,7 +17,7 @@ pub const SENT_AT_FIELD: &str = "sent_at";
 
 pub const CATEGORY_FIELD: &str = "kind";
 
-pub const REDACTION_REASON: &str = "arquivo expirado: o prazo de retenção terminou";
+pub const REDACTION_REASON: &str = "expired file: the retention period ended";
 
 pub const REDACTION_TXN_PREFIX: &str = "poph-expira-";
 
@@ -110,16 +110,16 @@ pub fn error_code(error: &AssetError) -> String {
             errcode: Some(code),
             ..
         }) if safe_code(code) => code.clone(),
-        AssetError::Call(CallError::Network { .. }) => "rede".to_owned(),
-        AssetError::Call(CallError::Deadline { .. }) => "prazo".to_owned(),
-        AssetError::Call(CallError::Configuration(_)) => "configuracao".to_owned(),
-        AssetError::Call(CallError::InvalidResponse { .. }) => "resposta_invalida".to_owned(),
+        AssetError::Call(CallError::Network { .. }) => "network".to_owned(),
+        AssetError::Call(CallError::Deadline { .. }) => "deadline".to_owned(),
+        AssetError::Call(CallError::Configuration(_)) => "configuration".to_owned(),
+        AssetError::Call(CallError::InvalidResponse { .. }) => "invalid_response".to_owned(),
         AssetError::Call(CallError::Response { status, .. }) => {
             format!("http_{status}")
         }
-        AssetError::Address(_) => "endereco_da_midia".to_owned(),
-        AssetError::Large { .. } => "midia_grande".to_owned(),
-        AssetError::Empty => "midia_vazia".to_owned(),
+        AssetError::Address(_) => "media_address".to_owned(),
+        AssetError::Large { .. } => "large_media".to_owned(),
+        AssetError::Empty => "empty_media".to_owned(),
     }
 }
 
@@ -138,7 +138,7 @@ mod tests {
     fn asset() -> AssetToExpire<'static> {
         AssetToExpire {
             id: "anx-9",
-            name: "laudo.pdf",
+            name: "report.pdf",
             mime: "application/pdf",
             category: "document",
             size_bytes: 2_048,
@@ -151,7 +151,7 @@ mod tests {
         let content = redaction_content(&asset());
         let block = &content[EXPIRED_BLOCK];
         assert_eq!(content["reason"], json!(REDACTION_REASON));
-        assert_eq!(block[NAME_FIELD], json!("laudo.pdf"));
+        assert_eq!(block[NAME_FIELD], json!("report.pdf"));
         assert_eq!(block[KIND_FIELD], json!("application/pdf"));
         assert_eq!(block[SIZE_FIELD], json!(2_048));
         assert_eq!(block[CATEGORY_FIELD], json!("document"));
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(
             block.as_object().map(|object| object.len()),
             Some(5),
-            "o bloco não leva campo a mais: {block}"
+            "the block carries no extra field: {block}"
         );
     }
 
@@ -186,7 +186,7 @@ mod tests {
         assert!(
             txn.chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~')),
-            "txnId precisa ser seguro em URL: {txn}"
+            "txnId must be URL safe: {txn}"
         );
     }
 
@@ -195,45 +195,45 @@ mod tests {
         let cases = [
             (
                 AssetError::Call(CallError::Response {
-                    operation: "media (administração)",
+                    operation: "media (administration)",
                     status: 403,
                     errcode: Some("M_FORBIDDEN".to_owned()),
-                    message: "nao posso apagar mxc://matrix-dev.local/abc".to_owned(),
+                    message: "I cannot delete mxc://matrix-dev.local/abc".to_owned(),
                     retry_after_ms: None,
                 }),
                 "M_FORBIDDEN",
             ),
             (
                 AssetError::Call(CallError::Response {
-                    operation: "media (administração)",
+                    operation: "media (administration)",
                     status: 500,
                     errcode: None,
-                    message: "erro interno".to_owned(),
+                    message: "internal error".to_owned(),
                     retry_after_ms: None,
                 }),
                 "http_500",
             ),
             (
                 AssetError::Call(CallError::Network {
-                    operation: "media (administração)",
-                    reason: "não consegui conectar".to_owned(),
+                    operation: "media (administration)",
+                    reason: "could not connect".to_owned(),
                 }),
-                "rede",
+                "network",
             ),
-            (
-                AssetError::Address("sem servidor".to_owned()),
-                "endereco_da_midia",
-            ),
+            (AssetError::Address("no server".to_owned()), "media_address"),
         ];
         for (error, expected) in cases {
             let code = error_code(&error);
             assert_eq!(code, expected);
-            assert!(!code.contains("mxc://"), "código não leva endereço: {code}");
+            assert!(
+                !code.contains("mxc://"),
+                "the code carries no address: {code}"
+            );
             assert!(code.len() <= 64);
         }
 
         let estranho = AssetError::Call(CallError::Response {
-            operation: "media (administração)",
+            operation: "media (administration)",
             status: 400,
             errcode: Some("M_ERRADO; DROP TABLE".to_owned()),
             message: String::new(),

@@ -27,7 +27,7 @@ impl ChannelConfig {
     pub fn new(integration: IntegrationId, webhook_secret: Secret) -> Result<Self, EvolutionError> {
         if webhook_secret.expose().trim().is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "a integração do WhatsApp precisa do segredo do webhook".to_owned(),
+                "the WhatsApp integration needs the webhook secret".to_owned(),
             ));
         }
         Ok(Self {
@@ -74,7 +74,7 @@ impl AttachmentSource for DiskBlobs {
         if !safe {
             return Err(EvolutionError::BlobUnreadable {
                 blob: blob_ref.to_owned(),
-                reason: "referência de blob fora da raiz".to_owned(),
+                reason: "blob reference outside the root".to_owned(),
             });
         }
         let path = self.root.join(relative);
@@ -127,7 +127,7 @@ impl WhatsAppEvolution {
     pub async fn start(&self) -> Result<String, EvolutionError> {
         let state = self.client.connection_state().await?;
         {
-            let mut guard = self.state.lock().expect("estado do canal");
+            let mut guard = self.state.lock().expect("channel state");
             *guard = if state == "open" {
                 IntegrationState::Ready
             } else {
@@ -150,7 +150,7 @@ impl WhatsAppEvolution {
     }
 
     pub fn apply_state(&self, state: &poph_types::StateEvent) {
-        let mut guard = self.state.lock().expect("estado do canal");
+        let mut guard = self.state.lock().expect("channel state");
         *guard = match state {
             poph_types::StateEvent::Connected { .. } => IntegrationState::Ready,
             poph_types::StateEvent::Disconnected { .. } => IntegrationState::Starting,
@@ -172,7 +172,7 @@ impl WhatsAppEvolution {
         match &decision {
             Decision::State(state) => self.apply_state(state),
             Decision::Inbound(_) => {
-                let mut guard = self.state.lock().expect("estado do canal");
+                let mut guard = self.state.lock().expect("channel state");
                 *guard = IntegrationState::Ready;
             }
             Decision::Ignored(_) => {}
@@ -221,7 +221,7 @@ impl WhatsAppEvolution {
                             target: "poph_evolution",
                             message_id = %attachment.message_id,
                             reason = %error,
-                            "mídia do WhatsApp não baixada; o evento segue sem o anexo"
+                            "WhatsApp media not downloaded; the event proceeds without the attachment"
                         ),
                     }
                 }
@@ -231,7 +231,7 @@ impl WhatsAppEvolution {
             Decision::Ignored(reason) => tracing::debug!(
                 target: "poph_evolution",
                 reason = ?reason,
-                "entrega do WhatsApp ignorada"
+                "WhatsApp delivery ignored"
             ),
         }
     }
@@ -296,7 +296,7 @@ impl WhatsAppEvolution {
                 tracing::debug!(
                     target: "poph_evolution",
                     reason = %error,
-                    "presença não aceita pela Evolution"
+                    "presence not accepted by Evolution"
                 );
                 Ok(())
             }
@@ -310,7 +310,7 @@ impl Integration for WhatsAppEvolution {
     }
 
     fn state(&self) -> IntegrationState {
-        self.state.lock().expect("estado do canal").clone()
+        self.state.lock().expect("channel state").clone()
     }
 
     fn send_text(&self, command: SendText) -> CommandFuture {
@@ -333,7 +333,7 @@ impl Integration for WhatsAppEvolution {
         Box::pin(async move {
             match this.client.connection_state().await {
                 Ok(state) if state == "open" => Ok(Health::ok(format!(
-                    "Evolution: {state} (instância {})",
+                    "Evolution: {state} (instance {})",
                     this.client.instancia()
                 ))),
                 Ok(state) => Ok(Health {
@@ -379,17 +379,17 @@ fn manifest() -> Manifest {
             "properties": {
                 "instancia": {
                     "type": "string",
-                    "description": "Nome da instância na EvolutionAPI (o mesmo que aparece no painel dela)."
+                    "description": "Instance name in EvolutionAPI (the same one that appears in its panel)."
                 },
                 "url_base": {
                     "type": "string",
                     "format": "uri",
-                    "description": "Endereço da EvolutionAPI (http:// na rede local, https:// exposta)."
+                    "description": "EvolutionAPI address (http:// on the local network, https:// when exposed)."
                 },
                 "webhook_url": {
                     "type": "string",
                     "format": "uri",
-                    "description": "Endereço em que a Evolution entrega as mensagens. Vazio = não mexe no webhook já configurado."
+                    "description": "Address where Evolution delivers the messages. Empty = leave the already configured webhook untouched."
                 }
             }
         })),
@@ -401,13 +401,13 @@ fn manifest() -> Manifest {
                     "type": "string",
                     "format": "password",
                     "x-secret": true,
-                    "description": "Chave da EvolutionAPI (cabeçalho `apikey`)."
+                    "description": "EvolutionAPI key (`apikey` header)."
                 },
                 "webhook_secret": {
                     "type": "string",
                     "format": "password",
                     "x-secret": true,
-                    "description": "Segredo conferido no cabeçalho `X-Evolution-Webhook-Secret` de cada entrega."
+                    "description": "Secret checked in the `X-Evolution-Webhook-Secret` header of every delivery."
                 }
             }
         })),
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn webhook_secret_is_required() {
         let error = ChannelConfig::new(IntegrationId::generate(), Secret::new(String::new()))
-            .expect_err("sem segredo deve falhar");
+            .expect_err("without a secret it must fail");
         assert!(matches!(error, EvolutionError::InvalidConfiguration(_)));
     }
 

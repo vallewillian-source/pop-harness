@@ -1,110 +1,110 @@
 {
-  "produtos": [
+  "products": [
     {
-      "id": "baratas",
-      "nome": "Dedetização de baratas",
-      "aliases": ["baratas", "barata", "desbaratização"],
-      "descricao": "Tratamento com gel e pulverização para eliminar baratas em apartamentos e casas, com garantia.",
-      "tags": ["controle de pragas", "inseto", "cozinha"]
+      "id": "cockroaches",
+      "name": "Cockroach pest control",
+      "aliases": ["cockroaches", "cockroach", "roach control"],
+      "description": "Gel and spraying treatment to eliminate cockroaches in apartments and houses, with warranty.",
+      "tags": ["pest control", "insect", "kitchen"]
     },
     {
-      "id": "cupins",
-      "nome": "Dedetização de cupins",
-      "aliases": ["cupins", "cupim", "descupinização"],
-      "descricao": "Aplicação de inseticida e barreira química contra cupins em móveis, forros e estrutura de madeira.",
-      "tags": ["cupim", "madeira", "móveis"]
+      "id": "termites",
+      "name": "Termite pest control",
+      "aliases": ["termites", "termite", "termite treatment"],
+      "description": "Insecticide application and chemical barrier against termites in furniture, ceilings and wooden structures.",
+      "tags": ["termite", "wood", "furniture"]
     },
     {
-      "id": "ratos",
-      "nome": "Desratização",
-      "aliases": ["ratos", "rato", "ratazanas", "camundongos"],
-      "descricao": "Controle de roedores com iscas seguras em áreas internas e externas, sem risco para crianças e animais.",
-      "tags": ["roedor", "controle de pragas"]
+      "id": "rats",
+      "name": "Rat control",
+      "aliases": ["rats", "rat", "rodents", "mice"],
+      "description": "Rodent control with safe bait in indoor and outdoor areas, with no risk to children and animals.",
+      "tags": ["rodent", "pest control"]
     },
     {
-      "id": "mosquitos",
-      "nome": "Controle de mosquitos",
-      "aliases": ["mosquitos", "mosquito", "aedes"],
-      "descricao": "Nebulização contra mosquitos e eliminação de focos de dengue em quintais e áreas comuns.",
-      "tags": ["mosquito", "dengue", "nebulização"]
+      "id": "mosquitoes",
+      "name": "Mosquito control",
+      "aliases": ["mosquitoes", "mosquito", "aedes"],
+      "description": "Fogging against mosquitoes and elimination of dengue breeding sites in yards and common areas.",
+      "tags": ["mosquito", "dengue", "fogging"]
     },
     {
-      "id": "formigas",
-      "nome": "Dedetização de formigas",
-      "aliases": ["formigas", "formiga", "formigueiro"],
-      "descricao": "Tratamento para formigas em cozinha, jardim e forros, com isca e pulverização localizada.",
-      "tags": ["formiga", "jardim"]
+      "id": "ants",
+      "name": "Ant pest control",
+      "aliases": ["ants", "ant", "ant nest"],
+      "description": "Treatment for ants in the kitchen, garden and ceilings, with bait and localized spraying.",
+      "tags": ["ant", "garden"]
     },
     {
-      "id": "escorpioes",
-      "nome": "Controle de escorpiões",
-      "aliases": ["escorpiões", "escorpião"],
-      "descricao": "Tratamento para escorpiões em terrenos e residências, com busca ativa de abrigos.",
-      "tags": ["escorpião", "peçonhento"]
+      "id": "scorpions",
+      "name": "Scorpion control",
+      "aliases": ["scorpions", "scorpion"],
+      "description": "Treatment for scorpions in lots and homes, with an active search for shelters.",
+      "tags": ["scorpion", "venomous"]
     },
     {
-      "id": "pulgas",
-      "nome": "Dedetização de pulgas",
-      "aliases": ["pulgas", "pulga"],
-      "descricao": "Tratamento para pulgas em casas com animais de estimação, em pisos, tapetes e sofás.",
-      "tags": ["pulga", "animal de estimação"]
+      "id": "fleas",
+      "name": "Flea pest control",
+      "aliases": ["fleas", "flea"],
+      "description": "Treatment for fleas in homes with pets, on floors, rugs and sofas.",
+      "tags": ["flea", "pet"]
     },
     {
-      "id": "caixa-dagua",
-      "nome": "Sanitização de caixa d'água",
-      "aliases": ["caixa dagua", "caixa de agua", "limpeza de caixa"],
-      "descricao": "Limpeza e desinfecção de caixa d'água residencial, com laudo de potabilidade.",
-      "tags": ["caixa d'água", "limpeza", "hidráulica"]
+      "id": "water-tank",
+      "name": "Water tank sanitization",
+      "aliases": ["water tank", "tank cleaning", "caixa dagua"],
+      "description": "Cleaning and disinfection of the residential water tank, with a potability report.",
+      "tags": ["water tank", "cleaning", "plumbing"]
     },
     {
-      "id": "desentupimento",
-      "nome": "Desentupimento de pia",
-      "aliases": ["pia entupida", "ralo", "ralo entupido"],
-      "descricao": "Desentupimento de pia e ralo com equipamento rotativo, sem quebrar a bancada.",
-      "tags": ["entupimento", "hidráulica"]
+      "id": "drain-unclogging",
+      "name": "Sink unclogging",
+      "aliases": ["clogged sink", "drain", "clogged drain"],
+      "description": "Sink and drain unclogging with rotating equipment, without breaking the countertop.",
+      "tags": ["clog", "plumbing"]
     },
     {
-      "id": "pombos",
-      "nome": "Controle de pombos",
-      "aliases": ["pombos", "pomba"],
-      "descricao": "Instalação de telas e espículas para afastar pombos de sacadas, telhados e marquises.",
-      "tags": ["pombo", "ave"]
+      "id": "pigeons",
+      "name": "Pigeon control",
+      "aliases": ["pigeons", "pigeon"],
+      "description": "Installation of nets and spikes to keep pigeons away from balconies, roofs and awnings.",
+      "tags": ["pigeon", "bird"]
     },
     {
-      "id": "percevejos",
-      "nome": "Dedetização de percevejos",
-      "aliases": ["percevejos", "percevejo"],
-      "descricao": "Tratamento para percevejos em colchões, camas e estofados, em duas aplicações.",
-      "tags": ["percevejo", "cama", "estofado"]
+      "id": "bedbugs",
+      "name": "Bedbug pest control",
+      "aliases": ["bedbugs", "bedbug"],
+      "description": "Treatment for bedbugs in mattresses, beds and upholstery, in two applications.",
+      "tags": ["bedbug", "bed", "upholstery"]
     },
     {
-      "id": "aranhas",
-      "nome": "Dedetização de aranhas",
-      "aliases": ["aranhas", "aranha", "aranha marrom"],
-      "descricao": "Tratamento para aranhas em residências, com atenção à aranha marrom em roupas e sapatos.",
-      "tags": ["aranha", "peçonhento"]
+      "id": "spiders",
+      "name": "Spider pest control",
+      "aliases": ["spiders", "spider", "brown spider"],
+      "description": "Treatment for spiders in homes, with attention to the brown spider in clothes and shoes.",
+      "tags": ["spider", "venomous"]
     }
   ],
-  "consultas": [
-    {"consulta": "barata", "esperado": ["baratas"]},
-    {"consulta": "desbaratização de apartamento", "esperado": ["baratas"]},
-    {"consulta": "cupim de madeira no guarda-roupa", "esperado": ["cupins"]},
-    {"consulta": "ratazanas no quintal", "esperado": ["ratos"]},
-    {"consulta": "dengue", "esperado": ["mosquitos"]},
-    {"consulta": "formigueiro na cozinha", "esperado": ["formigas"]},
-    {"consulta": "escorpião no terreno", "esperado": ["escorpioes"]},
-    {"consulta": "pulga no sofá por causa do cachorro", "esperado": ["pulgas"]},
-    {"consulta": "limpeza de caixa de agua", "esperado": ["caixa-dagua"]},
-    {"consulta": "ralo entupido", "esperado": ["desentupimento"]},
-    {"consulta": "pombos na sacada", "esperado": ["pombos"]},
-    {"consulta": "percevejo no colchão", "esperado": ["percevejos"]},
-    {"consulta": "aranha marrom em casa", "esperado": ["aranhas"]},
-    {"consulta": "dedetizacao de baratas", "esperado": ["baratas"]},
-    {"consulta": "cupin na estante", "esperado": ["cupins"]},
-    {"consulta": "mosquito da denge", "esperado": ["mosquitos"]},
-    {"consulta": "ratazana na lixeira", "esperado": ["ratos"]},
-    {"consulta": "escorsiao no quintal", "esperado": ["escorpioes"]},
-    {"consulta": "perceveijo no estofado", "esperado": ["percevejos"]},
-    {"consulta": "formiga no armário", "esperado": ["formigas"]}
+  "queries": [
+    {"query": "cockroach", "expected": ["cockroaches"]},
+    {"query": "apartment cockroach treatment", "expected": ["cockroaches"]},
+    {"query": "wood termite in the wardrobe", "expected": ["termites"]},
+    {"query": "rats in the yard", "expected": ["rats"]},
+    {"query": "dengue", "expected": ["mosquitoes"]},
+    {"query": "ant nest in the kitchen", "expected": ["ants"]},
+    {"query": "scorpion in the lot", "expected": ["scorpions"]},
+    {"query": "flea on the sofa because of the dog", "expected": ["fleas"]},
+    {"query": "water tank cleaning", "expected": ["water-tank"]},
+    {"query": "clogged drain", "expected": ["drain-unclogging"]},
+    {"query": "pigeons on the balcony", "expected": ["pigeons"]},
+    {"query": "bedbug on the mattress", "expected": ["bedbugs"]},
+    {"query": "brown spider at home", "expected": ["spiders"]},
+    {"query": "cockroachs control", "expected": ["cockroaches"]},
+    {"query": "termits on the shelf", "expected": ["termites"]},
+    {"query": "dengue mosquitto", "expected": ["mosquitoes"]},
+    {"query": "rat in the bin", "expected": ["rats"]},
+    {"query": "scorpian in the backyard", "expected": ["scorpions"]},
+    {"query": "bedbugg on the upholstery", "expected": ["bedbugs"]},
+    {"query": "ant in the cabinet", "expected": ["ants"]}
   ]
 }

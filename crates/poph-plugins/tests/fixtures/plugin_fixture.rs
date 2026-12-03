@@ -18,7 +18,7 @@ fn main() {
     };
     let config = handshake.get("config").cloned().unwrap_or(Value::Null);
     let mode = config
-        .get("modo")
+        .get("mode")
         .and_then(Value::as_str)
         .unwrap_or("normal")
         .to_owned();
@@ -31,11 +31,11 @@ fn main() {
         record_environment(dir, &handshake);
     }
 
-    if mode == "trava_no_handshake" {
+    if mode == "hang_on_handshake" {
         hang();
     }
 
-    let protocol = if mode == "protocolo_errado" {
+    let protocol = if mode == "wrong_protocol" {
         PROTOCOL + 998
     } else {
         PROTOCOL
@@ -46,18 +46,18 @@ fn main() {
         "manifesto": manifest(&mode),
     }));
 
-    if mode == "cai_depois_do_handshake" {
+    if mode == "crashes_after_handshake" {
         std::process::exit(3);
     }
 
-    if mode == "lixo" {
-        println!("isto não é json");
+    if mode == "junk" {
+        println!("this is not json");
         println!("{}", "x".repeat(2 * 1024 * 1024));
         flush();
     }
 
     if config
-        .get("emitir_evento")
+        .get("emit_event")
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
@@ -66,15 +66,15 @@ fn main() {
             "tipo": "evento",
             "evento": {
                 "integracao": integration,
-                "id_externo": text_or(&config, "id_externo", "msg-fixtura-1"),
+                "id_externo": text_or(&config, "id_externo", "msg-fixture-1"),
                 "peer": text_or(&config, "peer", "5511900000000"),
-                "texto": text_or(&config, "texto", "olá do plugin de fixtura"),
+                "texto": text_or(&config, "texto", "hello from the fixture plugin"),
                 "anexos": [],
                 "ocorrido_em": 1_795_140_000_000i64,
             }
         }));
     }
-    if let Some(state) = config.get("emitir_estado").and_then(Value::as_str) {
+    if let Some(state) = config.get("emit_state").and_then(Value::as_str) {
         respond(json!({"tipo": "estado", "estado": {"estado": state}}));
     }
 
@@ -86,29 +86,29 @@ fn main() {
         match request.get("tipo").and_then(Value::as_str) {
             Some("comando") => {
                 if let Some(dir) = &dump {
-                    append_line(dir.join("comandos.jsonl"), &message);
+                    append_line(dir.join("commands.jsonl"), &message);
                 }
-                if mode == "trava_no_comando" {
+                if mode == "hang_on_command" {
                     continue;
                 }
-                if mode == "trava_no_primeiro_comando" {
+                if mode == "hang_on_first_command" {
                     let Some(dir) = &dump else {
                         continue;
                     };
-                    let marker = dir.join("travado-uma-vez");
+                    let marker = dir.join("stuck-once");
                     if !marker.exists() {
                         let _ = std::fs::write(&marker, b"1");
                         continue;
                     }
                 }
-                if mode == "cai_em_todo_comando" {
+                if mode == "crashes_on_every_command" {
                     std::process::exit(5);
                 }
-                if mode == "cai_no_primeiro_comando" {
+                if mode == "crashes_on_first_command" {
                     let Some(dir) = &dump else {
                         std::process::exit(4);
                     };
-                    let marker = dir.join("caido-uma-vez");
+                    let marker = dir.join("crashed-once");
                     if !marker.exists() {
                         let _ = std::fs::write(&marker, b"1");
                         std::process::exit(4);
@@ -124,12 +124,12 @@ fn main() {
                 respond(json!({
                     "tipo": "saude",
                     "id": request.get("id").cloned().unwrap_or(Value::Null),
-                    "saude": {"ok": true, "detalhe": "fixtura"},
+                    "saude": {"ok": true, "detalhe": "fixture"},
                 }));
             }
             Some("encerrar") => {
                 if let Some(dir) = &dump {
-                    let _ = std::fs::write(dir.join("saiu.txt"), b"sim");
+                    let _ = std::fs::write(dir.join("exit.txt"), b"yes");
                 }
                 flush();
                 std::process::exit(0);
@@ -140,23 +140,23 @@ fn main() {
 }
 
 fn manifest(mode: &str) -> Value {
-    let configuration = if mode == "manifesto_invalido" {
+    let configuration = if mode == "invalid_manifest" {
         json!({"type": "array"})
     } else {
         json!({
             "type": "object",
             "properties": {
-                "modo": {"type": "string"},
+                "mode": {"type": "string"},
                 "dump_dir": {"type": "string"},
-                "emitir_evento": {"type": "boolean"},
+                "emit_event": {"type": "boolean"},
                 "peer": {"type": "string"},
                 "texto": {"type": "string"},
             }
         })
     };
     json!({
-        "nome": "Plugin de fixtura",
-        "kind": "fixtura",
+        "nome": "Fixture plugin",
+        "kind": "fixture",
         "versao": "1.0.0",
         "protocolo": PROTOCOL,
         "capacidades": {
@@ -172,8 +172,8 @@ fn manifest(mode: &str) -> Value {
             "max_texto_bytes": 65_536u64,
             "tipos_aceitos": ["image/png", "application/pdf"],
         },
-        "configuracao": configuration,
-        "segredos": {"type": "object", "properties": {"token": {"type": "string"}}},
+        "configuration": configuration,
+        "secrets": {"type": "object", "properties": {"token": {"type": "string"}}},
     })
 }
 
@@ -209,13 +209,13 @@ fn record_environment(dir: &Path, handshake: &Value) {
         .collect();
     let _ = std::fs::write(dir.join("env.txt"), environment.join("\n"));
     let mut lines = Vec::new();
-    if let Some(secrets) = handshake.get("segredos").and_then(Value::as_object) {
+    if let Some(secrets) = handshake.get("secrets").and_then(Value::as_object) {
         for (name, value) in secrets {
             let size = value.as_str().map(str::len).unwrap_or(0);
             lines.push(format!("{name}={size}"));
         }
     }
-    let _ = std::fs::write(dir.join("segredos.txt"), lines.join("\n"));
+    let _ = std::fs::write(dir.join("secrets.txt"), lines.join("\n"));
 }
 
 fn append_line(path: PathBuf, content: &str) {

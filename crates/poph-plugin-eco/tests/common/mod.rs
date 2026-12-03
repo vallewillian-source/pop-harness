@@ -47,7 +47,7 @@ pub fn temporary_dir(label: &str) -> PathBuf {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("criar a pasta do cenário");
+    std::fs::create_dir_all(&directory).expect("create the scenario folder");
     directory
 }
 
@@ -69,7 +69,7 @@ impl Scenario {
         let directory = temporary_dir(label);
         let store = Arc::new(
             Store::open_at(&directory.join("harness.db"), &directory.join("rag.db"))
-                .expect("abre o banco"),
+                .expect("open the database"),
         );
         let org = store
             .orgs()
@@ -78,19 +78,19 @@ impl Scenario {
                 slug: format!("org-{label}"),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("create the org")
             .id;
         let agent = store
             .agents()
             .create(
                 org,
                 NewAgent {
-                    name: format!("Agente {label}"),
-                    slug: format!("agente-{label}"),
+                    name: format!("Agent {label}"),
+                    slug: format!("agent-{label}"),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("create the agent")
             .id;
         let conversation = store
             .conversations()
@@ -104,7 +104,7 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("abre a conversa");
+            .expect("open the conversation");
 
         let actors = Actors::new(
             Arc::new(NoTurn),
@@ -126,7 +126,7 @@ impl Scenario {
             .with_limits(fast_limits());
         let supervisor = Supervisor::start(options, Arc::clone(&inbox) as Arc<dyn EventSink>)
             .await
-            .expect("sobe o plugin eco");
+            .expect("start the eco plugin");
         let channel: Arc<dyn Integration> = Arc::new(supervisor.clone());
         Self {
             directory,
@@ -159,7 +159,7 @@ impl Scenario {
                     content_json: serde_json::json!({"texto": text}).to_string(),
                 },
             )
-            .expect("enfileira o texto")
+            .expect("enqueue the text")
             .1
     }
 
@@ -167,7 +167,7 @@ impl Scenario {
         self.store
             .outbox()
             .get(self.org, id)
-            .expect("lê o item de saída")
+            .expect("read the outbox item")
             .state
     }
 
@@ -175,7 +175,7 @@ impl Scenario {
         self.store
             .messages()
             .list(self.org, self.conversation.id, Page::with_limit(50))
-            .expect("lista as mensagens")
+            .expect("list the messages")
     }
 
     pub async fn wait_until(&self, label: &str, condition: impl Fn() -> bool) {
@@ -186,7 +186,7 @@ impl Scenario {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        panic!("a condição `{label}` não ficou verdadeira em 5 s");
+        panic!("the condition `{label}` did not become true within 5 s");
     }
 
     pub async fn shutdown(self) {
