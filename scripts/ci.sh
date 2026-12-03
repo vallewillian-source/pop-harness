@@ -31,6 +31,7 @@ run "comments (gate: allowlist and pending per module)" bash scripts/check-comme
 run "glossary (terms, frozen and table up to date)" python3 scripts/glossary-terms.py --validar
 run "names (gate: allowlist of published names and pending per module)" bash scripts/check-names.sh
 run "names (renamer test)" python3 scripts/tests/test-rename.py
+run "english (gate: Portuguese outside the Console catalogue)" bash scripts/check-english.sh
 
 run "formatting" cargo fmt --all -- --check
 run "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
