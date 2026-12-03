@@ -20,7 +20,7 @@ pub fn validate_request(request: &Request, model_turn_refusal: bool) -> Result<(
     };
     if model_turn_refusal && let Message::Assistant { .. } = last {
         return Err(LlmError::InvalidRequest(
-            "a última mensagem é do modelo e o provedor recusa esse formato (llm.recusa_turno_modelo = true). Termine com a instrução do usuário ou com o resultado de uma ferramenta".to_owned(),
+            "a última mensagem é do modelo e o provedor recusa esse formato (llm.model_turn_refusal = true). Termine com a instrução do usuário ou com o resultado de uma ferramenta".to_owned(),
         ));
     }
 

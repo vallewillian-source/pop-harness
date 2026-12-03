@@ -11,7 +11,7 @@ fn main() {
     });
     let name = args.next().unwrap_or_else(|| format!("Org {slug}"));
     let config = HarnessConfig::default();
-    let data_dir: PathBuf = std::env::var_os("POPH_DADOS_DIRETORIO")
+    let data_dir: PathBuf = std::env::var_os("POPH_DATA_DIRECTORY")
         .map(PathBuf::from)
         .unwrap_or(config.data.directory);
     let store = match Store::open_at(&data_dir.join("harness.db"), &data_dir.join("rag.db")) {

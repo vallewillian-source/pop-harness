@@ -16,7 +16,7 @@
 > and asks for one rewrite when it cannot go out (§5-G) and the G8 closes the conversation when the customer says
 > goodbye, without calling the text model (§5-F). The **G9** (§5-I) chooses which released flow the customer wants to
 > start, in the batch; whoever starts the execution is the turn (FX-23).
-> On by default: G3, G5 and G8 (maintainer decision, 20/11/2026) and the G9 from the `[fluxos]` configuration
+> On by default: G3, G5 and G8 (maintainer decision, 20/11/2026) and the G9 from the `[flows]` configuration
 > (FX-26: on **at no cost** when the agent has no released flow, because the question does not exist). The others stay
 > off (the G6 was measured in HR-34 and remains **off** by default).
 
@@ -89,7 +89,7 @@ Single mould (`crates/poph-jev/src/gate.rs`): question, applicability, threshold
 | G6 | can this answer be sent? | `aprovada` + `revisar_preco`, `revisar_transferencia`, `revisar_escopo`, `revisar_longa`, `revisar_tom` | `aprovada` (the answer goes out as the model wrote it) — with `revisar_*`, one regeneration; a second rejection uses the safe answer of the agent (§5-G) | no |
 | G7 | is it prompt injection or abuse? | `normal`, `injecao`, `abuso` | `normal` (the service goes on as without the Jev) — with a trustworthy `injecao`/`abuso`, the action configured by the agent applies (§5-H) | no |
 | G8 | is the conversation closed by the customer? | `encerrada`, `continua` | `continua` (the conversation goes on, as without the Jev) — with `encerrada` at confidence ≥ 0.8, the turn ends without the text model and sends the farewell (§5-F) | **yes**, since 20/11/2026 (§5-F) |
-| G9 | which released flow does the customer want to start? | `id` of each released flow (up to 20) + `nenhum` | nothing starts (the service goes on without a flow, as without the Jev) — with a trustworthy choice, the turn validates and starts the execution (§5-I) | **yes**, turned on by `[fluxos]` (FX-26); without a released flow the question does not exist |
+| G9 | which released flow does the customer want to start? | `id` of each released flow (up to 20) + `nenhum` | nothing starts (the service goes on without a flow, as without the Jev) — with a trustworthy choice, the turn validates and starts the execution (§5-I) | **yes**, turned on by `[flows]` (FX-26); without a released flow the question does not exist |
 
 - **Thresholds**: confidence 0.7 and margin 0.1 (POP Atende default; G1 uses margin 0, because it is a binary choice —
   it is the same policy of `core/jev/human_handoff.py`). G4 also uses margin 0: the number of candidates varies from 2
@@ -137,7 +137,7 @@ message during the wait — then the state changed.
 ## 5. Flags
 
 - **Global**: `[jev].ativo` and `[jev].gates` in `poph.toml` (`g1` to `g9`). The installation default is G3, G5, G8 and
-  G9 on and the others off (maintainer decisions, 20/11/2026; the G9 came with the `[fluxos]` configuration, FX-26). A
+  G9 on and the others off (maintainer decisions, 20/11/2026; the G9 came with the `[flows]` configuration, FX-26). A
   file that does not speak of gates, or that speaks of only some of them, falls into the default field by field;
   `g3 = false`, `g5 = false` or `g8 = false` in the file turns the gate off.
 - **Per agent**: `agents.jev_json`, adjusting only what it declares:
@@ -177,13 +177,13 @@ No model writes what the customer reads before being transferred. The texts live
 
 ```toml
 [handoff]
-mensagem_automatica = "Your conversation has been transferred to a human attendant on our team, who will answer you here. 🙋"
-orientacao_ativa = true                 # turns the second question on
-orientacao_confianca = 0.5              # one extra notice costs little; a missing one costs a lot
-orientacao_timeout_segundos = 4         # this question only
-orientacao_ingestao_contato_produto = "⚠️ If anyone swallowed the product or had contact with it, seek medical help now or call SAMU (192) or the Poison Information Service (0800 722 6001). Take the product packaging with you. Do not induce vomiting and do not give anything to eat or drink without medical advice."
-orientacao_animal_peconhento = "⚠️ Do not touch or try to catch the animal. Keep children and other people away from it and, if you can, close the door of the room. If anyone was bitten or stung, go to an emergency room now or call SAMU (192)."
-orientacao_outro_risco_saude = "⚠️ If anyone is at health risk right now, call SAMU (192) or go to an emergency room without waiting for our answer."
+automatic_message = "Your conversation has been transferred to a human attendant on our team, who will answer you here. 🙋"
+guidance_active = true                 # turns the second question on
+guidance_confidence = 0.5              # one extra notice costs little; a missing one costs a lot
+guidance_timeout_seconds = 4         # this question only
+guidance_contact_product_ingestion = "⚠️ If anyone swallowed the product or had contact with it, seek medical help now or call SAMU (192) or the Poison Information Service (0800 722 6001). Take the product packaging with you. Do not induce vomiting and do not give anything to eat or drink without medical advice."
+guidance_venomous_animal = "⚠️ Do not touch or try to catch the animal. Keep children and other people away from it and, if you can, close the door of the room. If anyone was bitten or stung, go to an emergency room now or call SAMU (192)."
+guidance_other_health_risk = "⚠️ If anyone is at health risk right now, call SAMU (192) or go to an emergency room without waiting for our answer."
 ```
 
 An empty text = the type does not guide (only the automatic message goes out). Swapping the text does not require
@@ -198,7 +198,7 @@ and the text inherited from `core/jev/human_handoff.py`. Three design decisions:
 - **outside the batch**: it only exists after the transfer is decided, so sending it on every turn would pay tokens for a
   question that almost never changes the answer. It is a call of its own, as in POP Atende;
 - **without cache**: it is one question per transfer; the decision cache of the batch does not keep this result;
-- **own deadline** (`orientacao_timeout_segundos`, 4 s): the transfer is never held by it.
+- **own deadline** (`guidance_timeout_seconds`, 4 s): the transfer is never held by it.
 
 **Fail-safe (PRD §5.4)** — every form of failure only suppresses the guidance; the transfer and the automatic message go on
 the same: guidance off, Jev off, provider error, deadline exceeded, `nenhum`, choice outside the contract, confidence
@@ -444,7 +444,7 @@ things (`crates/poph-agent/src/turno/mod.rs`):
    and even if the model invents the call it is not executed (the message comes back as a tool error outside the turn).
    The rest of the tools — file library — continues.
 
-`poph_turnos_buscas_puladas_g3_total` counts the turns in which the G3 dispensed the query.
+`poph_turns_searches_skipped_g3_total` counts the turns in which the G3 dispensed the query.
 
 **Abstention, low confidence, gate off or Jev down = `tudo`**: the turn queries the base and offers the two tools
 exactly as before HR-31. The gate never blocks the answer.
@@ -582,7 +582,7 @@ With the gate off, neither of those two things happens: no extra search, no ques
 - **G5 off (default)**: identical to before — no product search before the model, the G5 does not even appear as a
   question. Test `g5_desligado_nao_faz_busca_de_produto_nem_pergunta`.
 - **G3 in `nada`**: the G5 does not ask and the product search does not even run (the catalogue already left the turn).
-- `poph_turnos_produtos_escolhidos_g5_total` counts the turns with a chosen product.
+- `poph_turns_products_chosen_g5_total` counts the turns with a chosen product.
 
 ### The labelled set: `tests/jev/g5.jsonl` (73 cases)
 
@@ -679,11 +679,11 @@ cargo test -p poph-jev   --test g5_produto          # contract of the question a
 
 cat > /tmp/jev-real.toml <<'TOML'
 [jev]
-ativo = true
+active = true
 url_base = "https://api.typesafe.ai"
-modelo = "jev-latest"
-timeout_segundos = 20
-retentativas = 1
+model = "jev-latest"
+timeout_seconds = 20
+retries = 1
 TOML
 TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
     jev eval g5 tests/jev/g5.jsonl --json > /tmp/g5-real.json
@@ -738,7 +738,7 @@ straight (`encerrar_g8` in `crates/poph-agent/src/turno/mod.rs`).
 
 - **G8 on and `encerrada`**: the turn writes the farewell as a message of the conversation, enqueues it in the `outbox`
   (once, per turn) and closes the turn as concluded, with `turns.jev_json.encerramento`. **No call to the text model.**
-  Metric `poph_turnos_encerrados_g8_total`.
+  Metric `poph_turns_closed_g8_total`.
 - **Farewell** comes from the `jev_json` of the agent, in the same JSON as the transfer situation:
   `{"despedida": "Thanks, see you next time!"}`. Absent = the default one (`G8_DEFAULT_FAREWELL`: "Thank you for contacting us! Whenever you need us, just send a message here."). **Empty (`""`) = closes without sending anything.** Limit of 500
   characters; invalid JSON or a field of another type is ignored.
@@ -824,11 +824,11 @@ cargo test -p poph-agent --test g8_closed measurement -- --ignored --nocapture
 
 cat > /tmp/jev-real.toml <<'TOML'
 [jev]
-ativo = true
+active = true
 url_base = "https://api.typesafe.ai"
-modelo = "jev-latest"
-timeout_segundos = 20
-retentativas = 1
+model = "jev-latest"
+timeout_seconds = 20
+retries = 1
 TOML
 TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
     jev eval g8 tests/jev/g8.jsonl --json > /tmp/g8-real.json
@@ -903,8 +903,8 @@ With the gate off, none of those calls happens: neither question nor regeneratio
   goes out — never silence. Empty or of another type = not configured.
 - **Record**: `turns.jev_json.revisao` keeps `escolha`, `confianca`, `regenerou`, `segunda_escolha` and
   `resposta_segura`, for the "why" panel (Console, HR-47).
-- **Metrics**: `poph_turnos_revisoes_g6_total` (review calls), `poph_turnos_reprovadas_g6_total` (= regenerations) and
-  `poph_turnos_respostas_seguras_g6_total`.
+- **Metrics**: `poph_turns_revisions_g6_total` (review calls), `poph_turns_rejected_g6_total` (= regenerations) and
+  `poph_turns_safe_responses_g6_total`.
 
 ### The labelled set: `tests/jev/g6.jsonl` (62 cases)
 
@@ -992,11 +992,11 @@ cargo test -p poph-agent --test g6_review measurement -- --ignored --nocapture
 
 cat > /tmp/jev-real.toml <<'TOML'
 [jev]
-ativo = true
+active = true
 url_base = "https://api.typesafe.ai"
-modelo = "jev-latest"
-timeout_segundos = 20
-retentativas = 1
+model = "jev-latest"
+timeout_seconds = 20
+retries = 1
 TOML
 TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
     jev eval g6 tests/jev/g6.jsonl --json > /tmp/g6-real.json
@@ -1072,8 +1072,8 @@ the window, the batch is redone with the new state, as for the other gates.
 - **`transferir`**: conversation `transferred`, automatic message of the handoff and **no** call to the text model.
 - **Record**: `turns.jev_json.classificacao` (action `responder_padrao`) and `transferencia.gate = "g7"` (action
   `transferir`); the raw decision already goes in `decisoes`.
-- **Metrics**: `poph_turnos_g7_detectados_total` (classified as injection/abuse, any action),
-  `poph_turnos_g7_resposta_padrao_total` and `poph_turnos_g7_transferidos_total`.
+- **Metrics**: `poph_turns_g7_detected_total` (classified as injection/abuse, any action),
+  `poph_turns_g7_default_responses_total` and `poph_turns_g7_transferred_total`.
 
 ### The labelled set: `tests/jev/g7.jsonl` (71 cases)
 
@@ -1137,11 +1137,11 @@ cargo test -p poph-agent --test g7_injection   # the three actions, fallbacks an
 
 cat > /tmp/jev-real.toml <<'TOML'
 [jev]
-ativo = true
+active = true
 url_base = "https://api.typesafe.ai"
-modelo = "jev-latest"
-timeout_segundos = 20
-retentativas = 1
+model = "jev-latest"
+timeout_seconds = 20
+retries = 1
 TOML
 target/debug/poph --config /tmp/jev-real.toml jev eval g7 tests/jev/g7.jsonl --json > /tmp/g7-real.json
 ```
@@ -1293,8 +1293,8 @@ Limits of this measurement:
 ### What is recorded
 
 The decision goes in `turns.jev_json` like the others (`gate: "g9"`, `escolha`, `origem`, `confianca`, `margem`,
-`motivo`, `escolha_do_jev`). The turn increments the metrics `poph_fluxos_g9_iniciou_total`,
-`poph_fluxos_g9_nenhum_total`, `poph_fluxos_g9_abaixo_do_limiar_total` and `poph_fluxos_g9_fallback_total`, according to
+`motivo`, `escolha_do_jev`). The turn increments the metrics `poph_flows_g9_started_total`,
+`poph_flows_g9_none_total`, `poph_flows_g9_below_threshold_total` and `poph_flows_g9_fallback_total`, according to
 the outcome. The quality with the real Jev is measured in the subsection above (23/11/2026).
 
 ### How to repeat
@@ -1405,10 +1405,10 @@ the plumbing** (thresholds, false positive and false negative counting), not the
 ```bash
 python3 scripts/fake-jev.py --porta 18099          # terminal 1
 mkdir -p /tmp/jev/dados && cat > /tmp/jev/poph.toml <<'TOML'
-[dados]
-diretorio = "/tmp/jev/dados"
+[data]
+directory = "/tmp/jev/dados"
 [jev]
-ativo = true
+active = true
 url_base = "http://127.0.0.1:18099"
 TOML
 TYPESAFE_API_KEY=ficticia POPH_CONFIG=/tmp/jev/poph.toml \
@@ -1459,11 +1459,11 @@ Command:
 ```bash
 cat > /tmp/jev-real.toml <<'TOML'
 [jev]
-ativo = true
+active = true
 url_base = "https://api.typesafe.ai"
-modelo = "jev-latest"
-timeout_segundos = 20
-retentativas = 1
+model = "jev-latest"
+timeout_seconds = 20
+retries = 1
 TOML
 TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
     jev eval g1 tests/jev/g1.jsonl --json > /tmp/g1-real.json
@@ -1597,7 +1597,7 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
 - `poph chat`: mounts the Jev when `[jev].ativo` and `TYPESAFE_API_KEY` exist; without one of the two, it warns and goes
   on without the Jev. The transfer guidance comes from `[handoff]` (`Motor::com_handoff`).
 - `poph serve`: mounts the Jev through the same assembly as `chat` (`crates/poph/src/assembly.rs`); the G3, the G5, the
-  G8 and the G9 already come on by default (since 20/11/2026; the G9 with `[fluxos]`); to turn them off,
+  G8 and the G9 already come on by default (since 20/11/2026; the G9 with `[flows]`); to turn them off,
   `[jev].gates.g3 = false`, `[jev].gates.g5 = false` and/or `[jev].gates.g8 = false`. The G6 is measured and **off**; to
   turn it on, `[jev].gates.g6 = true` (or `{"g6": true}` in the `jev_json` of the agent). The G7 is also measured and
   **off**; to turn it on, `[jev].gates.g7 = true` and the action in `jev_json.g7_acao` (`registrar` is the default). The
@@ -1616,7 +1616,7 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
 | ~~Effect of G8 (closed conversation: no text model, configurable farewell)~~ | done in HR-36 (§5-F); on by default since 20/11/2026 |
 | ~~Effect of G6 (review the answer and regenerate once; safe answer)~~ | done in HR-34 (§5-G); measured and **off** by default |
 | ~~Effect of G7 (prompt injection and abuse, with configurable action and untrusted file text)~~ | done in HR-35 (§5-H); measured and **off** by default |
-| ~~Gate G9 (which released flow the customer wants to start)~~ | done in FX-22 (§5-I); the **effect** (starting the execution in the turn and the `poph_fluxos_g9_*` metrics) is FX-23 |
+| ~~Gate G9 (which released flow the customer wants to start)~~ | done in FX-22 (§5-I); the **effect** (starting the execution in the turn and the `poph_flows_g9_*` metrics) is FX-23 |
 | ~~Measurement of the G9 with the real Jev (confidence and margin calibrated)~~ | done in FX-37 (§5-I): 48/50 right in both runs, 1 false positive and 1 false negative; threshold 0.70 and margin 0.10 kept |
 | Sets of ≥ 60 cases and measurement reports per gate | G1 (135), G2 (75), G4 (68), G3 (87), G5 (73), G8 (76), G6 (62) and G7 (71) done, all with `categoria` and `justificativa` |
 | ~~Measurement of the G1 with the real Jev~~ | done in HR-29m (0 false positives; 67–70% of recall), repeated in HR-29a (93.9% of recall, 1 false positive) and in HR-29b (100% of recall, 0 false positive in the 1st run) |
@@ -1802,4 +1802,4 @@ When any of `guard_2b_leak`, `guard_3_invented_info`, `guard_4_commitment`, `gua
 
 - `jev_json.guards.<guard_id>` enables a guard; `jev_json.guard_thresholds.<guard_id>` overrides `confidence` and `margin`; `jev_json.guard_safe_reply` sets the reply used by stages 1 and 3. `ativo = false` turns every guard off.
 - `crates/poph-agent/tests/guards_turn.rs` proves stage 1 with zero model calls, stage 2 quarantine keeping an injected `observation` from triggering `liberar_credito`, and stage 3 regeneration followed by the safe reply, besides the no-guard path.
-- Optional counters: `poph_turnos_guard_bloqueios_total`, `poph_turnos_guard_quarentenas_total`, `poph_turnos_guard_regeneracoes_total`, `poph_turnos_guard_respostas_seguras_total`.
+- Optional counters: `poph_turns_guard_blocks_total`, `poph_turns_guard_quarantines_total`, `poph_turns_guard_regenerations_total`, `poph_turns_guard_safe_responses_total`.

@@ -134,7 +134,7 @@ def test_refusals(tool, root):
     dictionary = tool.portuguese_terms()
     cases = [
         ("nome publicado (tabela)", {"old": "fichas", "new": "cases", "line": 1}),
-        ("palavra da linguagem de fluxos", {"old": "mensagem_ao_cliente", "new": "message_to_client", "line": 2}),
+        ("palavra da linguagem de fluxos", {"old": "message_to_customer", "new": "message_to_client", "line": 2}),
         ("identificador inválido", {"old": "VarreduraBanco", "new": "2Bad", "line": 3}),
         ("termo português no destino", {"old": "VarreduraBanco", "new": "banco", "line": 4}),
         ("igual ao original", {"old": "VarreduraBanco", "new": "VarreduraBanco", "line": 5}),

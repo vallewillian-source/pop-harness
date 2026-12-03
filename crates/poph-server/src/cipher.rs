@@ -4,7 +4,7 @@ use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
 use ring::rand::{SecureRandom, SystemRandom};
 
-pub const KEY_VAR: &str = "POPH_CHAVE_CIFRA";
+pub const KEY_VAR: &str = "POPH_CIPHER_KEY";
 
 const SAL: &[u8] = b"poph/integracao/segredos/v1";
 const INFO: &[u8] = b"aes-256-gcm";

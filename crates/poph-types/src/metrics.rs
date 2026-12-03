@@ -208,32 +208,32 @@ impl BaseMetrics {
     pub fn register(registration: &Registry) -> DomainResult<Self> {
         Ok(Self {
             process_memory_bytes: registration.gauge(
-                "poph_memoria_processo_bytes",
+                "poph_process_memory_bytes",
                 "Memória residente do processo, em bytes.",
             )?,
             loaded_agents: registration.gauge(
-                "poph_agentes_carregados",
+                "poph_agents_loaded",
                 "Agentes com configuração carregada na memória.",
             )?,
             active_conversations: registration
-                .gauge("poph_conversas_ativas", "Conversas com ator ativo.")?,
-            turn_queue: registration.gauge("poph_fila_turnos", "Turnos esperando na fila.")?,
-            outbox_queue: registration.gauge("poph_fila_saida", "Mensagens esperando envio.")?,
+                .gauge("poph_conversations_active", "Conversas com ator ativo.")?,
+            turn_queue: registration.gauge("poph_turn_queue", "Turnos esperando na fila.")?,
+            outbox_queue: registration.gauge("poph_output_queue", "Mensagens esperando envio.")?,
             step_latency_seconds: registration.histogram(
-                "poph_latencia_etapa_segundos",
+                "poph_latency_step_seconds",
                 "Latência de cada etapa do turno, em segundos.",
                 &[0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0, 30.0],
             )?,
-            llm_calls: registration.counter("poph_chamadas_llm_total", "Chamadas ao LLM.")?,
+            llm_calls: registration.counter("poph_calls_llm_total", "Chamadas ao LLM.")?,
             llm_errors: registration
-                .counter("poph_erros_llm_total", "Erros nas chamadas ao LLM.")?,
-            jev_calls: registration.counter("poph_chamadas_jev_total", "Chamadas ao Jev.")?,
+                .counter("poph_errors_llm_total", "Erros nas chamadas ao LLM.")?,
+            jev_calls: registration.counter("poph_calls_jev_total", "Chamadas ao Jev.")?,
             jev_errors: registration
-                .counter("poph_erros_jev_total", "Erros nas chamadas ao Jev.")?,
+                .counter("poph_errors_jev_total", "Erros nas chamadas ao Jev.")?,
             evolution_calls: registration
-                .counter("poph_chamadas_evolution_total", "Chamadas à Evolution.")?,
+                .counter("poph_calls_evolution_total", "Chamadas à Evolution.")?,
             evolution_errors: registration.counter(
-                "poph_erros_evolution_total",
+                "poph_errors_evolution_total",
                 "Erros nas chamadas à Evolution.",
             )?,
             tokens_total: registration
@@ -268,36 +268,36 @@ mod tests {
     fn counter_and_gauge_show_in_text() {
         let registration = Registry::new();
         let calls = registration
-            .counter("poph_chamadas_llm_total", "Chamadas ao LLM.")
+            .counter("poph_calls_llm_total", "Chamadas ao LLM.")
             .expect("registra");
         let conversas = registration
-            .gauge("poph_conversas_ativas", "Conversas ativas.")
+            .gauge("poph_conversations_active", "Conversas ativas.")
             .expect("registra");
         calls.increment(2);
         calls.increment(1);
         conversas.set(7);
         conversas.set(5);
         let text = registration.render();
+        assert!(text.contains("# TYPE poph_calls_llm_total counter\npoph_calls_llm_total 3\n"));
         assert!(
-            text.contains("# TYPE poph_chamadas_llm_total counter\npoph_chamadas_llm_total 3\n")
+            text.contains("# TYPE poph_conversations_active gauge\npoph_conversations_active 5\n")
         );
-        assert!(text.contains("# TYPE poph_conversas_ativas gauge\npoph_conversas_ativas 5\n"));
     }
 
     #[test]
     fn histogram_accumulates_buckets_in_prometheus() {
         let registration = Registry::new();
         let latency = registration
-            .histogram("poph_latencia_teste_segundos", "Teste.", &[0.1, 1.0])
+            .histogram("poph_test_latency_seconds", "Teste.", &[0.1, 1.0])
             .expect("registra");
         latency.observe(0.05);
         latency.observe(0.5);
         latency.observe(3.0);
         let text = registration.render();
-        assert!(text.contains("poph_latencia_teste_segundos_bucket{le=\"0.1\"} 1\n"));
-        assert!(text.contains("poph_latencia_teste_segundos_bucket{le=\"1\"} 2\n"));
-        assert!(text.contains("poph_latencia_teste_segundos_bucket{le=\"+Inf\"} 3\n"));
-        assert!(text.contains("poph_latencia_teste_segundos_count 3\n"));
+        assert!(text.contains("poph_test_latency_seconds_bucket{le=\"0.1\"} 1\n"));
+        assert!(text.contains("poph_test_latency_seconds_bucket{le=\"1\"} 2\n"));
+        assert!(text.contains("poph_test_latency_seconds_bucket{le=\"+Inf\"} 3\n"));
+        assert!(text.contains("poph_test_latency_seconds_count 3\n"));
     }
 
     #[test]
@@ -318,7 +318,7 @@ mod tests {
         base.llm_calls.increment(1);
         base.step_latency_seconds.observe(0.002);
         let text = registration.render();
-        assert!(text.contains("poph_chamadas_llm_total 1"));
-        assert!(text.contains("poph_latencia_etapa_segundos_count 1"));
+        assert!(text.contains("poph_calls_llm_total 1"));
+        assert!(text.contains("poph_latency_step_seconds_count 1"));
     }
 }

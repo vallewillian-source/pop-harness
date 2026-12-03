@@ -260,8 +260,8 @@ The `receptor` (receiver) implements `poph_types::Receptor`: it receives `Evento
 
 ## 8.1 The manifest on the server (HR-44c)
 
-The server does not store the manifest: it asks the plugin. `[plugins].integracoes` declares `kind` + `programa`
-(+ `argumentos`); on the first read of the manifest (route `GET /admin/v1/orgs/{org_id}/manifests/{kind}` or the first
+The server does not store the manifest: it asks the plugin. `[plugins].integrations` declares `kind` + `program`
+(+ `arguments`); on the first read of the manifest (route `GET /admin/v1/orgs/{org_id}/manifests/{kind}` or the first
 configuration of an integration of that type), the server starts the process through the supervisor, does the
 handshake, reads the `manifesto`, ends the process and keeps the result in memory. A failure is cached for 30 s so it
 does not turn into a loop of processes.
@@ -280,10 +280,10 @@ system errors stay in the server log.
 ## 9. What does not exist yet
 
 - **External plugin as a channel in `poph serve`**: the server starts the plugin only to read the manifest
-  (`[plugins].integracoes`, `poph-server/src/manifests.rs`). Receiving and sending customer messages through an
+  (`[plugins].integrations`, `poph-server/src/manifests.rs`). Receiving and sending customer messages through an
   external plugin inside the server is not connected; the link between the contract and the queues exists
   (`poph-agent/src/fila_integracao.rs`, `docs/PLUGIN_EXAMPLE.md`) and is exercised by a test.
-- **Re-encryption of secrets** (`integrations.secrets_enc`) when `POPH_CHAVE_CIFRA` changes.
+- **Re-encryption of secrets** (`integrations.secrets_enc`) when `POPH_CIPHER_KEY` changes.
 - **Observer channel for the conversation** (Matrix): see `docs/CHANNEL_CONTRACT.md` §7.
 
 The native WhatsApp channel (HR-26) and the Console form generated from the manifest (HR-44) exist.

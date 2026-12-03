@@ -361,8 +361,8 @@ impl InboxChannel {
                 self.counters.failures.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!(
                     org = %self.org,
-                    integracao = %evento.integration,
-                    id_externo = %evento.id_externo,
+                    integration = %evento.integration,
+                    external_id = %evento.id_externo,
                     %error,
                     "não consegui resolver a conversa do evento de entrada"
                 );
@@ -396,8 +396,8 @@ impl InboxChannel {
                 self.counters.failures.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!(
                     org = %self.org,
-                    integracao = %evento.integration,
-                    id_externo = %evento.id_externo,
+                    integration = %evento.integration,
+                    external_id = %evento.id_externo,
                     %error,
                     "não consegui gravar o evento de entrada na inbox"
                 );

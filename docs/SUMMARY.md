@@ -85,7 +85,7 @@ No migration was needed: the `summary` column already exists in the schema from 
 
 | Setting | Default | What it does |
 |---|---|---|
-| `ativo` | `true` | turns generation on or off |
+| `active` | `true` | turns generation on or off |
 | `espera_provedor` | 1 s | wait for a provider call slot |
 | `tempo_maximo` | 90 s | ceiling for one generation call |
 | `tokens_saida` | 400 | output ceiling requested from the model |

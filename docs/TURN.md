@@ -220,7 +220,7 @@ instead of the terminal:
 
 1. The Evolution webhook records the customer's message in the incoming queue (`inbox`) and in the conversation.
 2. The dispatch loop (`crates/poph-server/src/turn_input.rs`) reads the pending queue every
-   `[turno] intervalo_despacho_ms` (default 1000 ms; accepts 100 to 60000). It dispatches **only the input**: it
+   `[turn] dispatch_interval_ms` (default 1000 ms; accepts 100 to 60000). It dispatches **only the input**: it
    sends nothing. The output is handled by the WhatsApp loop (`whatsapp_output.rs`).
 3. The conversation actor runs the turn. One turn at a time per conversation is guaranteed by the actor itself.
 4. The reply goes to the conversation as `out` and to the outgoing queue; the WhatsApp loop delivers it.
@@ -229,7 +229,7 @@ Turn assembly (engine, model, base, products, Jev, transfer) is the same in both
 `crates/poph/src/assembly.rs`. `chat` keeps its own metrics, outside `/metrics`; `serve` publishes its metrics
 on `/metrics`.
 
-Without the provider key (`llm.chave_env`, `ANTIGRAVITY_API_KEY` by default) the server still starts and keeps
+Without the provider key (`llm.key_env`, `ANTIGRAVITY_API_KEY` by default) the server still starts and keeps
 receiving: messages wait in the incoming queue and are answered once the server is restarted with the key. With
 the key, the base and the agent catalog of the configured instances are checked before attending.
 
@@ -271,15 +271,15 @@ dropped, or the turn's maximum time exceeded), the message is **not** left witho
 5. If the limit runs out, the entry is **completed without a reply**, with the reason stored, and the turn stays as a
    final failure. It does not return to the queue.
 
-Defaults, all under `[turno]` in `poph.toml`:
+Defaults, all under `[turn]` in `poph.toml`:
 
 | Key | Default | Range | What it does |
 |---|---|---|---|
-| `tentativas_falha_modelo` | 3 | 1 to 10 | Total attempts, counting the first. |
-| `atraso_falha_modelo_ms` | 30000 | 1000 to 600000 | Wait before the second attempt. Each following wait is four times the previous one, up to 10 min. |
+| `model_failure_attempts` | 3 | 1 to 10 | Total attempts, counting the first. |
+| `model_failure_delay_ms` | 30000 | 1000 to 600000 | Wait before the second attempt. Each following wait is four times the previous one, up to 10 min. |
 
 With the defaults, the waits are 30 s (before the 2nd attempt) and 120 s (before the 3rd). With
-`tentativas_falha_modelo = 1`, the first failure is final. Changing it requires restarting the server.
+`model_failure_attempts = 1`, the first failure is final. Changing it requires restarting the server.
 
 Rules that apply to every retry:
 
@@ -301,12 +301,12 @@ Classification (HR-26i and HR-26k):
   stays `falhou`, and a `WARN` is logged with the sanitized reason.
 - **Does not retry:** local configuration error, invalid request, and cancellation.
 
-The no-slot case uses the same `tentativas_falha_modelo` and `atraso_falha_modelo_ms`. There is no separate knob: it is
+The no-slot case uses the same `model_failure_attempts` and `model_failure_delay_ms`. There is no separate knob: it is
 the same capacity ladder, and a separate knob would only add another setting for the same effect.
 
-Metrics on `/metrics`: `poph_turnos_falha_modelo_adiadas_total` (scheduled retries, includes no-slot),
-`poph_turnos_falha_modelo_definitivas_total` (messages completed without a reply: after the limit or because of a provider
-refusal), and `poph_turnos_falha_modelo_recusadas_total` (refusals only; part of the final ones).
+Metrics on `/metrics`: `poph_turns_model_failure_deferred_total` (scheduled retries, includes no-slot),
+`poph_turns_model_failure_definitive_total` (messages completed without a reply: after the limit or because of a provider
+refusal), and `poph_turns_model_failure_refused_total` (refusals only; part of the final ones).
 Logs: one `WARN` line per postponement (with the attempt, out of how many, and the wait), one per give-up
 (`attempts exhausted; message completed without an answer`, "attempts exhausted; message completed without a reply"), and one per
 provider refusal (`provider refused the request: ... check the key and the agent model`, "provider refused the request: ...
@@ -318,8 +318,8 @@ check the agent's key and model"). All with the sanitized reason.
   goes out as `INFO` with the reason. A failed turn goes out as `WARN` with the reason.
 - No log line carries the customer's or the reply's text, phone number, JID, key, or secret. The reason is cut at
   160 characters, and long numbers and identifiers with `@` are hidden.
-- On `/metrics`: `poph_turnos_iniciados_total`, `poph_turnos_concluidos_total`, `poph_turnos_falhos_total`,
-  `poph_turnos_ignorados_total`, the two model-failure counters (section above), and the duration measures.
+- On `/metrics`: `poph_turns_started_total`, `poph_turns_finished_total`, `poph_turns_faulty_total`,
+  `poph_turns_ignored_total`, the two model-failure counters (section above), and the duration measures.
 
 ### What it does not do (and limits)
 
@@ -488,7 +488,7 @@ inside a live process. Reservations are in memory and disappear when the process
 
 ## 15. Flows in the turn (FX-23, FX-24, FX-25)
 
-When the engine is on (`[fluxos] ativo = true`), a turn runs the flow step before the text model is called:
+When the engine is on (`[flows] active = true`), a turn runs the flow step before the text model is called:
 
 1. **Active execution on the Case.** The block of the current step (`poph_flows::render_block`) goes into the
    volatile part of the prompt. The Jev is not asked: a Case has at most one active execution.

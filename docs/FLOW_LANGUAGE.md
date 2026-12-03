@@ -37,7 +37,7 @@ This document is the reference of the language: the dialect, the compiled struct
 | D6 | The end of a flow **does not** close the Case; it only closes with `fim(encerra_atendimento=True)`, whose default is `False`. The G8 (farewell to the customer) does not close the service. |
 | D7 | Numbers measured in FX-01 enter the document: **92.8 kB** of RAM per flow of 40 nodes, **p95 of 1.7 µs** per rule, **+5.03 MiB** of binary. |
 
-**Measured numbers** (measured in the FX-01 prototype): 92.8 kB per flow of 40 nodes (frozen module + IR in text); p95 of 1.7 µs to evaluate an already loaded rule; +5.03 MiB of release binary. With the cap of 60 nodes (`fluxos.max_nos`), the estimate per flow is around **140 kB**; the RAM target of the loaded revisions remains the one of the PRD (§9, `cache_revisoes_mb = 16`).
+**Measured numbers** (measured in the FX-01 prototype): 92.8 kB per flow of 40 nodes (frozen module + IR in text); p95 of 1.7 µs to evaluate an already loaded rule; +5.03 MiB of release binary. With the cap of 60 nodes (`flows.max_nodes`), the estimate per flow is around **140 kB**; the RAM target of the loaded revisions remains the one of the PRD (§9, `revision_cache_mb = 16`).
 
 ## 2. How the script is used
 
@@ -98,17 +98,17 @@ Every name a script may use, and nothing beyond that. The compiler registers **e
 
 | Limit | Value | Where it applies | Configuration |
 |---|---|---|---|
-| Source size | 32,768 bytes | before compiling | `fluxos.max_fonte_bytes` (fixed at 32 KB in this version) |
+| Source size | 32,768 bytes | before compiling | `flows.max_source_bytes` (fixed at 32 KB in this version) |
 | Load heap | 64 MB | compile/publish | internal |
 | Load ticks | 5,000,000 | compile/publish | internal |
 | Call depth | 128 | load and rule | internal |
 | Load deadline | 1 s | compile/publish | internal |
-| Ticks of a rule | 10,000 | evaluate `def` | `fluxos.max_ticks_regra` |
-| Heap of a rule | 1 MiB | evaluate `def` | `fluxos.max_heap_regra` |
+| Ticks of a rule | 10,000 | evaluate `def` | `flows.max_rule_ticks` |
+| Heap of a rule | 1 MiB | evaluate `def` | `flows.max_rule_heap` |
 | Deadline of a rule | 200 ms | evaluate `def` | internal |
-| Chained decision jumps | 10 | execute | `fluxos.max_saltos_decisao` |
-| Nodes per flow (steps + decisions + ends) | 60 | publish | `fluxos.max_nos` |
-| Data of an execution | 64 KB | execute | `fluxos.max_dados_bytes` |
+| Chained decision jumps | 10 | execute | `flows.max_decision_jumps` |
+| Nodes per flow (steps + decisions + ends) | 60 | publish | `flows.max_nodes` |
+| Data of an execution | 64 KB | execute | `flows.max_data_bytes` |
 | Flows released per agent | 20 | permission/G9 | fixed in this version |
 
 **Known Starlark trap (measured in FX-01):** the heap limit is checked *after* the allocation. A single huge allocation (`"x" * 1000000000`) reaches ~2 GB of RSS and what cuts it is the deadline, not the heap; loops (concatenation, list, recursion) are contained in tens of ms and tens of MB. That is why the requirement is that the deadline be short and that the compilation on publication run in a worker with `RLIMIT_AS` (PRD §11; the design is FX-10's).
@@ -554,7 +554,7 @@ The data stays in `fluxo_execucoes.dados_json`, in the format `{"etapa": {"campo
 General rules:
 
 - A value of the wrong type, an option outside the list or a field of another step: **refused with the list of errors**, nothing is written halfway.
-- Above **64 KB** of `dados_json`, the action is refused (`fluxos.max_dados_bytes`).
+- Above **64 KB** of `dados_json`, the action is refused (`flows.max_data_bytes`).
 - An empty field is absent: `vazio("etapa.campo")` covers not filled, `null` and only spaces.
 - `contem` ignores case and accents (it is a search in customer speech); `igual` does **not** ignore them (it is a value comparison).
 
@@ -640,7 +640,7 @@ Whoever marks the execution as `falha` and writes the event `execucao_falhou` is
 | What happens | In the service |
 |---|---|
 | the action leads to a decision | the decision is evaluated with the data already recorded and the branch is followed **in the same pass**, without an intermediate action; each resolved decision writes `decisao_resolvida` with the result and the destination |
-| two or more decisions in a chain | followed up to the jump cap (`fluxos.max_saltos_decisao`, 10 by default); past the cap, or going back to a decision already visited in the same pass (cycle), the execution stays `falha` with the reason in the history |
+| two or more decisions in a chain | followed up to the jump cap (`flows.max_decision_jumps`, 10 by default); past the cap, or going back to a decision already visited in the same pass (cycle), the execution stays `falha` with the reason in the history |
 | the execution reaches a `fim(...)` | the execution stays `concluida`, with the `resultado` of the end, and writes `execucao_concluida`; only with `encerra_atendimento = True` does the engine **ask** for the closing of the service, and whoever closes conversation and Case is the writer |
 | the agent or the attendant abandons (`fluxo_abandonar`) | the execution stays `abandonada` with the reason in the history, writes `execucao_abandonada` and fires **no** effect at all; an abandonment without a reason is refused |
 | effects of `acoes[].efeitos` | they enter the queue **after** the transition is accepted, in the declared order |
@@ -1083,7 +1083,7 @@ These are choices that this document closes one way, but that belong to the owne
 | P11 | `fim.resultado` | free text, written in the execution | if it becomes a closed enum (for metrics), it needs a list of results per flow |
 | P12 | `campo.ajuda` | new argument, no effect in the service | it is a hint for the future UI; if you do not want a new field in the IR, it leaves now (before publishing) |
 | P13 | Comments | the formatter preserves them, generating from the IR loses them | the IR is structure, it keeps no comment; documented so that the author is not surprised |
-| P14 | Maximum source | 32 KB (D1) | PRD §9 still carries `65536` in `max_fonte_bytes`; the PRD needs to change to 32,768 |
+| P14 | Maximum source | 32 KB (D1) | PRD §9 still carries `65536` in `max_source_bytes`; the PRD needs to change to 32,768 |
 | P15 | Variables in the closed list | only `{etapa.campo}`, `{ficha.id}`, `{cliente.peer}` | if the operation asks for one, e.g. `{ficha.aberta_em}`, it enters as a new field (additive change) |
 
 ### 13.1 Closed in the implementation (FX-10)
@@ -1115,7 +1115,7 @@ Points that the implementation had to decide and that the maintainer accepted; t
 
 ### 13.2 What the PRD needs to change (warn the maintainer, do not edit the PRD)
 
-1. §9: `fluxos.max_fonte_bytes` becomes **32768** (it was 65536), to match the maintainer's decision and §3.4 of this document.
+1. §9: `flows.max_source_bytes` becomes **32768** (it was 65536), to match the maintainer's decision and §3.4 of this document.
 2. §5: `while` and `**` do not exist in Starlark; the abuse example is `"x" * 1000000000` (the FX-01 spike already recorded that).
 3. §5: the latency target per rule may drop from 200 µs to **20 µs p95** (measured 1.7 µs); the RAM one stays at **92.8 kB** per flow of 40 nodes.
 4. §6.4: a cycle between decisions becomes a **publication error** (`FLX23`), not an execution failure.

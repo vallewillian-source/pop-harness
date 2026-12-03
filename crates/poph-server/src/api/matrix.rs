@@ -408,7 +408,7 @@ fn module_disabled() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         "matrix_disabled",
-        "o módulo Matrix não está ligado nesta instância: suba o `poph serve` com `[matrix] habilitado = true`",
+        "o módulo Matrix não está ligado nesta instância: suba o `poph serve` com `[matrix] enabled = true`",
     )
 }
 

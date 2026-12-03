@@ -843,13 +843,13 @@ fn instancia(secret_env: &str) -> EvolutionInstanceConfig {
 
 #[test]
 fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
-    let config = config_with_instances(vec![instancia("POPH_EVO_SEGREDO_LOJA")]);
+    let config = config_with_instances(vec![instancia("POPH_EVO_SECRET_STORE")]);
     config.validate().expect("configuração válida");
 
     let with_value = channels_from_config(
         &config,
         Some(Secret::new(EVOLUTION_KEY.to_owned())),
-        &|nome| (nome == "POPH_EVO_SEGREDO_LOJA").then(|| "  valor-do-segredo  ".to_owned()),
+        &|nome| (nome == "POPH_EVO_SECRET_STORE").then(|| "  valor-do-segredo  ".to_owned()),
     )
     .expect("canais");
     assert_eq!(with_value.len(), 1);
@@ -869,7 +869,7 @@ fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
         "sem chave, não baixa mídia"
     );
 
-    let mut lowercase = config_with_instances(vec![instancia("poph_evo_segredo")]);
+    let mut lowercase = config_with_instances(vec![instancia("poph_evo_secret")]);
     assert!(
         lowercase.validate().is_err(),
         "nome de variável em minúsculas é recusado"

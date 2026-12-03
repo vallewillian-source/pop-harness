@@ -11,7 +11,7 @@ fn test_dir(label: &str) -> PathBuf {
 
 fn write_config(dir: &Path, port: u16) {
     let texto = format!(
-        "[dados]\ndiretorio = \"{}\"\n\n[servidor]\nporta = {port}\n",
+        "[data]\ndirectory = \"{}\"\n\n[server]\nport = {port}\n",
         dir.join("dados").display()
     );
     fs::write(dir.join("poph.toml"), texto).expect("configuração");

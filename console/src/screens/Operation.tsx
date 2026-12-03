@@ -745,7 +745,7 @@ export function Operation() {
                         {list.length === 0 ? (
                             <p className="poph-operation__empty">
                                 {t("operation.pluginsEmptyBefore")}
-                                <code> [plugins].integracoes</code>
+                                <code> [plugins].integrations</code>
                                 {t("operation.pluginsEmptyAfter")}
                             </p>
                         ) : (

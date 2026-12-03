@@ -165,7 +165,7 @@ per-agent one applies. Details in `JEV.md`.
 
 ### D-20 — Model failure, long text and backup (20 and 21/11/2026, maintainer)
 - Model failure in the middle of a turn: the message is repeated later, with a limit on attempts
-  (`tentativas_falha_modelo`, default 3); it does not warn the customer and does not leave the message without a
+  (`model_failure_attempts`, default 3); it does not warn the customer and does not leave the message without a
   reply. `TURNO.md`.
 - A reply longer than 4000 characters on WhatsApp is cut with `…` in a single message, never split.
   `EVOLUTION.md`.
@@ -180,7 +180,7 @@ missing is in `CONTRATO_CANAL.md` §7.
 
 ### D-22 — Flow language: Starlark (21/11/2026, maintainer, decided by measurement)
 Flows are scripts in Starlark (crate `starlark`). The spike (FX-01) met every criterion within the proposed limits, so
-the Rhai fallback was not used. Limits in force: 32 KB of source (`max_fonte_bytes`), 60 nodes (`max_nos`). An
+the Rhai fallback was not used. Limits in force: 32 KB of source (`max_source_bytes`), 60 nodes (`max_nodes`). An
 allocation such as `"x" * 10**9` is stopped by the time limit, not by the memory limit, because it reaches about 2 GB
 first. Details: `FLUXOS_LINGUAGEM.md`.
 
@@ -212,7 +212,7 @@ documented. Details: `FLUXOS.md` §4.
 
 ### D-29 — Status of decisions L1 to L13 (PRD §3.2) (23/11/2026)
 All thirteen are implemented: L1 (Starlark), L2 (pure `poph-flows` crate, depending only on `poph-types` and the
-script library), L3 (built-in engine, Case always on, `[fluxos] ativo`), L4 (the one-Case invariant lives in the store),
+script library), L3 (built-in engine, Case always on, `[flows] active`), L4 (the one-Case invariant lives in the store),
 L5 (one attendance = one conversation = one Case), L6 (one active execution per Case), L7 (concluding a flow does not
 close the Case), L8 (permission by explicit list), L9 (immutable revisions), L10 (the code starts the flow, decided by the
 Jev; reserve tool), L11 (effects through a queue, failure does not undo the transition), L12 (retention does not delete

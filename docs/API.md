@@ -10,7 +10,7 @@ routing between instances and retention enter in the following tasks.
 
 ```bash
 poph migrate            # creates/updates the database (the server refuses to start with an outdated schema)
-poph serve              # starts on http://127.0.0.1:7480 (`servidor.endereco`/`porta` configuration)
+poph serve              # starts on http://127.0.0.1:7480 (`server.address`/`server.port` configuration)
 poph openapi --out api.json   # the same document as /admin/v1/openapi.json
 ```
 
@@ -32,7 +32,7 @@ Everything under `/admin/v1` asks for `Authorization: Bearer <valor>`. There are
 | Type | Format | Where it lives | Reach |
 | --- | --- | --- | --- |
 | **org** | `poph_<uuid do token>_<segredo>` | `admin_tokens` (argon2 hash of the secret) | its own org only |
-| **global** | `pophg_<segredo>` | configuration `[admin].tokens_globais` (hash) | every org |
+| **global** | `pophg_<segredo>` | configuration `[admin].global_tokens` (hash) | every org |
 
 - The org token is created by `poph --offline --org <slug> token create --label <label>`. The plain value appears
   **a single time**, in the output of the creation; no command and no route returns it afterwards (the database
@@ -119,8 +119,8 @@ The Console and the scripts match by `code`, never by `message`.
 | GET | `…/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | scope of the org | bytes of the attachment of a test chat message |
 | GET | `/admin/v1/orgs/{org_id}/backup` | scope of the org | snapshot file of the org (`poph-backup-org` v1) as an attachment; `?com_conversas=true` includes the history (default: no) |
 | POST | `/admin/v1/orgs/{org_id}/backup/import` | scope of the org | raw `application/json` body (cap of 64 MB) with the file from `…/backup`; rebuilds the org of the path and returns the report. Without `?sobrescrever=true`, it refuses (`409 importacao_sobrescreve`) when it would update an existing row |
-| GET | `/admin/v1/orgs/{org_id}/manifests` | scope of the org | plugins declared in `[plugins].integracoes`: one item per `kind` with `nome`, `versao` and `situacao` (`ok`/`indisponivel`) |
-| GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | scope of the org | manifest of the plugin declared in `[plugins].integracoes`: capabilities, limits and JSON Schema of configuration and secrets |
+| GET | `/admin/v1/orgs/{org_id}/manifests` | scope of the org | plugins declared in `[plugins].integrations`: one item per `kind` with `nome`, `versao` and `situacao` (`ok`/`indisponivel`) |
+| GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | scope of the org | manifest of the plugin declared in `[plugins].integrations`: capabilities, limits and JSON Schema of configuration and secrets |
 | POST | `/admin/v1/cluster/reload` | **global** | rereads the `cluster.toml` in the live process and swaps the map; an invalid file keeps the previous map (`400 cluster_invalido`) |
 | GET | `/healthz` | — | `{status, version, uptime_seconds, databases}` and, in cluster mode, `instance_id` and `cluster_map_fingerprint`; 503 if the database does not answer |
 | GET | `/metrics` | — | Prometheus text |
@@ -146,12 +146,12 @@ header: `428`; with an old version: `412 version_conflict` with `details.expecte
 
 Text in the Prometheus exposition format. The ones the server updates on every read:
 
-- `poph_memoria_processo_bytes` — resident RAM of the process (read from `/proc/self/status`);
-- `poph_fila_turnos` and `poph_fila_saida` — pending in every org (input and output);
+- `poph_process_memory_bytes` — resident RAM of the process (read from `/proc/self/status`);
+- `poph_turn_queue` and `poph_output_queue` — pending in every org (input and output);
 - `poph_harness_db_bytes` and `poph_rag_db_bytes` — size of each database.
 
-The catalogue also registers `poph_agentes_carregados`, `poph_conversas_ativas` and the histogram
-`poph_latencia_etapa_segundos` (steps of the turn), besides the counters of calls and errors of LLM,
+The catalogue also registers `poph_agents_loaded`, `poph_conversations_active` and the histogram
+`poph_latency_step_seconds` (steps of the turn), besides the counters of calls and errors of LLM,
 Jev and Evolution. The gauges that depend on the turn engine appear at zero until the engine is on in the server;
 whoever fills the latency is the turn, not the HTTP.
 
@@ -165,25 +165,25 @@ the handle to the loop (`EspelhoMatrix::com_metricas`), to the attendant's deliv
 returns the same handle; nothing is duplicated in the output. There are no labels per org: the lag is the worst among
 the linked orgs.
 
-- `poph_matrix_atraso_cursor_segundos` — age, in seconds, of the oldest message that has not been mirrored yet. It
+- `poph_matrix_cursor_age_seconds` — age, in seconds, of the oldest message that has not been mirrored yet. It
   rises while Synapse refuses and goes back to zero when the loop reaches the end.
-- `poph_matrix_salas_prontas_total` — rooms that became ready in this pass, created now or finished after a crash. It
+- `poph_matrix_ready_rooms_total` — rooms that became ready in this pass, created now or finished after a crash. It
   does not separate the two.
-- `poph_matrix_mensagens_espelhadas_total` — Harness messages delivered to Synapse.
-- `poph_matrix_respostas_enfileiradas_total` — attendant answers written for sending to the customer.
-- `poph_matrix_respostas_duplicadas_total` — Synapse resends of an answer already written: nothing was sent again.
-- `poph_matrix_respostas_conversa_encerrada_total` — answers whose conversation was already closed: they did not go
+- `poph_matrix_mirrored_messages_total` — Harness messages delivered to Synapse.
+- `poph_matrix_responses_queued_total` — attendant answers written for sending to the customer.
+- `poph_matrix_responses_duplicated_total` — Synapse resends of an answer already written: nothing was sent again.
+- `poph_matrix_responses_conversation_closed_total` — answers whose conversation was already closed: they did not go
   to the customer, only the notice in the room.
-- `poph_matrix_salas_desconhecidas_total` — events of a room this Harness does not recognise: nothing written.
-- `poph_matrix_avisos_de_midia_total` — media notices of the attendant written in the room (sending a file through
+- `poph_matrix_rooms_unknown_total` — events of a room this Harness does not recognise: nothing written.
+- `poph_matrix_asset_notices_total` — media notices of the attendant written in the room (sending a file through
   Element does not exist in phase 1).
-- `poph_matrix_erros_transitorios_total` and `poph_matrix_erros_definitivos_total` — calls to Synapse that failed,
+- `poph_matrix_transient_errors_total` and `poph_matrix_definitive_errors_total` — calls to Synapse that failed,
   by class. `429` counts as transient.
-- `poph_matrix_respostas_429_total` — `429` responses (rate limit) from Synapse.
-- `poph_matrix_tentativas_total` — calls to Synapse made by the mirror, including the ones that failed.
-- `poph_matrix_mensagens_isoladas_total` — messages kept in `matrix_falhas` (invalid format or repeated definitive
+- `poph_matrix_responses_429_total` — `429` responses (rate limit) from Synapse.
+- `poph_matrix_attempts_total` — calls to Synapse made by the mirror, including the ones that failed.
+- `poph_matrix_isolated_messages_total` — messages kept in `matrix_falhas` (invalid format or repeated definitive
   failure). They do not come back on their own.
-- `poph_matrix_latencia_synapse_segundos` — duration of each event send and of each room provisioning made by the
+- `poph_matrix_latency_synapse_seconds` — duration of each event send and of each room provisioning made by the
   mirror.
 
 Logs of the module: org, conversation and short code of the error (for example `M_FORBIDDEN` or
@@ -194,7 +194,7 @@ Limits: the calls of the Application Service receiver do not count (the receiver
 Synapse). The latency is measured per operation of the mirror, not per individual HTTP call of the Matrix client.
 
 `/healthz` and `/metrics` stay outside `/admin/v1` and without authentication: the server listens only on its own
-machine by default and the two routes return no customer data. When changing `servidor.endereco` to the network,
+machine by default and the two routes return no customer data. When changing `server.address` to the network,
 whoever protects it is the proxy.
 
 ## TypeScript client of the Console
@@ -685,10 +685,10 @@ that says which fields exist, which are required and which are secret. The manif
 (`docs/PLUGIN_PROTOCOL.md`) and the installation declares where it lives:
 
 ```toml
-[[plugins.integracoes]]
+[[plugins.integrations]]
 kind = "eco"
-programa = "/opt/poph/plugins/poph-plugin-eco"
-# argumentos = []
+program = "/opt/poph/plugins/poph-plugin-eco"
+# arguments = []
 ```
 
 **Manifest route:** `GET /admin/v1/orgs/{org_id}/manifests/{kind}` returns the whole manifest (`nome`, `kind`,
@@ -713,7 +713,7 @@ that the screen does not need to guess the `kind`:
 { "items": [
   { "kind": "eco", "situacao": "ok", "nome": "Eco", "versao": "0.1.0" },
   { "kind": "whatsapp", "situacao": "indisponivel",
-    "mensagem": "the plugin of this type did not answer the handshake; check the program declared in `[plugins].integracoes`" }
+    "mensagem": "the plugin of this type did not answer the handshake; check the program declared in `[plugins].integrations`" }
 ] }
 ```
 
@@ -751,7 +751,7 @@ that the screen does not need to guess the `kind`:
 - `config_json` in the `PATCH` **replaces** the whole configuration; in `secrets`, only the names sent change (`""`
   removes). It is not possible to remove a required secret.
 - **The secret never comes back:** the response brings `tem_segredo` and `segredos_preenchidos` (names). The value is
-  written encrypted in `integrations.secrets_enc` (AES-256-GCM, key derived by HKDF-SHA256 from `POPH_CHAVE_CIFRA`)
+  written encrypted in `integrations.secrets_enc` (AES-256-GCM, key derived by HKDF-SHA256 from `POPH_CIPHER_KEY`)
   and only leaves the process in the plugin handshake.
 - **Without the cipher key** the server writes no secret: `503 cifra_indisponivel`. If the variable changes, the old
   secrets become unreadable (`tem_segredo: true`, `segredos_preenchidos: null`) — write them again.
@@ -842,7 +842,7 @@ the response is `502 evolution_recusou`/`503 evolution_indisponivel` and nothing
 the same name is idempotent (the "already in use" refusal is accepted). The address comes from `[evolution].url_base`
 and the key from `EVOLUTION_API_KEY` in the environment; without them the integration is written without
 provisioning and the three routes answer `409 whatsapp_nao_configurado` until they exist. The declarations in
-`[[evolution.instancias]]` are no longer mandatory for this path: they stay as a fallback for old integrations and as
+`[[evolution.instances]]` are no longer mandatory for this path: they stay as a fallback for old integrations and as
 the source of the org, the integration and the secret of the **incoming webhook**. The route does not invent an
 instance name.
 
@@ -1055,7 +1055,7 @@ Synapse registration does not change**.
 - **Authentication:** `Authorization: Bearer <hs_token>` (`POPH_MATRIX_HS_TOKEN`), compared in constant time. Without
   a header, without `Bearer` or with an empty token → `401 unauthorized`; different token → `403 forbidden`. The token
   never appears in a response, log or error.
-- **Module off** (`[matrix]` absent or `habilitado = false`, or no receiver injected) → `404 not_found` on the four
+- **Module off** (`[matrix]` absent or `enabled = false`, or no receiver injected) → `404 not_found` on the four
   routes, and not the Console page.
 - **Response contract of the transaction** (measured in the MX-02 spike): any non-2xx response marks the Application
   Service as down in Synapse, which starts resending with waits of 2 s, 4 s, 8 s… up to 512 s. That is why:
@@ -1079,13 +1079,13 @@ Synapse registration does not change**.
 
 ### Wiring in `poph serve` (MX-20)
 
-With `[matrix] habilitado = true` and the two tokens in the environment, the server brings the module up on its own
+With `[matrix] enabled = true` and the two tokens in the environment, the server brings the module up on its own
 start-up (`matrix_inicio::iniciar`, called by `servir_em`): message loop (MX-14), state loop (MX-15), Application
 Service receiver (MX-16) with the delivery of the attendant answer (MX-18) and the `poph_matrix_*` metrics (MX-26).
 
 | Situation | What happens |
 | --- | --- |
-| `[matrix]` absent or `habilitado = false` | no task of the module, no `poph_matrix_*` and the Synapse routes in `404` |
+| `[matrix]` absent or `enabled = false` | no task of the module, no `poph_matrix_*` and the Synapse routes in `404` |
 | module on without `POPH_MATRIX_AS_TOKEN`/`POPH_MATRIX_HS_TOKEN` | the module does **not** start, the log says `token_ausente` and the server serves normally (routes in `404`) |
 | Synapse down on start-up | the server starts and serves; the module stays degraded and retries (probe every 30 s, wait doubling up to 60 s) |
 | org turned off in `matrix_orgs` (API of MX-22 or CLI) | the work of that org stops until the next cycle, without restarting the process |
@@ -1382,7 +1382,7 @@ CLI parity: it does not exist yet; it enters in FX-31.
   does not invalidate the cache of the other.
 - **Generic response types (low):** part of the responses (knowledge base, products, integrations) appears as generic
   JSON in the OpenAPI; the real contract is in the tests.
-- **Manifest depends on a declared plugin (medium):** without `[plugins].integracoes`, no `kind` has a manifest and the
+- **Manifest depends on a declared plugin (medium):** without `[plugins].integrations`, no `kind` has a manifest and the
   integration configuration remains refused; the plugin program is a local path of the server and changing it requires
   restarting the process.
 - **Manifest resolved by bringing the plugin up (medium, at first use):** the first read of the manifest (and the first
@@ -1391,7 +1391,7 @@ CLI parity: it does not exist yet; it enters in FX-31.
 - **Schema validation is a subset (medium):** the API validates `type`, `required`, `enum`, `minLength`/`maxLength`,
   `minimum`/`maximum` and nested `properties`; keywords outside that (`pattern`, `oneOf`, `allOf`…) are ignored and **a
   field outside the schema is refused** (except with `additionalProperties: true`), unlike the JSON Schema default.
-- **Changing `POPH_CHAVE_CIFRA` makes the secrets useless (high, when operating):** there is no re-encryption; the
+- **Changing `POPH_CIPHER_KEY` makes the secrets useless (high, when operating):** there is no re-encryption; the
   secrets have to be written again.
 - **Integration identified by `kind` (medium):** the schema has no name column nor manifest column, so two integrations
   of the same type in the same org have no readable identification.

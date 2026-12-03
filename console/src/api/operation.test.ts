@@ -34,7 +34,7 @@ describe("interpretarMetricas", () => {
             "poph_latency_step_seconds_sum 1.25",
             "poph_tokens_total 1500",
             "poph_calls_llm_total NaN",
-            "poph_nome_que_nao_existe 7",
+            "poph_metric_that_does_not_exist 7",
             "linha sem valor",
             "",
         ].join("\n");

@@ -25,7 +25,7 @@ Table `file_library` (it already existed in the HR-07 schema, so there is no new
 | `blob_path` | blob path **relative** to the blobs folder (`<org>/<sha256>`) |
 | `created_at` | creation time (ms) |
 
-The content is not kept in SQLite. The blob is stored at `<dados.blobs>/<org>/<sha256>`, written by `poph-files`, and
+The content is not kept in SQLite. The blob is stored at `<data.blobs>/<org>/<sha256>`, written by `poph-files`, and
 is shared by any record with the same hash within the org.
 
 There is no version or `If-Match`: the table is not editable. To change a file's content, delete it and upload it again

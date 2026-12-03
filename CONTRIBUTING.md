@@ -74,7 +74,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 Some contract tests depend on files from outside this repository (the Element frontend) and are ignored by
 default. If you have those files, run `cargo test -p poph-matrix --test contrato_frontend -- --ignored`
-with `POPH_ELEMENT_CONTRATO` pointing to `atendimentoRoom.ts`.
+with `POPH_ELEMENT_CONTRACT` pointing to `atendimentoRoom.ts`.
 
 ## Project rules
 

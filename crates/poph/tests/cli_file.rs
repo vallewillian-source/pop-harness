@@ -60,7 +60,7 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DADOS_DIRETORIO", self.dir.join("dados"));
+            .env("POPH_DATA_DIRECTORY", self.dir.join("dados"));
         command.output().expect("executa o poph")
     }
 

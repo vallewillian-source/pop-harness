@@ -147,7 +147,7 @@ The deadline to schedule a pest-control service is up to 48 business hours...
 4. The turn records the chunks in `turns.retrieved_json` (`item`, `titulo`, `grupo`, `texto`,
    `similaridade`, `relevancia`) — this is what the Console shows in the "why".
 5. A search failure **does not break the conversation**: the turn continues without chunks, the counter
-   `poph_turnos_busca_falhas_total` is incremented and the warning is written to the log.
+   `poph_turns_search_failures_total` is incremented and the warning is written to the log.
 
 ## 3. `consultar_base` tool (D-04)
 

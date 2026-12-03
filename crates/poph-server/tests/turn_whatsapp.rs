@@ -955,9 +955,9 @@ async fn turn_metrics_appear_in_metrics() {
     .await;
 
     let texto = servidor.metrics().await;
-    assert_eq!(metric_value(&texto, "poph_turnos_iniciados_total"), 1.0);
-    assert_eq!(metric_value(&texto, "poph_turnos_concluidos_total"), 1.0);
-    assert_eq!(metric_value(&texto, "poph_turnos_falhos_total"), 0.0);
+    assert_eq!(metric_value(&texto, "poph_turns_started_total"), 1.0);
+    assert_eq!(metric_value(&texto, "poph_turns_finished_total"), 1.0);
+    assert_eq!(metric_value(&texto, "poph_turns_faulty_total"), 0.0);
 
     servidor.disable().await;
 }
@@ -1006,11 +1006,11 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
 
     let metrics = servidor.metrics().await;
     assert_eq!(
-        metric_value(&metrics, "poph_turnos_falha_modelo_adiadas_total"),
+        metric_value(&metrics, "poph_turns_model_failure_deferred_total"),
         2.0
     );
     assert_eq!(
-        metric_value(&metrics, "poph_turnos_falha_modelo_definitivas_total"),
+        metric_value(&metrics, "poph_turns_model_failure_definitive_total"),
         0.0
     );
     let logs = logs_so_far();
@@ -1054,7 +1054,7 @@ async fn model_failure_exhausted_sends_nothing_and_logs_reason() {
 
     let metrics = servidor.metrics().await;
     assert_eq!(
-        metric_value(&metrics, "poph_turnos_falha_modelo_definitivas_total"),
+        metric_value(&metrics, "poph_turns_model_failure_definitive_total"),
         1.0
     );
     let logs = logs_so_far();
@@ -1099,11 +1099,11 @@ async fn provider_refusal_401_does_not_retry_warns_operation_and_sends_nothing()
 
     let metrics = servidor.metrics().await;
     assert_eq!(
-        metric_value(&metrics, "poph_turnos_falha_modelo_recusadas_total"),
+        metric_value(&metrics, "poph_turns_model_failure_refused_total"),
         1.0
     );
     assert_eq!(
-        metric_value(&metrics, "poph_turnos_falha_modelo_adiadas_total"),
+        metric_value(&metrics, "poph_turns_model_failure_deferred_total"),
         0.0
     );
     let logs = logs_so_far();

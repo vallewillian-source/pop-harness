@@ -113,7 +113,7 @@ changed.
 `retomar` does, in this order:
 
 1. counts the items in `sending` (these are the ones that may have left without confirmation) and adds them to
-   `poph_fluxo_reenvios_retomada_total`;
+   `poph_flow_resends_resumption_total`;
 2. dispatches the pending `inbox` of all orgs;
 3. sends `pending` + `sending` of all orgs.
 
@@ -130,29 +130,29 @@ resends; the alternative would be losing the reply).
 `max_tentativas` (default 8) decides when to give up:
 
 - **inbound**: the item stays recorded with `last_error` and `processed_at` filled in (the customer's message is in
-  `messages`, nothing is lost, but it is not answered) and counts in `poph_fluxo_entradas_desistentes_total`;
-- **outbound**: it goes to `failed` with a readable reason and counts in `poph_fluxo_saidas_esgotadas_total`.
+  `messages`, nothing is lost, but it is not answered) and counts in `poph_flow_entries_abandoned_total`;
+- **outbound**: it goes to `failed` with a readable reason and counts in `poph_flow_outputs_exhausted_total`.
 
 An invalid payload in the `inbox` does not enter a retry loop: it is recorded with the parser's error and counts in
-`poph_fluxo_entradas_invalidas_total`.
+`poph_flow_entries_invalid_total`.
 
 ## 6. Metrics (no HTTP; HR-20 publishes them at `/metrics`)
 
 | Name | Type | What it measures |
 |---|---|---|
-| `poph_fluxo_inbox_pendentes` | gauge | items not processed, summed across orgs |
-| `poph_fluxo_outbox_enviando` | gauge | items in `sending`, summed across orgs |
-| `poph_fluxo_entradas_novas_total` | counter | new deliveries |
-| `poph_fluxo_entradas_duplicadas_total` | counter | redeliveries discarded |
-| `poph_fluxo_entradas_invalidas_total` | counter | unreadable payload |
-| `poph_fluxo_entradas_adiadas_total` | counter | dispatches postponed by backoff |
-| `poph_fluxo_entradas_desistentes_total` | counter | dispatch gave up after the attempts |
-| `poph_fluxo_entradas_concluidas_total` | counter | items completed by the turn |
-| `poph_fluxo_saidas_enviadas_total` | counter | replies confirmed |
-| `poph_fluxo_saidas_transitorias_total` | counter | failures that will be retried |
-| `poph_fluxo_saidas_definitivas_total` | counter | failures that will not be retried |
-| `poph_fluxo_saidas_esgotadas_total` | counter | items that became `failed` after attempts |
-| `poph_fluxo_reenvios_retomada_total` | counter | items in `sending` on startup |
+| `poph_flow_inbox_pending` | gauge | items not processed, summed across orgs |
+| `poph_flow_outbox_sending` | gauge | items in `sending`, summed across orgs |
+| `poph_flow_entries_new_total` | counter | new deliveries |
+| `poph_flow_entries_duplicated_total` | counter | redeliveries discarded |
+| `poph_flow_entries_invalid_total` | counter | unreadable payload |
+| `poph_flow_entries_deferred_total` | counter | dispatches postponed by backoff |
+| `poph_flow_entries_abandoned_total` | counter | dispatch gave up after the attempts |
+| `poph_flow_entries_finished_total` | counter | items completed by the turn |
+| `poph_flow_outputs_sent_total` | counter | replies confirmed |
+| `poph_flow_outputs_transient_total` | counter | failures that will be retried |
+| `poph_flow_outputs_definitive_total` | counter | failures that will not be retried |
+| `poph_flow_outputs_exhausted_total` | counter | items that became `failed` after attempts |
+| `poph_flow_resends_resumption_total` | counter | items in `sending` on startup |
 
 The gauges are per instance (summed across orgs). Counting per org is HR-21/HR-20, which has labels.
 
@@ -288,7 +288,7 @@ connections. It assembles the ready parts — client, ghost ids, spaces and the 
 injects the process numbers (`Estado::matrix_metrics`) and starts the message loop (MX-14), the state loop (MX-15)
 and the Application Service receiver with delivery of the attendant's reply (MX-16 + MX-18).
 
-- **Off** (`[matrix]` absent or `habilitado = false`): no task enters the runtime, no `poph_matrix_*` is declared, and
+- **Off** (`[matrix]` absent or `enabled = false`): no task enters the runtime, no `poph_matrix_*` is declared, and
   the Synapse routes answer `404` (A8). If a token is missing with the module on, the same happens — with a short error
   code in the log, without bringing the server down.
 - **Turning an org on and off** does not require a restart: both loops reread `matrix_orgs` on each cycle/pass.

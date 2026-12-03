@@ -91,7 +91,7 @@ From the integration secret, the file carries only:
 
 - `tem_segredo: true` — a secret was saved;
 - `segredos_campos: ["token"]` — the **names** of the fields filled in, when the process's encryption key
-  (`POPH_CHAVE_CIFRA`) can open the blob. Without the key (or with a different key from the one that saved it), the
+  (`POPH_CIPHER_KEY`) can open the blob. Without the key (or with a different key from the one that saved it), the
   value is `null`: only the mark remains.
 
 The value is never written, in any form. On import, the integration comes in with **empty** secrets and the report
@@ -170,7 +170,7 @@ because they are the text the operator sees.)
 - **Whole file in memory**: export and import load the file and the blobs into memory. For orgs with many large
   files this weighs on memory; there is no sending in pieces.
 - **No secret**: the integration comes back without a credential; whoever imported has to type the secret again.
-  Rotating `POPH_CHAVE_CIFRA` before exporting only removes the field names (`null`), never the value.
+  Rotating `POPH_CIPHER_KEY` before exporting only removes the field names (`null`), never the value.
 - **History**: `--with-conversations` carries the whole live history of the org (retention already deletes what is expired
   first, if it is configured).
 - **Concurrency**: this is an offline command. With the server writing at the same time, the snapshot may not reflect

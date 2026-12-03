@@ -20,12 +20,12 @@ impl ManifestFailure {
     pub fn message(&self) -> String {
         match self {
             Self::Undeclared => "esta instalação não declara manifesto para este tipo de \
-                                   integração; declare o plugin em `[plugins].integracoes` da \
+                                   integração; declare o plugin em `[plugins].integrations` da \
                                    configuração"
                 .to_owned(),
             Self::Unavailable { .. } => {
                 "o plugin deste tipo não respondeu ao handshake; verifique \
-                                          o programa declarado em `[plugins].integracoes`"
+                                          o programa declarado em `[plugins].integrations`"
                     .to_owned()
             }
         }

@@ -59,8 +59,8 @@ production instance is only confirmed with a real number.
 - Key: environment variable `EVOLUTION_API_KEY`. It does not go in the configuration file.
 - Webhook secret: required. It goes in the `X-Evolution-Webhook-Secret` header, which Evolution repeats on every
   delivery.
-- Optional counters: `ConfigEvolution::with_metrics` turns on `poph_chamadas_evolution_total` (one per HTTP request)
-  and `poph_erros_evolution_total` (one per request that failed). Refusals made before anything leaves (file above
+- Optional counters: `ConfigEvolution::with_metrics` turns on `poph_calls_evolution_total` (one per HTTP request)
+  and `poph_errors_evolution_total` (one per request that failed). Refusals made before anything leaves (file above
   the cap, configuration) do not count as calls.
 
 ## Provisioning through the API (G-13)
@@ -73,12 +73,12 @@ and no integration is written. Creating again with the same name is idempotent â
 "already in use" refusal is accepted.
 
 The pairing (`qrcode`), state and disconnect routes resolve the instance from the integration
-configuration; `[[evolution.instancias]]` remains only as the fallback for integrations created before
+configuration; `[[evolution.instances]]` remains only as the fallback for integrations created before
 this path, so no declaration is needed for the new one. `[evolution].url_base` and `EVOLUTION_API_KEY`
 are still required. Without them the integration is stored without provisioning and the WhatsApp routes
 answer `409 whatsapp_nao_configurado` until the environment exists.
 
-Receiving messages is the one path that still uses `[[evolution.instancias]]`: the public webhook
+Receiving messages is the one path that still uses `[[evolution.instances]]`: the public webhook
 (`POST /webhook/evolution/{org_id}/{instancia}`) reads the org, the integration and the webhook secret
 from the declaration. Provisioning does not create that declaration.
 
@@ -115,14 +115,14 @@ secret inside):
 [evolution]
 url_base = "http://127.0.0.1:18081"
 
-[[evolution.instancias]]
+[[evolution.instances]]
 org_id = "<org id>"
-instancia = "loja"                       # instance name in Evolution
-integracao_id = "<WhatsApp integration id>"
-segredo_env = "POPH_EVO_SEGREDO_LOJA"    # name of the variable that holds the secret
+instance = "loja"                       # instance name in Evolution
+integration_id = "<WhatsApp integration id>"
+secret_env = "POPH_EVO_SECRET_STORE"    # name of the variable that holds the secret
 ```
 
-The secret comes only from the environment (`POPH_EVO_SEGREDO_LOJA=...`), read at startup. The Evolution key stays in
+The secret comes only from the environment (`POPH_EVO_SECRET_STORE=...`), read at startup. The Evolution key stays in
 `EVOLUTION_API_KEY`, used to download media. Without the secret variable, the instance answers 401 until it exists
 (the server warns in the log, with the variable's name and not its value).
 
@@ -214,7 +214,7 @@ the conversation and enqueues a `text` item (or `file`, for a library file) in t
 configured) and follows these rules:
 
 - **Only picks up what belongs to the configured WhatsApp.** An item whose conversation is from the console, another
-  channel, or an integration that is not in `[[evolution.instancias]]` stays as it is. It is not marked as a failure.
+  channel, or an integration that is not in `[[evolution.instances]]` stays as it is. It is not marked as a failure.
 - **No Evolution key** (`EVOLUTION_API_KEY` missing from the environment), the item stays `pending` and does not use up
   an attempt. The key is read at server startup: after setting the key, `poph serve` must be restarted for the items to
   go out.
@@ -257,10 +257,10 @@ A defect in the input (HR-26b) was fixed in this delivery: the input queue store
 conversation and the message the turn reads. Now the item stores both ids, and the channel event is kept alongside, in
 `canal`.
 
-Interval setting: `[turno] intervalo_despacho_ms` (default 1000).
+Interval setting: `[turn] dispatch_interval_ms` (default 1000).
 
 When the model fails in the middle of a turn, the customer's message is tried again up to 3 times
-(`[turno] tentativas_falha_modelo`), with a wait of 30 s and then 120 s (`atraso_falha_modelo_ms`). If all of them fail,
+(`[turn] model_failure_attempts`), with a wait of 30 s and then 120 s (`model_failure_delay_ms`). If all of them fail,
 the message is completed with no reply and nothing goes out on WhatsApp. Details in [`TURNO.md`](TURN.md), section 11.
 
 ## What it does not do yet
@@ -290,7 +290,7 @@ runs when asked, and it needs the address and the key in the environment:
 
 ```
 POPH_EVOLUTION_REAL_URL=http://127.0.0.1:18081 \
-POPH_EVOLUTION_REAL_CHAVE=... \
+POPH_EVOLUTION_REAL_KEY=... \
   cargo test -p poph-evolution --test evolution_real -- --ignored --nocapture
 ```
 

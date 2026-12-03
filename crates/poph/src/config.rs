@@ -19,7 +19,7 @@ pub const CLUSTER_FILE: &str = "cluster.toml";
 
 pub const VAR_CLUSTER_SECRET: &str = "POPH_CLUSTER_SECRET";
 
-pub const VAR_CIPHER: &str = "POPH_CHAVE_CIFRA";
+pub const VAR_CIPHER: &str = "POPH_CIPHER_KEY";
 
 pub const VAR_ANTIGRAVITY: &str = "ANTIGRAVITY_API_KEY";
 
@@ -75,55 +75,55 @@ enum Kind {
 }
 
 const CONFIG_VARIABLES: &[(&str, &[&str], Kind)] = &[
-    (
-        "POPH_SERVIDOR_ENDERECO",
-        &["servidor", "endereco"],
-        Kind::Text,
-    ),
-    ("POPH_SERVIDOR_PORTA", &["servidor", "porta"], Kind::Integer),
-    ("POPH_DADOS_DIRETORIO", &["dados", "diretorio"], Kind::Text),
-    ("POPH_LOG_NIVEL", &["log", "nivel"], Kind::Text),
-    ("POPH_LOG_FORMATO", &["log", "formato"], Kind::Text),
-    ("POPH_RETENCAO_DIAS", &["retencao", "dias"], Kind::Integer),
+    ("POPH_SERVER_ADDRESS", &["server", "address"], Kind::Text),
+    ("POPH_SERVER_PORT", &["server", "port"], Kind::Integer),
+    ("POPH_DATA_DIRECTORY", &["data", "directory"], Kind::Text),
+    ("POPH_LOG_LEVEL", &["log", "level"], Kind::Text),
+    ("POPH_LOG_FORMAT", &["log", "format"], Kind::Text),
+    ("POPH_RETENTION_DAYS", &["retention", "days"], Kind::Integer),
     ("POPH_LLM_URL_BASE", &["llm", "url_base"], Kind::Text),
-    ("POPH_LLM_MODELO", &["llm", "modelo"], Kind::Text),
-    ("POPH_JEV_ATIVO", &["jev", "ativo"], Kind::Boolean),
+    ("POPH_LLM_MODEL", &["llm", "model"], Kind::Text),
+    ("POPH_JEV_ACTIVE", &["jev", "active"], Kind::Boolean),
     ("POPH_JEV_URL_BASE", &["jev", "url_base"], Kind::Text),
-    ("POPH_FLUXOS_ATIVO", &["fluxos", "ativo"], Kind::Boolean),
+    ("POPH_FLOWS_ACTIVE", &["flows", "active"], Kind::Boolean),
     (
-        "POPH_FLUXOS_MAX_FLUXOS_POR_ORG",
-        &["fluxos", "max_fluxos_por_org"],
+        "POPH_FLOWS_MAX_FLOWS_PER_ORG",
+        &["flows", "max_flows_per_org"],
         Kind::Integer,
     ),
     (
-        "POPH_FLUXOS_MAX_FONTE_BYTES",
-        &["fluxos", "max_fonte_bytes"],
-        Kind::Integer,
-    ),
-    ("POPH_FLUXOS_MAX_NOS", &["fluxos", "max_nos"], Kind::Integer),
-    (
-        "POPH_FLUXOS_MAX_DADOS_BYTES",
-        &["fluxos", "max_dados_bytes"],
+        "POPH_FLOWS_MAX_SOURCE_BYTES",
+        &["flows", "max_source_bytes"],
         Kind::Integer,
     ),
     (
-        "POPH_FLUXOS_MAX_TICKS_REGRA",
-        &["fluxos", "max_ticks_regra"],
+        "POPH_FLOWS_MAX_NODES",
+        &["flows", "max_nodes"],
         Kind::Integer,
     ),
     (
-        "POPH_FLUXOS_MAX_HEAP_REGRA",
-        &["fluxos", "max_heap_regra"],
+        "POPH_FLOWS_MAX_DATA_BYTES",
+        &["flows", "max_data_bytes"],
         Kind::Integer,
     ),
     (
-        "POPH_FLUXOS_MAX_SALTOS_DECISAO",
-        &["fluxos", "max_saltos_decisao"],
+        "POPH_FLOWS_MAX_TICKS_RULE",
+        &["flows", "max_rule_ticks"],
         Kind::Integer,
     ),
     (
-        "POPH_FLUXOS_CACHE_REVISOES_MB",
-        &["fluxos", "cache_revisoes_mb"],
+        "POPH_FLOWS_MAX_HEAP_RULE",
+        &["flows", "max_rule_heap"],
+        Kind::Integer,
+    ),
+    (
+        "POPH_FLOWS_MAX_DECISION_JUMPS",
+        &["flows", "max_decision_jumps"],
+        Kind::Integer,
+    ),
+    (
+        "POPH_FLOWS_CACHE_REVISIONS_MB",
+        &["flows", "revision_cache_mb"],
         Kind::Integer,
     ),
 ];
@@ -376,9 +376,9 @@ mod tests {
     #[test]
     fn environment_overrides_file_and_file_overrides_defaults() {
         let path = file(
-            "[servidor]\nporta = 2000\n\n[log]\nnivel = \"debug\"\n\n[llm]\nmodelo = \"model-from-file\"\n",
+            "[server]\nport = 2000\n\n[log]\nlevel = \"debug\"\n\n[llm]\nmodel = \"model-from-file\"\n",
         );
-        let environment = env(&[("POPH_SERVIDOR_PORTA", "3000")]);
+        let environment = env(&[("POPH_SERVER_PORT", "3000")]);
         let cfg = load(Some(&path), &environment).expect("carrega");
 
         assert_eq!(cfg.server.port, 3000);
@@ -392,14 +392,14 @@ mod tests {
 
     #[test]
     fn empty_environment_variable_does_not_override() {
-        let path = file("[servidor]\nporta = 2001\n");
-        let cfg = load(Some(&path), &env(&[("POPH_SERVIDOR_PORTA", "  ")])).expect("carrega");
+        let path = file("[server]\nport = 2001\n");
+        let cfg = load(Some(&path), &env(&[("POPH_SERVER_PORT", "  ")])).expect("carrega");
         assert_eq!(cfg.server.port, 2001);
     }
 
     #[test]
     fn invalid_toml_syntax_reports_file() {
-        let path = file("[servidor\nporta = 2000\n");
+        let path = file("[servidor\nport = 2000\n");
         match load(Some(&path), &Environment::new()) {
             Err(ConfigError::Syntax { file, reason }) => {
                 assert_eq!(file, path);
@@ -411,11 +411,11 @@ mod tests {
 
     #[test]
     fn unknown_key_reports_file_and_key() {
-        let path = file("[servidor]\nportaa = 2000\n");
+        let path = file("[server]\nportaa = 2000\n");
         match load(Some(&path), &Environment::new()) {
             Err(ConfigError::Key { origin, key, .. }) => {
                 assert_eq!(origin, path.display().to_string());
-                assert_eq!(key, "servidor.portaa");
+                assert_eq!(key, "server.portaa");
             }
             other => panic!("expected key error, got {other:?}"),
         }
@@ -423,18 +423,18 @@ mod tests {
 
     #[test]
     fn invalid_file_value_type_reports_key() {
-        let path = file("[servidor]\nporta = \"abc\"\n");
+        let path = file("[server]\nport = \"abc\"\n");
         match load(Some(&path), &Environment::new()) {
-            Err(ConfigError::Key { key, .. }) => assert_eq!(key, "servidor.porta"),
+            Err(ConfigError::Key { key, .. }) => assert_eq!(key, "server.port"),
             other => panic!("expected key error, got {other:?}"),
         }
     }
 
     #[test]
     fn invalid_environment_integer_reports_variable() {
-        match load(None, &env(&[("POPH_SERVIDOR_PORTA", "abc")])) {
+        match load(None, &env(&[("POPH_SERVER_PORT", "abc")])) {
             Err(ConfigError::Environment { variable, .. }) => {
-                assert_eq!(variable, "POPH_SERVIDOR_PORTA")
+                assert_eq!(variable, "POPH_SERVER_PORT")
             }
             other => panic!("expected variable error, got {other:?}"),
         }
@@ -442,9 +442,9 @@ mod tests {
 
     #[test]
     fn out_of_range_environment_port_fails_validation() {
-        match load(None, &env(&[("POPH_SERVIDOR_PORTA", "80")])) {
+        match load(None, &env(&[("POPH_SERVER_PORT", "80")])) {
             Err(ConfigError::Validation(DomainError::Validation { field, .. })) => {
-                assert_eq!(field, "servidor.porta")
+                assert_eq!(field, "server.port")
             }
             other => panic!("expected validation error, got {other:?}"),
         }
@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn omitted_llm_fields_use_defaults() {
         let path = file(
-            "[llm]\nprovedor = \"openai_compativel\"\nurl_base = \"https://api.example.test/v1\"\n",
+            "[llm]\nprovider = \"openai_compativel\"\nurl_base = \"https://api.example.test/v1\"\n",
         );
         let cfg = load(Some(&path), &Environment::new()).expect("carrega");
         assert_eq!(cfg.llm.provider, "openai_compativel");
@@ -488,7 +488,7 @@ mod tests {
     fn jev_defaults_to_disabled_and_environment_can_enable_it() {
         let cfg = load(None, &Environment::new()).expect("carrega");
         assert!(!cfg.jev.enabled);
-        let enabled = load(None, &env(&[("POPH_JEV_ATIVO", "true")])).expect("carrega");
+        let enabled = load(None, &env(&[("POPH_JEV_ACTIVE", "true")])).expect("carrega");
         assert!(enabled.jev.enabled);
     }
 
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn file_without_gates_keeps_g3_g5_and_g8_enabled() {
-        let path = file("[jev]\nativo = true\n");
+        let path = file("[jev]\nactive = true\n");
         let cfg = load(Some(&path), &Environment::new()).expect("carrega");
         assert!(cfg.jev.enabled);
         assert!(cfg.jev.gates.g3 && cfg.jev.gates.g5 && cfg.jev.gates.g8);
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn partial_gates_section_overrides_only_listed_gates() {
-        let path = file("[jev]\nativo = true\n\n[jev.gates]\ng1 = true\n");
+        let path = file("[jev]\nactive = true\n\n[jev.gates]\ng1 = true\n");
         let cfg = load(Some(&path), &Environment::new()).expect("carrega");
         assert!(cfg.jev.gates.g1, "what the file enables stays enabled");
         assert!(
@@ -534,7 +534,8 @@ mod tests {
 
     #[test]
     fn file_can_disable_g3_g5_and_g8() {
-        let path = file("[jev]\nativo = true\n\n[jev.gates]\ng3 = false\ng5 = false\ng8 = false\n");
+        let path =
+            file("[jev]\nactive = true\n\n[jev.gates]\ng3 = false\ng5 = false\ng8 = false\n");
         let cfg = load(Some(&path), &Environment::new()).expect("carrega");
         assert!(!cfg.jev.gates.g3, "g3 = false in the file disables G3");
         assert!(!cfg.jev.gates.g5, "g5 = false in the file disables G5");
@@ -602,14 +603,14 @@ mod tests {
 
     fn flow_value(flows: &poph_types::FlowsConfig, key: &str) -> u64 {
         match key {
-            "max_fluxos_por_org" => u64::from(flows.max_flows_per_org),
-            "max_fonte_bytes" => flows.max_source_bytes,
-            "max_nos" => u64::from(flows.max_nodes),
-            "max_dados_bytes" => flows.max_data_bytes,
-            "max_ticks_regra" => flows.max_rule_ticks,
-            "max_heap_regra" => flows.max_rule_heap,
-            "max_saltos_decisao" => u64::from(flows.max_decision_hops),
-            "cache_revisoes_mb" => u64::from(flows.revision_cache_mb),
+            "max_flows_per_org" => u64::from(flows.max_flows_per_org),
+            "max_source_bytes" => flows.max_source_bytes,
+            "max_nodes" => u64::from(flows.max_nodes),
+            "max_data_bytes" => flows.max_data_bytes,
+            "max_rule_ticks" => flows.max_rule_ticks,
+            "max_rule_heap" => flows.max_rule_heap,
+            "max_decision_jumps" => u64::from(flows.max_decision_hops),
+            "revision_cache_mb" => u64::from(flows.revision_cache_mb),
             other => panic!("key without a reader in the test: {other}"),
         }
     }
@@ -618,51 +619,46 @@ mod tests {
     fn environment_overrides_every_numeric_flow_key() {
         let cases = [
             (
-                "POPH_FLUXOS_MAX_FLUXOS_POR_ORG",
-                "max_fluxos_por_org",
+                "POPH_FLOWS_MAX_FLOWS_PER_ORG",
+                "max_flows_per_org",
                 "50",
                 "200",
             ),
             (
-                "POPH_FLUXOS_MAX_FONTE_BYTES",
-                "max_fonte_bytes",
+                "POPH_FLOWS_MAX_SOURCE_BYTES",
+                "max_source_bytes",
                 "2048",
                 "4096",
             ),
-            ("POPH_FLUXOS_MAX_NOS", "max_nos", "20", "30"),
+            ("POPH_FLOWS_MAX_NODES", "max_nodes", "20", "30"),
             (
-                "POPH_FLUXOS_MAX_DADOS_BYTES",
-                "max_dados_bytes",
+                "POPH_FLOWS_MAX_DATA_BYTES",
+                "max_data_bytes",
                 "2048",
                 "4096",
             ),
+            ("POPH_FLOWS_MAX_TICKS_RULE", "max_rule_ticks", "500", "600"),
             (
-                "POPH_FLUXOS_MAX_TICKS_REGRA",
-                "max_ticks_regra",
-                "500",
-                "600",
-            ),
-            (
-                "POPH_FLUXOS_MAX_HEAP_REGRA",
-                "max_heap_regra",
+                "POPH_FLOWS_MAX_HEAP_RULE",
+                "max_rule_heap",
                 "131072",
                 "262144",
             ),
             (
-                "POPH_FLUXOS_MAX_SALTOS_DECISAO",
-                "max_saltos_decisao",
+                "POPH_FLOWS_MAX_DECISION_JUMPS",
+                "max_decision_jumps",
                 "4",
                 "5",
             ),
             (
-                "POPH_FLUXOS_CACHE_REVISOES_MB",
-                "cache_revisoes_mb",
+                "POPH_FLOWS_CACHE_REVISIONS_MB",
+                "revision_cache_mb",
                 "8",
                 "32",
             ),
         ];
         for (variable, key, file_value, environment_value) in cases {
-            let path = file(&format!("[fluxos]\n{key} = {file_value}\n"));
+            let path = file(&format!("[flows]\n{key} = {file_value}\n"));
             let file_only = load(Some(&path), &Environment::new()).expect("carrega");
             assert_eq!(
                 flow_value(&file_only.flows, key),
@@ -681,12 +677,12 @@ mod tests {
 
     #[test]
     fn flow_enabled_environment_override_accepts_only_true_or_false() {
-        let path = file("[fluxos]\nativo = true\n");
-        let disabled = load(Some(&path), &env(&[("POPH_FLUXOS_ATIVO", "false")])).expect("carrega");
+        let path = file("[flows]\nactive = true\n");
+        let disabled = load(Some(&path), &env(&[("POPH_FLOWS_ACTIVE", "false")])).expect("carrega");
         assert!(!disabled.flows.enabled);
-        match load(None, &env(&[("POPH_FLUXOS_ATIVO", "yes")])) {
+        match load(None, &env(&[("POPH_FLOWS_ACTIVE", "yes")])) {
             Err(ConfigError::Environment { variable, .. }) => {
-                assert_eq!(variable, "POPH_FLUXOS_ATIVO")
+                assert_eq!(variable, "POPH_FLOWS_ACTIVE")
             }
             other => panic!("expected variable error, got {other:?}"),
         }
@@ -694,9 +690,9 @@ mod tests {
 
     #[test]
     fn nonnumeric_environment_flow_value_reports_variable() {
-        match load(None, &env(&[("POPH_FLUXOS_MAX_NOS", "abc")])) {
+        match load(None, &env(&[("POPH_FLOWS_MAX_NODES", "abc")])) {
             Err(ConfigError::Environment { variable, .. }) => {
-                assert_eq!(variable, "POPH_FLUXOS_MAX_NOS")
+                assert_eq!(variable, "POPH_FLOWS_MAX_NODES")
             }
             other => panic!("expected variable error, got {other:?}"),
         }
@@ -704,10 +700,10 @@ mod tests {
 
     #[test]
     fn negative_environment_flow_value_reports_key_and_variable() {
-        match load(None, &env(&[("POPH_FLUXOS_MAX_NOS", "-1")])) {
+        match load(None, &env(&[("POPH_FLOWS_MAX_NODES", "-1")])) {
             Err(ConfigError::Key { origin, key, .. }) => {
-                assert_eq!(origin, "POPH_FLUXOS_MAX_NOS");
-                assert_eq!(key, "fluxos.max_nos");
+                assert_eq!(origin, "POPH_FLOWS_MAX_NODES");
+                assert_eq!(key, "flows.max_nodes");
             }
             other => panic!("expected key error, got {other:?}"),
         }
@@ -715,9 +711,9 @@ mod tests {
 
     #[test]
     fn out_of_range_environment_flow_value_reports_key() {
-        match load(None, &env(&[("POPH_FLUXOS_MAX_NOS", "61")])) {
+        match load(None, &env(&[("POPH_FLOWS_MAX_NODES", "61")])) {
             Err(ConfigError::Validation(DomainError::Validation { field, .. })) => {
-                assert_eq!(field, "fluxos.max_nos")
+                assert_eq!(field, "flows.max_nodes")
             }
             other => panic!("expected validation error, got {other:?}"),
         }
@@ -725,10 +721,10 @@ mod tests {
 
     #[test]
     fn out_of_range_file_flow_value_reports_key() {
-        let path = file("[fluxos]\nmax_saltos_decisao = 0\n");
+        let path = file("[flows]\nmax_decision_jumps = 0\n");
         match load(Some(&path), &Environment::new()) {
             Err(ConfigError::Validation(DomainError::Validation { field, .. })) => {
-                assert_eq!(field, "fluxos.max_saltos_decisao")
+                assert_eq!(field, "flows.max_decision_jumps")
             }
             other => panic!("expected validation error, got {other:?}"),
         }
@@ -736,16 +732,16 @@ mod tests {
 
     #[test]
     fn invalid_file_flow_value_type_reports_key() {
-        let path = file("[fluxos]\ncache_revisoes_mb = \"much\"\n");
+        let path = file("[flows]\nrevision_cache_mb = \"much\"\n");
         match load(Some(&path), &Environment::new()) {
-            Err(ConfigError::Key { key, .. }) => assert_eq!(key, "fluxos.cache_revisoes_mb"),
+            Err(ConfigError::Key { key, .. }) => assert_eq!(key, "flows.revision_cache_mb"),
             other => panic!("expected key error, got {other:?}"),
         }
     }
 
     #[test]
     fn file_can_disable_flow_engine_and_g9() {
-        let path = file("[fluxos]\nativo = false\n\n[jev.gates]\ng9 = false\n");
+        let path = file("[flows]\nactive = false\n\n[jev.gates]\ng9 = false\n");
         let cfg = load(Some(&path), &Environment::new()).expect("carrega");
         assert!(!cfg.flows.enabled);
         assert!(!cfg.jev.gates.g9);

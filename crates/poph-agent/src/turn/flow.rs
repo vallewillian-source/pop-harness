@@ -113,7 +113,7 @@ pub(crate) fn prepare(
         Ok(Some(ficha)) => ficha,
         Ok(None) => {
             tracing::debug!(
-                conversa = %conversa,
+                conversation = %conversa,
                 "a conversa não tem Ficha: o turno segue sem fluxo neste turno"
             );
             return None;
@@ -126,7 +126,7 @@ pub(crate) fn prepare(
     let active = match store.executions().active_of_case(org, ficha.id) {
         Ok(active) => active,
         Err(error) => {
-            tracing::warn!(error = %error, ficha = %ficha.id, "não consegui ler a execução ativa");
+            tracing::warn!(error = %error, case = %ficha.id, "não consegui ler a execução ativa");
             return None;
         }
     };
@@ -140,7 +140,7 @@ pub(crate) fn prepare(
     let fluxos = match store.flows().list_from_agent(org, agente) {
         Ok(fluxos) => fluxos,
         Err(error) => {
-            tracing::warn!(error = %error, agente = %agente, "não consegui listar os fluxos do agente");
+            tracing::warn!(error = %error, agent = %agente, "não consegui listar os fluxos do agente");
             return None;
         }
     };
@@ -181,7 +181,7 @@ fn ir_vigente(
         Ok(Some(revision)) => revision,
         Ok(None) => return None,
         Err(error) => {
-            tracing::warn!(error = %error, fluxo = %fluxo.id, "não consegui ler a revisão atual");
+            tracing::warn!(error = %error, flow = %fluxo.id, "não consegui ler a revisão atual");
             return None;
         }
     };
@@ -291,7 +291,7 @@ pub(crate) fn block_of_execution(
     let fluxo = match store.flows().get(org, execution.fluxo_id) {
         Ok(fluxo) => fluxo,
         Err(error) => {
-            tracing::warn!(error = %error, fluxo = %execution.fluxo_id, "fluxo da execução não lê");
+            tracing::warn!(error = %error, flow = %execution.fluxo_id, "fluxo da execução não lê");
             return None;
         }
     };
@@ -322,7 +322,7 @@ pub(crate) fn load_for_act(
     let fluxo = match store.flows().get(org, execution.fluxo_id) {
         Ok(fluxo) => fluxo,
         Err(error) => {
-            tracing::warn!(error = %error, fluxo = %execution.fluxo_id, "fluxo da execução não lê");
+            tracing::warn!(error = %error, flow = %execution.fluxo_id, "fluxo da execução não lê");
             return None;
         }
     };
@@ -642,8 +642,8 @@ pub(crate) fn decide(
             }
             Ok(Beginning::AlreadyActive) => {
                 tracing::info!(
-                    ficha = %preparation.ficha.id,
-                    fluxo = slug,
+                    case = %preparation.ficha.id,
+                    flow = slug,
                     "o G9 escolheu um fluxo, mas a Ficha já tinha execução ativa"
                 );
                 match store.executions().active_of_case(org, preparation.ficha.id) {
@@ -674,9 +674,9 @@ pub(crate) fn decide(
             }
             Ok(Beginning::Rejected(motivo)) => {
                 tracing::warn!(
-                    ficha = %preparation.ficha.id,
-                    fluxo = slug,
-                    motivo,
+                    case = %preparation.ficha.id,
+                    flow = slug,
+                    reason = %motivo,
                     "o G9 escolheu um fluxo que a validação recusou; o catálogo vai ao prompt"
                 );
                 FlowOutcome {
@@ -691,7 +691,7 @@ pub(crate) fn decide(
                 .reservation()
             }
             Err(error) => {
-                tracing::warn!(error = %error, fluxo = slug, "erro ao iniciar o fluxo escolhido pelo G9");
+                tracing::warn!(error = %error, flow = slug, "erro ao iniciar o fluxo escolhido pelo G9");
                 FlowOutcome {
                     texto: block_catalog(&preparation.released, tool_of_beginning),
                     outcome_record: Some(json!({

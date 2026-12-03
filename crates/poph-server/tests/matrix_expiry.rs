@@ -698,19 +698,19 @@ async fn module_metrics_count_per_entry() {
 
     let text = registration.render();
     assert!(
-        text.contains("poph_matrix_midias_redigidas_total 2\n"),
+        text.contains("poph_matrix_redacted_assets_total 2\n"),
         "{text}"
     );
     assert!(
-        text.contains("poph_matrix_midias_apagadas_total 2\n"),
+        text.contains("poph_matrix_assets_deleted_total 2\n"),
         "{text}"
     );
     assert!(
-        text.contains("poph_matrix_midias_pendentes_expiracao 1\n"),
+        text.contains("poph_matrix_assets_pending_expiry 1\n"),
         "{text}"
     );
     assert!(
-        text.contains("poph_matrix_midias_expiracao_adiadas_total 0\n"),
+        text.contains("poph_matrix_assets_expiry_deferred_total 0\n"),
         "{text}"
     );
 }

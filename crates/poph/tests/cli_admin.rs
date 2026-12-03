@@ -36,7 +36,7 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DADOS_DIRETORIO", self.data_dir())
+            .env("POPH_DATA_DIRECTORY", self.data_dir())
             .output()
             .expect("executa o poph")
     }

@@ -156,7 +156,7 @@ async fn open_stream(inner: Arc<Inner>, request: Request) -> Result<LlmStream, L
         .await
         .map_err(|error| inner.record_failure(error))?;
 
-    tracing::debug!(modelo = %modelo, "resposta do LLM começou a chegar");
+    tracing::debug!(model = %modelo, "resposta do LLM começou a chegar");
     let estado = Estado {
         inner: Arc::clone(&inner),
         response,
@@ -246,7 +246,7 @@ async fn send(
 
         if attempt < total {
             let wait = retry_wait(inner.config.base_wait, attempt);
-            tracing::info!(attempt, motivo = %last_error, "nova tentativa no LLM");
+            tracing::info!(attempt, reason = %last_error, "nova tentativa no LLM");
             let seguir = tokio::select! {
                 biased;
                 _ = cancellation.wait() => false,
@@ -555,7 +555,7 @@ fn finish_response(e: &mut Estado) {
 
     tracing::info!(
         org = %e.org,
-        modelo = %e.modelo,
+        model = %e.modelo,
         tools = total_tools,
         duration_ms = e.started.elapsed().as_millis() as u64,
         "resposta do LLM concluída"

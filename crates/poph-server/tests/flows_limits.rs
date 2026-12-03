@@ -41,7 +41,7 @@ fn server_accepts_40_kib_when_config_raises_cap_to_64_kib() {
     let _ = fs::remove_dir_all(&dir);
     assert!(
         compiled.ir.is_some(),
-        "com fluxos.max_fonte_bytes = 65536 o script de 40 KiB compila: {:?}",
+        "com flows.max_source_bytes = 65536 o script de 40 KiB compila: {:?}",
         compiled.diagnostics
     );
 }

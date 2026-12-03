@@ -19,9 +19,9 @@ fn config(dir: &Path, prefix: &str) -> PathBuf {
     fs::write(
         &file,
         format!(
-            "[dados]\ndiretorio = \"{}\"\n\n[matrix]\nhabilitado = true\n\
+            "[data]\ndirectory = \"{}\"\n\n[matrix]\nenabled = true\n\
              homeserver_url = \"http://127.0.0.1:18008\"\nserver_name = \"matrix-dev.local\"\n\
-             prefixo = \"{prefix}\"\n",
+             prefix = \"{prefix}\"\n",
             dir.join("dados").display()
         ),
     )
@@ -441,7 +441,7 @@ fn verify_refuses_token_different_from_environment_without_showing_value() {
 fn without_matrix_section_the_error_says_what_is_missing() {
     let dir = test_dir("sem-secao");
     let file = dir.join("poph.toml");
-    fs::write(&file, "[dados]\ndiretorio = \"dados\"\n").expect("escreve a configuração");
+    fs::write(&file, "[data]\ndirectory = \"dados\"\n").expect("escreve a configuração");
     let env_vars = environment(
         &file,
         &[

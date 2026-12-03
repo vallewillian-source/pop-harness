@@ -79,7 +79,7 @@ impl GhostIds {
         let prefix = prefix.into();
         if prefix.is_empty() || prefix.chars().count() > 12 {
             return Err(GhostsError::Configuration {
-                reason: "matrix.prefixo deve ter de 1 a 12 caracteres",
+                reason: "matrix.prefix deve ter de 1 a 12 caracteres",
             });
         }
         if !prefix
@@ -87,7 +87,7 @@ impl GhostIds {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         {
             return Err(GhostsError::Configuration {
-                reason: "matrix.prefixo só aceita a-z e 0-9",
+                reason: "matrix.prefix só aceita a-z e 0-9",
             });
         }
         let server_name = server_name.into();
@@ -605,7 +605,7 @@ mod tests {
             let error = GhostIds::new(prefix, "matrix-dev.local").expect_err(prefix);
             match error {
                 GhostsError::Configuration { reason } => {
-                    assert!(reason.contains("matrix.prefixo"), "{reason}");
+                    assert!(reason.contains("matrix.prefix"), "{reason}");
                 }
                 other => panic!("esperado erro de configuração: {other:?}"),
             }

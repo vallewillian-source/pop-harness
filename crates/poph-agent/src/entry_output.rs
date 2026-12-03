@@ -548,7 +548,7 @@ impl Fluxo {
             Err(error) => {
                 tracing::warn!(
                     org = %org,
-                    saida = %id,
+                    output = %id,
                     error = %error,
                     "item de saída não pôde entrar em sending; fica para o próximo ciclo"
                 );

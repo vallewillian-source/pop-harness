@@ -49,7 +49,7 @@ const LIST_TWO_PLUGINS = {
             kind: "quebrado",
             situation: "unavailable",
             message:
-                "o plugin deste tipo não respondeu ao handshake; verifique o programa declarado em `[plugins].integracoes`",
+                "o plugin deste tipo não respondeu ao handshake; verifique o programa declarado em `[plugins].integrations`",
         },
     ],
 };
@@ -281,7 +281,7 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
         const quebrado = items[1] as HTMLElement;
         expect(within(quebrado).getByText("Indisponível")).toBeInTheDocument();
         expect(within(quebrado).getByText(/não respondeu ao handshake/)).toBeInTheDocument();
-        expect(quebrado.textContent).toContain("[plugins].integracoes");
+        expect(quebrado.textContent).toContain("[plugins].integrations");
         expect(quebrado.textContent).not.toContain("`");
         expect(within(quebrado).queryByRole("button")).toBeNull();
     });
@@ -293,7 +293,7 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
         expect(
             await screen.findByText(/Nenhum plugin declarado nesta instância/),
         ).toBeInTheDocument();
-        expect(screen.getByText("[plugins].integracoes")).toBeInTheDocument();
+        expect(screen.getByText("[plugins].integrations")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Tentar de novo" })).toBeNull();
     });
 

@@ -26,7 +26,7 @@ Questions and issues are welcome in English or Portuguese.
 4. Gather: the version (`poph --version`), the operating system, the **secret-free** part of `poph.toml`,
    the command and the full error output.
 
-**Never paste** keys, tokens, the contents of `POPH_CHAVE_CIFRA`, phone numbers or real customer
+**Never paste** keys, tokens, the contents of `POPH_CIPHER_KEY`, phone numbers or real customer
 conversations into an issue.
 
 ## What this project does not offer

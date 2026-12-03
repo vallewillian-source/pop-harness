@@ -16,7 +16,7 @@ fn configure(url: &str, chave: &str, instancia: &str) -> EvolutionClient {
 #[ignore = "precisa da Evolution isolada no ambiente (POPH_EVOLUTION_REAL_URL/_CHAVE)"]
 async fn instance_cycle_without_number_against_the_real_evolution() {
     let url = std::env::var("POPH_EVOLUTION_REAL_URL").expect("POPH_EVOLUTION_REAL_URL");
-    let chave = std::env::var("POPH_EVOLUTION_REAL_CHAVE").expect("POPH_EVOLUTION_REAL_CHAVE");
+    let chave = std::env::var("POPH_EVOLUTION_REAL_KEY").expect("POPH_EVOLUTION_REAL_KEY");
     let now_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("relógio")

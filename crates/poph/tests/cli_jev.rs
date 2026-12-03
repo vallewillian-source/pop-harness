@@ -94,7 +94,7 @@ impl Scenario {
         fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
         let port = jev_server(choice, confidence, usage);
         let config = format!(
-            "[dados]\ndiretorio = \"{}\"\n\n[jev]\nativo = true\nurl_base = \"http://127.0.0.1:{port}\"\n",
+            "[data]\ndirectory = \"{}\"\n\n[jev]\nactive = true\nurl_base = \"http://127.0.0.1:{port}\"\n",
             dir.join("dados").display()
         );
         fs::write(dir.join("poph.toml"), config).expect("configuração");

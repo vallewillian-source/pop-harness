@@ -153,9 +153,8 @@ fn generate_global(args: GenerateGlobal) -> ExitCode {
         Ok(hash) => hash,
         Err(error) => return failure(error),
     };
-    let block = format!(
-        "[admin]\ntokens_globais = [\n  {{ label = \"{label}\", hash = \"{hash}\" }},\n]\n"
-    );
+    let block =
+        format!("[admin]\nglobal_tokens = [\n  {{ label = \"{label}\", hash = \"{hash}\" }},\n]\n");
     if args.json {
         print_json(&json!({
             "versao_relatorio": 1,

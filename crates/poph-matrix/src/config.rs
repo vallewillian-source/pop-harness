@@ -11,7 +11,7 @@ pub enum MatrixError {
     #[error(transparent)]
     Configuration(#[from] DomainError),
     #[error(
-        "{variable}: defina a variável de ambiente (o módulo Matrix está ligado em `matrix.habilitado`)"
+        "{variable}: defina a variável de ambiente (o módulo Matrix está ligado em `matrix.enabled`)"
     )]
     TokenMissing { variable: &'static str },
 }
@@ -178,7 +178,7 @@ mod tests {
             .expect_err("prefixo inválido deve recusar o módulo");
         match &error {
             MatrixError::Configuration(DomainError::Validation { field, .. }) => {
-                assert_eq!(*field, "matrix.prefixo")
+                assert_eq!(*field, "matrix.prefix")
             }
             other => panic!("esperado erro de validação, veio {other:?}"),
         }

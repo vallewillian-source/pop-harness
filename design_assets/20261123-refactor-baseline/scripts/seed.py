@@ -47,15 +47,15 @@ def setup_demo_data(target_dir, port=17480):
         shutil.copytree(model_src, os.path.join(data_dir, "modelos"))
 
     config_path = os.path.join(target_dir, "poph.toml")
-    toml_content = f"""[servidor]
-endereco = "127.0.0.1"
-porta = {port}
+    toml_content = f"""[server]
+address = "127.0.0.1"
+port = {port}
 
-[dados]
-diretorio = "{data_dir}"
+[data]
+directory = "{data_dir}"
 
 [admin]
-tokens_globais = [
+global_tokens = [
   {{ label = "demo", hash = "$argon2id$v=19$m=19456,t=2,p=1$4K6zKeDwBafMeJSyLp7lMg$XHfGn7qhg8i17nL8vYSmSoWhmuknuSC6MmzsgEVAAC4" }},
 ]
 """
@@ -63,9 +63,9 @@ tokens_globais = [
         f.write(toml_content)
 
     env = os.environ.copy()
-    env["POPH_CHAVE_CIFRA"] = "demo-cifra-123456789012345678901234"
+    env["POPH_CIPHER_KEY"] = "demo-cifra-123456789012345678901234"
     env["ANTIGRAVITY_API_KEY"] = "test"
-    env["POPH_DADOS_DIRETORIO"] = data_dir
+    env["POPH_DATA_DIRECTORY"] = data_dir
     env["POPH_CONFIG"] = config_path
 
     migrate_res = subprocess.run([binary, "migrate"], env=env, capture_output=True, text=True)

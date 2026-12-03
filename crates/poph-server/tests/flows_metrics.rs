@@ -11,28 +11,28 @@ use poph_types::HarnessConfig;
 const FLUXO: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
 
 const SERIES: [&str; 22] = [
-    "poph_fluxos_cache_acertos_total",
-    "poph_fluxos_cache_erros_total",
-    "poph_fluxos_cache_cargas_total",
-    "poph_fluxos_cache_esperas_total",
-    "poph_fluxos_expulsoes_total",
-    "poph_fluxos_cache_em_uso_poupadas_total",
-    "poph_fluxos_cache_nao_cacheadas_total",
-    "poph_fluxos_revisoes_em_cache",
-    "poph_fluxos_revisoes_em_uso",
-    "poph_fluxos_cache_bytes",
-    "poph_fluxos_execucoes_iniciadas_total",
-    "poph_fluxos_execucoes_concluidas_total",
-    "poph_fluxos_execucoes_abandonadas_total",
-    "poph_fluxos_execucoes_falhas_total",
-    "poph_fluxos_g9_iniciou_total",
-    "poph_fluxos_g9_nenhum_total",
-    "poph_fluxos_g9_abaixo_do_limiar_total",
-    "poph_fluxos_g9_fallback_total",
-    "poph_fluxos_efeitos_pendentes_total",
-    "poph_fluxos_efeitos_enviados_total",
-    "poph_fluxos_efeitos_falhas_total",
-    "poph_fluxos_erros_regra_total",
+    "poph_flows_cache_hits_total",
+    "poph_flows_cache_errors_total",
+    "poph_flows_cache_loads_total",
+    "poph_flows_cache_waits_total",
+    "poph_flows_evictions_total",
+    "poph_flows_cache_in_use_saved_total",
+    "poph_flows_cache_not_cached_total",
+    "poph_flows_revisions_in_cache",
+    "poph_flows_revisions_in_use",
+    "poph_flows_cache_bytes",
+    "poph_flows_executions_started_total",
+    "poph_flows_executions_completed_total",
+    "poph_flows_executions_abandoned_total",
+    "poph_flows_executions_failures_total",
+    "poph_flows_g9_started_total",
+    "poph_flows_g9_none_total",
+    "poph_flows_g9_below_threshold_total",
+    "poph_flows_g9_fallback_total",
+    "poph_flows_effects_pending_total",
+    "poph_flows_effects_sent_total",
+    "poph_flows_effects_failures_total",
+    "poph_flows_rule_errors_total",
 ];
 
 fn estado(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, PathBuf) {
@@ -113,7 +113,7 @@ async fn flow_series_appear_once_with_engine_on() {
             "{nome} deve aparecer exatamente uma vez no /metrics"
         );
     }
-    for line in texto.lines().filter(|l| l.starts_with("poph_fluxos_")) {
+    for line in texto.lines().filter(|l| l.starts_with("poph_flows_")) {
         assert!(!line.contains('{'), "série com rótulo: {line}");
     }
 }
@@ -126,19 +126,16 @@ async fn revision_loaded_by_engine_appears_in_cache_series() {
     let texto = metrics_http(estado).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
-        texto.contains("poph_fluxos_cache_cargas_total 1\n"),
+        texto.contains("poph_flows_cache_loads_total 1\n"),
+        "{texto}"
+    );
+    assert!(texto.contains("poph_flows_cache_hits_total 1\n"), "{texto}");
+    assert!(
+        texto.contains("poph_flows_revisions_in_cache 1\n"),
         "{texto}"
     );
     assert!(
-        texto.contains("poph_fluxos_cache_acertos_total 1\n"),
-        "{texto}"
-    );
-    assert!(
-        texto.contains("poph_fluxos_revisoes_em_cache 1\n"),
-        "{texto}"
-    );
-    assert!(
-        !texto.contains("poph_fluxos_cache_bytes 0\n"),
+        !texto.contains("poph_flows_cache_bytes 0\n"),
         "o peso da revisão aparece"
     );
 }
@@ -161,11 +158,11 @@ async fn cache_zero_does_not_store_and_counts_uncached() {
     let texto = metrics_http(estado).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
-        texto.contains("poph_fluxos_cache_nao_cacheadas_total 1\n"),
+        texto.contains("poph_flows_cache_not_cached_total 1\n"),
         "{texto}"
     );
     assert!(
-        texto.contains("poph_fluxos_revisoes_em_cache 0\n"),
+        texto.contains("poph_flows_revisions_in_cache 0\n"),
         "{texto}"
     );
 }
@@ -180,11 +177,11 @@ async fn engine_off_declares_no_flow_series() {
     let texto = metrics_http(estado).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
-        texto.contains("poph_memoria_processo_bytes"),
+        texto.contains("poph_process_memory_bytes"),
         "sanidade: o /metrics responde"
     );
     assert!(
-        !texto.contains("poph_fluxos_"),
+        !texto.contains("poph_flows_"),
         "com o motor desligado, nenhuma série de fluxos:\n{texto}"
     );
 }

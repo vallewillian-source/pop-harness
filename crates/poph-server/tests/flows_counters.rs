@@ -545,17 +545,17 @@ async fn metrics_publishes_execution_counters() {
     let texto = metrics_http(estado).await;
     let _ = fs::remove_dir_all(&scenario.dir);
     assert!(
-        texto.contains("poph_fluxos_execucoes_iniciadas_total 2\n"),
+        texto.contains("poph_flows_executions_started_total 2\n"),
         "{texto}"
     );
     assert!(
-        texto.contains("poph_fluxos_execucoes_concluidas_total 1\n"),
+        texto.contains("poph_flows_executions_completed_total 1\n"),
         "{texto}"
     );
     assert!(
-        texto.contains("poph_fluxos_execucoes_abandonadas_total 0\n")
-            && texto.contains("poph_fluxos_execucoes_falhas_total 0\n")
-            && texto.contains("poph_fluxos_erros_regra_total 0\n"),
+        texto.contains("poph_flows_executions_abandoned_total 0\n")
+            && texto.contains("poph_flows_executions_failures_total 0\n")
+            && texto.contains("poph_flows_rule_errors_total 0\n"),
         "os contadores sem uso aparecem zerados: {texto}"
     );
 }

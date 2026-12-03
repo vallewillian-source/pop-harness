@@ -408,7 +408,7 @@ async fn the_secret_goes_only_in_the_handshake_and_does_not_leak() {
             "emitir_evento": true,
         }))
         .with_secret("token", SECRET)
-        .with_env("POPH_TESTE_AMBIENTE", "visivel");
+        .with_env("POPH_TEST_ENVIRONMENT", "visivel");
 
     let debug_dump = format!("{options:?} {options:#?}");
     assert!(!debug_dump.contains(SECRET), "Debug vazou: {debug_dump}");
@@ -425,7 +425,7 @@ async fn the_secret_goes_only_in_the_handshake_and_does_not_leak() {
     let environment = scenario.read("env.txt");
     assert!(!environment.contains(SECRET), "ambiente vazou");
     assert!(
-        environment.contains("POPH_TESTE_AMBIENTE=visivel"),
+        environment.contains("POPH_TEST_ENVIRONMENT=visivel"),
         "a variável explícita não chegou: {environment}"
     );
     assert!(
@@ -435,7 +435,7 @@ async fn the_secret_goes_only_in_the_handshake_and_does_not_leak() {
     for (name, _) in std::env::vars() {
         if matches!(
             name.as_str(),
-            "PATH" | "HOME" | "LANG" | "LC_ALL" | "TZ" | "TMPDIR" | "POPH_TESTE_AMBIENTE"
+            "PATH" | "HOME" | "LANG" | "LC_ALL" | "TZ" | "TMPDIR" | "POPH_TEST_ENVIRONMENT"
         ) {
             continue;
         }

@@ -170,7 +170,7 @@ measurement. The cause of the failure is below.
 level.**
 
 What happens: the `createRoom` sent by the module includes `power_level_content_override` with the agent's ghost at the
-level of `matrix.poder_agente`, whose default is **50** (`crates/poph-types/src/config.rs`, `poder_agente: 50`). On the
+level of `matrix.agent_power`, whose default is **50** (`crates/poph-types/src/config.rs`, `agent_power: 50`). On the
 real Synapse, whoever creates the room needs level **100** to write its own `m.room.power_levels`: with 50, the request
 returns **403** — after the room and the alias already exist. The next pass finds the alias (`M_ROOM_IN_USE` → resolves
 the alias → continues), so the Harness "recovers", but the room **ends up without `m.room.name` and without
@@ -292,7 +292,7 @@ never onto the command line or into the CSV.
   (`POPH_MATRIX_DEV_HARNESS_AS_TOKEN` and `POPH_MATRIX_DEV_HARNESS_HS_TOKEN`), not the ones the Python fake generates.
   Those are what the development Synapse recognizes for the Harness application service.
 - In `real` mode there is no fake to count, so the mirrored-message count comes from the
-  `poph_matrix_mensagens_espelhadas_total` metric of `poph serve` (MX-26). Rooms created, invites and requests are
+  `poph_matrix_mirrored_messages_total` metric of `poph serve` (MX-26). Rooms created, invites and requests are
   reported as `nd` (not measured).
 - The fake sets `disable_nagle_algorithm`. Without it, headers and body leave in two sends and each response takes about
   40 ms on localhost; that limited the first diagnosis to about 21 rooms per second.

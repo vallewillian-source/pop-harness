@@ -34,91 +34,91 @@ impl FlowMetrics {
     pub fn register(registry: &Registry) -> DomainResult<Self> {
         Ok(Self {
             cache_hits: registry.counter(
-                "poph_fluxos_cache_acertos_total",
+                "poph_flows_cache_hits_total",
                 "Consultas de revisão de fluxo servidas pelo cache.",
             )?,
             cache_errors: registry.counter(
-                "poph_fluxos_cache_erros_total",
+                "poph_flows_cache_errors_total",
                 "Consultas de revisão de fluxo que não acharam a revisão pronta no cache.",
             )?,
             cache_loads: registry.counter(
-                "poph_fluxos_cache_cargas_total",
+                "poph_flows_cache_loads_total",
                 "Revisões de fluxo compiladas do script (uma compilação cada).",
             )?,
             cache_waits: registry.counter(
-                "poph_fluxos_cache_esperas_total",
+                "poph_flows_cache_waits_total",
                 "Consultas que esperaram a compilação de outra consulta da mesma revisão.",
             )?,
             evictions: registry.counter(
-                "poph_fluxos_expulsoes_total",
+                "poph_flows_evictions_total",
                 "Revisões de fluxo expulsas do cache por falta de espaço.",
             )?,
             protected_in_use: registry.counter(
-                "poph_fluxos_cache_em_uso_poupadas_total",
+                "poph_flows_cache_in_use_saved_total",
                 "Revisões em uso que não foram expulsas porque alguém ainda as segura.",
             )?,
             uncached_revisions: registry.counter(
-                "poph_fluxos_cache_nao_cacheadas_total",
+                "poph_flows_cache_not_cached_total",
                 "Revisões compiladas que não couberam no teto e não foram guardadas.",
             )?,
             cached_revisions: registry.gauge(
-                "poph_fluxos_revisoes_em_cache",
+                "poph_flows_revisions_in_cache",
                 "Revisões de fluxo guardadas no cache agora.",
             )?,
             revisions_in_use: registry.gauge(
-                "poph_fluxos_revisoes_em_uso",
+                "poph_flows_revisions_in_use",
                 "Revisões de fluxo guardadas que alguém está usando agora.",
             )?,
             cache_bytes: registry.gauge(
-                "poph_fluxos_cache_bytes",
+                "poph_flows_cache_bytes",
                 "Peso estimado, em bytes, das revisões de fluxo guardadas no cache.",
             )?,
             started_executions: registry.counter(
-                "poph_fluxos_execucoes_iniciadas_total",
+                "poph_flows_executions_started_total",
                 "Execuções de fluxo iniciadas.",
             )?,
             completed_executions: registry.counter(
-                "poph_fluxos_execucoes_concluidas_total",
+                "poph_flows_executions_completed_total",
                 "Execuções de fluxo que chegaram a um fim.",
             )?,
             abandoned_executions: registry.counter(
-                "poph_fluxos_execucoes_abandonadas_total",
+                "poph_flows_executions_abandoned_total",
                 "Execuções de fluxo abandonadas.",
             )?,
             failed_executions: registry.counter(
-                "poph_fluxos_execucoes_falhas_total",
+                "poph_flows_executions_failures_total",
                 "Execuções de fluxo que pararam em falha (decisão em ciclo, teto de saltos ou regra que não avalia).",
             )?,
             g9_started: registry.counter(
-                "poph_fluxos_g9_iniciou_total",
+                "poph_flows_g9_started_total",
                 "Decisões do G9 que iniciaram um fluxo.",
             )?,
             g9_none: registry.counter(
-                "poph_fluxos_g9_nenhum_total",
+                "poph_flows_g9_none_total",
                 "Decisões do G9 em que o Jev respondeu que nenhum fluxo serve.",
             )?,
             g9_below_threshold: registry.counter(
-                "poph_fluxos_g9_abaixo_do_limiar_total",
+                "poph_flows_g9_below_threshold_total",
                 "Decisões do G9 com confiança ou margem abaixo do limiar: nada inicia.",
             )?,
             g9_fallback: registry.counter(
-                "poph_fluxos_g9_fallback_total",
+                "poph_flows_g9_fallback_total",
                 "Decisões do G9 que caíram no fallback do LLM porque o Jev falhou.",
             )?,
             pending_effects: registry.counter(
-                "poph_fluxos_efeitos_pendentes_total",
+                "poph_flows_effects_pending_total",
                 "Efeitos de fluxo que entraram no estado pendente.",
             )?,
             sent_effects: registry.counter(
-                "poph_fluxos_efeitos_enviados_total",
+                "poph_flows_effects_sent_total",
                 "Efeitos de fluxo que entraram no estado enviado.",
             )?,
             failed_effects: registry.counter(
-                "poph_fluxos_efeitos_falhas_total",
+                "poph_flows_effects_failures_total",
                 "Efeitos de fluxo que entraram no estado falhou, depois do limite de tentativas.",
             )?,
             rule_errors: registry.counter(
-                "poph_fluxos_erros_regra_total",
+                "poph_flows_rule_errors_total",
                 "Avaliações de regra de fluxo que falharam.",
             )?,
             last_cache: Arc::new(Mutex::new(CacheMetrics::default())),
@@ -193,7 +193,7 @@ mod tests {
         assert!(!names.is_empty());
         for name in &names {
             assert!(
-                name.starts_with("poph_fluxos_"),
+                name.starts_with("poph_flows_"),
                 "{name} sem o prefixo do módulo"
             );
             assert_eq!(
@@ -232,11 +232,8 @@ mod tests {
         assert_eq!(metrics.cached_revisions.value(), 1);
         assert_eq!(metrics.cache_bytes.value(), 2048);
         let text = registry.render();
-        assert!(
-            text.contains("poph_fluxos_cache_acertos_total 5\n"),
-            "{text}"
-        );
-        assert!(text.contains("poph_fluxos_expulsoes_total 1\n"), "{text}");
+        assert!(text.contains("poph_flows_cache_hits_total 5\n"), "{text}");
+        assert!(text.contains("poph_flows_evictions_total 1\n"), "{text}");
     }
 
     #[test]

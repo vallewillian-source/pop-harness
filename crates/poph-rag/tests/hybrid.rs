@@ -9,7 +9,7 @@ use poph_types::{AgentId, KnowledgeItemId, OrgId};
 use serde_json::Value;
 
 fn model_folder() -> PathBuf {
-    match std::env::var_os("POPH_MODELOS_TESTE") {
+    match std::env::var_os("POPH_TEST_MODELS") {
         Some(path) => PathBuf::from(path),
         None => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos")),
     }

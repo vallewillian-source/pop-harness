@@ -79,8 +79,8 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DADOS_DIRETORIO", self.dir.join("dados"))
-            .env("POPH_CHAVE_CIFRA", CIPHER_SENTINEL)
+            .env("POPH_DATA_DIRECTORY", self.dir.join("dados"))
+            .env("POPH_CIPHER_KEY", CIPHER_SENTINEL)
             .env("ANTIGRAVITY_API_KEY", LLM_SENTINEL);
         command.output().expect("executa o poph")
     }

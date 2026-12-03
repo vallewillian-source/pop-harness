@@ -76,7 +76,7 @@ impl ServerState {
         }
         if global_tokens.is_empty() {
             tracing::warn!(
-                "nenhum token global configurado ([admin].tokens_globais): só tokens de org \
+                "nenhum token global configurado ([admin].global_tokens): só tokens de org \
                  autenticam na API"
             );
         }

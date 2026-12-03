@@ -25,10 +25,10 @@ fn poph(current_dir: &Path, args: &[&str], variables: &[(&str, &str)]) -> Output
 fn full_environment(dir: &Path) -> Vec<(&'static str, String)> {
     vec![
         (
-            "POPH_DADOS_DIRETORIO",
+            "POPH_DATA_DIRECTORY",
             dir.join("data").display().to_string(),
         ),
-        ("POPH_CHAVE_CIFRA", CIPHER_SENTINEL.to_owned()),
+        ("POPH_CIPHER_KEY", CIPHER_SENTINEL.to_owned()),
         ("ANTIGRAVITY_API_KEY", LLM_SENTINEL.to_owned()),
     ]
 }
@@ -78,7 +78,7 @@ fn doctor_with_correct_environment_exits_zero_and_shows_no_secret() {
     let stdout = text(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     assert!(stdout.contains("Environment ready"), "stdout: {stdout}");
-    assert!(stdout.contains("variable POPH_CHAVE_CIFRA: set"));
+    assert!(stdout.contains("variable POPH_CIPHER_KEY: set"));
     without_sentinels(&stdout);
     without_sentinels(&text(&output.stderr));
 }
@@ -100,11 +100,11 @@ fn doctor_json_is_valid_and_shows_no_secret() {
 fn missing_required_variable_exits_nonzero_and_names_it() {
     let dir = test_dir("no-cipher");
     let mut environment = full_environment(&dir);
-    environment.retain(|(k, _)| *k != "POPH_CHAVE_CIFRA");
+    environment.retain(|(k, _)| *k != "POPH_CIPHER_KEY");
     let output = poph(&dir, &["doctor"], &as_refs(&environment));
     let stdout = text(&output.stdout);
     assert_ne!(output.status.code(), Some(0));
-    assert!(stdout.contains("POPH_CHAVE_CIFRA"), "stdout: {stdout}");
+    assert!(stdout.contains("POPH_CIPHER_KEY"), "stdout: {stdout}");
     assert!(stdout.contains("error(s) to fix"), "stdout: {stdout}");
     without_sentinels(&stdout);
 }
@@ -114,9 +114,9 @@ fn secrets_do_not_leak_in_log_even_at_trace_level_and_json() {
     let dir = test_dir("log");
     let mut environment = full_environment(&dir);
     environment.push(("TYPESAFE_API_KEY", JEV_SENTINEL.to_owned()));
-    environment.push(("POPH_JEV_ATIVO", "true".to_owned()));
-    environment.push(("POPH_LOG_NIVEL", "trace".to_owned()));
-    environment.push(("POPH_LOG_FORMATO", "json".to_owned()));
+    environment.push(("POPH_JEV_ACTIVE", "true".to_owned()));
+    environment.push(("POPH_LOG_LEVEL", "trace".to_owned()));
+    environment.push(("POPH_LOG_FORMAT", "json".to_owned()));
     let output = poph(&dir, &["doctor", "--json"], &as_refs(&environment));
     let stderr = text(&output.stderr);
     assert!(
@@ -135,7 +135,7 @@ fn secrets_do_not_leak_in_log_even_at_trace_level_and_json() {
 fn invalid_toml_names_file_and_key_and_exits_nonzero() {
     let dir = test_dir("toml");
     let file = dir.join("poph.toml");
-    fs::write(&file, "[servidor]\nportaa = 2000\n").expect("writes");
+    fs::write(&file, "[server]\nportaa = 2000\n").expect("writes");
     let environment = full_environment(&dir);
     let path = file.display().to_string();
     let args = ["--config", path.as_str(), "doctor"];
@@ -144,7 +144,7 @@ fn invalid_toml_names_file_and_key_and_exits_nonzero() {
     assert_ne!(output.status.code(), Some(0));
     assert!(stdout.contains(&path), "missing the file: {stdout}");
     assert!(
-        stdout.contains("servidor.portaa"),
+        stdout.contains("server.portaa"),
         "missing the key: {stdout}"
     );
     without_sentinels(&stdout);
@@ -154,7 +154,7 @@ fn invalid_toml_names_file_and_key_and_exits_nonzero() {
 fn file_and_environment_precedence_shows_in_doctor() {
     let dir = test_dir("precedence");
     let file = dir.join("poph.toml");
-    fs::write(&file, "[dados]\ndiretorio = \"do-arquivo\"\n").expect("writes");
+    fs::write(&file, "[data]\ndirectory = \"do-arquivo\"\n").expect("writes");
     let path = file.display().to_string();
     let args = ["--config", path.as_str(), "doctor", "--json"];
     let environment = full_environment(&dir);

@@ -77,7 +77,7 @@ does not know the composer (which is still in `poph-core`).
 | `extraction_memory_bytes` | 512 MB | minimum 128 MB |
 | `extractor_path` | next to the executable, `poph-extrator` | the build must ship the program with it |
 
-Linking to `dados.blobs` (the data section of `HarnessConfig`, in `poph-types`) is done by the `poph` crate (HR-06 and HR-24).
+Linking to `data.blobs` (the data section of `HarnessConfig`, in `poph-types`) is done by the `poph` crate (HR-06 and HR-24).
 
 ## `poph-extrator` program
 

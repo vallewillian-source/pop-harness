@@ -228,7 +228,7 @@ fn prepare(
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "cipher_unavailable",
-            "o servidor está sem a chave de cifra (`POPH_CHAVE_CIFRA`): segredo de integração não \
+            "o servidor está sem a chave de cifra (`POPH_CIPHER_KEY`): segredo de integração não \
              é gravado em claro",
         )
     })?;
@@ -258,7 +258,7 @@ fn merge_secrets(
                 ApiError::new(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "cipher_unavailable",
-                    "o servidor está sem a chave de cifra (`POPH_CHAVE_CIFRA`): não consigo ler os \
+                    "o servidor está sem a chave de cifra (`POPH_CIPHER_KEY`): não consigo ler os \
                      segredos já gravados para mesclar os novos",
                 )
             })?;
