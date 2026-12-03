@@ -10,6 +10,7 @@ use poph_evolution::EvolutionClient;
 use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limites, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_store::Store;
+use poph_types::config::{AuthMode, ExternalAuthConfig};
 use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry};
 
 use crate::cipher::CipherKey;
@@ -25,6 +26,33 @@ pub struct GlobalToken {
     pub hash: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthSettings {
+    pub mode: AuthMode,
+    pub external: Option<ExternalAuthConfig>,
+}
+
+impl AuthSettings {
+    pub fn from_config(config: &HarnessConfig) -> Self {
+        Self {
+            mode: config.auth.mode,
+            external: config
+                .auth
+                .mode
+                .uses_external()
+                .then(|| config.auth.external.clone()),
+        }
+    }
+
+    pub fn accepts_tokens(&self) -> bool {
+        self.mode.uses_tokens()
+    }
+
+    pub fn accepts_external(&self) -> bool {
+        self.external.is_some()
+    }
+}
+
 #[derive(Clone)]
 pub struct ServerState {
     pub store: Arc<Store>,
@@ -32,6 +60,7 @@ pub struct ServerState {
     pub registry: Arc<Registry>,
     pub metrics: BaseMetrics,
     pub global_tokens: Vec<GlobalToken>,
+    pub auth: AuthSettings,
     pub started_at: SystemTime,
     pub evolution_channels: Arc<Vec<EvolutionChannel>>,
     evolution_runtime: Option<Arc<EvolutionRuntime>>,
@@ -80,6 +109,13 @@ impl ServerState {
                  autenticam na API"
             );
         }
+        let auth = AuthSettings::from_config(&config);
+        if auth.accepts_tokens() && auth.accepts_external() && !global_tokens.is_empty() {
+            tracing::warn!(
+                "[auth].mode = \"token+external\" keeps global tokens alongside external \
+                 identities; this mode is for migration only"
+            );
+        }
         let manifests = Arc::new(ManifestCatalog::new(&config.plugins));
         let files = Arc::new(FileConfig::default(config.blobs()));
         let registry = Arc::new(Registry::new());
@@ -104,6 +140,7 @@ impl ServerState {
             registry,
             metrics,
             global_tokens,
+            auth,
             started_at: SystemTime::now(),
             evolution_channels: Arc::new(Vec::new()),
             evolution_runtime: None,
@@ -367,5 +404,31 @@ impl std::fmt::Debug for ServerState {
             .field("tokens_globais", &self.global_tokens.len())
             .field("inicio", &self.started_at)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auth_settings_expose_external_only_when_enabled() {
+        let mut config = HarnessConfig::default();
+        let settings = AuthSettings::from_config(&config);
+        assert_eq!(settings.mode, AuthMode::Token);
+        assert!(settings.accepts_tokens());
+        assert!(!settings.accepts_external());
+        assert!(settings.external.is_none());
+
+        config.auth.mode = AuthMode::TokenAndExternal;
+        let settings = AuthSettings::from_config(&config);
+        assert!(settings.accepts_tokens());
+        assert!(settings.accepts_external());
+        assert!(settings.external.is_some());
+
+        config.auth.mode = AuthMode::External;
+        let settings = AuthSettings::from_config(&config);
+        assert!(!settings.accepts_tokens());
+        assert!(settings.accepts_external());
     }
 }
