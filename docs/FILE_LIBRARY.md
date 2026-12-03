@@ -47,7 +47,7 @@ CLI rules:
 - Upload goes through `poph-files`: 16 MB limit, real type from the content, misleading extension refused, blob by hash.
   A refused file leaves nothing written.
 - The file is read with a cap (`limite + 1` bytes): a file of several GB never goes into memory whole just to be refused.
-- Business error: exit code 1 and a message in Portuguese on the standard error output (the code emits Portuguese).
+- Business error: exit code 1 and a message in English on the standard error output.
   `--json` outputs with `versao_relatorio: 1`.
 - `delete` removes the record; the blob stays on disk until retention (HR-51) removes what has no owner.
 

@@ -360,7 +360,7 @@ fn d05_inactive_agent_stops_opening_turn_via_cli() {
 
     let shown = scenario.poph(&["--org", &org, "agent", "show", "agente-inativo"]);
     let output = text(&shown.stdout);
-    assert!(output.contains("não abre turno (D-05)"), "{output}");
+    assert!(output.contains("does not open a turn (D-05)"), "{output}");
 
     let active = scenario.poph(&["--org", &org, "agent", "list", "--only-active", "--json"]);
     let json: Value = serde_json::from_slice(&active.stdout).unwrap();
@@ -481,7 +481,7 @@ fn hand_edited_markdown_is_preserved_without_recomposition() {
     assert!(deleted.status.success(), "{}", text(&deleted.stderr));
     let shown = scenario.poph(&["--org", &org, "agent", "show", "agente-manual"]);
     assert!(shown.status.success());
-    assert!(text(&shown.stdout).contains("sem instruções gravadas"));
+    assert!(text(&shown.stdout).contains("no instructions written"));
 }
 
 #[test]

@@ -14,23 +14,20 @@ use crate::support;
 #[derive(Debug, Subcommand)]
 pub enum JevAction {
     #[command(
-        about = "Mede um gate sobre um conjunto rotulado (JSON Lines com `estado` e `esperado`)"
+        about = "Measures a gate over a labelled set (JSON Lines with `estado` and `esperado`)"
     )]
     Eval(EvalArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct EvalArgs {
-    #[arg(help = "Gate a medir: `g1` a `g9` ou um dos `guard_*.`", long_help = GATE_HELP)]
+    #[arg(help = "Gate to measure: `g1` to `g9` or one of `guard_*`", long_help = GATE_HELP)]
     pub gate: String,
 
-    #[arg(
-        value_name = "ARQUIVO",
-        help = "Arquivo do conjunto rotulado (JSON Lines)"
-    )]
+    #[arg(value_name = "FILE", help = "Labelled set file (JSON Lines)")]
     pub dataset: PathBuf,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com o detalhe por caso)")]
+    #[arg(long, help = "JSON output (stable format, with the per-case detail)")]
     pub json: bool,
 }
 
@@ -48,7 +45,7 @@ pub fn run(
 }
 
 const GATE_HELP: &str = concat!(
-    "Gate a medir: g1 a g9 ou um dos seguintes identificadores:\n",
+    "Gate to measure: g1 to g9 or one of the following identifiers:\n",
     "guard_2a_override, guard_2b_leak, guard_2c_indirect, guard_2d_authority, ",
     "guard_2e_jailbreak, guard_3_invented_info, guard_4_commitment, ",
     "guard_5_third_party_leak, guard_10_unexecuted_claim"
@@ -76,9 +73,7 @@ impl EvalGate {
             Self::Guard(id) if engine.has_guard(id) => {
                 Ok(evaluate_guard_dataset(engine, id, cases).await)
             }
-            Self::Guard(id) => Err(format!(
-                "o guard {id} ainda não tem uma definição neste binário"
-            )),
+            Self::Guard(id) => Err(format!("guard {id} has no definition in this binary yet")),
         }
     }
 }
@@ -88,27 +83,23 @@ fn run_eval(
     environment: &config::Environment,
     args: EvalArgs,
 ) -> Result<(), String> {
-    let gate = EvalGate::parse(&args.gate).ok_or_else(|| {
-        format!(
-            "gate `{}` desconhecido; consulte poph jev eval --help",
-            args.gate
-        )
-    })?;
+    let gate = EvalGate::parse(&args.gate)
+        .ok_or_else(|| format!("unknown gate `{}`; see poph jev eval --help", args.gate))?;
     let cases = read_dataset(&args.dataset).map_err(|error| error.to_string())?;
 
     let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let config_path = config::resolve_file(flag.as_deref(), environment, &current_dir);
     let harness_config = config::load(config_path.as_deref(), environment)
-        .map_err(|error| format!("configuração inválida: {error}"))?;
+        .map_err(|error| format!("invalid configuration: {error}"))?;
     let api_key = config::secrets(environment).typesafe.ok_or_else(|| {
-        "defina TYPESAFE_API_KEY no ambiente desta sessão para medir o gate no Jev de verdade"
+        "set TYPESAFE_API_KEY in this session environment to measure the gate on the real Jev"
             .to_owned()
     })?;
     let client_config = JevClientConfig::from_config(&harness_config.jev, api_key)
         .map_err(|error| error.to_string())?;
     let registry = poph_types::Registry::new();
     let metrics =
-        BaseMetrics::register(&registry).map_err(|error| format!("métricas base: {error}"))?;
+        BaseMetrics::register(&registry).map_err(|error| format!("base metrics: {error}"))?;
     let client = JevClient::new(client_config, metrics).map_err(|error| error.to_string())?;
     let engine = JevEngine::new(
         std::sync::Arc::new(client),
@@ -119,7 +110,7 @@ fn run_eval(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("não consegui iniciar o runtime: {error}"))?;
+        .map_err(|error| format!("could not start the runtime: {error}"))?;
     let report = runtime.block_on(gate.measure(&engine, &cases))?;
 
     if args.json {

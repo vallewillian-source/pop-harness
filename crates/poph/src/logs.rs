@@ -10,9 +10,9 @@ pub const VAR_RUST_LOG: &str = "RUST_LOG";
 
 #[derive(Debug, Error)]
 pub enum LogError {
-    #[error("nível de log inválido ({value}): {motivo}")]
+    #[error("invalid log level ({value}): {motivo}")]
     Filter { value: String, motivo: String },
-    #[error("não consegui iniciar os logs: {0}")]
+    #[error("could not start the logs: {0}")]
     Start(String),
 }
 
@@ -188,7 +188,7 @@ mod tests {
     fn invalid_level_is_refused_with_value() {
         match parse_filter("poph=supremo") {
             Err(LogError::Filter { value, .. }) => assert_eq!(value, "poph=supremo"),
-            other => panic!("esperado erro de filtro, veio {other:?}"),
+            other => panic!("expected filter error, got {other:?}"),
         }
     }
 }

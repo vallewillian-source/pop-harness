@@ -16,76 +16,82 @@ use crate::support::{
 #[derive(Debug, Subcommand)]
 pub enum FileAction {
     #[command(
-        about = "Põe um arquivo na biblioteca do agente (limite de 16 MB, tipo conferido pelo conteúdo)"
+        about = "Puts a file in the agent library (16 MB limit, type checked by the content)"
     )]
     Upload(UploadLibraryFile),
-    #[command(about = "Lista os arquivos da biblioteca do agente")]
+    #[command(about = "Lists the files of the agent library")]
     List(ListFiles),
-    #[command(about = "Mostra um arquivo da biblioteca")]
+    #[command(about = "Shows a library file")]
     Show(FileRef),
-    #[command(about = "Tira um arquivo da biblioteca (o blob fica; a retenção apaga órfão)")]
+    #[command(
+        about = "Removes a file from the library (the blob stays; retention deletes orphans)"
+    )]
     Delete(DeleteFile),
 }
 
 #[derive(Debug, Args)]
 pub struct UploadLibraryFile {
-    #[arg(value_name = "CAMINHO", help = "Caminho do arquivo no disco")]
+    #[arg(value_name = "PATH", help = "File path on disk")]
     pub path: PathBuf,
 
-    #[arg(long, help = "Agente dono do arquivo: id (UUID v7) ou slug")]
+    #[arg(long, help = "Agent that owns the file: id (UUID v7) or slug")]
     pub agent: String,
 
     #[arg(
         long,
         default_value = "",
-        help = "Nome mostrado ao cliente (padrão: o nome do arquivo no disco)"
+        help = "Name shown to the customer (default: the file name on disk)"
     )]
     pub name: String,
 
     #[arg(
         long,
         default_value = "",
-        help = "Descrição que o modelo lê para decidir quando enviar"
+        help = "Description the model reads to decide when to send it"
     )]
     pub description: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável, sem segredo)")]
+    #[arg(long, help = "JSON output (stable format, without secrets)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ListFiles {
-    #[arg(long, help = "Agente dono dos arquivos: id (UUID v7) ou slug")]
+    #[arg(long, help = "Agent that owns the files: id (UUID v7) or slug")]
     pub agent: String,
 
-    #[arg(long, default_value_t = 50, help = "Quantos arquivos trazer (1 a 200)")]
+    #[arg(
+        long,
+        default_value_t = 50,
+        help = "How many files to fetch (1 to 200)"
+    )]
     pub limit: u32,
 
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct FileRef {
-    #[arg(help = "Id do arquivo (UUID v7)")]
+    #[arg(help = "File id (UUID v7)")]
     pub id: String,
 
-    #[arg(long, help = "Agente dono do arquivo: id (UUID v7) ou slug")]
+    #[arg(long, help = "Agent that owns the file: id (UUID v7) or slug")]
     pub agent: String,
 
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct DeleteFile {
-    #[arg(help = "Id do arquivo (UUID v7)")]
+    #[arg(help = "File id (UUID v7)")]
     pub id: String,
 
-    #[arg(long, help = "Agente dono do arquivo: id (UUID v7) ou slug")]
+    #[arg(long, help = "Agent that owns the file: id (UUID v7) or slug")]
     pub agent: String,
 
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
@@ -116,13 +122,13 @@ fn open(
     environment: &config::Environment,
     org: Option<&str>,
 ) -> Result<(Store, OrgId, HarnessConfig), String> {
-    let text = org.ok_or_else(|| "informe --org com o id (UUID v7) ou o slug da org".to_owned())?;
+    let text = org.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
     let configuration =
         config::load(file.as_deref(), environment).map_err(|error| error.to_string())?;
     let store = Store::open(&configuration)
-        .map_err(|error| format!("não consegui abrir o banco: {error}"))?;
+        .map_err(|error| format!("could not open the database: {error}"))?;
     let org = resolve_org(&store, text)?;
     Ok((store, org, configuration))
 }
@@ -146,7 +152,7 @@ fn upload(
         .path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "arquivo".to_owned());
+        .unwrap_or_else(|| "file".to_owned());
     let received = match poph_files::receive(&config, org, &file_name, &bytes) {
         Ok(received) => received,
         Err(error) => return failure(error.to_string()),
@@ -172,9 +178,9 @@ fn upload(
             &file,
             args.json,
             if metadata.blob_already_existed {
-                "O conteúdo já estava guardado para esta org: um blob só, deduplicado por hash."
+                "The content was already stored for this org: a single blob, deduplicated by hash."
             } else {
-                "Blob gravado."
+                "Blob written."
             },
         ),
         Err(error) => failure(describe(&error)),
@@ -208,12 +214,12 @@ fn list(store: &Store, org: OrgId, args: ListFiles) -> ExitCode {
     }
     if files.is_empty() {
         println!(
-            "A biblioteca deste agente está vazia. Use `poph file upload <caminho> --agent` para \
-             cadastrar um arquivo."
+            "The library of this agent is empty. Use `poph file upload <path> --agent` to \
+             register a file."
         );
         return ExitCode::SUCCESS;
     }
-    println!("Arquivos do agente ({total} no total):\n");
+    println!("Agent files ({total} in total):\n");
     for file in &files {
         println!(
             "{}  {}  ({}, {})",
@@ -223,11 +229,11 @@ fn list(store: &Store, org: OrgId, args: ListFiles) -> ExitCode {
             poph_agent::library::size_readable(file.size_bytes)
         );
         if !file.description.trim().is_empty() {
-            println!("    descrição: {}", file.description.trim());
+            println!("    description: {}", file.description.trim());
         }
     }
     if total > files.len() as u64 {
-        println!("\n(mostrando {} de {total})", files.len());
+        println!("\n(showing {} of {total})", files.len());
     }
     ExitCode::SUCCESS
 }
@@ -270,10 +276,10 @@ fn delete(store: &Store, org: OrgId, args: DeleteFile) -> ExitCode {
         }));
     } else {
         println!(
-            "Arquivo removido da biblioteca: {} ({}).",
+            "File removed from the library: {} ({}).",
             file.name, file.id
         );
-        println!("O conteúdo guardado fica no disco até a retenção apagar o que não tem dono.");
+        println!("The stored content stays on disk until retention deletes what has no owner.");
     }
     ExitCode::SUCCESS
 }
@@ -286,20 +292,20 @@ fn print_file(file: &LibraryFile, json_output: bool, notice: &str) -> ExitCode {
         }));
         return ExitCode::SUCCESS;
     }
-    println!("Arquivo na biblioteca do agente:\n");
+    println!("File in the agent library:\n");
     println!("  id:          {}", file.id);
-    println!("  nome:        {}", file.name);
+    println!("  name:        {}", file.name);
     if !file.description.trim().is_empty() {
-        println!("  descrição:   {}", file.description.trim());
+        println!("  description: {}", file.description.trim());
     }
-    println!("  tipo:        {}", file.mime);
+    println!("  type:        {}", file.mime);
     println!(
-        "  tamanho:     {}",
+        "  size:        {}",
         poph_agent::library::size_readable(file.size_bytes)
     );
     println!("  sha256:      {}", file.sha256);
     println!("  blob:        {}", file.blob_path);
-    println!("\nO agente envia este arquivo com a ferramenta `enviar_arquivo` passando este id.");
+    println!("\nThe agent sends this file with the `enviar_arquivo` tool passing this id.");
     if !notice.is_empty() {
         println!("{notice}");
     }
@@ -322,11 +328,11 @@ fn file_json(file: &LibraryFile) -> Value {
 
 fn read_capped(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path)
-        .map_err(|error| format!("não consegui abrir {}: {error}", path.display()))?;
+        .map_err(|error| format!("could not open {}: {error}", path.display()))?;
     let mut bytes = Vec::new();
     file.take(limit.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|error| format!("não consegui ler {}: {error}", path.display()))?;
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
     Ok(bytes)
 }
 
@@ -359,12 +365,12 @@ mod tests {
 
     #[test]
     fn relative_blob_path() {
-        let folder = Path::new("/dados/blobs");
+        let folder = Path::new("/data/blobs");
         let file = folder.join("org-1").join("abc123");
         assert_eq!(blob_relative_path(folder, &file), "org-1/abc123");
         assert_eq!(
-            blob_relative_path(folder, Path::new("/outro/lugar")),
-            "/outro/lugar"
+            blob_relative_path(folder, Path::new("/other/place")),
+            "/other/place"
         );
     }
 }

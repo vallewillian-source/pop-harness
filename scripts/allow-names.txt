@@ -137,6 +137,7 @@ name	adapter_turn_cancel	published operation id: adapter_turn_cancel
 name	adapter_turn_create	published operation id: adapter_turn_create
 name	adapter_turn_show	published operation id: adapter_turn_show
 name	adapter_turns	published tabela: adapter_turns
+name	address	published flag cli: address
 name	admin	published rota: admin
 name	admin_tokens	published tabela: admin_tokens
 name	age_buckets	published campo json: age_buckets
@@ -153,7 +154,6 @@ name	agent_name	published campo json: agent_name
 name	agent_product_categories	published tabela: agent_product_categories
 name	agent_type	published coluna: agent_type
 name	AgentData	published schema openapi: AgentData
-name	agente	published flag cli: agente
 name	AgentFlowsData	published schema openapi: AgentFlowsData
 name	AgentJson	published schema openapi: AgentJson
 name	agents	published tabela: agents
@@ -198,12 +198,12 @@ name	by_channel	published campo json: by_channel
 name	by_day	published campo json: by_day
 name	cache_revisoes_mb	published chave toml: cache_revisoes_mb
 name	calls	published flag cli: calls
-name	canal	published flag cli: canal
 name	cancel	published rota: cancel
 name	capacidades	published protocolo plugin: capacidades
 name	cart_id	published coluna: cart_id
 name	cart_items	published tabela: cart_items
 name	carts	published tabela: carts
+name	case	published comando cli: case
 name	case_events	published tabela: case_events
 name	case_id	published coluna: case_id
 name	cases	published tabela: cases
@@ -239,7 +239,6 @@ name	closed_reason	published coluna: closed_reason
 name	cluster	published rota: cluster
 name	cluster_map_fingerprint	published campo json: cluster_map_fingerprint
 name	code	published campo json: code
-name	com	published flag cli: com
 name	com_conversas	published backup: com_conversas
 name	completed_at	published coluna: completed_at
 name	conditions	published coluna: conditions
@@ -251,8 +250,7 @@ name	connection_state	published coluna: connection_state
 name	contains	flow language word, frozen by P6
 name	content	published coluna: content
 name	context	published flag cli: context
-name	conversa	published flag cli: conversa
-name	conversas	published flag cli: conversas
+name	conversation	published flag cli: conversation
 name	conversation_analytics	published operation id: conversation_analytics
 name	conversation_id	published coluna: conversation_id
 name	conversation_to_case_rate	published campo json: conversation_to_case_rate
@@ -291,14 +289,12 @@ name	DatabasesVersion	published schema openapi: DatabasesVersion
 name	date	published campo json: date
 name	DayJson	published schema openapi: DayJson
 name	DayUsageJson	published schema openapi: DayUsageJson
-name	de	published flag cli: de
 name	decision	flow language word, frozen by P6
 name	default_department_id	published coluna: default_department_id
 name	definition_json	published coluna: definition_json
 name	DelayJson	published schema openapi: DelayJson
 name	delete	published comando cli: delete
 name	deleted_at	published coluna: deleted_at
-name	departamento	published flag cli: departamento
 name	department	published campo json: department
 name	department_id	published coluna: department_id
 name	department_name	published campo json: department_name
@@ -312,7 +308,6 @@ name	departments_update	published operation id: departments_update
 name	derived_from_json	published coluna: derived_from_json
 name	descricao	published coluna: descricao
 name	description	published coluna: description
-name	desligar	published comando cli: desligar
 name	detail_json	published coluna: detail_json
 name	details	published campo json: details
 name	dias	published chave toml: dias
@@ -321,6 +316,7 @@ name	diff	published rota: diff
 name	different	flow language word, frozen by P6
 name	direction	published coluna: direction
 name	diretorio	published chave toml: diretorio
+name	disable	published comando cli: disable
 name	DisabledSpaceJson	published schema openapi: DisabledSpaceJson
 name	disconnect	published rota: disconnect
 name	doctor	published comando cli: doctor
@@ -328,13 +324,14 @@ name	draft_source	published coluna: draft_source
 name	dry	published flag cli: dry
 name	eco	published binario: eco
 name	empty	flow language word, frozen by P6
+name	enable	published comando cli: enable
 name	enabled	published coluna: enabled
 name	enabled_at	published coluna: enabled_at
 name	EnableDisable	published schema openapi: EnableDisable
 name	EnableSpace	published schema openapi: EnableSpace
 name	end	flow language word, frozen by P6
 name	end_reason	published coluna: end_reason
-name	endereco	published flag cli: endereco
+name	endereco	published chave toml: endereco
 name	engine_turn_id	published coluna: engine_turn_id
 name	entered_at	published coluna: entered_at
 name	entity	published coluna: entity
@@ -344,9 +341,6 @@ name	equal	flow language word, frozen by P6
 name	error	published coluna: error
 name	error_code	published coluna: error_code
 name	ErrorResponse	published schema openapi: ErrorResponse
-name	escrever	published flag cli: escrever
-name	espaco	published comando cli: espaco
-name	estado	published comando cli: estado
 name	eval	published comando cli: eval
 name	event_id	published coluna: event_id
 name	evento	published protocolo plugin: evento
@@ -365,7 +359,6 @@ name	extracted_text	published coluna: extracted_text
 name	extraction_status	published coluna: extraction_status
 name	extrator	published binario: extrator
 name	False	flow language word, frozen by P6
-name	ficha	published comando cli: ficha
 name	fichas	published backup: fichas
 name	field	flow language word, frozen by P6
 name	fields	published campo json: fields
@@ -404,15 +397,13 @@ name	flows_show	published operation id: flows_show
 name	flows_show_revision	published operation id: flows_show_revision
 name	flows_update	published operation id: flows_update
 name	flows_validate	published operation id: flows_validate
-name	fluxo	published flag cli: fluxo
 name	fluxos	published chave toml: fluxos
 name	fonte	published coluna: fonte
-name	forcar	published flag cli: forcar
 name	force	published flag cli: force
 name	format	published rota: format
-name	formatar	published comando cli: formatar
 name	formato	published chave toml: formato
 name	forward	flow language word, frozen by P6
+name	from	published flag cli: from
 name	function	flow language word, frozen by P6
 name	g1	published chave toml: g1
 name	g2	published chave toml: g2
@@ -551,13 +542,10 @@ name	last_seq	published coluna: last_seq
 name	last_status	published coluna: last_status
 name	len	flow language word, frozen by P6
 name	less	flow language word, frozen by P6
-name	liberar	published comando cli: liberar
-name	ligar	published comando cli: ligar
 name	limit	published flag cli: limit
 name	limites	published chave toml: limites
 name	link	published comando cli: link
 name	list	flow language word, frozen by P6
-name	listar	published comando cli: listar
 name	ListJson_CategoryJson	published schema openapi: ListJson_CategoryJson
 name	ListJson_DepartmentJson	published schema openapi: ListJson_DepartmentJson
 name	ListJson_FileJson	published schema openapi: ListJson_FileJson
@@ -624,7 +612,6 @@ name	min	flow language word, frozen by P6
 name	min_minutes	published campo json: min_minutes
 name	model	published coluna: model
 name	modelo	published chave toml: modelo
-name	mostrar	published comando cli: mostrar
 name	ms	published flag cli: ms
 name	mxc	published coluna: mxc
 name	name	published coluna: name
@@ -676,8 +663,8 @@ name	outbox_id	published coluna: outbox_id
 name	outcome	published coluna: outcome
 name	output	published flag cli: output
 name	output_tokens	published coluna: output_tokens
+name	overwrite	published flag cli: overwrite
 name	PairingData	published schema openapi: PairingData
-name	para	published flag cli: para
 name	PatchData	published schema openapi: PatchData
 name	payload_json	published coluna: payload_json
 name	peer	published campo json: peer
@@ -789,7 +776,6 @@ name	properties	published protocolo plugin: properties
 name	protocolo	published protocolo plugin: protocolo
 name	provedor	published chave toml: provedor
 name	provider	published coluna: provider
-name	publicar	published comando cli: publicar
 name	PublicationData	published schema openapi: PublicationData
 name	publish	published rota: publish
 name	published_at	published coluna: published_at
@@ -808,13 +794,14 @@ name	received_at	published coluna: received_at
 name	recusa_turno_modelo	published chave toml: recusa_turno_modelo
 name	redacted_at	published coluna: redacted_at
 name	registered_at	published coluna: registered_at
-name	registro	published comando cli: registro
+name	registration	published comando cli: registration
 name	reindex	published rota: reindex
+name	release	published comando cli: release
 name	released_at	published coluna: released_at
 name	reload	published rota: reload
 name	reload_cluster	published operation id: reload_cluster
 name	remetente	published protocolo plugin: remetente
-name	remoto	published flag cli: remoto
+name	remote	published flag cli: remote
 name	removed	published campo json: removed
 name	reopen	published rota: reopen
 name	reply_message_id	published coluna: reply_message_id
@@ -825,7 +812,6 @@ name	resultado	published coluna: resultado
 name	retencao	published chave toml: retencao
 name	retentativas	published chave toml: retentativas
 name	retention	published comando cli: retention
-name	retirar	published comando cli: retirar
 name	retrieved_json	published coluna: retrieved_json
 name	reversed	flow language word, frozen by P6
 name	revision_id	published coluna: revision_id
@@ -837,7 +823,6 @@ name	rooms_forgotten	published campo json: rooms_forgotten
 name	rounds	published flag cli: rounds
 name	run	published comando cli: run
 name	runs	published rota: runs
-name	saida	published flag cli: saida
 name	schema_versao	published coluna: schema_versao
 name	score	published flag cli: score
 name	ScriptData	published schema openapi: ScriptData
@@ -866,8 +851,6 @@ name	sla	published rota: sla
 name	sla_analytics	published operation id: sla_analytics
 name	SlaReportJson	published schema openapi: SlaReportJson
 name	slug	published coluna: slug
-name	sobrescrever	published flag cli: sobrescrever
-name	somente	published flag cli: somente
 name	sorted	flow language word, frozen by P6
 name	source	published campo json: source
 name	source_sha256	published coluna: source_sha256
@@ -916,6 +899,7 @@ name	timings_json	published coluna: timings_json
 name	tipo	published coluna: tipo
 name	tipos_aceitos	published protocolo plugin: tipos_aceitos
 name	title	published coluna: title
+name	to	published flag cli: to
 name	token	published campo json: token
 name	token_hash	published coluna: token_hash
 name	TokenCreatedJson	published schema openapi: TokenCreatedJson
@@ -1007,10 +991,9 @@ name	ux_site_active_turn	published indice: ux_site_active_turn
 name	ux_site_conversation_reference	published indice: ux_site_conversation_reference
 name	V	published flag cli: V
 name	v1	published rota: v1
-name	validar	published comando cli: validar
 name	validate	published rota: validate
 name	value	published campo json: value
-name	verificar	published flag cli: verificar
+name	verify	published flag cli: verify
 name	versao	published protocolo plugin: versao
 name	versao_formato	published backup: versao_formato
 name	version	published coluna: version
@@ -1019,5 +1002,8 @@ name	whatsapp_disconnect	published operation id: whatsapp_disconnect
 name	whatsapp_qrcode	published operation id: whatsapp_qrcode
 name	whatsapp_state	published operation id: whatsapp_state
 name	window	published flag cli: window
+name	with	published flag cli: with
+name	withdraw	published comando cli: withdraw
+name	write	published flag cli: write
 name	zip	flow language word, frozen by P6
 # <<< generated by --atualizar-allowlist

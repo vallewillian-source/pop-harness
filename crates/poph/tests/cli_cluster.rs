@@ -46,13 +46,13 @@ fn no_cluster_toml_means_single_instance_mode() {
     let show = poph(&dir, &["cluster", "show"], &[]);
     let stdout = text(&show.stdout);
     assert_eq!(show.status.code(), Some(0), "stdout: {stdout}");
-    assert!(stdout.contains("modo: instância única"), "stdout: {stdout}");
+    assert!(stdout.contains("mode: single instance"), "stdout: {stdout}");
     assert!(!stdout.contains(SECRET));
 
     let check = poph(&dir, &["cluster", "check"], &[]);
     let stdout = text(&check.stdout);
     assert_eq!(check.status.code(), Some(0), "stdout: {stdout}");
-    assert!(stdout.contains("Nada a corrigir"), "stdout: {stdout}");
+    assert!(stdout.contains("Nothing to fix"), "stdout: {stdout}");
 }
 
 #[test]
@@ -64,26 +64,20 @@ fn show_prints_map_with_local_instance_and_orgs_per_instance() {
     let stdout = text(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     assert!(
-        stdout.contains("modo: cluster (2 instância(s))"),
+        stdout.contains("mode: cluster (2 instance(s))"),
         "stdout: {stdout}"
     );
-    assert!(stdout.contains("instância local: a"), "stdout: {stdout}");
-    assert!(stdout.contains("instância padrão: b"), "stdout: {stdout}");
+    assert!(stdout.contains("local instance: a"), "stdout: {stdout}");
+    assert!(stdout.contains("default instance: b"), "stdout: {stdout}");
     assert!(stdout.contains("org_01"), "stdout: {stdout}");
-    assert!(
-        stdout.contains("segredo compartilhado: definido"),
-        "stdout: {stdout}"
-    );
+    assert!(stdout.contains("shared secret: set"), "stdout: {stdout}");
     assert!(stdout.contains("fingerprint: "), "stdout: {stdout}");
-    assert!(!stdout.contains(SECRET), "o valor do segredo não pode sair");
+    assert!(!stdout.contains(SECRET), "the secret value cannot go out");
 
     let check = poph(&dir, &["cluster", "check"], &variables);
     let stdout = text(&check.stdout);
     assert_eq!(check.status.code(), Some(0), "stdout: {stdout}");
-    assert!(
-        stdout.contains("Mapa do cluster válido"),
-        "stdout: {stdout}"
-    );
+    assert!(stdout.contains("Valid cluster map"), "stdout: {stdout}");
 }
 
 #[test]
@@ -176,7 +170,7 @@ fn poph_cluster_points_at_file_outside_poph_toml_dir() {
         stdout.contains("outro-lugar.toml"),
         "o caminho de POPH_CLUSTER aparece: {stdout}"
     );
-    assert!(stdout.contains("modo: cluster"), "stdout: {stdout}");
+    assert!(stdout.contains("mode: cluster"), "stdout: {stdout}");
 }
 
 #[test]
@@ -213,7 +207,7 @@ fn map_fingerprint_is_equal_across_instances_of_same_cluster() {
     );
     let stdout = text(&text_from_a.stdout);
     assert!(
-        stdout.contains("fingerprint do mapa (sem a instância local): "),
+        stdout.contains("map fingerprint (without the local instance): "),
         "stdout: {stdout}"
     );
     assert!(!stdout.contains(SECRET), "segredo no stdout");
@@ -283,18 +277,18 @@ fn remote_check_approves_equal_map_across_instances() {
 
     let check = poph(
         &dir,
-        &["cluster", "check", "--remoto"],
+        &["cluster", "check", "--remote"],
         &[("POPH_CLUSTER_SECRET", SECRET)],
     );
     let stdout = text(&check.stdout);
     assert_eq!(check.status.code(), Some(0), "stdout: {stdout}");
     assert!(
-        stdout.contains("consulta remota (mapa local:"),
+        stdout.contains("remote query (local map:"),
         "stdout: {stdout}"
     );
     assert!(stdout.contains("mapa "), "stdout: {stdout}");
     assert!(
-        stdout.contains("respondem com o mesmo mapa"),
+        stdout.contains("answers with the same map"),
         "stdout: {stdout}"
     );
     assert!(!stdout.contains(SECRET), "segredo na saída: {stdout}");
@@ -337,7 +331,7 @@ org_01 = "b"
 
     let check = poph(
         &dir,
-        &["cluster", "check", "--remoto"],
+        &["cluster", "check", "--remote"],
         &[("POPH_CLUSTER_SECRET", SECRET)],
     );
     let stdout = text(&check.stdout);
@@ -345,13 +339,13 @@ org_01 = "b"
     assert!(stdout.contains("mapa divergente"), "stdout: {stdout}");
     assert!(stdout.contains("inacessível"), "stdout: {stdout}");
     assert!(
-        stdout.contains("2 instância(s) com problema"),
+        stdout.contains("2 instance(s) with a problem"),
         "stdout: {stdout}"
     );
 
     let json = poph(
         &dir,
-        &["cluster", "check", "--remoto", "--json"],
+        &["cluster", "check", "--remote", "--json"],
         &[("POPH_CLUSTER_SECRET", SECRET)],
     );
     let output = text(&json.stdout);
@@ -373,9 +367,9 @@ org_01 = "b"
 #[test]
 fn remote_check_without_cluster_consults_nothing() {
     let dir = test_dir("remoto-sem-cluster");
-    let check = poph(&dir, &["cluster", "check", "--remoto"], &[]);
+    let check = poph(&dir, &["cluster", "check", "--remote"], &[]);
     let stdout = text(&check.stdout);
     assert_eq!(check.status.code(), Some(0), "stdout: {stdout}");
-    assert!(stdout.contains("modo instância única"), "stdout: {stdout}");
-    assert!(!stdout.contains("consulta remota"), "stdout: {stdout}");
+    assert!(stdout.contains("single-instance mode"), "stdout: {stdout}");
+    assert!(!stdout.contains("remote query"), "stdout: {stdout}");
 }

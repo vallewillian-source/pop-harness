@@ -1,11 +1,11 @@
-Mostra o estado do índice dos itens (geral ou de um grupo)
+Shows the index state of the items (overall or of one group)
 
 Usage: poph kb status [OPTIONS]
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --group <GROUP>     Limita a um grupo (id UUID v7)
-      --json              Saída em JSON
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --group <GROUP>  Limits it to one group (UUID v7 id)
+      --json           JSON output
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

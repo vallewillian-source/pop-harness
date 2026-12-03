@@ -243,7 +243,7 @@ fn missing_file_and_wrong_agent_fail_with_code_one() {
         &scenario.agent,
     ]);
     assert_eq!(exit_code, 1);
-    assert!(error.contains("não consegui abrir"), "{error}");
+    assert!(error.contains("could not open"), "{error}");
 
     let path = scenario.write("logo.png", PNG);
     let (exit_code, error) = scenario.failed(&[

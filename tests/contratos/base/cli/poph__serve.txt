@@ -1,10 +1,10 @@
-Sobe o servidor HTTP (API administrativa, `/healthz` e `/metrics`)
+Starts the HTTP server (admin API, `/healthz` and `/metrics`)
 
 Usage: poph serve [OPTIONS]
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --somente-endereco  Imprime o endereço e sai (útil para scripts de teste)
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --address-only   Prints the address and exits (useful for test scripts)
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

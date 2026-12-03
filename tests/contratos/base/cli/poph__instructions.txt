@@ -1,17 +1,17 @@
-Gerencia as instruções estruturadas e o texto composto do agente
+Manages the agent structured instructions and the composed text
 
 Usage: poph instructions [OPTIONS] <COMMAND>
 
 Commands:
-  create  Grava as instruções do agente (o agente não pode ter instruções ainda)
-  update  Altera as instruções existentes com `If-Match`
-  show    Mostra o JSON estruturado e o texto composto
-  delete  Apaga as instruções do agente
-  list    Lista as instruções da org (um registro por agente que já tem instruções)
+  create  Writes the agent instructions (the agent cannot have instructions yet)
+  update  Updates the existing instructions with `If-Match`
+  show    Shows the structured JSON and the composed text
+  delete  Deletes the agent instructions
+  list    Lists the org instructions (one record per agent that already has instructions)
   help    Print this message or the help of the given subcommand(s)
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

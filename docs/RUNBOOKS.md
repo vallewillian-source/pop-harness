@@ -219,7 +219,7 @@ new installation.
 
 ### What the file contains
 
-| Always included | Included only with `--com-conversas` | Never included |
+| Always included | Included only with `--with-conversations` | Never included |
 |---|---|---|
 | Org configuration, products, categories, departments | Conversations, messages and attachments (with the bytes) | Administration tokens (they are created again) |
 | Agents and instructions | Turns (the "why" behind each reply) | Audit trail (`audit_log`) |
@@ -238,20 +238,20 @@ cd pop-harness
 ```
 
 - `clinica-prova` is the org's slug or id.
-- `--com-conversas` includes the history. Without it, the file has no conversations.
-- It does not overwrite an existing file. To replace one, use `--sobrescrever`.
+- `--with-conversations` includes the history. Without it, the file has no conversations.
+- It does not overwrite an existing file. To replace one, use `--overwrite`.
 - `--json` gives stable output for scripts.
 
 Output from the verification:
 
 ```
-Org exportada para /tmp/hr58b-run/backup-clinica.json (2 KB).
+Org exported to /tmp/hr58b-run/backup-clinica.json (2 KB).
   agents: 1
 Blobs in the file: 0 (one per sha256; the path is recalculated on import).
-Conversations did not enter (use --com-conversas to carry them).
+Conversations were not included (use --with-conversations to take them).
 ```
 
-(The program prints these messages in Portuguese. In order: "Org exported to ... (2 KB)"; "Blobs in the file: 0 (one per sha256; the path is recalculated on import)"; "Conversations were not included (use --com-conversas to include them)".)
+(The program prints these messages in English.)
 
 Check that nothing unwanted came out:
 
@@ -272,12 +272,12 @@ cd pop-harness
 - If the installation does not have the org, the import creates it with the same id and name.
 - With `--org <slug-ou-id>` the import writes into an org that already exists.
 - Running it again with the same file, into an org that already has those rows, is **refused** without
-  `--sobrescrever`: the output says how many rows would be updated, in which tables, with up to 5 examples, and nothing
-  is written. With `--sobrescrever`, the import goes ahead and the report shows `inseridas` (inserted) and
+  `--overwrite`: the output says how many rows would be updated, in which tables, with up to 5 examples, and nothing
+  is written. With `--overwrite`, the import goes ahead and the report shows `inseridas` (inserted) and
   `atualizadas` (updated).
 
-Output from the verification on the clean installation: `Org ... criada.` ("org created"), `agents: 1 nova(s)`
-("1 new"), and the warning that the index is pending (without the embedding model, the knowledge base and the
+Output from the verification on the clean installation: `Org ... created.` ("org created"), `agents: 1 inserted`
+("1 inserted"), and the warning that the index is pending (without the embedding model, the knowledge base and the
 products have no index until you run the commands below).
 
 ### Through the API (same as the CLI)
@@ -329,7 +329,7 @@ of the conflict and the sentence saying nothing was written. The full error code
 
 ### What not to do
 
-- **Do not authorize the overwrite (`--sobrescrever` or `?sobrescrever=true`) to undo a change.** Without the
+- **Do not authorize the overwrite (`--overwrite` or `?overwrite=true`) to undo a change.** Without the
   authorization, the import is refused and shows what would be updated. With it, the rows go back to the file's content:
   in the verification, an agent that was on version 2 (with the Jev configuration changed) went back to version 1
   and lost the change made after the file was created. Read the refusal list before authorizing. To go back in time,
@@ -338,7 +338,7 @@ of the conflict and the sentence saying nothing was written. The full error code
   file already exist. Restoring onto a clean installation works. This is a known limit, already recorded in the
   backup deliverables.
 - Do not export or import with the server running (see the general rules).
-- Treat the file as customer data: with `--com-conversas` it carries messages and attachments.
+- Treat the file as customer data: with `--with-conversations` it carries messages and attachments.
 
 ---
 
@@ -570,7 +570,7 @@ that should own it. Without `cluster.toml`, `show` says `mode: single instance`,
 expected on an installation without a cluster.
 
 Each instance shows two fingerprints. The "fingerprint" includes the local instance, so it differs on each one; to
-compare the map between instances, use the "map fingerprint (without the local instance)", or `cluster check --remoto`
+compare the map between instances, use the "map fingerprint (without the local instance)", or `cluster check --remote`
 from step 3. This is the same fingerprint that appears in `/healthz` as `cluster_map_fingerprint`.
 
 If `check` rejects it, it lists each problem by key in the file. Real example: `orgs.<id>: instance "c" does not exist in
@@ -608,7 +608,7 @@ calls. This specific case was not tested.
 ### Step 3: check the instances against each other
 
 ```bash
-$BIN --config <poph.toml-desta-instancia> cluster check --remoto
+$BIN --config <poph.toml-desta-instancia> cluster check --remote
 ```
 
 The command queries the `/healthz` of each other instance (3 s timeout each, in parallel). With both online and the
@@ -631,7 +631,7 @@ The three possible problems, with exit code 1:
 - **`identidade divergente`** (divergent identity): the other one declares itself with a different `instance_id`.
   Not verified in this run.
 
-Without `--remoto`, the command only validates the local file. With `--json`, the result comes in a format for scripts.
+Without `--remote`, the command only validates the local file. With `--json`, the result comes in a format for scripts.
 The command does not check the URL of the instance itself.
 
 ### Step 4: see the organizations of all instances
@@ -651,7 +651,7 @@ Shown with `b` stopped: the list came back with `200` in about 0.4 s, with `b` m
 
 | Response | What it means | What to do |
 |---|---|---|
-| `421 mapa_divergente` | the map of the instance that forwarded is different from this instance's map. `details` includes `fingerprint_local` and `fingerprint_recebido` | run `cluster check --remoto` on the instance that answered; align the `cluster.toml` of both and reload both |
+| `421 mapa_divergente` | the map of the instance that forwarded is different from this instance's map. `details` includes `fingerprint_local` and `fingerprint_recebido` | run `cluster check --remote` on the instance that answered; align the `cluster.toml` of both and reload both |
 | `421 rota_em_laco` with `details.instancia_dona` | the organization does not live on this instance, and the request had already been forwarded | this instance's map is wrong: check `cluster show` here and fix the file |
 | `421 rota_em_laco` with `details.hop` | a request that was already forwarded arrived asking for one more forward | sign of a mismatched map; do as above |
 | `503 instancia_fora` | the owner did not answer (connection refused or timeout). `details` includes `instancia` and `url` | bring the owner up (runbook 1) and check its `/healthz`. There is no automatic retry: the caller has to repeat the request |
@@ -665,7 +665,7 @@ between instances was **not** tested.
 
 1. On the instance that answered, run `cluster show`: does the organization appear on the line of the instance that should
    own it?
-2. Run `cluster check --remoto`: does the other instance have the same map?
+2. Run `cluster check --remote`: does the other instance have the same map?
 3. If not, fix the `cluster.toml` of the wrong instance, reload that instance, and then the other.
 4. If the response was `503`, bring the owner instance up.
 5. Check from the instance that answered: the organization should come back the same as from the owner.
@@ -690,7 +690,7 @@ between instances was **not** tested.
 ### Not verified in this run
 
 - Instances on different machines and with HTTPS: the verification used two HTTP ports on the same machine.
-- `identidade divergente` in `cluster check --remoto`.
+- `identidade divergente` in `cluster check --remote`.
 - Reload with an org token (should return `403`): not tested in this run. The `401` without a token was tested.
 - Different secret between instances, and a clock outside the 60 s window: not tested.
 - Forwarded live chat (SSE): covered by the automated test of HR-50b-2, not repeated here.
@@ -719,46 +719,46 @@ BIN=target/debug/poph
 export POPH_DADOS_DIRETORIO=/tmp/fx31/runbook2/dados   # proof only; in production it is the real data folder
 
 # 1. Validate before publishing: exits with 0 when it compiles and 1 when there is an error.
-$BIN flow validar agendar.fluxo
+$BIN flow validate agendar.fluxo
 
 # 2. Publish. The first time, it creates the flow and publishes revision 1.
-$BIN --org clinica-norte flow publicar agendar.fluxo
+$BIN --org clinica-norte flow publish agendar.fluxo
 
 # 3. Check that it is there and which revision is in force.
-$BIN --org clinica-norte flow listar
-$BIN --org clinica-norte flow mostrar agendar_visita
+$BIN --org clinica-norte flow list
+$BIN --org clinica-norte flow show agendar_visita
 
 # 4. Release the flow to the agent — the agent only uses a flow released to it.
-$BIN --org clinica-norte flow liberar --fluxo agendar_visita atendente
+$BIN --org clinica-norte flow release --flow agendar_visita atendente
 
 # 5. Check the Cases that already exist (none, in a clean installation).
-$BIN --org clinica-norte ficha listar
+$BIN --org clinica-norte case list
 ```
 
 Output observed in the proof (trimmed):
 
 ```
-$ poph flow validar agendar.fluxo
+$ poph flow validate agendar.fluxo
 agendar.fluxo: valid script.
 
-$ poph --org clinica-norte flow publicar agendar.fluxo
+$ poph --org clinica-norte flow publish agendar.fluxo
 flow `agendar_visita` created and published as revision 1.
 
-$ poph --org clinica-norte flow listar
+$ poph --org clinica-norte flow list
 01a209c9-d1af-7223-b927-a08c8ab58a04  active    agendar_visita   Book visit  (revision 1, version 2)
 
-$ poph --org clinica-norte flow liberar --fluxo agendar_visita atendente
+$ poph --org clinica-norte flow release --flow agendar_visita atendente
 flow `agendar_visita` released to agent `Attendant`.
 ```
 
 ### Publishing a new revision
 
 The flow already exists, so the publication requires the current version (the `--if-match`), which comes from `flow
-mostrar`:
+show`:
 
 ```bash
-$BIN --org clinica-norte flow mostrar agendar_visita --json   # see `version`
-$BIN --org clinica-norte flow publicar agendar-v2.fluxo --if-match 2
+$BIN --org clinica-norte flow show agendar_visita --json   # see `version`
+$BIN --org clinica-norte flow publish agendar-v2.fluxo --if-match 2
 $BIN --org clinica-norte flow diff agendar_visita --de 1 --para 2
 ```
 
@@ -772,8 +772,8 @@ $BIN --org clinica-norte flow diff agendar_visita --de 1 --para 2
 ### Formatting the script
 
 ```bash
-$BIN flow formatar agendar.fluxo             # shows the canonical form on screen
-$BIN flow formatar agendar.fluxo --escrever  # writes to the file itself
+$BIN flow format agendar.fluxo             # shows the canonical form on screen
+$BIN flow format agendar.fluxo --write  # writes to the file itself
 ```
 
 Formatting is idempotent: formatting the output again changes nothing. A script that does not compile exits with 1 and
@@ -781,19 +781,19 @@ the file is not touched.
 
 ### What to check afterwards
 
-- `flow listar` shows the flow with the right revision.
-- `flow mostrar <slug>` shows the draft and the revision in force today.
+- `flow list` shows the flow with the right revision.
+- `flow show <slug>` shows the draft and the revision in force today.
 - `agent show <agente>` lists the flows released to it.
-- `ficha listar` starts bringing Cases when the agent starts a service through that flow.
+- `case list` starts bringing Cases when the agent starts a service through that flow.
 
 ### If it fails
 
 | Message | Cause | What to do |
 |---|---|---|
-| `the script does not pass the validation: N error(s)` | the script does not compile | `flow validar` shows line and column; nothing was written |
-| `inform --if-match with the current version` | the flow already exists | `flow mostrar` and repeat with the version |
+| `the script does not pass the validation: N error(s)` | the script does not compile | `flow validate` shows line and column; nothing was written |
+| `inform --if-match with the current version` | the flow already exists | `flow show` and repeat with the version |
 | `the version informed does not match` | another publication entered before | read again and repeat; your attempt wrote nothing |
-| `there is no flow ... in this org` | wrong slug/id or from another org | `flow listar` |
+| `there is no flow ... in this org` | wrong slug/id or from another org | `flow list` |
 | `agent ... not found` | wrong agent slug | `agent list` |
 
 ### What not to do
@@ -811,10 +811,10 @@ Check in this order. Each step is a command or a field in the turn record; none 
 
 1. **Is the engine on?** `poph doctor` shows whether the flow engine runs. With `[fluxos] ativo = false`, the G9 gate,
    the flow block in the prompt, the flow tools and the effects are all off. Conversations and Cases keep working.
-2. **Is the flow published and granted to this agent?** `poph --org <org> flow mostrar <slug>` shows the revision in
+2. **Is the flow published and granted to this agent?** `poph --org <org> flow show <slug>` shows the revision in
    use. `poph --org <org> agent show <agente>` lists the flows granted to the agent. A flow that is not granted is
    never offered to the Jev, so it never starts.
-3. **Is the Case open and without an active execution?** `poph --org <org> ficha listar --agente <agente>` shows the
+3. **Is the Case open and without an active execution?** `poph --org <org> case list --agent <agente>` shows the
    Cases and their executions. A closed Case does not start a flow; the customer's next message opens a new Case. An
    active execution blocks a new one: finish it or abandon it (`POST .../flow-runs/{run_id}/abandon`).
 4. **What did the Jev decide?** The `turns.jev_json` record of the turn has the G9 result (`gate: "g9"`, `motivo`,
@@ -918,10 +918,10 @@ acceptance. These rules were written as comments and docstrings before they were
 |---|---|---|
 | 1. Start and stop | `doctor` (without and with the test keys), `migrate` (twice), `serve` in the background, `/healthz`, `HTTP 200` on the Console, stop with SIGINT, `doctor` afterwards | production (there is none); port in use (not tested); `kill -9` (not tested) |
 | 2. Upgrade | `cargo build -p poph`, `migrate` (twice, with the return to "nothing to do") | a real new version (the code was the same); going back with an already migrated database (not tested) |
-| 3. Backup | `backup export` with and without conversations, export without `--sobrescrever` (refused), `backup import` into a clean installation and again (idempotent), refusal of a cut-off file and of version 99, conflict with another org; HTTP: `GET backup` (200, headers), `POST import` (200 and 409) | integration secret (covered by the repository's tests); reindexing with a model (no model in the verification); 413; 401 and 403 on backup; an org with conversations (the verification org had none) |
+| 3. Backup | `backup export` with and without conversations, export without `--overwrite` (refused), `backup import` into a clean installation and again (idempotent), refusal of a cut-off file and of version 99, conflict with another org; HTTP: `GET backup` (200, headers), `POST import` (200 and 409) | integration secret (covered by the repository's tests); reindexing with a model (no model in the verification); 413; 401 and 403 on backup; an org with conversations (the verification org had none) |
 | 4. Plugin | declare, start, list and detail (`ok`, `indisponivel`, 503), `401` without a token | Operation screen in the browser; swapping a plugin (only from the code text); removal |
 | 5. Jev gates | `agent show`, `agent update` with `--if-match` (success and conflict), `jev eval g1` and `g5` with the fake Jev | real Jev; effect inside a turn; going back to `{}`; quality measurement |
-| 6. Cluster and forwarding | `cluster show`, `cluster check` (valid and with an error), `cluster check --remoto` (healthy, instance stopped, divergent map), reload with a valid, invalid and deleted file, `?cluster=true` with and without the parameter, forwarding of an org from another instance (200), `421 mapa_divergente`, `421 rota_em_laco`, `401` for timestamp, signature and unknown instance, `503 instancia_fora` | reload with an org token (403); divergent identity; different secret; HTTPS and separate machines; real SSE and WhatsApp; moving an org with data |
+| 6. Cluster and forwarding | `cluster show`, `cluster check` (valid and with an error), `cluster check --remote` (healthy, instance stopped, divergent map), reload with a valid, invalid and deleted file, `?cluster=true` with and without the parameter, forwarding of an org from another instance (200), `421 mapa_divergente`, `421 rota_em_laco`, `401` for timestamp, signature and unknown instance, `503 instancia_fora` | reload with an org token (403); divergent identity; different secret; HTTPS and separate machines; real SSE and WhatsApp; moving an org with data |
 
 | 9. ARM64 build | nothing (no ARM64 machine in the session) | everything: image build, `build-dist.sh`, the glibc and GCC checks |
 

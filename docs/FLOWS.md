@@ -256,18 +256,18 @@ A value outside the range is refused with the name of the key. The G9 gate comes
 
 ### 5.2 Commands
 
-- `poph flow validar|publicar|listar|mostrar|diff|formatar|liberar|retirar`. After the first publication, `publicar` requires `--if-match`. Use `liberar` and `retirar` to change an agent's access to a flow. See [RUNBOOKS.md](RUNBOOKS.md) (section 7).
-- `poph ficha listar|mostrar`, with filters `--status`, `--agente`, `--canal` and `--desde`. It reads the database
+- `poph flow validate|publish|list|show|diff|format|release|withdraw`. After the first publication, `publish` requires `--if-match`. Use `release` and `withdraw` to change an agent's access to a flow. See [RUNBOOKS.md](RUNBOOKS.md) (section 7).
+- `poph case list|show`, with filters `--status`, `--agent`, `--channel` and `--since`. It reads the database
   directly and uses the same functions as the API, so its JSON is the same. Exit codes: `0` success; `1` business
   error (case not found or from another org, invalid filter); `2` wrong usage, decided by the parser. With `--json`,
   `versao_relatorio` is `1` and changes only if the shape changes.
 - `poph doctor` reports whether the engine is running and shows the active limits.
-- `poph --offline backup export|import`: backups include flows, revisions and permissions. With `--com-conversas`, they also include Cases and their history. Imports refuse to overwrite by default ([BACKUP.md](BACKUP.md)).
+- `poph --offline backup export|import`: backups include flows, revisions and permissions. With `--with-conversations`, they also include Cases and their history. Imports refuse to overwrite by default ([BACKUP.md](BACKUP.md)).
 
 The flow CLI opens the database directly and shares compilation, validation, publishing, comparison and
 formatting with the API. Commands that read or write org data require `--org`. Validation can run
 without an org when no department resolution is needed. Formatting needs no org and writes the script
-only with `--escrever`.
+only with `--write`.
 
 Publishing compiles the script first to get the slug from its `id`. An invalid script causes no flow
 write. The publication operation records the draft, revision and publication audit together, once.

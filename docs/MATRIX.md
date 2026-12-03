@@ -355,14 +355,14 @@ errors, files and the delivery queue. Requests to Synapse carry authorization in
 
 ## 10. CLI operation (`poph matrix`) (MX-22, MX-23, MX-12)
 
-`poph matrix estado`, `ligar`, `desligar` and `espaco` follow the other administrative CLI groups:
+`poph matrix state`, `enable`, `disable` and `space` follow the other administrative CLI groups:
 they require `--offline` and `--org` and write straight to the database. The CLI never talks to
 the server and never uses a token. The parity with the administrative API is in the rules, not in
 the transport:
 
-- The backfill cut is written by the same `ligar` repository call; `desligar` keeps the cut.
+- The backfill cut is written by the same `enable` repository call; `disable` keeps the cut.
 - The state version is `updated_at` of `matrix_orgs`, the same value the API exposes as `ETag`.
-  `ligar` and `desligar` read the version, check it before writing and, when another process wrote
+  `enable` and `disable` read the version, check it before writing and, when another process wrote
   in between, exit with code `3` (the API's `412`) without writing anything.
 - Creating or linking a department space uses the same space service the API uses (MX-12) and
   therefore talks to the configured Synapse: it needs `POPH_MATRIX_AS_TOKEN` and

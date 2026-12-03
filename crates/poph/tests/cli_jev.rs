@@ -226,7 +226,7 @@ fn unknown_gate_and_missing_file_fail_with_a_message() {
         true,
     );
     assert_eq!(exit_code(&gate), 1);
-    assert!(texto(&gate.stderr).contains("desconhecido"));
+    assert!(texto(&gate.stderr).contains("unknown gate"));
 
     let missing = scenario.poph(
         &["jev", "eval", "g1", "/caminho/que/nao/existe.jsonl"],

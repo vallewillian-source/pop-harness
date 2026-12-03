@@ -160,7 +160,7 @@ fn publish_ok(scenario: &Scenario, org: &str, nome: &str, script: &str) {
         "--org",
         org,
         "flow",
-        "publicar",
+        "publish",
         file.to_str().expect("caminho"),
     ]);
     assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
@@ -172,8 +172,8 @@ fn validate_good_script_exits_zero_and_json_has_stable_shape() {
     let file = scenario.write_file("bom.fluxo", SCRIPT_V1);
     let path = file.to_str().expect("caminho");
 
-    let first = scenario.poph(&["flow", "validar", path, "--json"]);
-    let second = scenario.poph(&["flow", "validar", path, "--json"]);
+    let first = scenario.poph(&["flow", "validate", path, "--json"]);
+    let second = scenario.poph(&["flow", "validate", path, "--json"]);
 
     assert_eq!(exit_code(&first), 0, "{}", texto(&first.stderr));
     let value = json(&first);
@@ -200,13 +200,13 @@ fn validate_bad_script_exits_one_and_points_at_line_and_column() {
     let file = scenario.write_file("ruim.fluxo", BROKEN_SCRIPT);
     let path = file.to_str().expect("caminho");
 
-    let text_output = scenario.poph(&["flow", "validar", path]);
+    let text_output = scenario.poph(&["flow", "validate", path]);
     assert_eq!(exit_code(&text_output), 1);
     let saida = texto(&text_output.stdout);
-    assert!(saida.contains("script inválido"), "{saida}");
-    assert!(saida.contains("linha 3, coluna"), "{saida}");
+    assert!(saida.contains("invalid script"), "{saida}");
+    assert!(saida.contains("line 3, column"), "{saida}");
 
-    let as_json = scenario.poph(&["flow", "validar", path, "--json"]);
+    let as_json = scenario.poph(&["flow", "validate", path, "--json"]);
     assert_eq!(exit_code(&as_json), 1);
     let value = json(&as_json);
     assert_eq!(value["valid"], false);
@@ -222,14 +222,14 @@ fn publish_lists_and_shows_the_flow() {
     let org = scenario.create_org("clinica-sul");
     publish_ok(&scenario, &org, "v1.fluxo", SCRIPT_V1);
 
-    let listing = scenario.poph(&["--org", &org, "flow", "listar", "--json"]);
+    let listing = scenario.poph(&["--org", &org, "flow", "list", "--json"]);
     assert_eq!(exit_code(&listing), 0, "{}", texto(&listing.stderr));
     let items = json(&listing)["items"].as_array().expect("itens").clone();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["slug"], "agendar_visita");
     assert_eq!(items[0]["current_revision"], 1);
 
-    let shown = scenario.poph(&["--org", &org, "flow", "mostrar", "agendar_visita", "--json"]);
+    let shown = scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]);
     assert_eq!(exit_code(&shown), 0, "{}", texto(&shown.stderr));
     let value = json(&shown);
     assert_eq!(value["revision"]["number"], 1);
@@ -241,12 +241,12 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
     let scenario = Scenario::new("revisao-2");
     let org = scenario.create_org("clinica-norte");
     publish_ok(&scenario, &org, "v1.fluxo", SCRIPT_V1);
-    let shown = scenario.poph(&["--org", &org, "flow", "mostrar", "agendar_visita", "--json"]);
+    let shown = scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]);
     let versao = json(&shown)["version"].as_u64().expect("versão do fluxo");
     let v2_file = scenario.write_file("v2.fluxo", SCRIPT_V2);
     let v2_path = v2_file.to_str().expect("caminho");
 
-    let without_if_match = scenario.poph(&["--org", &org, "flow", "publicar", v2_path]);
+    let without_if_match = scenario.poph(&["--org", &org, "flow", "publish", v2_path]);
     assert_eq!(exit_code(&without_if_match), 1);
     assert!(
         texto(&without_if_match.stderr).contains("--if-match"),
@@ -258,7 +258,7 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
         "--org",
         &org,
         "flow",
-        "publicar",
+        "publish",
         v2_path,
         "--if-match",
         &(versao + 7).to_string(),
@@ -274,19 +274,19 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
         "--org",
         &org,
         "flow",
-        "publicar",
+        "publish",
         v2_path,
         "--if-match",
         &versao.to_string(),
     ]);
     assert_eq!(exit_code(&right), 0, "{}", texto(&right.stderr));
     assert!(
-        texto(&right.stdout).contains("revisão 2"),
+        texto(&right.stdout).contains("revision 2"),
         "{}",
         texto(&right.stdout)
     );
 
-    let afterwards = scenario.poph(&["--org", &org, "flow", "mostrar", "agendar_visita", "--json"]);
+    let afterwards = scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]);
     assert_eq!(json(&afterwards)["draft_source"], SCRIPT_V2);
 
     let store = scenario.store();
@@ -313,23 +313,23 @@ fn publish_invalid_script_writes_nothing() {
         "--org",
         &org,
         "flow",
-        "publicar",
+        "publish",
         bad.to_str().expect("caminho"),
     ]);
     assert_eq!(exit_code(&saida), 1);
     assert!(
-        texto(&saida.stderr).contains("nada foi gravado"),
+        texto(&saida.stderr).contains("nothing was written"),
         "{}",
         texto(&saida.stderr)
     );
 
-    let listing = scenario.poph(&["--org", &org, "flow", "listar", "--json"]);
+    let listing = scenario.poph(&["--org", &org, "flow", "list", "--json"]);
     assert_eq!(json(&listing)["items"].as_array().expect("itens").len(), 0);
 }
 
 #[test]
 fn format_is_idempotent_and_writes_to_the_same_file() {
-    let scenario = Scenario::new("formatar");
+    let scenario = Scenario::new("format");
     let file = scenario.write_file("feio.fluxo", SCRIPT_V2);
     let path = file.to_str().expect("caminho");
     assert_ne!(
@@ -338,7 +338,7 @@ fn format_is_idempotent_and_writes_to_the_same_file() {
         "a entrada do teste precisa estar fora da forma canônica"
     );
 
-    let first = scenario.poph(&["flow", "formatar", path]);
+    let first = scenario.poph(&["flow", "format", path]);
     assert_eq!(exit_code(&first), 0, "{}", texto(&first.stderr));
     let canonical_form = texto(&first.stdout);
     assert!(!canonical_form.is_empty());
@@ -348,14 +348,14 @@ fn format_is_idempotent_and_writes_to_the_same_file() {
         "formatar sem --escrever não pode tocar no arquivo"
     );
 
-    let written = scenario.poph(&["flow", "formatar", path, "--escrever"]);
+    let written = scenario.poph(&["flow", "format", path, "--write"]);
     assert_eq!(exit_code(&written), 0, "{}", texto(&written.stderr));
     assert_eq!(
         fs::read_to_string(&file).expect("lê o arquivo"),
         canonical_form
     );
 
-    let again = scenario.poph(&["flow", "formatar", path]);
+    let again = scenario.poph(&["flow", "format", path]);
     assert_eq!(texto(&again.stdout), canonical_form);
 }
 
@@ -365,12 +365,7 @@ fn format_script_that_does_not_compile_exits_one() {
     let file = scenario.write_file("ruim.fluxo", BROKEN_SCRIPT);
     let before = fs::read_to_string(&file).expect("lê");
 
-    let saida = scenario.poph(&[
-        "flow",
-        "formatar",
-        file.to_str().expect("caminho"),
-        "--escrever",
-    ]);
+    let saida = scenario.poph(&["flow", "format", file.to_str().expect("caminho"), "--write"]);
 
     assert_eq!(exit_code(&saida), 1);
     assert_eq!(
@@ -385,14 +380,8 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
     let scenario = Scenario::new("diff");
     let org = scenario.create_org("clinica-leste");
     publish_ok(&scenario, &org, "v1.fluxo", SCRIPT_V1);
-    let versao = json(&scenario.poph(&[
-        "--org",
-        &org,
-        "flow",
-        "mostrar",
-        "agendar_visita",
-        "--json",
-    ]))["version"]
+    let versao = json(&scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]))
+        ["version"]
         .as_u64()
         .expect("versão");
     let v2 = scenario.write_file("v2.fluxo", SCRIPT_V2);
@@ -400,7 +389,7 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
         "--org",
         &org,
         "flow",
-        "publicar",
+        "publish",
         v2.to_str().expect("caminho"),
         "--if-match",
         &versao.to_string(),
@@ -418,7 +407,7 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
     assert!(!changes.is_empty(), "a instrução mudou");
 
     let text_mode = scenario.poph(&["--org", &org, "flow", "diff", "agendar_visita"]);
-    assert!(texto(&text_mode.stdout).contains("revisão 1 → revisão 2"));
+    assert!(texto(&text_mode.stdout).contains("revision 1 → revision 2"));
 }
 
 #[test]
@@ -432,9 +421,9 @@ fn release_and_withdraw_change_agent_permission() {
         "--org",
         &org,
         "flow",
-        "liberar",
+        "release",
         &agente,
-        "--fluxo",
+        "--flow",
         "agendar_visita",
     ]);
     assert_eq!(exit_code(&release), 0, "{}", texto(&release.stderr));
@@ -449,9 +438,9 @@ fn release_and_withdraw_change_agent_permission() {
         "--org",
         &org,
         "flow",
-        "retirar",
+        "withdraw",
         &agente,
-        "--fluxo",
+        "--flow",
         "agendar_visita",
     ]);
     assert_eq!(exit_code(&withdraw), 0, "{}", texto(&withdraw.stderr));
@@ -466,13 +455,13 @@ fn release_and_withdraw_change_agent_permission() {
         "--org",
         &org,
         "flow",
-        "liberar",
+        "release",
         "agente-que-nao-existe",
-        "--fluxo",
+        "--flow",
         "agendar_visita",
     ]);
     assert_eq!(exit_code(&missing), 1);
-    assert!(texto(&missing.stderr).contains("não existe agente"));
+    assert!(texto(&missing.stderr).contains("no agent"));
 }
 
 #[test]
@@ -480,14 +469,14 @@ fn exit_codes_for_usage_and_error() {
     let scenario = Scenario::new("codigos");
     let org = scenario.create_org("clinica-sul-2");
 
-    let without_org = scenario.poph(&["flow", "listar"]);
+    let without_org = scenario.poph(&["flow", "list"]);
     assert_eq!(exit_code(&without_org), 1);
     assert!(texto(&without_org.stderr).contains("--org"));
 
-    let without_file = scenario.poph(&["flow", "validar", "nao-existe.fluxo"]);
+    let without_file = scenario.poph(&["flow", "validate", "nao-existe.fluxo"]);
     assert_eq!(exit_code(&without_file), 1);
 
-    let bad_status = scenario.poph(&["--org", &org, "flow", "listar", "--status", "ligado"]);
+    let bad_status = scenario.poph(&["--org", &org, "flow", "list", "--status", "ligado"]);
     assert_eq!(exit_code(&bad_status), 1);
 
     let usage = scenario.poph(&["flow", "apagar-tudo"]);
@@ -499,7 +488,7 @@ fn list_empty_cases_and_show_missing_case() {
     let scenario = Scenario::new("ficha-vazia");
     let org = scenario.create_org("clinica-ficha");
 
-    let listing = scenario.poph(&["--org", &org, "ficha", "listar", "--json"]);
+    let listing = scenario.poph(&["--org", &org, "case", "list", "--json"]);
     assert_eq!(exit_code(&listing), 0, "{}", texto(&listing.stderr));
     let value = json(&listing);
     assert_eq!(value["items"].as_array().expect("itens").len(), 0);
@@ -508,12 +497,12 @@ fn list_empty_cases_and_show_missing_case() {
     let missing = scenario.poph(&[
         "--org",
         &org,
-        "ficha",
-        "mostrar",
+        "case",
+        "show",
         &uuid::Uuid::now_v7().to_string(),
     ]);
     assert_eq!(exit_code(&missing), 1);
-    assert!(texto(&missing.stderr).contains("não existe Ficha"));
+    assert!(texto(&missing.stderr).contains("no case"));
 }
 
 #[test]
@@ -536,16 +525,14 @@ fn case_with_filter_and_detail_appear_in_the_cli() {
         .expect("cria a Ficha")
         .id;
 
-    let open_cases = scenario.poph(&[
-        "--org", &org, "ficha", "listar", "--status", "open", "--json",
-    ]);
+    let open_cases = scenario.poph(&["--org", &org, "case", "list", "--status", "open", "--json"]);
     assert_eq!(
         json(&open_cases)["items"].as_array().expect("itens").len(),
         1
     );
 
     let closed_cases = scenario.poph(&[
-        "--org", &org, "ficha", "listar", "--status", "closed", "--json",
+        "--org", &org, "case", "list", "--status", "closed", "--json",
     ]);
     assert_eq!(
         json(&closed_cases)["items"]
@@ -555,20 +542,11 @@ fn case_with_filter_and_detail_appear_in_the_cli() {
         0
     );
 
-    let by_agent = scenario.poph(&[
-        "--org", &org, "ficha", "listar", "--agente", &agente, "--json",
-    ]);
+    let by_agent = scenario.poph(&["--org", &org, "case", "list", "--agent", &agente, "--json"]);
     assert_eq!(exit_code(&by_agent), 0, "{}", texto(&by_agent.stderr));
     assert_eq!(json(&by_agent)["items"].as_array().expect("itens").len(), 1);
 
-    let detail = scenario.poph(&[
-        "--org",
-        &org,
-        "ficha",
-        "mostrar",
-        &ficha.to_string(),
-        "--json",
-    ]);
+    let detail = scenario.poph(&["--org", &org, "case", "show", &ficha.to_string(), "--json"]);
     assert_eq!(exit_code(&detail), 0, "{}", texto(&detail.stderr));
     let value = json(&detail);
     assert_eq!(value["id"], ficha.to_string());

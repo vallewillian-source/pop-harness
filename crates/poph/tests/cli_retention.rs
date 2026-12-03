@@ -115,7 +115,7 @@ fn run_without_orgs_exits_zero_and_warns() {
     let saida = scenario.poph(&["retention", "run"]);
 
     assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-    assert!(texto(&saida.stdout).contains("Nenhuma org para varrer"));
+    assert!(texto(&saida.stdout).contains("No org to sweep"));
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn missing_org_exits_one_with_clear_message() {
 
     assert_eq!(exit_code(&saida), 1);
     assert!(
-        texto(&saida.stderr).contains("não existe org com o slug `nao-existe`"),
+        texto(&saida.stderr).contains("no org with slug `nao-existe`"),
         "{}",
         texto(&saida.stderr)
     );
@@ -163,11 +163,11 @@ fn show_reports_default_and_org_zero_retention() {
     assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
     let output_text = texto(&saida.stdout);
     assert!(
-        output_text.contains("Org guarda-tudo: nunca apagar (definida na org)"),
+        output_text.contains("Org guarda-tudo: never delete (set in the org)"),
         "{output_text}"
     );
     assert!(
-        output_text.contains("Org padrao: 30 dias (padrão da instância)"),
+        output_text.contains("Org padrao: 30 days (instance default)"),
         "{output_text}"
     );
 }

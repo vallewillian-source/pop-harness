@@ -1,17 +1,17 @@
-Gerencia os departamentos de uma org (`--org`)
+Manages the departments of an org (`--org`)
 
 Usage: poph department [OPTIONS] <COMMAND>
 
 Commands:
-  create  Cria um departamento na org
-  list    Lista os departamentos da org (primeira página, por id)
-  show    Mostra um departamento
-  update  Altera um departamento com `--if-match`
-  delete  Exclui o departamento (agentes e conversas que o usavam ficam sem ele)
+  create  Creates a department in the org
+  list    Lists the org departments (first page, by id)
+  show    Shows a department
+  update  Updates a department with `--if-match`
+  delete  Deletes the department (agents and conversations that used it are left without it)
   help    Print this message or the help of the given subcommand(s)
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

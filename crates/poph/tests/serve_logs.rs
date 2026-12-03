@@ -296,7 +296,7 @@ fn state_event() -> String {
 
 #[test]
 fn server_logs_connection_state_without_sensitive_data() {
-    let setup = prepare("estado");
+    let setup = prepare("state");
     let servidor = start(&setup);
     wait_until_up(setup.port);
 

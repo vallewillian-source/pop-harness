@@ -1,13 +1,13 @@
-Índice da busca semântica: `poph rag reindex` (mesmo comando do `poph kb reindex`)
+Semantic search index: `poph rag reindex` (same command as `poph kb reindex`)
 
 Usage: poph rag [OPTIONS] <COMMAND>
 
 Commands:
-  reindex  Deixa o índice igual à base ativa do(s) agente(s). Mesmo comando do `poph kb reindex`
+  reindex  Makes the index match the active base of the agent(s). Same command as `poph kb reindex`
   help     Print this message or the help of the given subcommand(s)
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

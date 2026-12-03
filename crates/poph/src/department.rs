@@ -8,21 +8,23 @@ use serde_json::{Value, json};
 
 use crate::config;
 use crate::support::{
-    describe, failure, open_with_org, parse_id, parse_status, print_json, status_in_portuguese,
+    describe, failure, open_with_org, parse_id, parse_status, print_json, status_label,
     validate_limit, validate_text,
 };
 
 #[derive(Debug, Subcommand)]
 pub enum DepartmentAction {
-    #[command(about = "Cria um departamento na org")]
+    #[command(about = "Creates a department in the org")]
     Create(CreateDepartment),
-    #[command(about = "Lista os departamentos da org (primeira página, por id)")]
+    #[command(about = "Lists the org departments (first page, by id)")]
     List(ListDepartments),
-    #[command(about = "Mostra um departamento")]
+    #[command(about = "Shows a department")]
     Show(DepartmentReference),
-    #[command(about = "Altera um departamento com `--if-match`")]
+    #[command(about = "Updates a department with `--if-match`")]
     Update(UpdateDepartment),
-    #[command(about = "Exclui o departamento (agentes e conversas que o usavam ficam sem ele)")]
+    #[command(
+        about = "Deletes the department (agents and conversations that used it are left without it)"
+    )]
     Delete(DepartmentReference),
 }
 
@@ -30,14 +32,14 @@ pub enum DepartmentAction {
 pub struct CreateDepartment {
     #[arg(
         long,
-        help = "Nome (até 120 caracteres; não pode repetir na org, sem diferenciar maiúsculas)"
+        help = "Name (up to 120 characters; it cannot repeat in the org, case-insensitively)"
     )]
     pub name: String,
 
-    #[arg(long, default_value = "", help = "Descrição curta")]
+    #[arg(long, default_value = "", help = "Short description")]
     pub description: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -46,41 +48,41 @@ pub struct ListDepartments {
     #[arg(
         long,
         default_value_t = 50,
-        help = "Quantos departamentos trazer (1 a 200)"
+        help = "How many departments to fetch (1 to 200)"
     )]
     pub limit: u32,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct DepartmentReference {
-    #[arg(help = "Id (UUID v7) do departamento")]
-    pub departamento: String,
+    #[arg(help = "Department id (UUID v7)")]
+    pub department: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct UpdateDepartment {
-    #[arg(help = "Id (UUID v7) do departamento")]
-    pub departamento: String,
+    #[arg(help = "Department id (UUID v7)")]
+    pub department: String,
 
-    #[arg(long, help = "Versão lida com `show` (`If-Match`). Obrigatória")]
+    #[arg(long, help = "Version read with `show` (`If-Match`). Required")]
     pub if_match: u64,
 
-    #[arg(long, help = "Novo nome")]
+    #[arg(long, help = "New name")]
     pub name: Option<String>,
 
-    #[arg(long, help = "Nova descrição")]
+    #[arg(long, help = "New description")]
     pub description: Option<String>,
 
-    #[arg(long, help = "Nova situação: `active`, `inactive` ou `archived`")]
+    #[arg(long, help = "New status: `active`, `inactive` or `archived`")]
     pub status: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -105,7 +107,7 @@ pub fn run(
 }
 
 fn criar(store: &Store, org: OrgId, args: CreateDepartment) -> ExitCode {
-    let nome = match validate_text("nome", &args.name, 120) {
+    let nome = match validate_text("name", &args.name, 120) {
         Ok(nome) => nome,
         Err(error) => return failure(error),
     };
@@ -114,7 +116,7 @@ fn criar(store: &Store, org: OrgId, args: CreateDepartment) -> ExitCode {
         description: args.description.trim().to_owned(),
     };
     match store.departments().create(org, new_department) {
-        Ok(departamento) => saida(&departamento, args.json, "departamento criado"),
+        Ok(departamento) => saida(&departamento, args.json, "department created"),
         Err(error) => failure(describe(&error)),
     }
 }
@@ -135,17 +137,17 @@ fn listar(store: &Store, org: OrgId, args: ListDepartments) -> ExitCode {
                     "departments": items,
                 }));
             } else if departments.is_empty() {
-                println!("Nenhum departamento na org.");
+                println!("No department in the org.");
             } else {
                 for departamento in &departments {
                     println!(
                         "{}  {:<9} {}",
                         departamento.id,
-                        status_in_portuguese(departamento.status),
+                        status_label(departamento.status),
                         departamento.name
                     );
                 }
-                println!("\n{} departamento(s).", departments.len());
+                println!("\n{} departments.", departments.len());
             }
             ExitCode::SUCCESS
         }
@@ -154,11 +156,11 @@ fn listar(store: &Store, org: OrgId, args: ListDepartments) -> ExitCode {
 }
 
 fn mostrar(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
-    let departamento = match parse_id::<DepartmentId>(&args.departamento).and_then(|id| {
+    let departamento = match parse_id::<DepartmentId>(&args.department).and_then(|id| {
         store
             .departments()
             .get(org, id)
-            .map_err(|error| absence_message(error, &args.departamento))
+            .map_err(|error| absence_message(error, &args.department))
     }) {
         Ok(departamento) => departamento,
         Err(error) => return failure(error),
@@ -167,14 +169,14 @@ fn mostrar(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
 }
 
 fn atualizar(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
-    let id: DepartmentId = match parse_id(&args.departamento) {
+    let id: DepartmentId = match parse_id(&args.department) {
         Ok(id) => id,
         Err(error) => return failure(error),
     };
     let nome = match args
         .name
         .as_deref()
-        .map(|nome| validate_text("nome", nome, 120))
+        .map(|nome| validate_text("name", nome, 120))
         .transpose()
     {
         Ok(nome) => nome,
@@ -186,7 +188,7 @@ fn atualizar(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
     };
     let descricao = args.description.map(|texto| texto.trim().to_owned());
     if nome.is_none() && descricao.is_none() && status.is_none() {
-        return failure("nada a alterar: informe --name, --description ou --status");
+        return failure("nothing to change: pass --name, --description or --status");
     }
     let change = DepartmentChange {
         name: nome,
@@ -194,18 +196,18 @@ fn atualizar(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
         status,
     };
     match store.departments().update(org, id, args.if_match, change) {
-        Ok(departamento) => saida(&departamento, args.json, "departamento alterado"),
+        Ok(departamento) => saida(&departamento, args.json, "department updated"),
         Err(error) => failure(describe(&error)),
     }
 }
 
 fn excluir(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
-    let id: DepartmentId = match parse_id(&args.departamento) {
+    let id: DepartmentId = match parse_id(&args.department) {
         Ok(id) => id,
         Err(error) => return failure(error),
     };
     if let Err(error) = store.departments().get(org, id) {
-        return failure(absence_message(error, &args.departamento));
+        return failure(absence_message(error, &args.department));
     }
     match store.departments().delete(org, id) {
         Ok(()) => {
@@ -218,7 +220,7 @@ fn excluir(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
                 }));
             } else {
                 println!(
-                    "departamento {id} excluído (agentes e conversas que o usavam ficam sem ele)"
+                    "department {id} deleted (agents and conversations that used it are left without it)"
                 );
             }
             ExitCode::SUCCESS
@@ -229,7 +231,7 @@ fn excluir(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
 
 fn absence_message(error: poph_store::StoreError, texto: &str) -> String {
     if error.is_not_found() {
-        format!("não existe departamento `{texto}` nesta org")
+        format!("no department `{texto}` in this org")
     } else {
         describe(&error)
     }
@@ -266,7 +268,7 @@ fn json_department(departamento: &Departamento) -> Value {
 
 fn text_department(departamento: &Departamento) -> String {
     format!(
-        "departamento {}\n  nome: {}\n  descrição: {}\n  situação: {}\n  versão: {}\n",
+        "department {}\n  name: {}\n  description: {}\n  status: {}\n  version: {}\n",
         departamento.id,
         departamento.name,
         if departamento.description.is_empty() {
@@ -274,7 +276,7 @@ fn text_department(departamento: &Departamento) -> String {
         } else {
             &departamento.description
         },
-        status_in_portuguese(departamento.status),
+        status_label(departamento.status),
         departamento.version
     )
 }

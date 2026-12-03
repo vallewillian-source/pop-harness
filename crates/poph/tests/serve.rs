@@ -41,7 +41,7 @@ fn serve_refuses_database_not_from_harness() {
     assert_eq!(saida.status.code(), Some(1), "saída: {saida:?}");
     let error = texto(&saida.stderr);
     assert!(
-        error.contains("não consegui ler a versão do banco"),
+        error.contains("could not read the database version"),
         "mensagem inesperada: {error}"
     );
 }
@@ -65,7 +65,7 @@ fn serve_refuses_database_behind_migrations() {
     assert_eq!(saida.status.code(), Some(1), "saída: {saida:?}");
     let error = texto(&saida.stderr);
     let expected = format!(
-        "está na versão 0 e o código espera a {}",
+        "is at version 0 and the code expects {}",
         poph_store::harness_target_version()
     );
     assert!(error.contains(&expected), "mensagem inesperada: {error}");

@@ -260,5 +260,5 @@ fn cli_product_reindexes_and_respects_the_price_limit() {
         "--price",
         "100",
     ]);
-    assert!(error.contains("não existe categoria"), "{error}");
+    assert!(error.contains("no category"), "{error}");
 }

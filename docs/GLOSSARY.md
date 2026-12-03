@@ -3,7 +3,7 @@
 Most of the technical documentation in this folder is still written in Portuguese, and so is part of the code
 (tables, CLI commands, crate names). The English documentation (`README.md`, `CONTRIBUTING.md`,
 `ROADMAP.md`, `AGENTS.md`, `CHANGELOG.md`) uses the English names below. Published names are **not** renamed: a
-*Case* is stored in the `fichas` table and listed with `poph ficha`.
+*Case* is stored in the `cases` table and listed with `poph case`.
 
 | English (use in English text) | Portuguese (docs and code) | What it is |
 |---|---|---|
@@ -17,8 +17,8 @@ Most of the technical documentation in this folder is still written in Portugues
 | Knowledge base | Base de conhecimento | Documents an agent searches before answering. |
 
 When you write English text about a Case, use *Case*, not *Ficha*, *ticket* or *file*. When you point at a table,
-route, command or file name, keep the Portuguese identifier in code formatting (`fichas`, `poph ficha`,
-`crates/poph-store/src/repos/fichas.rs`).
+route, command or file name, keep the Portuguese identifier in code formatting (`cases`, `poph case`,
+`crates/poph-store/src/repos/cases.rs`).
 
 ## Identifier terms: Portuguese to English
 
@@ -49,488 +49,343 @@ per line. Terms below the current cut-off are listed by `--medir --candidatos` f
 <!-- glossario:tabela:inicio -->
 | termo_pt | termo_en | decisão | onde | ocorrências |
 | --- | --- | --- | --- | --- |
-| texto | text | traduz | poph-agent, poph-flows | 2317 |
-| agente | agent | traduz | console, poph-agent | 1557 |
-| conversa | conversation | traduz | poph-agent, poph-server | 1347 |
-| nome | name | traduz | console, poph-flows | 1314 |
-| estado | state | traduz | poph-flows, poph-jev | 1301 |
-| resultado | result | traduz | poph-store, poph-flows | 1110 |
-| fluxo | flow | traduz | poph-agent, poph-server | 947 |
-| tipo | kind | traduz | poph-store, poph-server | 722 |
-| campo | field | traduz | poph-flows, console | 707 |
-| mensagem | message | traduz | poph-agent, poph-store | 694 |
-| saida | output | traduz | poph, poph-agent | 666 |
+| texto | text | traduz | poph-agent, console | 1949 |
+| agente | agent | traduz | console, poph-agent | 1549 |
+| conversa | conversation | traduz | poph-agent, poph-server | 1344 |
+| estado | state | traduz | poph-flows, poph-jev | 1286 |
+| nome | name | traduz | console, poph-agent | 943 |
+| resultado | result | traduz | poph-store, poph-agent | 820 |
+| fluxo | flow | traduz | poph-agent, poph-server | 722 |
 | servidor | server | traduz | console, poph-server | 648 |
-| evento | event | traduz | console, poph-agent | 612 |
-| etapa | step | traduz | poph-flows, poph-agent | 568 |
-| turno | turn | traduz | poph-agent, console | 562 |
-| chave | key | traduz | console, poph-flows | 545 |
-| motivo | reason | traduz | poph-agent, poph-jev | 526 |
-| dados | data | traduz | poph-flows, console | 496 |
+| saida | output | traduz | poph, poph-agent | 631 |
+| tipo | kind | traduz | poph-store, poph-server | 622 |
+| evento | event | traduz | console, poph-agent | 611 |
+| mensagem | message | traduz | poph-agent, poph-store | 591 |
+| turno | turn | traduz | poph-agent, console | 561 |
+| motivo | reason | traduz | poph-agent, poph-jev | 519 |
 | whatsapp | whatsapp | traduz | console, poph-server | 472 |
-| gatilho | trigger | traduz | poph-agent, poph-flows | 461 |
-| acao | action | traduz | poph-flows, poph-agent | 390 |
-| decisao | decision | traduz | poph-jev, poph-flows | 359 |
-| ficha | case | traduz | poph-server, poph-agent | 351 |
-| departamento | department | traduz | console, poph-agent | 341 |
-| fonte | source | traduz | poph-flows, poph-store | 341 |
+| chave | key | traduz | console, poph-server | 427 |
+| gatilho | trigger | traduz | poph-agent, console | 390 |
+| dados | data | traduz | console, poph-agent | 347 |
 | integracao | integration | traduz | console, poph-server | 338 |
-| fim | end | traduz | poph-flows, poph-agent | 308 |
-| situacao | situation | traduz | console, poph-retention | 284 |
-| versao | version | traduz | console, poph-server | 272 |
-| canal | channel | traduz | poph-store, poph-server | 248 |
-| numero | number | traduz | console, poph-store | 224 |
-| em | in | traduz | poph-store, console | 205 |
+| ficha | case | traduz | poph-server, poph-agent | 307 |
+| departamento | department | traduz | console, poph-agent | 303 |
+| campo | field | traduz | console, poph-store | 294 |
+| situacao | situation | traduz | console, poph-retention | 278 |
+| versao | version | traduz | console, poph-server | 249 |
+| canal | channel | traduz | poph-store, poph-server | 243 |
+| decisao | decision | traduz | poph-jev, poph-agent | 218 |
+| numero | number | traduz | console, poph-store | 218 |
 | modelo | model | traduz | poph-agent, console | 204 |
 | limites | limits | traduz | poph-flows, poph-server | 196 |
-| campos | fields | traduz | poph-flows, console | 194 |
 | de | of | traduz | poph-store, scripts | 194 |
-| descricao | description | traduz | console, poph-agent | 190 |
-| ator | actor | traduz | poph-store, poph-server | 181 |
-| externo | external | traduz | poph-agent, poph-server | 178 |
+| acao | action | traduz | poph-agent, poph-server | 191 |
+| ator | actor | traduz | poph-store, poph-server | 178 |
+| em | in | traduz | console, poph-store | 178 |
 | resolve | resolves | traduz | poph, scripts | 178 |
-| atual | current | traduz | poph-flows, poph-store | 166 |
+| externo | external | traduz | poph-agent, poph-server | 176 |
+| descricao | description | traduz | console, poph-agent | 162 |
+| fim | end | traduz | poph-agent, poph-server | 162 |
+| atual | current | traduz | poph-flows, poph-agent | 158 |
 | configuracao | configuration | traduz | console, poph | 155 |
-| instancia | instance | traduz | poph-server, poph-evolution | 152 |
-| para | for | traduz | poph-flows, console | 114 |
+| fonte | source | traduz | poph-store, poph-server | 125 |
+| instancia | instance | traduz | poph-server, poph-evolution | 124 |
 | segredos | secrets | traduz | console, poph | 97 |
 | nivel | level | traduz | poph, raiz | 92 |
-| fluxos | flows | traduz | poph-agent, poph-store | 86 |
-| ordem | order | traduz | console, poph-store | 85 |
+| ordem | order | traduz | console, poph-rag | 81 |
 | conversas | conversations | traduz | poph-server, poph-store | 75 |
 | manifesto | manifest | traduz | console, poph-server | 75 |
-| vazio | empty | traduz | poph-flows, poph-agent | 72 |
-| idempotencia | idempotency | traduz | poph-store, poph-server | 66 |
-| espaco | space | traduz | console, poph-server | 65 |
-| execucao | execution | traduz | poph-store, poph-server | 62 |
-| fechada | closed | traduz | poph-store, poph-server | 58 |
-| igual | equal | traduz | poph-flows, raiz | 58 |
+| fluxos | flows | traduz | poph-agent, poph-jev | 66 |
+| idempotencia | idempotency | traduz | poph-store, poph-server | 63 |
+| campos | fields | traduz | poph-flows, console | 60 |
 | anexos | attachments | traduz | poph-server, poph-agent | 57 |
-| erro | error | traduz | poph-store, poph-server | 56 |
-| tentativas | attempts | traduz | poph-server, poph-agent | 55 |
-| ultimo | last | traduz | poph-store, poph-server | 55 |
-| ao | to | traduz | poph-flows, poph-matrix | 52 |
+| erro | error | traduz | poph-server, poph-store | 51 |
+| etapa | step | traduz | poph-agent, poph-store | 51 |
+| ultimo | last | traduz | poph-server, poph-store | 51 |
 | registro | record | traduz | console, poph-server | 48 |
-| contem | contains | traduz | poph-flows, poph-files | 47 |
-| por | by | traduz | poph-store, poph-server | 44 |
-| criar | create | traduz | poph-agent, poph-server | 40 |
-| funcao | function | traduz | poph-flows, raiz | 40 |
-| fichas | cases | traduz | poph-store, poph-server | 37 |
+| execucao | execution | traduz | poph-store, poph-server | 47 |
+| fechada | closed | traduz | poph-store, poph-server | 47 |
+| tentativas | attempts | traduz | poph-server, poph-agent | 47 |
+| para | for | traduz | console, poph-store | 44 |
+| por | by | traduz | poph-store, poph-server | 39 |
+| vazio | empty | traduz | poph-agent, console | 38 |
 | formato | format | traduz | poph-store, poph-files | 37 |
+| ao | to | traduz | poph-matrix, poph-server | 36 |
+| criar | create | traduz | poph-agent, poph-server | 36 |
 | globais | globals | traduz | poph-server, poph-types | 36 |
-| revisao | revision | traduz | poph-store, poph-server | 36 |
-| maior | bigger | traduz | poph-flows, poph-rag | 35 |
-| definicao | definition | traduz | poph-store, poph-server | 33 |
-| rascunho | draft | traduz | poph-store, poph-server | 33 |
-| desfecho | outcome | traduz | poph-agent, poph-server | 32 |
+| definicao | definition | traduz | poph-store, poph-server | 32 |
 | metadados | metadata | traduz | poph-files, poph-retention | 32 |
+| rascunho | draft | traduz | poph-store, poph-server | 32 |
+| desfecho | outcome | traduz | poph-agent, poph-server | 30 |
+| revisao | revision | traduz | poph-store, poph-server | 30 |
 | dias | days | traduz | poph-retention, poph-agent | 29 |
+| espaco | space | traduz | console, poph-server | 29 |
 | final | final | traduz | console, poph-matrix | 29 |
 | instancias | instances | traduz | console | 28 |
-| resolucoes | resolutions | traduz | poph-store, poph-server | 28 |
-| encaminhar | forward | traduz | poph-flows, poph-server | 27 |
-| nao | not | traduz | poph-flows, raiz | 26 |
+| resolucoes | resolutions | traduz | poph-store, poph-server | 27 |
 | tabelas | tables | traduz | console, poph-store | 26 |
-| listar | list | traduz | poph, poph-server | 24 |
 | remetente | sender | traduz | console, poph-evolution | 24 |
 | retencao | retention | traduz | console, poph-store | 23 |
 | segredo | secret | traduz | console | 22 |
-| vai | goes | traduz | raiz | 22 |
-| atualizar | update | traduz | console, poph | 21 |
-| ou | or | traduz | poph-flows | 21 |
-| efeitos | effects | traduz | poph-store, raiz | 20 |
-| enviado | sent | traduz | poph-store, poph-agent | 19 |
+| listar | list | traduz | poph, poph-server | 20 |
 | modo | mode | traduz | console | 19 |
-| proxima | next | traduz | poph-store, poph-server | 19 |
-| tentativa | attempt | traduz | poph-store, poph-server | 19 |
+| atualizar | update | traduz | console, poph | 18 |
 | despedida | farewell | traduz | console | 17 |
-| diferente | different | traduz | poph-flows | 17 |
-| acoes | actions | traduz | raiz | 16 |
 | antes | before | traduz | console | 16 |
 | depois | after | traduz | console | 16 |
-| instrucao | instruction | traduz | raiz | 16 |
 | com | with | traduz | poph-store, poph-server | 15 |
-| menor | smaller | traduz | poph-flows | 15 |
-| execucoes | executions | traduz | poph-store | 14 |
-| mostrar | show | traduz | poph | 14 |
 | origem | origin | traduz | poph-store, console | 14 |
 | tem | has | traduz | console | 14 |
-| aberta | open | traduz | poph-store, poph-server | 12 |
 | argumentos | arguments | traduz | console | 12 |
-| obrigatorio | required | traduz | raiz | 12 |
-| quando | when | traduz | raiz | 12 |
-| arquivo | file | traduz | console, poph-server | 11 |
-| publicada | published | traduz | poph-store, poph-server | 11 |
+| proxima | next | traduz | poph-store, poph-server | 12 |
+| tentativa | attempt | traduz | poph-store, poph-server | 12 |
+| enviado | sent | traduz | poph-store, poph-agent | 11 |
+| fichas | cases | traduz | poph-store, poph-server | 11 |
 | situacoes | situations | traduz | console | 11 |
+| arquivo | file | traduz | console | 10 |
 | ativo | active | traduz | console, raiz | 10 |
 | escolha | choice | traduz | console | 10 |
-| exemplos | examples | traduz | raiz, console | 10 |
-| exige | requires | traduz | raiz | 10 |
-| finalizada | finalised | traduz | poph-store, poph-agent | 10 |
+| mostrar | show | traduz | poph | 10 |
 | configurado | configured | traduz | console | 9 |
 | extrator | extractor | traduz | poph-files, scripts | 9 |
 | mudou | changed | traduz | console | 9 |
-| que | that | traduz | console, poph-store | 9 |
+| publicada | published | traduz | poph-store, poph-server | 9 |
+| aberta | open | traduz | poph-store, poph-server | 8 |
 | adicionadas | added | traduz | console | 8 |
+| contem | contains | traduz | poph-files, poph-server | 8 |
 | duracao | duration | traduz | console | 8 |
+| finalizada | finalised | traduz | poph-store, poph-agent | 8 |
 | preenchidos | filled | traduz | console | 8 |
+| que | that | traduz | console | 8 |
 | removidas | removed | traduz | console | 8 |
-| revisoes | revisions | traduz | poph-store, raiz | 8 |
 | trocaram | swapped | traduz | console | 8 |
 | confianca | confidence | traduz | console, raiz | 7 |
-| falha | failure | traduz | console, raiz | 7 |
-| inicio | beginning | traduz | raiz, poph-server | 7 |
 | itens | items | traduz | console, poph | 7 |
 | problemas | problems | traduz | console | 7 |
 | rodada | round | traduz | console | 7 |
 | desconectar | disconnect | traduz | poph-server, console | 6 |
 | excluir | delete | traduz | poph | 6 |
-| opcoes | options | traduz | raiz | 6 |
+| falha | failure | traduz | console, raiz | 6 |
 | orientacao | guidance | traduz | raiz | 6 |
-| resposta | response | traduz | console, poph-server | 6 |
 | resumo | summary | traduz | raiz | 6 |
 | titulo | title | traduz | console | 6 |
 | trechos | passages | traduz | console | 6 |
-| categoria | category | traduz | poph-server, console | 5 |
 | decisoes | decisions | traduz | console | 5 |
-| eventos | events | traduz | poph-store | 5 |
-| falhas | failures | traduz | poph-store | 5 |
-| fila | queue | traduz | console, poph-store | 5 |
 | grupo | group | traduz | console | 5 |
-| midia | media | traduz | poph-store | 5 |
+| maior | bigger | traduz | poph-rag | 5 |
 | preco | price | traduz | console | 5 |
-| produto | product | traduz | console, poph-server | 5 |
+| resposta | response | traduz | console | 5 |
 | chamada | call | traduz | console | 4 |
-| entrou | entered | traduz | poph-store, poph-server | 4 |
+| exemplos | examples | traduz | console | 4 |
 | margem | margin | traduz | console | 4 |
 | palavra | word | traduz | raiz | 4 |
 | perguntas | questions | traduz | console | 4 |
+| produto | product | traduz | console, raiz | 4 |
 | reindexar | reindex | traduz | console, poph | 4 |
 | segura | safe | traduz | console | 4 |
 | agentes | agents | traduz | console | 3 |
 | atualizadas | updated | traduz | console | 3 |
 | centavos | cents | traduz | console | 3 |
-| cliente | client | traduz | raiz, poph-flows | 3 |
 | conteudo | content | traduz | console | 3 |
 | da | of | traduz | poph-agent | 3 |
 | decididas | decided | traduz | console | 3 |
-| etapas | steps | traduz | poph-store | 3 |
+| encaminhar | forward | traduz | poph-server | 3 |
+| entrou | entered | traduz | poph-store, poph-server | 3 |
 | ferramenta | tool | traduz | console | 3 |
+| fila | queue | traduz | console | 3 |
 | inseridas | inserted | traduz | console | 3 |
-| ligar | link | traduz | poph-server, scripts | 3 |
 | linhas | lines | traduz | console | 3 |
 | montagem | assembly | traduz | console | 3 |
-| notificar | notify | traduz | raiz, poph-flows | 3 |
 | porta | port | traduz | scripts, raiz | 3 |
 | primeiro | first | traduz | console | 3 |
 | produtos | products | traduz | console | 3 |
 | relevancia | relevance | traduz | console | 3 |
 | rodadas | rounds | traduz | console | 3 |
 | segundos | seconds | traduz | raiz | 3 |
-| sem | without | traduz | poph-store, console | 3 |
 | similaridade | similarity | traduz | console | 3 |
 | simultaneos | simultaneous | traduz | raiz | 3 |
 | vincular | link | traduz | poph | 3 |
-| atendimento | service | traduz | raiz | 2 |
-| ativa | active | traduz | poph-store, raiz | 2 |
-| atraso | delay | traduz | poph-server, raiz | 2 |
 | aviso | notice | traduz | console | 2 |
+| categoria | category | traduz | console | 2 |
 | condicoes | conditions | traduz | console | 2 |
 | conhecimento | knowledge | traduz | console | 2 |
-| encerra | closes | traduz | raiz | 2 |
-| entao | then | traduz | raiz | 2 |
 | entrada | entry | traduz | console | 2 |
-| entrar | enter | traduz | raiz | 2 |
 | indice | index | traduz | console | 2 |
 | indisponivel | unavailable | traduz | console | 2 |
 | informado | informed | traduz | console | 2 |
+| nao | not | traduz | console | 2 |
+| ou | or | traduz | poph-flows | 2 |
 | problema | problem | traduz | raiz | 2 |
 | regra | rule | traduz | raiz | 2 |
 | retentativas | retries | traduz | raiz | 2 |
-| senao | else | traduz | raiz | 2 |
 | turnos | turns | traduz | raiz | 2 |
 | unidade | unit | traduz | console | 2 |
-| agenda | schedule | traduz | poph-flows | 1 |
-| agiram | acted | traduz | poph-store | 1 |
 | alterados | changed | traduz | console | 1 |
-| atores | actors | traduz | poph-store | 1 |
-| atualizada | updated | traduz | poph-store | 1 |
-| avisos | notices | traduz | poph-store | 1 |
+| ativa | active | traduz | raiz | 1 |
+| atraso | delay | traduz | raiz | 1 |
 | carrinho | cart | traduz | console | 1 |
 | carrinhos | carts | traduz | console | 1 |
 | contato | contact | traduz | raiz | 1 |
-| corpo | body | traduz | poph-server | 1 |
-| criacao | creation | traduz | poph-server | 1 |
 | criada | created | traduz | console | 1 |
-| criado | created | traduz | poph-server | 1 |
-| desligado | disabled | traduz | poph-server | 1 |
-| desligar | disable | traduz | poph-server | 1 |
 | diretorio | directory | traduz | raiz | 1 |
 | endereco | address | traduz | raiz | 1 |
-| espacos | spaces | traduz | poph-server | 1 |
-| espelhado | mirrored | traduz | poph-store | 1 |
 | gerados | generated | traduz | console | 1 |
 | gravados | stored | traduz | console | 1 |
-| humano | human | traduz | poph-store | 1 |
 | inalterados | unchanged | traduz | console | 1 |
 | intervalo | interval | traduz | raiz | 1 |
-| liberado | released | traduz | poph-store | 1 |
-| lista | list | traduz | poph-server | 1 |
-| metricas | metrics | traduz | poph-server | 1 |
+| ligar | link | traduz | scripts | 1 |
 | nomes | names | traduz | console | 1 |
 | nos | us | traduz | raiz | 1 |
 | novos | new | traduz | console | 1 |
 | outro | other | traduz | raiz | 1 |
-| pareamento | pairing | traduz | poph-server | 1 |
-| pendentes | pending | traduz | poph-store | 1 |
 | provedor | provider | traduz | raiz | 1 |
-| publicacao | publication | traduz | poph-server | 1 |
 | recusa | refusal | traduz | raiz | 1 |
 | removido | removed | traduz | console | 1 |
 | removidos | removed | traduz | console | 1 |
+| revisoes | revisions | traduz | raiz | 1 |
 | risco | risk | traduz | raiz | 1 |
 | saltos | jumps | traduz | raiz | 1 |
 | saude | health | traduz | raiz | 1 |
 | segunda | second | traduz | console | 1 |
-| sincronizar | synchronise | traduz | poph-flows | 1 |
+| sem | without | traduz | console | 1 |
 | temperatura | temperature | traduz | raiz | 1 |
-| teste | test | traduz | poph-server | 1 |
-| transferencia | transfer | traduz | poph-server | 1 |
 | validar | validate | traduz | scripts | 1 |
 | False | — | congelado | linguagem de fluxos | - |
 | None | — | congelado | linguagem de fluxos | - |
 | True | — | congelado | linguagem de fluxos | - |
 | abaixo | — | congelado | metrica poph_fluxos_g9_abaixo_do_limiar_total | - |
-| abandonar | — | congelado | operation_id fichas_abandonar | - |
-| aberta | — | congelado | coluna aberta_em | - |
 | abs | — | congelado | linguagem de fluxos | - |
-| acao | — | congelado | campo_json acao; linguagem de fluxos; operation_id fichas_acao; e mais 1 | - |
 | acertos | — | congelado | metrica poph_fluxos_cache_acertos_total | - |
-| agente | — | congelado | flag_cli --agente; indice ix_agente_fluxos_fluxo; indice ix_fichas_org_agente; e mais 3 | - |
+| action | — | congelado | linguagem de fluxos | - |
 | agentes | — | congelado | metrica poph_agentes_carregados | - |
-| agiram | — | congelado | coluna atores_que_agiram_json | - |
 | all | — | congelado | linguagem de fluxos | - |
-| anexo | — | congelado | operation_id teste_chat_anexo_conteudo; protocolo_plugin max_anexo_bytes | - |
+| all_of | — | congelado | linguagem de fluxos | - |
+| anexo | — | congelado | protocolo_plugin max_anexo_bytes | - |
 | anexos | — | congelado | protocolo_plugin anexos | - |
 | any | — | congelado | linguagem de fluxos | - |
+| any_of | — | congelado | linguagem de fluxos | - |
 | ao | — | congelado | variavel_ambiente POPH_FLUXOS_MAX_SALTOS_DECISAO; variavel_ambiente POPH_RETENCAO_DIAS | - |
-| arquivo | — | congelado | schema_openapi ArquivoJson; schema_openapi ListaJson_ArquivoJson | - |
-| arquivos | — | congelado | operation_id arquivos_conteudo; operation_id arquivos_criar; operation_id arquivos_excluir; e mais 2 | - |
-| ativa | — | congelado | chave_toml handoff.orientacao_ativa; indice ux_fluxo_execucoes_ativa | - |
+| ativa | — | congelado | chave_toml handoff.orientacao_ativa | - |
 | ativas | — | congelado | metrica poph_conversas_ativas | - |
 | ativo | — | congelado | chave_toml fluxos.ativo; chave_toml jev.ativo | - |
-| ator | — | congelado | coluna ator_ref; coluna ator_tipo | - |
-| atores | — | congelado | coluna atores_que_agiram_json | - |
-| atraso | — | congelado | chave_toml turno.atraso_falha_modelo_ms; schema_openapi AtrasoJson | - |
-| atual | — | congelado | coluna no_atual; coluna revisao_atual; indice ix_fluxo_execucoes_org_status_no_atual | - |
-| atualizada | — | congelado | indice ix_conversations_atualizada | - |
-| atualizar | — | congelado | operation_id atualizar; operation_id atualizar_item; operation_id categorias_atualizar; e mais 7 | - |
-| avisos | — | congelado | tabela matrix_avisos_falha | - |
+| atraso | — | congelado | chave_toml turno.atraso_falha_modelo_ms | - |
 | bool | — | congelado | linguagem de fluxos | - |
-| campo | — | congelado | linguagem de fluxos | - |
-| campos | — | congelado | campo_json campos | - |
-| canal | — | congelado | coluna canal; flag_cli --canal | - |
 | cargas | — | congelado | metrica poph_fluxos_cache_cargas_total | - |
-| categoria | — | congelado | schema_openapi AtualizarCategoria; schema_openapi CategoriaJson; schema_openapi CriarCategoria; e mais 1 | - |
-| categorias | — | congelado | operation_id categorias_atualizar; operation_id categorias_criar; operation_id categorias_excluir; e mais 2 | - |
 | chamadas | — | congelado | metrica poph_chamadas_evolution_total; metrica poph_chamadas_jev_total; metrica poph_chamadas_llm_total | - |
-| chave | — | congelado | campo_json chave_idempotencia; chave_toml llm.chave_env; coluna chave; e mais 2 | - |
-| com | — | congelado | backup com_conversas; flag_cli --com-conversas | - |
+| chave | — | congelado | chave_toml llm.chave_env | - |
+| com | — | congelado | backup com_conversas | - |
 | confianca | — | congelado | chave_toml handoff.orientacao_confianca | - |
 | configuracao | — | congelado | protocolo_plugin configuracao | - |
+| contains | — | congelado | linguagem de fluxos | - |
 | contato | — | congelado | chave_toml handoff.orientacao_ingestao_contato_produto | - |
-| contem | — | congelado | linguagem de fluxos | - |
-| conteudo | — | congelado | operation_id arquivos_conteudo; operation_id teste_chat_anexo_conteudo | - |
-| conversa | — | congelado | flag_cli --conversa; indice ux_fichas_conversa | - |
-| conversas | — | congelado | backup com_conversas; flag_cli --com-conversas; metrica poph_conversas_ativas; e mais 5 | - |
-| corpo | — | congelado | schema_openapi CorpoTransferencia | - |
-| criacao | — | congelado | schema_openapi DadosCriacao | - |
-| criado | — | congelado | schema_openapi TokenCriadoJson | - |
-| criar | — | congelado | operation_id arquivos_criar; operation_id categorias_criar; operation_id criar; e mais 10 | - |
-| dados | — | congelado | chave_toml dados; chave_toml dados.diretorio; chave_toml fluxos.max_dados_bytes; e mais 15 | - |
-| de | — | congelado | flag_cli --de | - |
-| decisao | — | congelado | chave_toml fluxos.max_saltos_decisao; linguagem de fluxos | - |
-| definicao | — | congelado | coluna definicao_json | - |
-| departamento | — | congelado | flag_cli --departamento; schema_openapi AtualizarDepartamento; schema_openapi CriarDepartamento; e mais 2 | - |
-| departamentos | — | congelado | operation_id departamentos_atualizar; operation_id departamentos_criar; operation_id departamentos_excluir; e mais 2 | - |
-| desconectar | — | congelado | operation_id desconectar | - |
+| conversas | — | congelado | backup com_conversas; metrica poph_conversas_ativas | - |
+| dados | — | congelado | chave_toml dados; chave_toml dados.diretorio; chave_toml fluxos.max_dados_bytes | - |
+| decisao | — | congelado | chave_toml fluxos.max_saltos_decisao | - |
+| decision | — | congelado | linguagem de fluxos | - |
 | descricao | — | congelado | coluna descricao | - |
-| desde | — | congelado | flag_cli --desde | - |
-| desfecho | — | congelado | coluna desfecho | - |
-| desligado | — | congelado | schema_openapi EspacoDesligadoJson | - |
-| desligar | — | congelado | comando_cli poph matrix desligar; comando_cli poph matrix espaco desligar; operation_id matrix_espacos_desligar; e mais 1 | - |
 | dias | — | congelado | chave_toml retencao.dias | - |
 | dict | — | congelado | linguagem de fluxos | - |
-| diferente | — | congelado | linguagem de fluxos | - |
+| different | — | congelado | linguagem de fluxos | - |
 | diretorio | — | congelado | chave_toml dados.diretorio | - |
-| e | — | congelado | linguagem de fluxos | - |
-| efeitos | — | congelado | indice ix_fluxo_efeitos_fila; indice ix_fluxo_efeitos_org; indice ux_fluxo_efeitos_chave; e mais 4 | - |
-| em | — | congelado | backup exportado_em; coluna aberta_em; coluna concluiu_em; e mais 14 | - |
-| encaminhar | — | congelado | linguagem de fluxos | - |
-| endereco | — | congelado | chave_toml servidor.endereco; flag_cli --somente-endereco | - |
-| entrou | — | congelado | coluna entrou_em | - |
+| efeitos | — | congelado | metrica poph_fluxos_efeitos_enviados_total; metrica poph_fluxos_efeitos_falhas_total; metrica poph_fluxos_efeitos_pendentes_total | - |
+| em | — | congelado | backup exportado_em; metrica poph_fluxos_cache_em_uso_poupadas_total; metrica poph_fluxos_revisoes_em_cache; e mais 3 | - |
+| empty | — | congelado | linguagem de fluxos | - |
+| end | — | congelado | linguagem de fluxos | - |
+| endereco | — | congelado | chave_toml servidor.endereco | - |
 | enumerate | — | congelado | linguagem de fluxos | - |
-| enviado | — | congelado | coluna enviado_em | - |
 | enviados | — | congelado | metrica poph_fluxos_efeitos_enviados_total | - |
-| erro | — | congelado | coluna ultimo_erro; schema_openapi RespostaErro | - |
+| equal | — | congelado | linguagem de fluxos | - |
 | erros | — | congelado | metrica poph_erros_evolution_total; metrica poph_erros_jev_total; metrica poph_erros_llm_total; e mais 2 | - |
-| escrever | — | congelado | flag_cli --escrever | - |
-| espaco | — | congelado | comando_cli poph matrix espaco; comando_cli poph matrix espaco desligar; flag_cli --espaco; e mais 3 | - |
-| espacos | — | congelado | operation_id matrix_espacos_desligar; operation_id matrix_espacos_ligar; operation_id matrix_espacos_listar; e mais 1 | - |
-| espelhado | — | congelado | coluna client_name_espelhado | - |
 | esperas | — | congelado | metrica poph_fluxos_cache_esperas_total | - |
-| estado | — | congelado | coluna estado; comando_cli poph matrix estado; operation_id estado; e mais 2 | - |
-| etapa | — | congelado | linguagem de fluxos; metrica poph_latencia_etapa_segundos | - |
-| etapas | — | congelado | indice ux_fluxo_execucao_etapas_ordem; tabela fluxo_execucao_etapas | - |
-| evento | — | congelado | indice ux_matrix_midia_evento; protocolo_plugin evento | - |
-| eventos | — | congelado | indice ux_ficha_eventos_idem; indice ux_ficha_eventos_seq; operation_id fichas_eventos; e mais 1 | - |
-| excluir | — | congelado | operation_id arquivos_excluir; operation_id categorias_excluir; operation_id departamentos_excluir; e mais 5 | - |
-| execucao | — | congelado | coluna execucao_id; indice ux_fluxo_execucao_etapas_ordem; tabela fluxo_execucao_etapas | - |
-| execucoes | — | congelado | indice ix_fluxo_execucoes_ficha; indice ix_fluxo_execucoes_org_status_no_atual; indice ix_fluxo_execucoes_revisao; e mais 7 | - |
-| exportar | — | congelado | operation_id backup_exportar | - |
+| etapa | — | congelado | metrica poph_latencia_etapa_segundos | - |
+| evento | — | congelado | protocolo_plugin evento | - |
+| execucoes | — | congelado | metrica poph_fluxos_execucoes_abandonadas_total; metrica poph_fluxos_execucoes_concluidas_total; metrica poph_fluxos_execucoes_falhas_total; e mais 1 | - |
 | expulsoes | — | congelado | metrica poph_fluxos_expulsoes_total | - |
-| externo | — | congelado | coluna peer_externo; protocolo_plugin id_externo | - |
+| externo | — | congelado | protocolo_plugin id_externo | - |
 | extrator | — | congelado | binario poph-extrator | - |
-| falha | — | congelado | chave_toml turno.atraso_falha_modelo_ms; chave_toml turno.tentativas_falha_modelo; tabela matrix_avisos_falha | - |
-| falhas | — | congelado | indice ix_matrix_falhas_org_time; indice ux_matrix_falhas_org_message; metrica poph_fluxos_efeitos_falhas_total; e mais 2 | - |
-| fechada | — | congelado | coluna fechada_em; coluna fechada_motivo; coluna fechada_por; e mais 1 | - |
-| fechar | — | congelado | operation_id conversas_fechar; operation_id fichas_fechar | - |
-| ficha | — | congelado | campo_json conversation_to_ficha_rate; campo_json ficha_id; coluna ficha_id; e mais 13 | - |
-| fichas | — | congelado | backup fichas; campo_json closed_fichas; campo_json open_fichas; e mais 20 | - |
-| fila | — | congelado | indice ix_fluxo_efeitos_fila; metrica poph_fila_saida; metrica poph_fila_turnos | - |
-| fim | — | congelado | coluna motivo_fim; linguagem de fluxos | - |
-| finalizada | — | congelado | coluna finalizada_em | - |
+| falha | — | congelado | chave_toml turno.atraso_falha_modelo_ms; chave_toml turno.tentativas_falha_modelo | - |
+| falhas | — | congelado | metrica poph_fluxos_efeitos_falhas_total; metrica poph_fluxos_execucoes_falhas_total | - |
+| fichas | — | congelado | backup fichas | - |
+| field | — | congelado | linguagem de fluxos | - |
+| fila | — | congelado | metrica poph_fila_saida; metrica poph_fila_turnos | - |
 | float | — | congelado | linguagem de fluxos | - |
-| fluxo | — | congelado | campo_json fluxo_id; coluna fluxo_id; flag_cli --fluxo; e mais 19 | - |
-| fluxos | — | congelado | backup fluxos; chave_toml fluxos; chave_toml fluxos.ativo; e mais 49 | - |
-| fonte | — | congelado | chave_toml fluxos.max_fonte_bytes; coluna fonte; coluna fonte_sha256; e mais 1 | - |
-| forcar | — | congelado | flag_cli --forcar | - |
-| formatar | — | congelado | comando_cli poph flow formatar; operation_id fluxos_formatar | - |
+| flow | — | congelado | linguagem de fluxos | - |
+| fluxos | — | congelado | backup fluxos; chave_toml fluxos; chave_toml fluxos.ativo; e mais 30 | - |
+| fonte | — | congelado | chave_toml fluxos.max_fonte_bytes; coluna fonte | - |
 | formato | — | congelado | backup formato; backup versao_formato; chave_toml log.formato | - |
-| funcao | — | congelado | linguagem de fluxos | - |
-| gatilho | — | congelado | linguagem de fluxos | - |
+| forward | — | congelado | linguagem de fluxos | - |
+| function | — | congelado | linguagem de fluxos | - |
 | globais | — | congelado | chave_toml admin.tokens_globais | - |
-| historico | — | congelado | operation_id teste_chat_historico | - |
-| humano | — | congelado | indice ix_messages_turno_humano | - |
-| idempotencia | — | congelado | campo_json chave_idempotencia; coluna chave_idempotencia | - |
-| igual | — | congelado | linguagem de fluxos | - |
-| importar | — | congelado | operation_id backup_importar | - |
-| iniciar | — | congelado | operation_id fichas_iniciar_fluxo | - |
-| inicio | — | congelado | schema_openapi DadosInicio | - |
-| instancia | — | congelado | campo_json instancia; protocolo_plugin instancia; schema_openapi InstanciaStatusJson | - |
+| greater | — | congelado | linguagem de fluxos | - |
+| instancia | — | congelado | protocolo_plugin instancia | - |
 | int | — | congelado | linguagem de fluxos | - |
 | integracao | — | congelado | protocolo_plugin integracao | - |
 | intervalo | — | congelado | chave_toml turno.intervalo_despacho_ms | - |
-| itens | — | congelado | operation_id listar_itens | - |
 | ja | — | congelado | variavel_ambiente POPH_EVO_SEGREDO_LOJA | - |
 | latencia | — | congelado | metrica poph_latencia_etapa_segundos | - |
 | len | — | congelado | linguagem de fluxos | - |
-| liberado | — | congelado | coluna liberado_em | - |
-| liberar | — | congelado | comando_cli poph flow liberar | - |
-| ligar | — | congelado | comando_cli poph matrix ligar; operation_id matrix_espacos_ligar; schema_openapi LigarDesligar; e mais 1 | - |
+| less | — | congelado | linguagem de fluxos | - |
 | limiar | — | congelado | metrica poph_fluxos_g9_abaixo_do_limiar_total | - |
 | limites | — | congelado | chave_toml limites; chave_toml limites.taxa_por_org_por_minuto; chave_toml limites.turnos_simultaneos; e mais 2 | - |
 | list | — | congelado | linguagem de fluxos | - |
-| lista | — | congelado | schema_openapi ListaJson_ArquivoJson; schema_openapi ListaJson_CategoriaJson; schema_openapi ListaJson_DepartamentoJson; e mais 3 | - |
-| listar | — | congelado | comando_cli poph ficha listar; comando_cli poph flow listar; operation_id arquivos_listar; e mais 16 | - |
-| maior | — | congelado | linguagem de fluxos | - |
 | manifesto | — | congelado | protocolo_plugin manifesto | - |
 | max | — | congelado | linguagem de fluxos | - |
 | memoria | — | congelado | metrica poph_memoria_processo_bytes | - |
-| menor | — | congelado | linguagem de fluxos | - |
-| mensagem | — | congelado | campo_json mensagem; chave_toml handoff.mensagem_automatica; operation_id teste_chat_mensagem; e mais 1 | - |
-| mensagem_ao_cliente | — | congelado | linguagem de fluxos | - |
-| mensagens | — | congelado | operation_id mensagens_listar | - |
+| mensagem | — | congelado | chave_toml handoff.mensagem_automatica | - |
+| message_to_customer | — | congelado | linguagem de fluxos | - |
 | metadados | — | congelado | protocolo_plugin metadados | - |
-| metricas | — | congelado | schema_openapi MetricasJson | - |
-| midia | — | congelado | indice ix_matrix_midia_pendentes; indice ux_matrix_midia_evento; tabela matrix_midia | - |
 | min | — | congelado | linguagem de fluxos | - |
 | modelo | — | congelado | chave_toml jev.modelo; chave_toml llm.modelo; chave_toml llm.recusa_turno_modelo; e mais 2 | - |
-| mostrar | — | congelado | comando_cli poph ficha mostrar; comando_cli poph flow mostrar; operation_id arquivos_mostrar; e mais 11 | - |
-| motivo | — | congelado | campo_json motivo; coluna fechada_motivo; coluna motivo; e mais 1 | - |
-| nao | — | congelado | linguagem de fluxos; metrica poph_fluxos_cache_nao_cacheadas_total | - |
+| nao | — | congelado | metrica poph_fluxos_cache_nao_cacheadas_total | - |
 | nenhum | — | congelado | metrica poph_fluxos_g9_nenhum_total | - |
 | nivel | — | congelado | chave_toml log.nivel | - |
 | nome | — | congelado | coluna nome; protocolo_plugin nome | - |
 | nos | — | congelado | chave_toml fluxos.max_nos | - |
-| notificar_whatsapp | — | congelado | linguagem de fluxos | - |
-| numero | — | congelado | coluna numero; indice ux_fluxo_revisoes_numero | - |
-| operacao | — | congelado | operation_id operacao_healthz; operation_id operacao_metrics | - |
-| ordem | — | congelado | coluna ordem; indice ux_fluxo_execucao_etapas_ordem | - |
+| not_ | — | congelado | linguagem de fluxos | - |
+| notify_whatsapp | — | congelado | linguagem de fluxos | - |
 | orientacao | — | congelado | chave_toml handoff.orientacao_animal_peconhento; chave_toml handoff.orientacao_ativa; chave_toml handoff.orientacao_confianca; e mais 3 | - |
 | origem | — | congelado | backup org_origem | - |
-| ou | — | congelado | linguagem de fluxos | - |
 | outro | — | congelado | chave_toml handoff.orientacao_outro_risco_saude | - |
-| para | — | congelado | flag_cli --para | - |
-| pareamento | — | congelado | schema_openapi DadosPareamento | - |
-| pendentes | — | congelado | indice ix_matrix_midia_pendentes; metrica poph_fluxos_efeitos_pendentes_total | - |
-| por | — | congelado | chave_toml fluxos.max_fluxos_por_org; chave_toml limites.taxa_por_org_por_minuto; chave_toml limites.turnos_simultaneos_por_org; e mais 2 | - |
+| pendentes | — | congelado | metrica poph_fluxos_efeitos_pendentes_total | - |
+| por | — | congelado | chave_toml fluxos.max_fluxos_por_org; chave_toml limites.taxa_por_org_por_minuto; chave_toml limites.turnos_simultaneos_por_org | - |
 | porta | — | congelado | chave_toml servidor.porta | - |
 | poupadas | — | congelado | metrica poph_fluxos_cache_em_uso_poupadas_total | - |
 | processo | — | congelado | metrica poph_memoria_processo_bytes | - |
-| produto | — | congelado | chave_toml handoff.orientacao_ingestao_contato_produto; schema_openapi DadosProduto | - |
-| produtos | — | congelado | operation_id produtos_excluir; operation_id produtos_listar; operation_id produtos_mostrar | - |
+| produto | — | congelado | chave_toml handoff.orientacao_ingestao_contato_produto | - |
 | provedor | — | congelado | chave_toml llm.provedor | - |
-| proxima | — | congelado | coluna proxima_tentativa; indice ix_inbox_proxima_tentativa | - |
-| publicacao | — | congelado | schema_openapi DadosPublicacao | - |
-| publicada | — | congelado | coluna publicada_em; coluna publicada_por | - |
-| publicar | — | congelado | comando_cli poph flow publicar; operation_id fluxos_publicar | - |
-| que | — | congelado | coluna atores_que_agiram_json | - |
 | range | — | congelado | linguagem de fluxos | - |
-| rascunho | — | congelado | coluna rascunho_fonte | - |
-| reabrir | — | congelado | operation_id conversas_reabrir; operation_id teste_chat_reabrir | - |
-| recarregar | — | congelado | operation_id recarregar_cluster | - |
 | recusa | — | congelado | chave_toml llm.recusa_turno_modelo | - |
-| registro | — | congelado | comando_cli poph matrix registro | - |
 | regra | — | congelado | chave_toml fluxos.max_heap_regra; chave_toml fluxos.max_ticks_regra; metrica poph_fluxos_erros_regra_total | - |
-| reindexar | — | congelado | operation_id reindexar | - |
 | remetente | — | congelado | protocolo_plugin remetente | - |
-| remoto | — | congelado | flag_cli --remoto | - |
-| resolucoes | — | congelado | coluna resolucoes_json | - |
-| resposta | — | congelado | schema_openapi RespostaErro | - |
 | resultado | — | congelado | coluna resultado | - |
-| resumo | — | congelado | operation_id analytics_resumo_operacional | - |
 | retencao | — | congelado | chave_toml retencao; chave_toml retencao.dias | - |
 | retentativas | — | congelado | chave_toml jev.retentativas; chave_toml llm.retentativas | - |
-| retirar | — | congelado | comando_cli poph flow retirar | - |
 | reversed | — | congelado | linguagem de fluxos | - |
-| revisao | — | congelado | coluna revisao_atual; coluna revisao_id; indice ix_fluxo_execucoes_revisao; e mais 1 | - |
-| revisoes | — | congelado | chave_toml fluxos.cache_revisoes_mb; gatilho tr_fluxo_revisoes_sem_delete; gatilho tr_fluxo_revisoes_sem_update; e mais 5 | - |
-| revogar | — | congelado | operation_id tokens_revogar | - |
+| revisoes | — | congelado | chave_toml fluxos.cache_revisoes_mb; metrica poph_fluxos_revisoes_em_cache; metrica poph_fluxos_revisoes_em_uso | - |
 | risco | — | congelado | chave_toml handoff.orientacao_outro_risco_saude | - |
-| saida | — | congelado | chave_toml llm.max_tokens_saida; flag_cli --saida; metrica poph_fila_saida | - |
+| saida | — | congelado | chave_toml llm.max_tokens_saida; metrica poph_fila_saida | - |
 | saltos | — | congelado | chave_toml fluxos.max_saltos_decisao | - |
 | saude | — | congelado | chave_toml handoff.orientacao_outro_risco_saude | - |
 | segredos | — | congelado | protocolo_plugin segredos | - |
 | segundos | — | congelado | chave_toml handoff.orientacao_timeout_segundos; chave_toml jev.timeout_segundos; chave_toml llm.timeout_segundos; e mais 1 | - |
-| sem | — | congelado | gatilho tr_fluxo_revisoes_sem_delete; gatilho tr_fluxo_revisoes_sem_update | - |
 | servidor | — | congelado | chave_toml servidor; chave_toml servidor.endereco; chave_toml servidor.porta | - |
 | simultaneos | — | congelado | chave_toml limites.turnos_simultaneos; chave_toml limites.turnos_simultaneos_por_org; chave_toml llm.simultaneos | - |
-| sincronizar_agenda | — | congelado | linguagem de fluxos | - |
-| situacao | — | congelado | campo_json situacao | - |
-| sobrescrever | — | congelado | flag_cli --sobrescrever | - |
 | sorted | — | congelado | linguagem de fluxos | - |
+| step | — | congelado | linguagem de fluxos | - |
 | str | — | congelado | linguagem de fluxos | - |
+| sync_calendar | — | congelado | linguagem de fluxos | - |
 | tabelas | — | congelado | backup tabelas | - |
 | temperatura | — | congelado | chave_toml llm.temperatura | - |
-| tentativa | — | congelado | coluna proxima_tentativa; indice ix_inbox_proxima_tentativa | - |
-| tentativas | — | congelado | chave_toml turno.tentativas_falha_modelo; coluna tentativas | - |
-| teste | — | congelado | operation_id teste_chat_anexo_conteudo; operation_id teste_chat_criar; operation_id teste_chat_historico; e mais 4 | - |
+| tentativas | — | congelado | chave_toml turno.tentativas_falha_modelo | - |
 | texto | — | congelado | protocolo_plugin max_texto_bytes; protocolo_plugin texto | - |
-| tipo | — | congelado | coluna ator_tipo; coluna tipo; protocolo_plugin tipo | - |
+| tipo | — | congelado | coluna tipo; protocolo_plugin tipo | - |
 | tipos | — | congelado | protocolo_plugin tipos_aceitos | - |
-| transferencia | — | congelado | schema_openapi CorpoTransferencia | - |
-| transferir | — | congelado | operation_id conversas_transferir | - |
+| trigger | — | congelado | linguagem de fluxos | - |
 | tuple | — | congelado | linguagem de fluxos | - |
-| turno | — | congelado | chave_toml llm.recusa_turno_modelo; chave_toml turno; chave_toml turno.atraso_falha_modelo_ms; e mais 3 | - |
-| turnos | — | congelado | chave_toml limites.turnos_simultaneos; chave_toml limites.turnos_simultaneos_por_org; metrica poph_fila_turnos; e mais 1 | - |
-| ultimo | — | congelado | coluna ultimo_erro | - |
+| turno | — | congelado | chave_toml llm.recusa_turno_modelo; chave_toml turno; chave_toml turno.atraso_falha_modelo_ms; e mais 2 | - |
+| turnos | — | congelado | chave_toml limites.turnos_simultaneos; chave_toml limites.turnos_simultaneos_por_org; metrica poph_fila_turnos | - |
 | uso | — | congelado | metrica poph_fluxos_cache_em_uso_poupadas_total; metrica poph_fluxos_revisoes_em_uso | - |
-| validar | — | congelado | comando_cli poph flow validar; operation_id fluxos_validar | - |
-| vazio | — | congelado | linguagem de fluxos | - |
-| verificar | — | congelado | flag_cli --verificar | - |
-| versao | — | congelado | backup versao_formato; coluna schema_versao; protocolo_plugin versao; e mais 1 | - |
-| vincular | — | congelado | operation_id vincular | - |
-| whatsapp | — | congelado | rota /admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect; rota /admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/qrcode; rota /admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state | - |
+| versao | — | congelado | backup versao_formato; coluna schema_versao; protocolo_plugin versao | - |
+| whatsapp | — | congelado | operation_id whatsapp_disconnect; operation_id whatsapp_qrcode; operation_id whatsapp_state; e mais 3 | - |
 | zip | — | congelado | linguagem de fluxos | - |
 <!-- glossario:tabela:fim -->

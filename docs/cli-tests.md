@@ -114,7 +114,7 @@ Helpers: the scenario without the embedding model runs the commands and leaves t
 
 ## `cli_flow.rs`
 
-End to end for `poph flow` and `poph ficha` (FX-31): a real process and a real database in a temporary directory. The scripts and the publication rules are tested in the API (`crates/poph-server/tests/flows_api.rs`); here the command line is checked: exit codes, the shape of `--json`, the error messages and the effect on the database, read by the repository itself. The data is fictional.
+End to end for `poph flow` and `poph case` (FX-31): a real process and a real database in a temporary directory. The scripts and the publication rules are tested in the API (`crates/poph-server/tests/flows_api.rs`); here the command line is checked: exit codes, the shape of `--json`, the error messages and the effect on the database, read by the repository itself. The data is fictional.
 
 Fixtures: `SCRIPT_V1` is the same script the API uses, with the `confirmacao` step as the starting point of revision 2; `SCRIPT_V2` carries another instruction in `confirmacao`, so revision 2 changes one sentence; `BROKEN_SCRIPT` has a syntax error on line 3 (the `nome` value does not exist).
 
@@ -123,7 +123,7 @@ Helpers: the scenario is a temporary directory with the data directory, and the 
 - `validate_good_script_exits_zero_and_json_has_stable_shape`.
 - `validate_bad_script_exits_one_and_points_at_line_and_column`.
 - `publish_lists_and_shows_the_flow`.
-- `publish_new_revision_requires_version_and_leaves_revision_1_untouched`: without `--if-match` the publication of an existing flow does not happen; an old version is a conflict and nothing is written; the right version produces revision 2. The draft becomes the published text, so `mostrar` cannot bring old text, and revision 1 keeps the text byte for byte as published.
+- `publish_new_revision_requires_version_and_leaves_revision_1_untouched`: without `--if-match` the publication of an existing flow does not happen; an old version is a conflict and nothing is written; the right version produces revision 2. The draft becomes the published text, so `show` cannot bring old text, and revision 1 keeps the text byte for byte as published.
 - `publish_invalid_script_writes_nothing`.
 - `format_is_idempotent_and_writes_to_the_same_file`: the script enters in compact form, which is not the canonical one, so without writing the file stays as it is and the test fails; writing puts exactly the canonical form in the file, and formatting the canonical form again changes nothing.
 - `format_script_that_does_not_compile_exits_one`: a bad script is not written.
@@ -158,7 +158,7 @@ End to end for `poph kb` (HR-17): a real process, a real database and a real ind
 
 ## `cli_matrix.rs`
 
-End to end for `poph matrix registro`: a real process, a controlled environment. What must be proven (MX-21): the file comes out with mode 0600, it does not overwrite without `--forcar`, a missing token names the variable, no token appears on stdout or stderr, and `--verificar` accepts what this command generated and refuses (naming the field) what diverges from the configuration.
+End to end for `poph matrix registration`: a real process, a controlled environment. What must be proven (MX-21): the file comes out with mode 0600, it does not overwrite without `--force`, a missing token names the variable, no token appears on stdout or stderr, and `--verify` accepts what this command generated and refuses (naming the field) what diverges from the configuration.
 
 Helpers: `config` writes the minimal configuration with the `[matrix]` section on and valid; `environment` is the clean environment with only what the command needs.
 
@@ -176,10 +176,10 @@ Helpers: `config` writes the minimal configuration with the `[matrix]` section o
 
 ## `cli_matrix_module.rs`
 
-End to end for `poph matrix estado|ligar|desligar|espaco` (MX-23): a real process, a real database and, in the space tests, a **fake Synapse** up on an ephemeral port. It proves:
+End to end for `poph matrix state|enable|disable|space` (MX-23): a real process, a real database and, in the space tests, a **fake Synapse** up on an ephemeral port. It proves:
 
-- `estado`, `ligar` and `desligar` show and write the same as the API (MX-22): the backfill cutoff is written on the first turn-on, repeating does not move the cutoff and turning off preserves it;
-- `espaco --departamento` creates the space once (repeating does not create a second), `espaco` lists, and `espaco desligar` removes the row without deleting anything in Synapse;
+- `state`, `enable` and `disable` show and write the same as the API (MX-22): the backfill cutoff is written on the first turn-on, repeating does not move the cutoff and turning off preserves it;
+- `space --department` creates the space once (repeating does not create a second), `space` lists, and `space disable` removes the row without deleting anything in Synapse;
 - a nonexistent org, use without `--offline`/`--org`, the module off, a missing token and a department from another org give a clear error, with no token value in the output;
 - no output carries the token values (the canary values).
 

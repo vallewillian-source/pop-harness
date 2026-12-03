@@ -1,17 +1,17 @@
-Gerencia agentes: identidade, modelo, parâmetros, handoff e categorias
+Manages agents: identity, model, parameters, handoff and categories
 
 Usage: poph agent [OPTIONS] <COMMAND>
 
 Commands:
-  create  Cria o agente na org
-  list    Lista os agentes da org (paginado por id)
-  show    Mostra um agente, as categorias e o texto composto das instruções
-  update  Altera um agente com `If-Match`; também define as categorias de produto
-  delete  Exclui um agente (instruções, vínculos e conversas saem junto)
+  create  Creates the agent in the org
+  list    Lists the org agents (paged by id)
+  show    Shows an agent, its categories and the composed instructions text
+  update  Updates an agent with `If-Match`; also sets the product categories
+  delete  Deletes an agent (instructions, links and conversations go with it)
   help    Print this message or the help of the given subcommand(s)
 
 Options:
-      --config <ARQUIVO>  Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir
-      --org <ORG>         Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org
-      --offline           Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe
-  -h, --help              Print help
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help
