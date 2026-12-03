@@ -3,6 +3,7 @@ mod agent_flows;
 mod agents;
 mod analytics;
 mod audit;
+mod authz;
 mod backup;
 mod cases;
 mod categories;
@@ -342,13 +343,17 @@ pub fn router(state: ServerState) -> Router {
             "/admin/v1/orgs/{org_id}/matrix/spaces/{department_id}",
             axum::routing::delete(matrix::disable_space),
         )
-        .merge(matrix_as::routes())
         .merge(adapter_chat::routes())
         .merge(site_chat::routes())
-        .with_state(state.clone());
+        .with_state(state.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            authz::middleware,
+        ));
 
     Router::new()
         .merge(admin)
+        .merge(matrix_as::routes())
         .route("/healthz", get(health::healthz))
         .route("/metrics", get(health::metrics))
         .route(
