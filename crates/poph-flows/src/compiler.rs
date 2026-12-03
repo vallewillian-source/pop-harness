@@ -186,19 +186,19 @@ fn differences(stored: &Ir, recompiled: &Ir) -> String {
         parts.push("the flow header");
     }
     if stored.trigger != recompiled.trigger {
-        parts.push("o trigger");
+        parts.push("the trigger");
     }
     if stored.start != recompiled.start {
         parts.push("the start step");
     }
     if stored.steps != recompiled.steps {
-        parts.push("as steps");
+        parts.push("the steps");
     }
     if stored.decisions != recompiled.decisions {
-        parts.push("as decisões");
+        parts.push("the decisions");
     }
     if stored.ends != recompiled.ends {
-        parts.push("os ends");
+        parts.push("the ends");
     }
     if stored.defs != recompiled.defs {
         parts.push("the rule functions");
@@ -245,14 +245,14 @@ fn parse_diagnostic(error: &starlark::Error) -> Diagnostic {
             Code::Dialect,
             format!(
                 "{what} is not part of the flow language. A flow describes steps, fields, actions and rules; free calculation only inside `def {}(data)`.",
-                "minha_regra"
+                "my_rule"
             ),
         )
     } else {
         let summary = text.lines().next().unwrap_or(&text).trim().to_owned();
         (
             Code::Syntax,
-            format!("Erro de sintaxe no script: {summary}"),
+            format!("Syntax error in the script: {summary}"),
         )
     };
     Diagnostic::error(code, message, line, column)

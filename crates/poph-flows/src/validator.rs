@@ -345,7 +345,7 @@ impl<'a> Validator<'a> {
                         actor.as_text(),
                         step.id,
                         if allowed.is_empty() {
-                            "nenhum".to_owned()
+                            "none".to_owned()
                         } else {
                             allowed.join(", ")
                         }
@@ -688,7 +688,7 @@ impl<'a> Validator<'a> {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "{context} compara `{field}`; use `step.field`, por exemplo `coleta.endereco`."
+                    "{context} compares `{field}`; use `step.field`, for example `coleta.endereco`."
                 ),
                 path,
             );

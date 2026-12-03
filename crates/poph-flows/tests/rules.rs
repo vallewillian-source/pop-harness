@@ -744,7 +744,7 @@ fn function_without_loaded_module_is_invalid_rule() {
     )
     .expect_err("sem módulo não há como rodar def");
     assert_eq!(code(&error), "invalid_rule");
-    assert!(error.to_string().contains("Avaliador::novo"), "{error}");
+    assert!(error.to_string().contains("RuleEvaluator::new"), "{error}");
 }
 
 #[test]

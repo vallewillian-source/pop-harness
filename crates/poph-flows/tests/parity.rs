@@ -1106,7 +1106,7 @@ fn field_text_refusal_number() {
     .expect_err("número não é text");
 
     assert_eq!(error.api_code(), "invalid_fields");
-    assert!(error.to_string().contains("esperava text"), "{error}");
+    assert!(error.to_string().contains("expected text"), "{error}");
 }
 
 #[test]
@@ -1147,7 +1147,7 @@ fn field_number_refusal_text() {
     .expect_err("text não é número");
 
     assert_eq!(error.api_code(), "invalid_fields");
-    assert!(error.to_string().contains("esperava número"), "{error}");
+    assert!(error.to_string().contains("expected a number"), "{error}");
 }
 
 #[test]

@@ -366,13 +366,13 @@ impl std::fmt::Debug for RevisionCache {
     fn fmt(&self, saida: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let metrics = self.metrics();
         saida
-            .debug_struct("CacheRevisoes")
-            .field("teto_bytes", &self.byte_cap)
-            .field("entradas", &metrics.entries)
+            .debug_struct("RevisionCache")
+            .field("byte_cap", &self.byte_cap)
+            .field("entries", &metrics.entries)
             .field("bytes", &metrics.bytes)
-            .field("acertos", &metrics.hits)
-            .field("erros", &metrics.misses)
-            .field("expulsoes", &metrics.evictions)
+            .field("hits", &metrics.hits)
+            .field("misses", &metrics.misses)
+            .field("evictions", &metrics.evictions)
             .finish()
     }
 }

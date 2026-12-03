@@ -40,7 +40,7 @@ pub fn render_block(ir: &Ir, estado: &Estado) -> String {
         Destination::Decision { id } => line(
             &mut out,
             &format!(
-                "Situation: the execution is at decision {id}, which the system resolves before \\n                 any action. There is no action to execute now."
+                "Situation: the execution is at decision {id}, which the system resolves before any action. There is no action to execute now."
             ),
         ),
         Destination::End { id, result, .. } => {

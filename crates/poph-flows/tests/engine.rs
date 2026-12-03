@@ -453,8 +453,8 @@ fn field_with_wrong_kind_refused_with_what_came() {
     let errors = errors_fields(&error);
     assert_eq!(errors.len(), 1);
     assert!(
-        errors[0].contains("idade") && errors[0].contains("número") && errors[0].contains("text"),
-        "a message diz o field, o esperado e o que veio: {errors:?}"
+        errors[0].contains("idade") && errors[0].contains("number") && errors[0].contains("text"),
+        "the message names the field, what was expected and what came: {errors:?}"
     );
 }
 

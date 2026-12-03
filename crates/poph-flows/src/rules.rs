@@ -63,9 +63,9 @@ pub struct RuleEvaluator {
 
 impl std::fmt::Debug for RuleEvaluator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Avaliador")
-            .field("modulo", &self.module.is_some())
-            .field("limites", &self.limites)
+        f.debug_struct("RuleEvaluator")
+            .field("module", &self.module.is_some())
+            .field("limits", &self.limites)
             .finish()
     }
 }
@@ -157,7 +157,7 @@ impl RuleEvaluator {
     fn evaluate_function(&self, name: &str, data: &Data) -> Result<bool, RuleError> {
         let module = self.module.clone().ok_or_else(|| {
             invalid(format!(
-                "the rule calls `function(\"{name}\")`, but this evaluator did not load the script: use `Avaliador::novo`"
+                "the rule calls `function(\"{name}\")`, but this evaluator did not load the script: use `RuleEvaluator::new`"
             ))
         })?;
         let limites = self.limites.clone();
@@ -171,7 +171,7 @@ impl RuleEvaluator {
         let flag = Arc::clone(&cancelled);
         let thread_limits = limites.clone();
         let created = std::thread::Builder::new()
-            .name(format!("regra-{name}"))
+            .name(format!("rule-{name}"))
             .spawn(move || {
                 let saida =
                     run_function(&module, &module_name, &data, &thread_limits, flag, deadline);
@@ -208,7 +208,7 @@ fn load_with_deadline(source: &str, limites: StarlarkLimits) -> Result<FrozenMod
     let (sent, recepcao) = mpsc::channel();
     let source = source.to_owned();
     std::thread::Builder::new()
-        .name("flow-carga".to_owned())
+        .name("flow-load".to_owned())
         .spawn(move || {
             let _ = sent.send(load_module(&source, "flow", &limites));
         })
