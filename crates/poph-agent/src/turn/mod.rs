@@ -3190,7 +3190,7 @@ fn log_safe_reason(texto: &str) -> String {
         .map(|word| {
             let digits = word.chars().filter(char::is_ascii_digit).count();
             if word.contains('@') || digits >= 7 {
-                "[oculto]"
+                "[hidden]"
             } else {
                 word
             }

@@ -406,8 +406,8 @@ async fn invalid_attachment_address_becomes_no_call() {
 #[test]
 fn admin_token_never_appears_in_debug_display_or_error() {
     let token = secret(ADMIN_TOKEN);
-    assert_eq!(format!("{token:?}"), "[oculto]");
-    assert_eq!(format!("{token}"), "[oculto]");
+    assert_eq!(format!("{token:?}"), "[hidden]");
+    assert_eq!(format!("{token}"), "[hidden]");
 
     let error = CallError::Configuration(
         "o token de administrador do Synapse tem caractere que não cabe em cabeçalho HTTP"

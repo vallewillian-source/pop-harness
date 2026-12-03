@@ -631,7 +631,7 @@ async fn canary_token_never_appears_in_debug_display_log_or_error() {
 
     let debug_client = format!("{:?}", c.client);
     assert!(
-        debug_client.contains("[oculto]"),
+        debug_client.contains("[hidden]"),
         "Debug sem máscara: {debug_client}"
     );
     assert!(
