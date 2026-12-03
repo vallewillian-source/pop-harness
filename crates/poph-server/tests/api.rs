@@ -4546,9 +4546,9 @@ async fn api_docs_cover_all_published_routes() {
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("leitura de {}: {error}", path.display()));
     for section in [
-        "## Inventário da HR-21",
-        "## Estado da prova",
-        "## O que a HR-21 entrega e o que não entrega",
+        "## Inventory of HR-21",
+        "## State of the proof",
+        "## What HR-21 delivers and what it does not deliver",
     ] {
         assert!(
             text.contains(section),
