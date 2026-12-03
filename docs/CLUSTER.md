@@ -185,6 +185,21 @@ the file itself), in parallel, with a 3 s limit each, and reports:
 It exits with code 1 when there is any problem. Without `--remoto`, the command keeps validating only the file, as
 before. In JSON, the report includes `remoto` (one item per instance) and `problemas_remotos`.
 
+### Identity in cluster mode
+
+Forwarding carries no separate identity: the owning instance receives the original `Authorization` header and runs
+the same authentication it would run for a local request.
+
+- In `token` mode, the owner checks the administrative token against its own database and its own `[admin]`
+  configuration. Nothing about identity changes with the cluster.
+- In `external` mode, the owner verifies the JWT with its own `[auth.external]` configuration and its own JWKS
+  cache (`jwks_url` or `jwks_file`). Every instance that accepts external identity needs the same `issuer` and
+  `audience` and a reachable key set; the cache lives in each process.
+- The organization in the path is resolved on the owner: the `org_id` claim maps through the owner's
+  `orgs.external_tenant_id`, and a mismatch is `403 forbidden` before any write.
+- The peer headers (`x-poph-*`) authenticate the instance and protect the forwarding path. They do not replace the
+  `Authorization` header and never grant access to an organization by themselves.
+
 ### Request body and response streaming
 
 The receiving owner applies the original authorization with its usual scope checks. The forwarding middleware reads

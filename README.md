@@ -241,6 +241,19 @@ export ANTIGRAVITY_API_KEY='<the key for your model endpoint>'
 
 All fields and variables: [`docs/CONFIGURACAO.md`](docs/CONFIGURACAO.md).
 
+#### Identity modes
+
+`[auth].mode` selects how `/admin/v1` authenticates. The default, `token`, is the single local user with an
+administrative token created by `poph token ...` and stored in `[admin]`; an existing installation keeps working
+without any change. `mode = "external"` accepts only JWTs from an issuer that publishes a JWKS and refuses
+administrative tokens (the server also refuses to start with global tokens configured). `mode = "token+external"`
+accepts both while an installation migrates.
+
+In external mode the organization comes from the token claim and must match the organization in the path through
+`orgs.external_tenant_id`; permission is denied by default and `[auth.external.levels]` maps each external role to
+one of four levels: `read`, `write`, `admin` or `platform`. The keys, the accepted claims, the errors `401` and
+`403` and the audit actor are in [`docs/API.md`](docs/API.md#authentication).
+
 ### 3. Check the environment and prepare the databases
 
 ```bash
@@ -293,7 +306,7 @@ the agent's **Integrações** tab: [`docs/EVOLUTION.md`](docs/EVOLUTION.md).
 ## The Console
 
 The Console is embedded in the binary and is for administering and testing. You sign in with a global or
-org admin token.
+org admin token, or with an external identity token when `[auth]` enables that mode.
 
 <table>
   <tr>
