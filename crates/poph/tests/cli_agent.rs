@@ -287,7 +287,7 @@ fn stale_if_match_is_refused_and_version_rises_on_every_write() {
         file.to_str().unwrap(),
     ]);
     assert_eq!(conflict.status.code(), Some(1));
-    assert!(text(&conflict.stderr).contains("conflito de versão"));
+    assert!(text(&conflict.stderr).contains("version conflict"));
 
     let updated = scenario.poph(&[
         "--org",
@@ -316,7 +316,7 @@ fn stale_if_match_is_refused_and_version_rises_on_every_write() {
         "de novo",
     ]);
     assert_eq!(conflict.status.code(), Some(1));
-    assert!(text(&conflict.stderr).contains("conflito de versão"));
+    assert!(text(&conflict.stderr).contains("version conflict"));
 
     let without_if_match = scenario.poph(&[
         "--org",
@@ -401,7 +401,7 @@ fn one_org_neither_sees_nor_deletes_another_org_agent() {
 
     let seen = scenario.poph(&["--org", &org_b, "agent", "show", "agente-exclusivo"]);
     assert_eq!(seen.status.code(), Some(1));
-    assert!(text(&seen.stderr).contains("não encontrado"));
+    assert!(text(&seen.stderr).contains("not found"));
 
     let list = scenario.poph(&["--org", &org_b, "agent", "list"]);
     assert!(list.status.success());
@@ -414,7 +414,7 @@ fn one_org_neither_sees_nor_deletes_another_org_agent() {
     };
     let by_id = scenario.poph(&["--org", &org_b, "agent", "show", &id]);
     assert_eq!(by_id.status.code(), Some(1));
-    assert!(text(&by_id.stderr).contains("não encontrado"));
+    assert!(text(&by_id.stderr).contains("not found"));
 
     let deletion = scenario.poph(&["--org", &org_b, "agent", "delete", &id]);
     assert_eq!(deletion.status.code(), Some(1));
@@ -557,5 +557,5 @@ fn product_category_link_stays_scoped_by_org() {
         &category_b,
     ]);
     assert_eq!(crossed.status.code(), Some(1));
-    assert!(text(&crossed.stderr).contains("não encontrado"));
+    assert!(text(&crossed.stderr).contains("not found"));
 }
