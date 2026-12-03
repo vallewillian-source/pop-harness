@@ -584,7 +584,7 @@ org_02 = "b"
             (
                 "instance_id = \"a\"\n[[instances]]\nid = \"b\"\nurl = \"http://y\"\n[[instances]]\nid = \"b\"\nurl = \"http://z\"\n"
                     .to_owned(),
-                "aparece duas vezes",
+                "appears twice",
             ),
         ];
         for (text, expected) in cases.drain(..) {

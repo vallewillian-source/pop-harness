@@ -637,7 +637,7 @@ fn no_state_closing_pending() {
     assert!(
         error
             .to_string()
-            .contains("aceitos: ativa, concluida, abandonada, falha"),
+            .contains("accepted: ativa, concluida, abandonada, falha"),
         "{error}"
     );
     for situacao in ["ativa", "concluida", "abandonada", "falha"] {
@@ -1402,7 +1402,7 @@ fn there_are_only_two_action_actors() {
             ActionActor::from_text(refused).expect_err("actor do POP Atende que o Harness não tem");
         assert_eq!(error.api_code(), "validation_error");
         assert!(
-            error.to_string().contains("aceitos: agente, atendente"),
+            error.to_string().contains("accepted: agente, atendente"),
             "`{refused}`: {error}"
         );
     }
