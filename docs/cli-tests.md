@@ -1,5 +1,9 @@
 # CLI tests: what each file proves
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 This document covers the end-to-end tests in `crates/poph/tests/`. The explanatory comments that used to sit at the top of these files and inside them were moved here, so the test source keeps no comments. Each section lists what the file checks, which test checks it, and the notes that were in the comments.
 
 Nothing was added to or removed from the tests themselves.

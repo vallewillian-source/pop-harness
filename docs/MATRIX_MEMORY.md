@@ -1,5 +1,9 @@
 # Memory and throughput of the Matrix module (MX-30)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 This document answers criterion **A13**: how much memory the Matrix module costs `poph serve` and how many messages
 it mirrors per second. All the numbers here were measured in the development environment, with the release binary and
 the real server; none is estimated. What could not be measured is marked as such, with the reason.

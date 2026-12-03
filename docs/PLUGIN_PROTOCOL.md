@@ -1,5 +1,9 @@
 # Integration plugin protocol (HR-25)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 > Contract: PRD §8.3. Code: `crates/poph-types/src/integration.rs` (types) and
 > `crates/poph-plugins/` (supervisor). Fixture plugin: `crates/poph-plugins/tests/fixtures/plugin_fixtura.rs`.
 > Tests: `crates/poph-plugins/tests/protocolo.rs`.
@@ -31,7 +35,7 @@ The Unix socket is left for the day two Harness instances need to share the same
 ## 2. Protocol version
 
 `PROTOCOL_VERSION` (today **1**) goes in the handshake on both sides. The supervisor refuses a different version with
-`protocolo incompatível: o host fala 1 e o plugin falou N` ("incompatible protocol: the host speaks 1 and the plugin
+`incompatible protocol: the host speaks 1 and the plugin spoke N` ("incompatible protocol: the host speaks 1 and the plugin
 spoke N"). There is no negotiation and no "try best effort".
 
 A **new optional field** does not change the version: the reader ignores what it does not know (`serde` without
@@ -98,7 +102,7 @@ One JSON message per line, in both directions. `\n` ends a line; `\r\n` is also 
 
 ```json
 {"tipo":"comando","id":7,"comando":{"tipo":"enviar_texto","idempotencia":"turno:0",
-   "peer":"5511999999999","texto":"olá"}}
+   "peer":"5511999999999","texto":"hello"}}
 
 {"tipo":"comando","id":8,"comando":{"tipo":"enviar_arquivo","idempotencia":"turno:1",
    "peer":"5511999999999","nome":"manual.pdf","mime":"application/pdf",
@@ -127,7 +131,7 @@ Normalized incoming event:
 ```json
 {"tipo":"evento","evento":{
   "integracao":"01a1f6a5-…","id_externo":"wamid.ABC","peer":"5511999999999",
-  "remetente":null,"texto":"quero um orçamento","anexos":[],"ocorrido_em":1795140000000,
+  "remetente":null,"texto":"I want a quote","anexos":[],"ocorrido_em":1795140000000,
   "metadados":{"reply_to":"wamid.XYZ"}}}
 ```
 
@@ -160,7 +164,7 @@ characters, or with an empty attachment — and counts it in `invalid_events` wi
 | Shutdown | 500 ms | after that the process is killed (`SIGKILL`) |
 
 A command that exceeds its deadline brings the process down: the other commands in flight on the same integration fail
-as "indisponível" (unavailable, transient) and are retried by the `outbox`. This is the price of not letting a stuck
+as "unavailable" (unavailable, transient) and are retried by the `outbox`. This is the price of not letting a stuck
 process hold the queue.
 
 The failure count **does not** reset when the plugin starts: starting does not prove it is healthy (a plugin that
@@ -252,7 +256,7 @@ trait keeping every event in memory (`all`, `inbound`, `states`, `count`, `wait_
 The `receptor` (receiver) implements `poph_types::Receptor`: it receives `EventoIntegracao::Entrada(InboundEvent)` and
 `EventoIntegracao::Estado(EventoEstado)`. The ready-made link between the contract and the queues is in
 `poph-agent/src/fila_integracao.rs` (HR-27): `EnvioPeloCanal` (outbox item → `OutboundCommand`) and `InboxDoCanal`
-(`InboundEvent` → `inbox`). The full example is `docs/PLUGIN_EXEMPLO.md`.
+(`InboundEvent` → `inbox`). The full example is `docs/PLUGIN_EXAMPLE.md`.
 
 ## 8.1 The manifest on the server (HR-44c)
 
@@ -278,8 +282,8 @@ system errors stay in the server log.
 - **External plugin as a channel in `poph serve`**: the server starts the plugin only to read the manifest
   (`[plugins].integracoes`, `poph-server/src/manifests.rs`). Receiving and sending customer messages through an
   external plugin inside the server is not connected; the link between the contract and the queues exists
-  (`poph-agent/src/fila_integracao.rs`, `docs/PLUGIN_EXEMPLO.md`) and is exercised by a test.
+  (`poph-agent/src/fila_integracao.rs`, `docs/PLUGIN_EXAMPLE.md`) and is exercised by a test.
 - **Re-encryption of secrets** (`integrations.secrets_enc`) when `POPH_CHAVE_CIFRA` changes.
-- **Observer channel for the conversation** (Matrix): see `docs/CONTRATO_CANAL.md` §7.
+- **Observer channel for the conversation** (Matrix): see `docs/CHANNEL_CONTRACT.md` §7.
 
 The native WhatsApp channel (HR-26) and the Console form generated from the manifest (HR-44) exist.

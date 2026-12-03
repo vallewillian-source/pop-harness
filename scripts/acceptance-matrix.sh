@@ -649,15 +649,15 @@ fi
 
 echo "== 15. A3, A4, A5, A8, A9, A10, A13 =="
 note A3 "coberto por cargo test -p poph-server --test matrix_resilience (MX-29)"
-note A4 "coberto pela MX-29 (docs/MATRIZ_RESILIENCIA.md)"
-note A5 "coberto pela MX-29 (docs/MATRIZ_RESILIENCIA.md)"
+note A4 "coberto pela MX-29 (docs/MATRIX_RESILIENCE.md)"
+note A5 "coberto pela MX-29 (docs/MATRIX_RESILIENCE.md)"
 note A8 "coberto por cargo test -p poph-server --test matrix_inicio (MX-20)"
 note A9 "coberto por cargo test -p poph-server --test matrix_isolation (MX-28)"
 note A10 "coberto pela MX-28 (valor-canário) e MX-26"
-if [ -f "$APP/docs/MATRIZ_MEMORIA.md" ]; then
-    note A13 "medido em docs/MATRIZ_MEMORIA.md (MX-30)"
+if [ -f "$APP/docs/MATRIX_MEMORY.md" ]; then
+    note A13 "medido em docs/MATRIX_MEMORY.md (MX-30)"
 else
-    note A13 "NÃO MEDIDO: docs/MATRIZ_MEMORIA.md ainda não existe (MX-30 em execução)"
+    note A13 "NÃO MEDIDO: docs/MATRIX_MEMORY.md ainda não existe (MX-30 em execução)"
 fi
 
 if [ "$PHASE2" = 1 ]; then

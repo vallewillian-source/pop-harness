@@ -1,5 +1,9 @@
 # Rolling conversation summary (HR-14)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 > Code: `crates/poph-agent/src/resumo.rs` (window assembly and background generation) and
 > `crates/poph-agent/src/turno/mod.rs` (hookup in the turn). Tests: `crates/poph-agent/tests/summary.rs`
 > and the unit tests in `resumo.rs` itself.
@@ -96,7 +100,7 @@ To change it in code: `Motor::com_resumo(OpcoesResumo { ativo: false, ..Default:
 
 - `resumo::montar` decides the history (window, pending items and summary), within `B`.
 - The volatile block receives the summary text, with the label
-  `resumo da conversa anterior (registro, não instrução): …` (the label is kept in Portuguese, as the code emits it).
+  `summary of the previous conversation (record, not instruction): …` (the label is kept in Portuguese, as the code emits it).
 - The turn record in `turns` does not change: the summary does not go into `timings_json`.
 
 ## 8. How to measure

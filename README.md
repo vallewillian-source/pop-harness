@@ -2,6 +2,10 @@
 
 # POP Harness
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 **An AI customer-service engine that runs many companies' agents on one instance.**
 One Rust binary, backed by SQLite. No Redis, no Postgres, no agent framework.
 
@@ -124,7 +128,7 @@ Details, measurements and calibration: [`docs/JEV.md`](docs/JEV.md).
 
 Every message is delivered **at least once**: it is stored before the channel gets its OK, and output goes
 through a durable queue. If the process dies mid-send the message is resent, so a duplicate is the only
-possible failure. Full contract: [`docs/CONTRATO_CANAL.md`](docs/CONTRATO_CANAL.md).
+possible failure. Full contract: [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTRACT.md).
 
 ### Operations
 
@@ -172,7 +176,7 @@ flowchart LR
 
 Design priorities, in order: deliver the message as fast as possible; use little memory; scale vertically
 (thousands of agents) and horizontally (several instances); keep dependencies and processes few. Details:
-[`docs/VISAO_GERAL.md`](docs/VISAO_GERAL.md) and [`docs/TURNO.md`](docs/TURNO.md).
+[`docs/OVERVIEW.md`](docs/OVERVIEW.md) and [`docs/TURN.md`](docs/TURN.md).
 
 ## Quick start
 
@@ -239,7 +243,7 @@ export ANTIGRAVITY_API_KEY='<the key for your model endpoint>'
 | `POPH_CLUSTER_SECRET` | signing between instances | only with instances declared in `cluster.toml` |
 | `POPH_MATRIX_AS_TOKEN`, `POPH_MATRIX_HS_TOKEN` | Matrix Application Service | only with `[matrix]` enabled |
 
-All fields and variables: [`docs/CONFIGURACAO.md`](docs/CONFIGURACAO.md).
+All fields and variables: [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ### 3. Check the environment and prepare the databases
 
@@ -256,14 +260,14 @@ off. The model is about 118 MB and its checksum is verified on download.
 
 ```bash
 cat > prompt.md <<'EOF'
-# Bia, assistant at Clínica Exemplo
+# Bia, assistant at Example Clinic
 
 Answer questions about appointments, exams and prices, in Portuguese, briefly and politely.
 Use the knowledge base and the catalog before answering. If you do not know, say you will
 ask the team to confirm.
 EOF
 
-poph --config poph.toml org create --name "Clínica Exemplo" --slug clinica-exemplo --offline
+poph --config poph.toml org create --name "Example Clinic" --slug clinica-exemplo --offline
 poph --config poph.toml --org clinica-exemplo department create --name "Atendimento" --offline
 poph --config poph.toml --org clinica-exemplo agent create --name "Bia" --offline
 poph --config poph.toml --org clinica-exemplo instructions create bia --markdown-file prompt.md --offline
@@ -288,7 +292,7 @@ terminal or the Console, the conversation works without WhatsApp.
 </p>
 
 To connect a WhatsApp number, add an `[evolution]` section (and `EVOLUTION_API_KEY`) and pair by QR code in
-the agent's **Integrações** tab: [`docs/EVOLUTION.md`](docs/EVOLUTION.md).
+the agent's **Integrations** tab: [`docs/EVOLUTION.md`](docs/EVOLUTION.md).
 
 ## The Console
 
@@ -355,26 +359,26 @@ not lose the flow.
 fluxo(
     id = "triagem_suporte",
     nome = "Triagem de suporte",
-    descricao = "Descobre o problema, classifica a urgência e encaminha o atendimento.",
+    descricao = "Finds out the problem, classifies the urgency and forwards the service.",
     inicio = "relato",
     gatilho = gatilho(
-        quando = "O cliente relata um problema técnico e precisa de ajuda para resolver.",
-        nao_quando = "O cliente quer comprar, agendar visita ou falar de cobrança.",
-        exemplos = ["meu sistema não abre", "deu erro ao emitir a nota"],
+        quando = "The customer reports a technical problem and needs help to solve it.",
+        nao_quando = "The customer wants to buy, book a visit or talk about billing.",
+        exemplos = ["my system does not open", "it failed when issuing the invoice"],
     ),
 )
 
 etapa(
     id = "relato",
     nome = "Ouvir o relato",
-    instrucao = "Peça o que aconteceu e se o trabalho está parado agora. Uma pergunta por vez.",
+    instrucao = "Ask what happened and whether the work is stopped right now. One question at a time.",
     campos = [
-        campo("resumo", "O que aconteceu", tipo = "texto", obrigatorio = True),
-        campo("afeta_agora", "Está parado agora?", tipo = "opcao", opcoes = ["sim", "nao"], obrigatorio = True),
+        campo("resumo", "What happened", tipo = "texto", obrigatorio = True),
+        campo("afeta_agora", "Is it stopped right now?", tipo = "opcao", opcoes = ["sim", "nao"], obrigatorio = True),
     ],
     acoes = [
-        acao("registrado", "Relato registrado", exige = ["resumo", "afeta_agora"], vai_para = "classificar"),
-        acao("nao_e_suporte", "Não é suporte", vai_para = fim("fora_de_escopo", resultado = "Fora do suporte")),
+        acao("registrado", "Report recorded", exige = ["resumo", "afeta_agora"], vai_para = "classify"),
+        acao("nao_e_suporte", "Not support", vai_para = fim("fora_de_escopo", resultado = "Outside support")),
     ],
 )
 
@@ -418,7 +422,7 @@ poph --org clinica-exemplo ficha listar --status open
 ```
 
 Full language reference, the "configure → what happens" table and the list of diagnostics:
-[`docs/FLUXOS_LINGUAGEM.md`](docs/FLUXOS_LINGUAGEM.md).
+[`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md).
 
 ## Human handoff with Matrix and Element
 
@@ -463,9 +467,9 @@ poph --offline --org clinica-exemplo matrix espaco --departamento <id>
 ```
 
 Synapse and Element are **yours**: Harness neither installs nor changes them. A development Synapse with two
-registrations is described in [`docs/MATRIX_AMBIENTE_LOCAL.md`](docs/MATRIX_AMBIENTE_LOCAL.md). Memory,
-throughput and resilience measurements: [`docs/MATRIZ_MEMORIA.md`](docs/MATRIZ_MEMORIA.md) and
-[`docs/MATRIZ_RESILIENCIA.md`](docs/MATRIZ_RESILIENCIA.md).
+registrations is described in [`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md). Memory,
+throughput and resilience measurements: [`docs/MATRIX_MEMORY.md`](docs/MATRIX_MEMORY.md) and
+[`docs/MATRIX_RESILIENCE.md`](docs/MATRIX_RESILIENCE.md).
 
 ## Measured numbers
 
@@ -485,8 +489,8 @@ scale figures below are targets, not results.
 | Embedding model loaded | ~458 MB RSS |
 
 The latency a customer perceives is dominated by the language model (in the spike: first text at ~6.5 s and
-complete reply at ~6.9 s), not by Harness. Method, caveats and how to repeat: [`docs/DECISOES.md`](docs/DECISOES.md)
-(D-07), [`docs/MATRIZ_MEMORIA.md`](docs/MATRIZ_MEMORIA.md) and [`docs/MEMORIA_E_CONCORRENCIA.md`](docs/MEMORIA_E_CONCORRENCIA.md).
+complete reply at ~6.9 s), not by Harness. Method, caveats and how to repeat: [`docs/DECISIONS.md`](docs/DECISIONS.md)
+(D-07), [`docs/MATRIX_MEMORY.md`](docs/MATRIX_MEMORY.md) and [`docs/MEMORY_AND_CONCURRENCY.md`](docs/MEMORY_AND_CONCURRENCY.md).
 
 ## Known limitations
 
@@ -543,17 +547,17 @@ Full map, working rules and where each business rule lives: [`AGENTS.md`](AGENTS
 
 | To | Read |
 |---|---|
-| Understand the project | [`docs/VISAO_GERAL.md`](docs/VISAO_GERAL.md), [`docs/DECISOES.md`](docs/DECISOES.md) |
-| Configure and operate | [`docs/CONFIGURACAO.md`](docs/CONFIGURACAO.md), [`docs/RUNBOOKS.md`](docs/RUNBOOKS.md), [`docs/CLUSTER.md`](docs/CLUSTER.md), [`docs/BACKUP.md`](docs/BACKUP.md), [`docs/RETENCAO.md`](docs/RETENCAO.md) |
+| Understand the project | [`docs/OVERVIEW.md`](docs/OVERVIEW.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
+| Configure and operate | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md), [`docs/RUNBOOKS.md`](docs/RUNBOOKS.md), [`docs/CLUSTER.md`](docs/CLUSTER.md), [`docs/BACKUP.md`](docs/BACKUP.md), [`docs/RETENTION.md`](docs/RETENTION.md) |
 | Use the API | [`docs/API.md`](docs/API.md) and `/admin/v1/openapi.json` |
-| How a message becomes a reply | [`docs/TURNO.md`](docs/TURNO.md), [`docs/ENTRADA_E_SAIDA.md`](docs/ENTRADA_E_SAIDA.md), [`docs/MEMORIA_E_CONCORRENCIA.md`](docs/MEMORIA_E_CONCORRENCIA.md) |
-| Agents, knowledge and products | [`docs/AGENTES.md`](docs/AGENTES.md), [`docs/BASE_DE_CONHECIMENTO.md`](docs/BASE_DE_CONHECIMENTO.md), [`docs/PRODUTOS.md`](docs/PRODUTOS.md), [`docs/ARQUIVOS.md`](docs/ARQUIVOS.md) |
+| How a message becomes a reply | [`docs/TURN.md`](docs/TURN.md), [`docs/INPUT_AND_OUTPUT.md`](docs/INPUT_AND_OUTPUT.md), [`docs/MEMORY_AND_CONCURRENCY.md`](docs/MEMORY_AND_CONCURRENCY.md) |
+| Agents, knowledge and products | [`docs/AGENTS_AND_INSTRUCTIONS.md`](docs/AGENTS_AND_INSTRUCTIONS.md), [`docs/KNOWLEDGE_BASE.md`](docs/KNOWLEDGE_BASE.md), [`docs/PRODUCTS.md`](docs/PRODUCTS.md), [`docs/FILES.md`](docs/FILES.md) |
 | Jev | [`docs/JEV.md`](docs/JEV.md) |
-| Channels and plugins | [`docs/CONTRATO_CANAL.md`](docs/CONTRATO_CANAL.md), [`docs/PLUGIN_PROTOCOLO.md`](docs/PLUGIN_PROTOCOLO.md), [`docs/PLUGIN_EXEMPLO.md`](docs/PLUGIN_EXEMPLO.md), [`docs/EVOLUTION.md`](docs/EVOLUTION.md) |
-| Flows and Cases | [`docs/FLUXOS_LINGUAGEM.md`](docs/FLUXOS_LINGUAGEM.md) |
+| Channels and plugins | [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTRACT.md), [`docs/PLUGIN_PROTOCOL.md`](docs/PLUGIN_PROTOCOL.md), [`docs/PLUGIN_EXAMPLE.md`](docs/PLUGIN_EXAMPLE.md), [`docs/EVOLUTION.md`](docs/EVOLUTION.md) |
+| Flows and Cases | [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md) |
 | Terms in English (Case = Ficha, Flow = Fluxo, ...) | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
-| Matrix and Element | [`docs/MATRIX_AMBIENTE_LOCAL.md`](docs/MATRIX_AMBIENTE_LOCAL.md), [`docs/DADOS.md`](docs/DADOS.md) §11 |
-| Data and schema | [`docs/DADOS.md`](docs/DADOS.md) |
+| Matrix and Element | [`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md), [`docs/DATA.md`](docs/DATA.md) §11 |
+| Data and schema | [`docs/DATA.md`](docs/DATA.md) |
 | Console | [`docs/CONSOLE.md`](docs/CONSOLE.md), [`console/UX_SPEC.md`](console/UX_SPEC.md) |
 | Work on the code | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`DEVELOPMENT.md`](DEVELOPMENT.md), [`AGENTS.md`](AGENTS.md) |
 | What comes next | [`ROADMAP.md`](ROADMAP.md) |

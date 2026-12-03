@@ -1,5 +1,9 @@
 # POP Harness: configuration, logs and `poph doctor`
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Delivered in HR-06. Defaults marked as **proposal** were chosen at this stage and can be calibrated; the others come
 from the PRD (§7.4, §8.4, §10, §15) or from POP Atende.
 
@@ -24,10 +28,10 @@ validation runs after deserialization.
 
 Each error says where it came from (the file or the variable) and which key is involved:
 
-- `arquivo.toml: chave \`servidor.portaa\` inválida: unknown field ...` (unknown key)
+- `arquivo.toml: chave \`servidor.portaa\` invalid: unknown field ...` (unknown key)
 - `arquivo.toml: erro de sintaxe no TOML: ...` (the message includes line and column)
-- `POPH_SERVIDOR_PORTA: valor inválido (esperado um número inteiro)`
-- `configuração inválida: campo servidor.porta inválido: ...` (range or format rule)
+- `POPH_SERVIDOR_PORTA: invalid value (an integer was expected)`
+- `invalid configuration: field servidor.porta invalid: ...` (range or format rule)
 
 > Note: the messages above are emitted by the code in Portuguese, so they are kept as they are.
 
@@ -90,7 +94,7 @@ Each error says where it came from (the file or the variable) and which key is i
 An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
 empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
 configuring an endpoint, the gateway-specific rules and how to test without a real key are in
-[`PROVEDORES.md`](PROVEDORES.md).
+[`PROVEDORES.md`](PROVIDERS.md).
 
 The plugin program is a **local path on the server** (it never comes from a request). With it, the server discovers
 the manifest of each `kind` — starting the plugin once and keeping the result in memory — and validates the
@@ -126,7 +130,7 @@ allowed by `[site_chat].allowed_tools`. Other HTTP tools are available only outs
 url = "https://site-service.internal/internal/leads"
 method = "POST"
 authorization_env = "POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION"
-description = "Registra o interesse do visitante com o consentimento confirmado."
+description = "Records the visitor's interest with the consent confirmed."
 parameters = { type = "object", properties = { consent = { type = "boolean" } }, required = ["consent"] }
 response_fields = { ok = "/ok", status = "/status" }
 ~~~
@@ -187,7 +191,7 @@ not a valid header value stops the server at startup. An unknown kind, a bad URL
 `timeout_ms` stops the configuration at startup, with the field named in the error.
 
 Every request is a `POST` with `Idempotency-Key` set to the effect ID, `Content-Type:
-application/json` and a body of at most 16 KiB. See [FLUXOS.md](FLUXOS.md#4-efeitos) for the body
+application/json` and a body of at most 16 KiB. See [FLUXOS.md](FLOWS.md#4-effects) for the body
 and the status mapping.
 
 ## Environment variables
@@ -339,7 +343,7 @@ poph migrate --json     # versao_relatorio = 1: harness, rag, ja_estava_em_dia
 Creates and/or updates `harness.db` and `rag.db` from the configuration. It is **idempotent**: running it again
 applies nothing and exits with `0`. Run it with the server stopped — the server opens its own write connection, and
 the storage rule is one writer at a time. The server also migrates on its own when it opens the database. The schema,
-the tables and the storage decisions are in `docs/DADOS.md`.
+the tables and the storage decisions are in `docs/DATA.md`.
 
 ## `poph model install` (HR-15)
 
@@ -387,7 +391,7 @@ The file has sections whose rules live with their subject, not here:
 
 | Section | Rules in |
 |---|---|
-| `[turno]` (`intervalo_despacho_ms`, `tentativas_falha_modelo`, `atraso_falha_modelo_ms`) | [`TURNO.md`](TURNO.md) |
+| `[turno]` (`intervalo_despacho_ms`, `tentativas_falha_modelo`, `atraso_falha_modelo_ms`) | [`TURNO.md`](TURN.md) |
 | `[handoff]` (automatic message and the risk guidance) | [`JEV.md`](JEV.md) |
 | `[admin].tokens_globais` (label plus Argon2id hash; the clear value only exists in `poph token global` output) | [`API.md`](API.md) |
 | `[cluster]` (`cluster.toml`: instances, org map, fingerprint) | [`CLUSTER.md`](CLUSTER.md) |

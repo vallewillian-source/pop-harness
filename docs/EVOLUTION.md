@@ -1,5 +1,9 @@
 # EvolutionAPI client (`poph-evolution`)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 First piece of native WhatsApp (HR-26a). It talks to EvolutionAPI through the same routes and bodies
 that POP Atende uses (`core/integrations/evolution_api.py`, `core/integrations/evolution.py`).
 
@@ -8,16 +12,16 @@ that POP Atende uses (`core/integrations/evolution_api.py`, `core/integrations/e
 | Operation | Route | Retries? |
 |---|---|---|
 | Create instance | `POST /instance/create` | no |
-| Pair (QR and code) | `GET /instance/connect/{instância}` (with `?number=` for a code) | yes, once |
-| Connection state | `GET /instance/connectionState/{instância}` | yes, once |
+| Pair (QR and code) | `GET /instance/connect/{instance}` (with `?number=` for a code) | yes, once |
+| Connection state | `GET /instance/connectionState/{instance}` | yes, once |
 | List instances | `GET /instance/fetchInstances` | yes, once |
-| Disconnect | `DELETE /instance/logout/{instância}` | no |
-| Delete | `DELETE /instance/delete/{instância}` | no |
-| Set webhook | `POST /webhook/set/{instância}` | yes, once (idempotent configuration) |
-| Send text | `POST /message/sendText/{instância}` | **no** |
-| Send file | `POST /message/sendMedia/{instância}` | **no** |
-| "Typing" | `POST /chat/sendPresence/{instância}` | no |
-| Download received media | `POST /chat/getBase64FromMediaMessage/{instância}` | **no** |
+| Disconnect | `DELETE /instance/logout/{instance}` | no |
+| Delete | `DELETE /instance/delete/{instance}` | no |
+| Set webhook | `POST /webhook/set/{instance}` | yes, once (idempotent configuration) |
+| Send text | `POST /message/sendText/{instance}` | **no** |
+| Send file | `POST /message/sendMedia/{instance}` | **no** |
+| "Typing" | `POST /chat/sendPresence/{instance}` | no |
+| Download received media | `POST /chat/getBase64FromMediaMessage/{instance}` | **no** |
 
 Authentication: the key goes only in the `apikey` header. It never appears in an error, `Debug` output or log.
 
@@ -25,7 +29,7 @@ Implemented in the crate: `EvolutionClient` (the operations above) and `WhatsApp
 `Integration` contract, with sending text, files, presence and health).
 
 **Presence.** "Typing" and "paused" are the channel's own words: `true` goes out as `composing`, `false` as `paused`
-(`POST /chat/sendPresence/{instância}`). Evolution returns no ID for presence, so the call returns `None`. A presence
+(`POST /chat/sendPresence/{instance}`). Evolution returns no ID for presence, so the call returns `None`. A presence
 that Evolution refuses **does not fail the turn**: the error is logged at `debug` and the send continues, because
 "typing" is cosmetic and the customer must still get the reply.
 
@@ -156,8 +160,7 @@ device`, with no turn. The conversation goes to `transferred`, so the next messa
 reply from the agent either: the person on the device is the one answering.
 
 **Unsupported content (MX-45).** Audio, video, sticker, contact, location and poll enter as **history text**, with the
-fixed notice from `poph_types::UnsupportedContent` (for audio, `[O cliente enviou um áudio, que o sistema não consegue
-abrir]`), so the agent knows what happened and can answer; the file itself is not downloaded. The Matrix room shows a
+fixed notice from `poph_types::UnsupportedContent` (for audio, `[The customer sent an audio, which the system cannot open]`), so the agent knows what happened and can answer; the file itself is not downloaded. The Matrix room shows a
 notice in place of that text (`poph_types::MidiaForaDoEscopo`). The `fromMe` echo of those types stays discarded: it was
 not the customer who sent it.
 
@@ -248,7 +251,7 @@ delivery may be attempted again on restart. The Evolution client sends only once
 
 The message that comes in through the webhook becomes a turn, and the reply goes out through the output queue above.
 The loop that reads the input queue, and what happens when the turn does not reply (transferred, integration inactive,
-no model key), are in [`TURNO.md`](TURNO.md), section 11.
+no model key), are in [`TURNO.md`](TURN.md), section 11.
 
 A defect in the input (HR-26b) was fixed in this delivery: the input queue stored the channel event, without the
 conversation and the message the turn reads. Now the item stores both ids, and the channel event is kept alongside, in
@@ -258,7 +261,7 @@ Interval setting: `[turno] intervalo_despacho_ms` (default 1000).
 
 When the model fails in the middle of a turn, the customer's message is tried again up to 3 times
 (`[turno] tentativas_falha_modelo`), with a wait of 30 s and then 120 s (`atraso_falha_modelo_ms`). If all of them fail,
-the message is completed with no reply and nothing goes out on WhatsApp. Details in [`TURNO.md`](TURNO.md), section 11.
+the message is completed with no reply and nothing goes out on WhatsApp. Details in [`TURNO.md`](TURN.md), section 11.
 
 ## What it does not do yet
 

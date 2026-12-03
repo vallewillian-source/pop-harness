@@ -1,5 +1,9 @@
 # POP Harness cluster — static routing between instances (HR-50a)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Each organization lives in **one** instance, with its data in that instance's SQLite database (PRD §12). The map
 of which org lives in which instance is a configuration file, `cluster.toml`, separate from `poph.toml`, and it
 **must be identical on every instance**. It is static on purpose: when the map changes, you edit the file and
@@ -85,15 +89,15 @@ poph cluster check           # validates and lists ALL problems; exits with 1 wh
 poph cluster check --json
 ```
 
-- Without `cluster.toml`: `show` says "modo: instância única" (single-instance mode); `check` says there is nothing to fix.
+- Without `cluster.toml`: `show` says "mode: single instance" (single-instance mode); `check` says there is nothing to fix.
 - Cluster declared without `POPH_CLUSTER_SECRET`: `check` fails and says which variable to set.
 - `show`/`check` do **not** start a server or touch the database; they only read the file and the environment.
-- No output includes the secret value (only "segredo compartilhado: definido" / "não definido", as printed by the code).
+- No output includes the secret value (only "segredo compartilhado: definido" / "not defined", as printed by the code).
 
 ## Reloading without restarting
 
 `POST /admin/v1/cluster/reload` (**global** token; org token → `403`; no token → `401`) rereads the file in the
-running process. The full contract is in `docs/API.md`, section "Roteamento entre instâncias: mapa e recarga"
+running process. The full contract is in `docs/API.md`, section "Routing between instances: map and reload"
 (the section title is still in Portuguese, as it is in `docs/API.md`).
 
 - Valid new file → the map takes effect immediately; the response includes `fingerprint_antes` (before),
@@ -177,7 +181,7 @@ single-instance mode).
 **`poph cluster check --remoto`.** Queries the `/healthz` of each declared instance (except the local one, which is
 the file itself), in parallel, with a 3 s limit each, and reports:
 
-- **inacessível** (unreachable) — it did not respond, responded with an error, or responded without stating the map
+- **unreachable** — it did not respond, responded with an error, or responded without stating the map
   (older version);
 - **mapa divergente** (divergent map) — its map fingerprint is different (update `cluster.toml` on both sides and reload both);
 - **identidade divergente** (divergent identity) — it declares itself with a different `instance_id` (fix its `instance_id`).

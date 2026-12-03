@@ -36,7 +36,7 @@ impl Revisions<'_> {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "schema_versao",
                 reason:
-                    "informe a versão do esquema da IR (`docs/FLUXOS_LINGUAGEM.md` §8): revisão \
+                    "informe a versão do esquema da IR (`docs/FLOW_LANGUAGE.md` §8): revisão \
                          sem ela não entra"
                         .to_owned(),
             }));

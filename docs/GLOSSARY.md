@@ -11,7 +11,7 @@ Most of the technical documentation in this folder is still written in Portugues
 | Flow | Fluxo | A plain-text Starlark script, owned by an org, with immutable revisions. An agent can only start flows that were granted to it. |
 | Flow revision | Revisão de fluxo | One published, immutable version of a flow. |
 | Flow execution | Execução de fluxo | One run of a flow revision inside a Case. |
-| Turn | Turno | One cycle from an incoming customer message to the reply (see `docs/TURNO.md`). |
+| Turn | Turno | One cycle from an incoming customer message to the reply (see `docs/TURN.md`). |
 | Org | Org / organização | A tenant. Data and settings never cross orgs. |
 | Handoff | Transferência para humano | Passing a conversation to a person, through Matrix/Element. |
 | Knowledge base | Base de conhecimento | Documents an agent searches before answering. |

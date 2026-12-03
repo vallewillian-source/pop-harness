@@ -1,5 +1,9 @@
 # Isolated development Synapse with two Application Services (MX-01)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Environment for **MX-01** of the POP Harness Matrix module: a development Synapse that loads, at the same time,
 **two Application Service registrations** — the one from POP Atende (Python), with fictitious tokens, and the
 **new** one from the Harness (prefixes `ph_`). It serves as the base for MX-02 (spike of the Synapse contracts)
@@ -161,8 +165,8 @@ node scripts/acceptance-matrix-element.mjs final <output> <room> <space> <direct
 - Before starting, leftovers from a Chrome killed by force are removed from the profile (`DevToolsActivePort` and the
   `Singleton*` files); otherwise the next run reads the previous port and fails to connect.
 - Login: the account is the disposable development account of Synapse. If Element asks for device verification, the
-  script follows "Não consegue confirmar?" → "Continuar" → password. Element itself is not changed.
-- Banners that cover the screen ("Mais tarde", "Ok", "Dispensar") and the first-login modals ("Not now") are dismissed.
+  script follows "Cannot confirm?" → "Continuar" → password. Element itself is not changed.
+- Banners that cover the screen ("Later", "Ok", "Dismiss") and the first-login modals ("Not now") are dismissed.
   None of them changes the app; they only get in the way of the capture.
 - The Element texts above are matched literally. If Element changes its wording or language, these strings must change too.
 - Environment: `CHROME_BIN` (default `google-chrome`), `ACCEPTANCE_ELEMENT` (default `http://127.0.0.1:18403`),

@@ -1,5 +1,9 @@
 # Development
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 How to set up the environment, build, test and package POP Harness. For working rules and the code map,
 read [`AGENTS.md`](AGENTS.md). To contribute, read [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
@@ -183,7 +187,7 @@ stubs the tool and proves the map parsing, the refusals, the edit applier and th
 |---|---|
 | `scripts/measure-memory.sh`, `scripts/measure-memory-runbook.sh` | RSS and throughput of the Matrix module with a fake Synapse |
 | `scripts/measure-resilience.sh` | Harness and Synapse going down in the middle of mirroring |
-| `scripts/matrix-dev.sh` | starts a development Synapse with two registrations ([`docs/MATRIX_AMBIENTE_LOCAL.md`](docs/MATRIX_AMBIENTE_LOCAL.md)) |
+| `scripts/matrix-dev.sh` | starts a development Synapse with two registrations ([`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md)) |
 | `scripts/plugin-echo.sh` | exercises the example plugin |
 | `scripts/jev-report.py`, `scripts/fake-jev.py` | report and fake server for the Jev ([`docs/JEV.md`](docs/JEV.md)) |
 

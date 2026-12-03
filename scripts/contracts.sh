@@ -84,8 +84,8 @@ snapshot)
     work="$(scratch)" || exit 1
     trap 'rm -rf "$work"' EXIT
     capture "$work" || { echo "contracts: captura falhou" >&2; exit 1; }
-    if [ -f "$BASE/LEIAME.md" ]; then
-        cp "$BASE/LEIAME.md" "$work/LEIAME.md" || exit 1
+    if [ -f "$BASE/README.md" ]; then
+        cp "$BASE/README.md" "$work/README.md" || exit 1
     fi
     rm -rf "$BASE"
     mkdir -p "$BASE" || exit 1
@@ -97,7 +97,7 @@ compare)
     work="$(scratch)" || exit 1
     trap 'rm -rf "$work"' EXIT
     capture "$work" || { echo "contracts: captura falhou" >&2; exit 1; }
-    differences="$(diff -r -x "LEIAME.md" "$BASE" "$work")"
+    differences="$(diff -r -x "README.md" "$BASE" "$work")"
     status=$?
     if [ "$status" -eq 0 ]; then
         echo "0 diferenças"

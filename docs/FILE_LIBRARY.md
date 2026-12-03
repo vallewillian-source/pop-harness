@@ -1,5 +1,9 @@
 # Agent file library and `enviar_arquivo` (HR-24)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 The agent only sends the customer a file that is in **its library** (decision D13). The model never chooses a disk path
 or content: it chooses an **id** from a list it sees in its own request. The `poph-files` crate (HR-23) writes the file;
 the turn engine decides what goes out; the `outbox` (HR-12) delivers it to the channel.
@@ -47,7 +51,7 @@ CLI rules:
   `--json` outputs with `versao_relatorio: 1`.
 - `delete` removes the record; the blob stays on disk until retention (HR-51) removes what has no owner.
 
-PDF and Office need the `poph-extrator` next to the executable (see `docs/ARQUIVOS.md`). Without it, uploading a document
+PDF and Office need the `poph-extrator` next to the executable (see `docs/FILES.md`). Without it, uploading a document
 fails with a clear message; images keep working.
 
 ## `enviar_arquivo` tool
@@ -55,13 +59,13 @@ fails with a clear message; images keep working.
 - Name: `enviar_arquivo`. Arguments: **only** `id` (`additionalProperties: false`). Any other key (path, name, content)
   is refused with a readable error.
 - The id is checked against the library **of the same agent and the same org**. An id from another agent, another org,
-  or a non-existent id returns `erro: não existe arquivo com esse id na sua biblioteca…` to the model (the message is in
+  or a non-existent id returns `error: there is no file with that id in your library…` to the model (the message is in
   Portuguese, as the code emits it). The turn continues and the model can carry on without the file.
 - Per-agent enablement (D-04): without `enviar_arquivo` in the agent's tool list, the tool is not sent to the model.
 - The tool **description** is completed, on every turn, with the agent's library list:
 
   ```
-  - <id> — <nome> (<mime>, <tamanho>): <descrição>
+  - <id> — <name> (<mime>, <size>): <description>
   ```
 
   This is how the model decides what to send, without needing another call. The list shows up to 60 files

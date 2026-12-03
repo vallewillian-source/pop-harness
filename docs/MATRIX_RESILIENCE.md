@@ -1,5 +1,9 @@
 # Resilience of the Matrix module and "customer first" (MX-29)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 This document says what was measured and what was proven about three things: the Matrix module does not delay the
 customer's service, the queue recovers without duplicating or losing a message when Synapse goes down and comes back,
 and a Harness crash in the middle of an operation does not leave a room, invite or reply duplicated or lost. The
@@ -126,7 +130,7 @@ summary shows the median and p95 of each scenario.
 `#[ignore]` until the fix. The fix is in `crates/poph-matrix/src/spaces.rs` (commit `869664d4`) and the test runs active.
 
 - **Reproduction (before the fix):** `cargo test -p poph-server --test matrix_resilience -- --ignored failed_invite_in_batch`
-- **Result:** fails with `@humano1:matrix-dev.local não foi convidado: a passagem seguinte não refez o convite falho`
+- **Result:** fails with `@humano1:matrix-dev.local was not invited: the next pass did not redo the failed invite`
   (test assertion message emitted by the code, in Portuguese; in English: "was not invited: the next pass did not redo
   the failed invite"). The first invite failed (Synapse answered 503 once), the first pass recorded a failed invite and
   saved the room in the space, and the second pass returned "already positioned" and did not try the invite again.
@@ -170,5 +174,5 @@ summary shows the median and p95 of each scenario.
 
 - `crates/poph-server/tests/matrix_resilience.rs`: the resilience tests, the measurement and the defect test.
 - `scripts/measure-resilience.sh`: repeats the measurement.
-- `docs/MATRIZ_RESILIENCIA.md`: this document.
+- `docs/MATRIX_RESILIENCE.md`: this document.
 - The MX-29 line in the internal task list (not published).

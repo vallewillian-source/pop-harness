@@ -1,5 +1,9 @@
 # Contributing to POP Harness
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Thanks for wanting to help. This guide explains how to set up your environment, what to run before opening
 a pull request, and what we expect from a contribution. If anything here is confusing or out of date, that
 is already a useful contribution: open an issue or fix the text.
@@ -75,7 +79,7 @@ with `POPH_ELEMENT_CONTRATO` pointing to `atendimentoRoom.ts`.
 ## Project rules
 
 These rules come from decisions already made and are explained in [`AGENTS.md`](AGENTS.md) and
-[`docs/DECISOES.md`](docs/DECISOES.md).
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 - **Secrets never leak.** Keys come only from the environment and never go into a file, log, error
   message, API response or test with a real value. Use the `Sensitive` type for any sensitive value that
@@ -110,10 +114,10 @@ per pull request, and no unrelated fix riding along. Large modules are split by 
 bash scripts/contracts.sh compare
 ```
 
-It has to print `0 diferenças` and exit `0`. It compares the external contract — the OpenAPI document,
+It has to print `0 differences` and exit `0`. It compares the external contract — the OpenAPI document,
 the `--help` of every command, the schema of a fresh and of an upgraded database, the JSON of the read
 routes, `poph.toml`, the metric names, the example flow scripts with their IR, the plugin protocol and
-the backup format — against the baseline in `tests/contratos/base/`, whose `LEIAME.md` explains how to
+the backup format — against the baseline in `tests/contratos/base/`, whose `README.md` explains how to
 recapture it. A difference fails the task even with the tests green: changing the contract is a decision
 taken before the code, not after. When a published description cannot be reproduced as an attribute,
 return the change instead of deleting the description.
@@ -129,7 +133,7 @@ Cleaning a module:
    for Rust and the TypeScript language service for the Console, including file and module names. A pair that the
    tool cannot finish is undone.
 3. `bash scripts/check-comments.sh <paths>` and `bash scripts/check-names.sh <paths>` print nothing when the
-   module is clean, and `bash scripts/contracts.sh compare` prints `0 diferenças`.
+   module is clean, and `bash scripts/contracts.sh compare` prints `0 differences`.
 4. A comment that carried a rule gets a line in the pull request saying where the rule now lives under
    `docs/`. A comment that only restated the code needs none.
 

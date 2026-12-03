@@ -1,5 +1,9 @@
 # POP Harness: operational runbooks
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Step-by-step guides for day-to-day work on an installed app: starting and stopping, upgrading the version,
 backing up and restoring an org, adding a plugin, calibrating a Jev gate, and operating a cluster of instances.
 
@@ -43,8 +47,8 @@ nivel = "info"
 General rules:
 
 - The commands `--offline` and `migrate` write directly to the database. Run them with the server **stopped**
-  (`docs/BACKUP.md` and `docs/CONFIGURACAO.md` require this; it follows the one-writer-at-a-time rule in
-  `docs/DADOS.md`). I did not test these commands with the server running.
+  (`docs/BACKUP.md` and `docs/CONFIGURATION.md` require this; it follows the one-writer-at-a-time rule in
+  `docs/DATA.md`). I did not test these commands with the server running.
 - Never put a secret in a file, in a log or in a response. When pasting a command, replace the `<...>` with the
   value stored outside the repository.
 
@@ -102,7 +106,7 @@ Response from the verification run:
 - `status: ok` with `HTTP 200` = the server is responding.
 - `databases` shows the version of each database.
 - The log shows `servidor no ar endereco=127.0.0.1:18961` ("server up").
-- Without the embedding model, the warning `busca na base desligada: modelo de embedding indisponível` ("search
+- Without the embedding model, the warning `base search off: embedding model unavailable` ("search
   on the knowledge base is off: embedding model unavailable") appears. This is expected until you run
   `poph model install`, which needs internet (**not verified** here).
 - Console: `http://127.0.0.1:18961/` returns `HTTP 200`. I did not open the screen in a browser in this verification.
@@ -125,9 +129,9 @@ environment of the real installation's process. Do not confuse it with `/opt/pop
 
 ### If it fails
 
-- `doctor` shows `variável ... ausente` ("variable ... missing"): the key is not in the session environment. Set it
+- `doctor` shows `variable ... missing`: the key is not in the session environment. Set it
   and run again. `doctor` does not show the value.
-- `doctor` shows `banco ... não é SQLite` ("database ... is not SQLite"): **do not run `migrate`**. The file at the
+- `doctor` shows `database ... is not SQLite`: **do not run `migrate`**. The file at the
   database path is not a POP Harness database; check the data folder before anything else.
 - Port in use: I did not test the error message. Check with `ss -ltn | grep <porta>` and change `porta`
   in `poph.toml`.
@@ -177,7 +181,7 @@ environment of the real installation's process. Do not confuse it with `/opt/pop
    ```
 
    Running it again does nothing. In the verification, the harness database went from version 0 to 2 the first
-   time, and the second run answered `já estava na versão 2` ("was already at version 2"). Exit code `0` = databases up to date.
+   time, and the second run answered `was already at version 2`. Exit code `0` = databases up to date.
 
 6. **Check:** `./target/debug/poph --config /tmp/hr58b-run/a/poph.toml doctor` with no errors.
 7. **Start** again (runbook 1) and check `/healthz`.
@@ -197,7 +201,7 @@ environment of the real installation's process. Do not confuse it with `/opt/pop
 4. Start the previous version and check `/healthz`.
 
 **Not verified:** whether the old binary opens a database that the new version has already migrated. I did not test
-it. That is why the safe way back is the copy from step 2. Migrations only move forward (`docs/DADOS.md`: a published
+it. That is why the safe way back is the copy from step 2. Migrations only move forward (`docs/DATA.md`: a published
 migration is not edited), and there is no command to undo a migration.
 
 ### What not to do
@@ -243,8 +247,8 @@ Output from the verification:
 ```
 Org exportada para /tmp/hr58b-run/backup-clinica.json (2 KB).
   agents: 1
-Blobs no arquivo: 0 (um por sha256; o caminho é recalculado na importação).
-Conversas não entraram (use --com-conversas para levá-las).
+Blobs in the file: 0 (one per sha256; the path is recalculated on import).
+Conversations did not enter (use --com-conversas to carry them).
 ```
 
 (The program prints these messages in Portuguese. In order: "Org exported to ... (2 KB)"; "Blobs in the file: 0 (one per sha256; the path is recalculated on import)"; "Conversations were not included (use --com-conversas to include them)".)
@@ -316,11 +320,11 @@ of the conflict and the sentence saying nothing was written. The full error code
 
 ### If it fails
 
-- Cut-off file or one that is not JSON: the import refuses with "não é um backup do POP Harness" ("not a POP Harness
+- Cut-off file or one that is not JSON: the import refuses with "is not a POP Harness backup" ("not a POP Harness
   backup"). Nothing is written (confirmed). Copy the file again.
 - Unknown format version: the message says which version the installation understands (confirmed with version `99`).
   Use an installation with the version that exported the file.
-- Conflict: "o id do arquivo já existe nesta instância em outra org" ("the file's id already exists on this instance
+- Conflict: "the file id already exists on this instance in another org" ("the file's id already exists on this instance
   in another org"). Nothing is written (confirmed).
 
 ### What not to do
@@ -346,7 +350,7 @@ and talks to).
 **How it works:** the server starts the program and sends it the first line, the *handshake*, with the protocol, the
 org, the type (`kind`), the configuration and the secrets. The program answers with the manifest (name, version,
 what it accepts and the configuration format). If the program does not answer, the type shows up as
-*unavailable*; the server does not go down. The protocol is described in `docs/PLUGIN_PROTOCOLO.md`.
+*unavailable*; the server does not go down. The protocol is described in `docs/PLUGIN_PROTOCOL.md`.
 
 **Prerequisites:**
 
@@ -374,7 +378,7 @@ The manifest is read on the first query and kept in memory (see "Limits" below).
 
 ### Step 3: check
 
-Replace `<id-da-org>` with the org's id (it appears in `poph --config <seu poph.toml> --offline org list`, with the
+Replace `<id-da-org>` with the org's id (it appears in `poph --config <your poph.toml> --offline org list`, with the
 server stopped) and use the admin token in `Authorization`:
 
 ```bash
@@ -386,7 +390,7 @@ Output from the verification, with the example plugin and a second type delibera
 
 ```json
 {"items":[{"kind":"eco","nome":"Eco (exemplo)","situacao":"ok","versao":"0.1.0"},
-          {"kind":"quebrado","mensagem":"o plugin deste tipo não respondeu ao handshake; verifique o programa declarado em `[plugins].integracoes`","situacao":"indisponivel"}]}
+          {"kind":"quebrado","mensagem":"the plugin of this type did not answer the handshake; check the program declared in `[plugins].integracoes`","situacao":"indisponivel"}]}
 ```
 
 (The message in the output says, in Portuguese: "the plugin of this type did not answer the handshake; check the program declared in `[plugins].integracoes`".)
@@ -401,17 +405,17 @@ Output from the verification, with the example plugin and a second type delibera
 ### Limits
 
 - **Changing a plugin only takes effect after restarting the server.** The manifest stays cached until the process ends.
-  The behavior is described in [the plugin protocol](PLUGIN_PROTOCOLO.md#81-the-manifest-on-the-server-hr-44c). I did not repeat the test in this run.
+  The behavior is described in [the plugin protocol](PLUGIN_PROTOCOL.md#81-the-manifest-on-the-server-hr-44c). I did not repeat the test in this run.
 - **A failure stays cached for a while.** A fixed plugin remains unavailable for up to 30 s (figure from the plugin
   list delivery; not re-measured here).
 - **Removing a plugin:** delete the block and restart. **Not verified.**
 
 ### If it fails
 
-- The server log shows `não consegui ler o manifesto do plugin kind=... programa=... erro=handshake recusado`
+- The server log shows `could not read the plugin manifest kind=... programa=... erro=handshake refused`
   ("could not read the plugin manifest ... handshake refused"). The cause is usually one of: the program path does not
   exist, the file is not executable, or the program closes before answering.
-- Different protocol: the server refuses an incompatible version (`docs/PLUGIN_PROTOCOLO.md`).
+- Different protocol: the server refuses an incompatible version (`docs/PLUGIN_PROTOCOL.md`).
 
 ### What not to do
 
@@ -447,7 +451,7 @@ The default is in code, in the `padrao()` function in `crates/poph-types/src/con
 off (confirmed by reading the code). Changing the default is a code change and goes through review; it is not just a
 configuration edit.
 
-The global switch is `[jev] ativo`, which comes off (`docs/CONFIGURACAO.md`: "turns Jev on"). The variable
+The global switch is `[jev] ativo`, which comes off (`docs/CONFIGURATION.md`: "turns Jev on"). The variable
 `POPH_JEV_ATIVO` overrides the file. With the global switch off, Jev is not consulted, even with the gates on. This
 effect was not tested in this run; the reading comes from the documentation.
 
@@ -477,7 +481,7 @@ cd pop-harness
 ```
 
 - `--if-match` is the version read in `agent show` (the `version` field). If it does not match, the change is refused
-  with `conflito de versão ... esperada 2, atual 1` ("version conflict ... expected 2, current 1") (confirmed).
+  with `version conflict ... expected 2, current 1` (confirmed).
 - `{"ativo": false}` turns off all gates for that agent. Whatever the agent does not declare inherits from the global setting.
 - Returning to `{}` inherits everything from the global setting. **Not tested** going back.
 
@@ -553,8 +557,8 @@ your installation's.
 Real output of `cluster check` with a valid map:
 
 ```text
-Mapa do cluster válido: /tmp/hr58b2-run-2/a/cluster.toml
-  2 instância(s)
+Valid cluster map: /tmp/hr58b2-run-2/a/cluster.toml
+  2 instance(s)
   fingerprint: a222897d055e72f43f624231b84a35c9
   segredo compartilhado: definido (POPH_CLUSTER_SECRET)
 ```
@@ -562,14 +566,14 @@ Mapa do cluster válido: /tmp/hr58b2-run-2/a/cluster.toml
 (Program output, in Portuguese: "valid cluster map", "2 instance(s)", "shared secret: set (POPH_CLUSTER_SECRET)".)
 
 What to check in `cluster show`: the "local instance" is this machine, and each org appears on the line of the instance
-that should own it. Without `cluster.toml`, `show` says `modo: instância única` ("mode: single instance"), which is
+that should own it. Without `cluster.toml`, `show` says `mode: single instance`, which is
 expected on an installation without a cluster.
 
 Each instance shows two fingerprints. The "fingerprint" includes the local instance, so it differs on each one; to
 compare the map between instances, use the "map fingerprint (without the local instance)", or `cluster check --remoto`
 from step 3. This is the same fingerprint that appears in `/healthz` as `cluster_map_fingerprint`.
 
-If `check` rejects it, it lists each problem by key in the file. Real example: `orgs.<id>: a instância "c" não existe em
+If `check` rejects it, it lists each problem by key in the file. Real example: `orgs.<id>: instance "c" does not exist in
 instances` ("instance 'c' does not exist in instances"). Fix it and run again; it exits with code 1 while there is a problem.
 
 ### Step 2: change the map without restarting
@@ -613,16 +617,16 @@ same map, the output is this, and the exit code is 0:
 ```text
 consulta remota (mapa local: 9a6b810b853d4649e51e27f2c5056959):
   b (http://127.0.0.1:18902): ok (mapa 9a6b810b853d4649e51e27f2c5056959)
-  todas as instâncias respondem com o mesmo mapa
+  all instances answer with the same map
 ```
 
 (Program output, in Portuguese: "remote query (local map: ...)"; "all instances answer with the same map".)
 
 The three possible problems, with exit code 1:
 
-- **`inacessível`** (unreachable): the other instance did not answer (down, wrong port or URL). Shown with `b` stopped:
-  `inacessível — error sending request for url (…/healthz)`.
-- **`mapa divergente — ela usa <impressão>`** (divergent map — it uses <fingerprint>): the other one's map is different.
+- **unreachable**: the other instance did not answer (down, wrong port or URL). Shown with `b` stopped:
+  `unreachable — error sending request for url (…/healthz)`.
+- **`divergent map — it uses <fingerprint>`** (divergent map — it uses <fingerprint>): the other one's map is different.
   Shown by editing and reloading only `a`.
 - **`identidade divergente`** (divergent identity): the other one declares itself with a different `instance_id`.
   Not verified in this run.
@@ -695,108 +699,109 @@ between instances was **not** tested.
 
 ---
 
-## 7. Instalar um fluxo
+## 7. Install a flow
 
-Quando usar: a organização já tem um fluxo escrito (`.fluxo`) e você quer deixá-lo valendo para um
-agente começar atendimentos por ele. Publicar cria uma **revisão numerada imutável**; o rascunho pode
-continuar sendo editado sem mexer em quem já está atendendo na revisão publicada.
+When to use it: the organisation already has a flow written (`.fluxo`) and you want to put it in force for an agent to
+start services through it. Publishing creates a **numbered, immutable revision**; the draft may keep being edited
+without touching whoever is already being served by the published revision.
 
-O que precisa estar pronto: instalação migrada, org e agente criados, e o arquivo do fluxo em mãos. Nada
-disso precisa do servidor no ar.
+What has to be ready: a migrated installation, an org and an agent created, and the flow file at hand. None of that
+needs the server up.
 
-**Verificação desta página:** 23/11/2026, com o binário de `cargo build -p poph` no commit `6ececcf`,
-numa pasta descartável em `/tmp/fx31/runbook2`, sem LLM e sem WhatsApp. Os dados são fictícios
-(org `clinica-norte`, agente `atendente`, fluxo `agendar_visita`).
+**Verification of this page:** 23/11/2026, with the `cargo build -p poph` binary at commit `6ececcf`, in a throwaway
+folder at `/tmp/fx31/runbook2`, without LLM and without WhatsApp. The data is fictional (org `clinica-norte`, agent
+`atendente`, flow `agendar_visita`).
 
-### Passo a passo
+### Step by step
 
 ```bash
 BIN=target/debug/poph
-export POPH_DADOS_DIRETORIO=/tmp/fx31/runbook2/dados   # só para a prova; em produção é a pasta de dados real
+export POPH_DADOS_DIRETORIO=/tmp/fx31/runbook2/dados   # proof only; in production it is the real data folder
 
-# 1. Validar antes de publicar: sai com 0 quando compila e 1 quando tem erro.
+# 1. Validate before publishing: exits with 0 when it compiles and 1 when there is an error.
 $BIN flow validar agendar.fluxo
 
-# 2. Publicar. Na primeira vez, cria o fluxo e publica a revisão 1.
+# 2. Publish. The first time, it creates the flow and publishes revision 1.
 $BIN --org clinica-norte flow publicar agendar.fluxo
 
-# 3. Conferir que está lá e qual revisão vale.
+# 3. Check that it is there and which revision is in force.
 $BIN --org clinica-norte flow listar
 $BIN --org clinica-norte flow mostrar agendar_visita
 
-# 4. Liberar o fluxo ao agente — o agente só usa fluxo liberado a ele.
+# 4. Release the flow to the agent — the agent only uses a flow released to it.
 $BIN --org clinica-norte flow liberar --fluxo agendar_visita atendente
 
-# 5. Conferir as Fichas que já existem (nenhuma, numa instalação limpa).
+# 5. Check the Cases that already exist (none, in a clean installation).
 $BIN --org clinica-norte ficha listar
 ```
 
-Saída observada na prova (recortada):
+Output observed in the proof (trimmed):
 
 ```
 $ poph flow validar agendar.fluxo
-agendar.fluxo: script válido.
+agendar.fluxo: valid script.
 
 $ poph --org clinica-norte flow publicar agendar.fluxo
-fluxo `agendar_visita` criado e publicado como revisão 1.
+flow `agendar_visita` created and published as revision 1.
 
 $ poph --org clinica-norte flow listar
-01a209c9-d1af-7223-b927-a08c8ab58a04  active    agendar_visita   Agendar visita  (revisão 1, versão 2)
+01a209c9-d1af-7223-b927-a08c8ab58a04  active    agendar_visita   Book visit  (revision 1, version 2)
 
 $ poph --org clinica-norte flow liberar --fluxo agendar_visita atendente
-fluxo `agendar_visita` liberado ao agente `Atendente`.
+flow `agendar_visita` released to agent `Attendant`.
 ```
 
-### Publicar uma revisão nova
+### Publishing a new revision
 
-O fluxo já existe, então a publicação exige a versão atual (o `--if-match`), que vem do `flow mostrar`:
+The flow already exists, so the publication requires the current version (the `--if-match`), which comes from `flow
+mostrar`:
 
 ```bash
-$BIN --org clinica-norte flow mostrar agendar_visita --json   # veja `version`
+$BIN --org clinica-norte flow mostrar agendar_visita --json   # see `version`
 $BIN --org clinica-norte flow publicar agendar-v2.fluxo --if-match 2
 $BIN --org clinica-norte flow diff agendar_visita --de 1 --para 2
 ```
 
-- Sem `--if-match`, a CLI recusa e explica: *o fluxo já existe: informe --if-match com a versão atual*.
-- Versão velha responde conflito (*a versão informada não confere*) e **nada é gravado**. É a mesma
-  proteção contra duas pessoas publicando ao mesmo tempo.
-- A revisão 1 continua idêntica depois da 2: o que muda é a revisão que o fluxo passa a usar.
-- O `diff` mostra o que mudou e **quantos atendimentos estão presos em cada revisão**, para você não
-  publicar sem saber quem fica onde.
+- Without `--if-match`, the CLI refuses and explains: *the flow already exists: inform --if-match with the current version*.
+- An old version answers a conflict (*the version informed does not match*) and **nothing is written**. It is the same
+  protection against two people publishing at the same time.
+- Revision 1 stays identical after 2: what changes is the revision the flow starts using.
+- The `diff` shows what changed and **how many services are stuck in each revision**, so that you do not publish
+  without knowing who stays where.
 
-### Formatar o script
+### Formatting the script
 
 ```bash
-$BIN flow formatar agendar.fluxo             # mostra a forma canônica na tela
-$BIN flow formatar agendar.fluxo --escrever  # grava no próprio arquivo
+$BIN flow formatar agendar.fluxo             # shows the canonical form on screen
+$BIN flow formatar agendar.fluxo --escrever  # writes to the file itself
 ```
 
-Formatar é idempotente: formatar a saída de novo não muda nada. Script que não compila sai com 1 e o
-arquivo não é tocado.
+Formatting is idempotent: formatting the output again changes nothing. A script that does not compile exits with 1 and
+the file is not touched.
 
-### O que conferir depois
+### What to check afterwards
 
-- `flow listar` mostra o fluxo com a revisão certa.
-- `flow mostrar <slug>` mostra o rascunho e a revisão que vale hoje.
-- `agent show <agente>` lista os fluxos liberados a ele.
-- `ficha listar` começa a trazer Fichas quando o agente iniciar um atendimento por esse fluxo.
+- `flow listar` shows the flow with the right revision.
+- `flow mostrar <slug>` shows the draft and the revision in force today.
+- `agent show <agente>` lists the flows released to it.
+- `ficha listar` starts bringing Cases when the agent starts a service through that flow.
 
-### Se falhar
+### If it fails
 
-| Mensagem | Causa | O que fazer |
+| Message | Cause | What to do |
 |---|---|---|
-| `o script não passa na validação: N erro(s)` | o script não compila | `flow validar` mostra linha e coluna; nada foi gravado |
-| `informe --if-match com a versão atual` | o fluxo já existe | `flow mostrar` e repetir com a versão |
-| `a versão informada não confere` | outra publicação entrou antes | ler de novo e repetir; a sua tentativa não gravou nada |
-| `não existe fluxo ... nesta org` | slug/id errado ou de outra org | `flow listar` |
-| `agente ... não encontrado` | slug do agente errado | `agent list` |
+| `the script does not pass the validation: N error(s)` | the script does not compile | `flow validar` shows line and column; nothing was written |
+| `inform --if-match with the current version` | the flow already exists | `flow mostrar` and repeat with the version |
+| `the version informed does not match` | another publication entered before | read again and repeat; your attempt wrote nothing |
+| `there is no flow ... in this org` | wrong slug/id or from another org | `flow listar` |
+| `agent ... not found` | wrong agent slug | `agent list` |
 
-### O que não fazer
+### What not to do
 
-- Não editar o banco à mão para "corrigir" uma revisão: revisão publicada é imutável por gatilho, e a
-  tentativa de `UPDATE` falha. O caminho é publicar outra revisão.
-- Não usar `--if-match` de uma leitura antiga depois de outra pessoa publicar.
-- Não liberar o fluxo ao agente antes de conferir que a revisão publicada é a que você quer.
+- Do not edit the database by hand to "fix" a revision: a published revision is immutable by trigger, and the `UPDATE`
+  attempt fails. The path is to publish another revision.
+- Do not use the `--if-match` of an old read after someone else has published.
+- Do not release the flow to the agent before checking that the published revision is the one you want.
 
 ---
 
@@ -822,7 +827,7 @@ Check in this order. Each step is a command or a field in the turn record; none 
    `poph_fluxos_g9_fallback_total` are incremented by the turn. `poph_fluxos_execucoes_iniciadas_total`,
    `poph_fluxos_execucoes_concluidas_total`, `poph_fluxos_execucoes_abandonadas_total`,
    `poph_fluxos_execucoes_falhas_total` and `poph_fluxos_erros_regra_total` are incremented by the store, in the
-   instance that runs `poph serve` (`docs/FLUXOS.md` §5.4).
+   instance that runs `poph serve` (`docs/FLOWS.md` §5.4).
 
 ---
 

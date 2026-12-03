@@ -7,7 +7,7 @@ body:
     attributes:
       label: Where it is
       description: File and section, or the link.
-      placeholder: docs/CONFIGURACAO.md, section "Segredos"
+      placeholder: docs/CONFIGURATION.md, section "Secrets"
     validations:
       required: true
   - type: textarea

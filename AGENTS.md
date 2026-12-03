@@ -1,5 +1,9 @@
 # AGENTS.md — POP Harness (Rust)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Code map for whoever (person or AI agent) is going to change this project. Also read
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for the contribution flow. To install, configure and run, read the
 [`README.md`](README.md).
@@ -22,11 +26,11 @@ no customer data, machine path or internal document entered the diff.
 1. Read the document for the subject in `docs/` (list in the "Business rules" section below). The docs
    describe the design and the limits. When the code changes a behaviour, update the document for the same
    subject.
-2. Scope and base decisions: `docs/VISAO_GERAL.md` and `docs/DECISOES.md`. Task and acceptance status:
-   `ROADMAP.md`. Channel contract: `docs/CONTRATO_CANAL.md`. Decisions about data, API contracts and
+2. Scope and base decisions: `docs/OVERVIEW.md` and `docs/DECISIONS.md`. Task and acceptance status:
+   `ROADMAP.md`. Channel contract: `docs/CHANNEL_CONTRACT.md`. Decisions about data, API contracts and
    architecture belong to the maintainer; whoever implements does not change them alone. References to
    "PRD §x", "D6" or "HR-xx" in docs and code comments come from the specification removed on 2026-11-21;
-   the equivalence is in `docs/VISAO_GERAL.md` §10, and the commit that closed each task cites it.
+   the equivalence is in `docs/OVERVIEW.md` §10, and the commit that closed each task cites it.
 3. There is no deploy from this project. There is no deploy script here: `scripts/build-dist.sh` only
    produces the local package. Sending to the ARM64 test machine or to production requires explicit
    authorization from the maintainer.
@@ -95,7 +99,7 @@ Names and dependencies come from `cargo metadata` for this workspace, not from m
 | `poph-rag` | Local embedding (ONNX Runtime, int8), batch queue with a per-org limit, model installation | `poph-types` |
 | `poph-files` | File intake: size limit, type from content, blob by hash, PDF/Office text extracted in an isolated process (`poph-extrator` binary) | `poph-types` |
 | `poph-jev` | Jev client, gate framework, question batching, decision cache | `poph-types` |
-| `poph-flows` | Flows and Cases module. Starlark script → structure (IR) compiler, validator, rules, execution engine, prompt block, diff between revisions and formatter. All pure, no database, no network: the tables live in `poph-store`, the turn wires the engine in `poph-agent`, and the API lives in `poph-server`. Language specification: `docs/FLUXOS_LINGUAGEM.md`. **Under construction** | `poph-types` and the Starlark library (`starlark`, `blake3` with `pure`). No internal crate other than `poph-types` |
+| `poph-flows` | Flows and Cases module. Starlark script → structure (IR) compiler, validator, rules, execution engine, prompt block, diff between revisions and formatter. All pure, no database, no network: the tables live in `poph-store`, the turn wires the engine in `poph-agent`, and the API lives in `poph-server`. Language specification: `docs/FLOW_LANGUAGE.md`. **Under construction** | `poph-types` and the Starlark library (`starlark`, `blake3` with `pure`). No internal crate other than `poph-types` |
 | `poph-plugins` | Supervision of external-process plugins: JSON-lines protocol over stdio, handshake, timeout, restart with backoff | `poph-types` |
 | `poph-evolution` | EvolutionAPI (WhatsApp) HTTP client: sending, received media, channel manifest | `poph-types` |
 | `poph-matrix` | Matrix module: Application Service configuration and secrets; Matrix API client (rooms, events, state, profile, virtual-user registration, `m.space.child`, alias resolution, space hierarchy); virtual users and profile (with `eh_fantasma`/`eh_bot` for anti-echo); per-conversation room provisioning (deterministic alias, Element metadata, `creating` → `ready`), with persistence injected through the `PortaSalas` port; per-department spaces (department resolution, space creation via the `#dep_<department>` alias, linking to an existing space with a permission check, `m.space.child`/`m.space.parent`/restricted join, batch invites and space swap on transfer), with persistence injected through the `PortaEspacos` port; format of mirrored messages; classifier of events received from Synapse (agent reply, agent media or noise, with an enumerated reason). The module's tables live in `poph-store` (`matrix_*`) and `poph-server` implements the port. **`poph-agent` does not import this crate** | `poph-types` |
@@ -122,31 +126,31 @@ check it against the table. Two rules the table makes clear:
 
 | Subject | Code | Doc |
 |---|---|---|
-| Turn: from message to reply | `poph-agent/src/turno/`, `poph-server/src/turn_input.rs`, `whatsapp_output.rs` | `docs/TURNO.md`, `docs/ENTRADA_E_SAIDA.md` |
-| Concurrency: one actor per conversation, queues, limits | `poph-agent/src/atores.rs`, `limites.rs`, `config_quente.rs` | `docs/MEMORIA_E_CONCORRENCIA.md` |
-| Context and rolling summary | `poph-agent/src/contexto.rs`, `resumo.rs` | `docs/RESUMO.md` |
-| Knowledge base and hybrid search | `poph-agent/src/base_conhecimento.rs`, `poph-rag` | `docs/BASE_DE_CONHECIMENTO.md` |
-| Products and `buscar_produto` | `poph-agent/src/produtos.rs`, `carrinho.rs` | `docs/PRODUTOS.md` |
-| Files and the agent library | `poph-files`, `poph-agent/src/biblioteca.rs` | `docs/ARQUIVOS.md`, `docs/BIBLIOTECA_ARQUIVOS.md` |
+| Turn: from message to reply | `poph-agent/src/turno/`, `poph-server/src/turn_input.rs`, `whatsapp_output.rs` | `docs/TURN.md`, `docs/INPUT_AND_OUTPUT.md` |
+| Concurrency: one actor per conversation, queues, limits | `poph-agent/src/atores.rs`, `limites.rs`, `config_quente.rs` | `docs/MEMORY_AND_CONCURRENCY.md` |
+| Context and rolling summary | `poph-agent/src/contexto.rs`, `resumo.rs` | `docs/SUMMARY.md` |
+| Knowledge base and hybrid search | `poph-agent/src/base_conhecimento.rs`, `poph-rag` | `docs/KNOWLEDGE_BASE.md` |
+| Products and `buscar_produto` | `poph-agent/src/produtos.rs`, `carrinho.rs` | `docs/PRODUCTS.md` |
+| Files and the agent library | `poph-files`, `poph-agent/src/biblioteca.rs` | `docs/FILES.md`, `docs/FILE_LIBRARY.md` |
 | Jev: gates and fast decisions | `poph-jev/` (`gates.rs`, `engine.rs`, `cache.rs`) | `docs/JEV.md` |
 | Authentication: global and org token | `poph-server/src/auth.rs` | `docs/API.md` (Authentication section) |
-| Encryption of stored secrets | `poph-server/src/cipher.rs` | `docs/CONFIGURACAO.md` |
+| Encryption of stored secrets | `poph-server/src/cipher.rs` | `docs/CONFIGURATION.md` |
 | Cluster: map, fingerprint, reload | `poph-server/src/cluster.rs`, `poph/src/cluster.rs`, `poph-types/src/config.rs` | `docs/CLUSTER.md` |
 | Forwarding between instances | `poph-server/src/forwarding.rs` | `docs/CLUSTER.md` (Forwarding section) |
-| History retention | `poph-retention/` | `docs/RETENCAO.md` |
+| History retention | `poph-retention/` | `docs/RETENTION.md` |
 | Org backup | `poph-store/src/backup.rs`, `poph-server/src/api/backup.rs` | `docs/BACKUP.md` |
-| Integration plugins | `poph-plugins/`, `poph-plugin-eco/` | `docs/PLUGIN_PROTOCOLO.md`, `docs/PLUGIN_EXEMPLO.md` |
+| Integration plugins | `poph-plugins/`, `poph-plugin-eco/` | `docs/PLUGIN_PROTOCOL.md`, `docs/PLUGIN_EXAMPLE.md` |
 | WhatsApp (EvolutionAPI) | `poph-evolution/`, `poph-server/src/evolution.rs` | `docs/EVOLUTION.md` |
-| Channel contract and turn events | `poph-types/src/integration.rs`, `poph-agent/src/turno/mod.rs` | `docs/CONTRATO_CANAL.md` |
+| Channel contract and turn events | `poph-types/src/integration.rs`, `poph-agent/src/turno/mod.rs` | `docs/CHANNEL_CONTRACT.md` |
 | Matrix Application Service receiver (routes Synapse calls) | `poph-server/src/api/matrix_as.rs` | `docs/API.md` (Application Service section) |
-| Agent reply in Element → customer on WhatsApp | `poph-server/src/matrix_response.rs` (on top of `poph-matrix/src/eventos.rs` and the atomic operation in `poph-store`) | `docs/ENTRADA_E_SAIDA.md` §5 |
-| Room notice when the agent's reply fails for good on WhatsApp | `poph-server/src/matrix_failure_notice.rs` (`FailureNotice`, wired by `matrix_beginning`; table `matrix_avisos_falha`, migration `0009`) | `docs/ENTRADA_E_SAIDA.md` §8, `docs/DADOS.md` §11.6 |
-| Per-department spaces (what the agent sees organised in Element) | `poph-matrix/src/espacos.rs` (`PortaEspacos` port, implemented by `poph-server` over `store.matrix()`) | `docs/DADOS.md` §11.4 |
-| Matrix module wiring in the server (starts, degrades, per-org on/off, ordered stop) | `poph-server/src/matrix_beginning.rs` (composition root; `SpaceStorePort` over `store.matrix()`) | `docs/ENTRADA_E_SAIDA.md` §8, `docs/API.md` |
-| Overview, base decisions, status | (no code) | `docs/VISAO_GERAL.md`, `docs/DECISOES.md`, `ROADMAP.md` |
-| Flows and Cases (language, compiler, engine, effects, API and CLI) | `crates/poph-flows/`; `poph-store` (`fichas`, `fluxos`, `fluxo_*`); `poph-agent` (`turno/flow*.rs`); `poph-server` (`api/fichas.rs`, `api/fluxos.rs`) | `docs/FLUXOS.md` (overview, operation, limits); `docs/FLUXOS_LINGUAGEM.md` (language, IR and diagnostics) |
-| Databases, schema and migrations | `poph-store/` (`migrations.rs`, `migrations/harness/`, `writer.rs`) | `docs/DADOS.md` |
-| Agents and instructions | `poph-agent/src/compositor.rs`, `poph-server/src/api/instrucoes.rs` | `docs/AGENTES.md` |
+| Agent reply in Element → customer on WhatsApp | `poph-server/src/matrix_response.rs` (on top of `poph-matrix/src/eventos.rs` and the atomic operation in `poph-store`) | `docs/INPUT_AND_OUTPUT.md` §5 |
+| Room notice when the agent's reply fails for good on WhatsApp | `poph-server/src/matrix_failure_notice.rs` (`FailureNotice`, wired by `matrix_beginning`; table `matrix_avisos_falha`, migration `0009`) | `docs/INPUT_AND_OUTPUT.md` §8, `docs/DATA.md` §11.6 |
+| Per-department spaces (what the agent sees organised in Element) | `poph-matrix/src/espacos.rs` (`PortaEspacos` port, implemented by `poph-server` over `store.matrix()`) | `docs/DATA.md` §11.4 |
+| Matrix module wiring in the server (starts, degrades, per-org on/off, ordered stop) | `poph-server/src/matrix_beginning.rs` (composition root; `SpaceStorePort` over `store.matrix()`) | `docs/INPUT_AND_OUTPUT.md` §8, `docs/API.md` |
+| Overview, base decisions, status | (no code) | `docs/OVERVIEW.md`, `docs/DECISIONS.md`, `ROADMAP.md` |
+| Flows and Cases (language, compiler, engine, effects, API and CLI) | `crates/poph-flows/`; `poph-store` (`fichas`, `fluxos`, `fluxo_*`); `poph-agent` (`turno/flow*.rs`); `poph-server` (`api/fichas.rs`, `api/fluxos.rs`) | `docs/FLOWS.md` (overview, operation, limits); `docs/FLOW_LANGUAGE.md` (language, IR and diagnostics) |
+| Databases, schema and migrations | `poph-store/` (`migrations.rs`, `migrations/harness/`, `writer.rs`) | `docs/DATA.md` |
+| Agents and instructions | `poph-agent/src/compositor.rs`, `poph-server/src/api/instrucoes.rs` | `docs/AGENTS_AND_INSTRUCTIONS.md` |
 
 When changing the Jev: it chooses, ranks or abstains. The backend validates and executes. A Jev failure
 must never become an effect. This principle is in `docs/JEV.md`.
