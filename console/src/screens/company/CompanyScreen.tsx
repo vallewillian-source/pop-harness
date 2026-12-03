@@ -14,6 +14,13 @@ import { CompanyBackupTab } from "../../components/company/CompanyBackupTab";
 import type { CompanyTab } from "../../components/company/companyData";
 import "../../styles/company.css";
 
+const TAB_SEGMENT: Record<CompanyTab, string> = {
+    data: "dados",
+    ai: "ia",
+    access: "acesso",
+    backup: "backup",
+};
+
 export function CompanyScreen({ tab }: { tab: CompanyTab }) {
     const { orgId = "" } = useParams();
     const navigate = useNavigate();
@@ -47,7 +54,7 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
     }, [load]);
 
     const changeTab = (next: CompanyTab) => {
-        navigate(`/orgs/${encodeURIComponent(orgId)}/empresa/${next}`);
+        navigate(`/orgs/${encodeURIComponent(orgId)}/empresa/${TAB_SEGMENT[next]}`);
     };
 
     const onSaved = (saved: Org) => {
