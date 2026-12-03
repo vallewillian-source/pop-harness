@@ -513,7 +513,11 @@ fn error_messages_are_readable() {
 
     let bad_category = scenario.poph(&["--offline", "--org", "org-msg", "category", "show", "abc"]);
     assert_eq!(exit_code(&bad_category), 1);
-    assert!(text(&bad_category.stderr).contains("invalid product category id"), "{}", text(&bad_category.stderr));
+    assert!(
+        text(&bad_category.stderr).contains("invalid product category id"),
+        "{}",
+        text(&bad_category.stderr)
+    );
 
     let missing_token = scenario.poph(&[
         "--offline",
