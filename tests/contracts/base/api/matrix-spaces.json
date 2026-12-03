@@ -1,0 +1,16 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "department_id": "<uuid>",
+        "department_name": "Support",
+        "space_room_id": "!space:contracts.test",
+        "alias": "#support:contracts.test",
+        "origin": "auto",
+        "created_at": 1700000000000,
+        "updated_at": 1700000000000
+      }
+    ]
+  }
+}

@@ -185,6 +185,7 @@ tests/contratos/base/api/agent-integrations.json	tests/contracts/base/api/agent-
 tests/contratos/base/api/agent-test-chat-id.json	tests/contracts/base/api/agent-test-chat-id.json	file_path	file path
 tests/contratos/base/api/agent-test-chat.json	tests/contracts/base/api/agent-test-chat.json	file_path	file path
 tests/contratos/base/api/agent-whatsapp-state.json	tests/contracts/base/api/agent-whatsapp-state.json	file_path	file path
+tests/contracts/base/api/agent-whatsapp-state.json	tests/contracts/base/api/agent-whatsapp-state.json	file_path	file path
 tests/contratos/base/api/agents-id.json	tests/contracts/base/api/agents-id.json	file_path	file path
 tests/contratos/base/api/agents.json	tests/contracts/base/api/agents.json	file_path	file path
 tests/contratos/base/api/backup.json	tests/contracts/base/api/backup.json	file_path	file path
@@ -211,6 +212,7 @@ tests/contratos/base/api/knowledge-items-id.json	tests/contracts/base/api/knowle
 tests/contratos/base/api/knowledge-items.json	tests/contracts/base/api/knowledge-items.json	file_path	file path
 tests/contratos/base/api/knowledge.json	tests/contracts/base/api/knowledge.json	file_path	file path
 tests/contratos/base/api/manifests-whatsapp.json	tests/contracts/base/api/manifests-whatsapp.json	file_path	file path
+tests/contracts/base/api/manifests-whatsapp.json	tests/contracts/base/api/manifests-whatsapp.json	file_path	file path
 tests/contratos/base/api/manifests.json	tests/contracts/base/api/manifests.json	file_path	file path
 tests/contratos/base/api/matrix-spaces.json	tests/contracts/base/api/matrix-spaces.json	file_path	file path
 tests/contratos/base/api/matrix.json	tests/contracts/base/api/matrix.json	file_path	file path
@@ -339,11 +341,11 @@ tests/contratos/base/db/migrate-empty.json	tests/contracts/base/db/migrate-empty
 tests/contratos/base/db/rag-schema.txt	tests/contracts/base/db/rag-schema.txt	file_path	file path
 tests/contratos/base/flows/agendar_visita.ir.json	tests/contracts/base/flows/schedule_visit.ir.json	file_path	file path
 tests/contratos/base/flows/agendar_visita.star	tests/contracts/base/flows/schedule_visit.star	file_path	frozen example, file path
-tests/contratos/base/flows/confirm_delivery.star	tests/contratos/base/flows/confirm_delivery.star	file_path	allowlist path
+tests/contracts/base/flows/confirm_delivery.star	tests/contracts/base/flows/confirm_delivery.star	file_path	allowlist path
 tests/contratos/base/flows/confirmar_entrega.ir.json	tests/contracts/base/flows/confirm_delivery.ir.json	file_path	file path
 tests/contratos/base/flows/confirmar_entrega.star	tests/contracts/base/flows/confirm_delivery.star	file_path	frozen example, file path
-tests/contratos/base/flows/schedule_visit.star	tests/contratos/base/flows/schedule_visit.star	file_path	allowlist path
-tests/contratos/base/flows/triage_support.star	tests/contratos/base/flows/triage_support.star	file_path	allowlist path
+tests/contracts/base/flows/schedule_visit.star	tests/contracts/base/flows/schedule_visit.star	file_path	allowlist path
+tests/contracts/base/flows/triage_support.star	tests/contracts/base/flows/triage_support.star	file_path	allowlist path
 tests/contratos/base/flows/triagem_suporte.ir.json	tests/contracts/base/flows/triage_support.ir.json	file_path	file path
 tests/contratos/base/flows/triagem_suporte.star	tests/contracts/base/flows/triage_support.star	file_path	frozen example, file path
 tests/contratos/base/metrics/types.txt	tests/contracts/base/metrics/types.txt	file_path	file path

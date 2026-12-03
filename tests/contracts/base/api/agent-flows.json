@@ -1,0 +1,14 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "id": "<uuid>",
+        "slug": "schedule_visit",
+        "name": "Schedule visit",
+        "status": "active"
+      }
+    ],
+    "next_cursor": null
+  }
+}

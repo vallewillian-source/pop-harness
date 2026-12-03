@@ -1,0 +1,32 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "id": "<uuid>",
+        "org_id": "<uuid>",
+        "category_id": "<uuid>",
+        "name": "Basic plan",
+        "slug": "basic-plan",
+        "aliases": [
+          "basic"
+        ],
+        "description": "Entry plan",
+        "price_text": "R$ 99,00",
+        "price_cents": 9900,
+        "unit": "month",
+        "includes": "Support over WhatsApp",
+        "excludes": "Visits",
+        "conditions": "12-month contract",
+        "tags": [
+          "plan"
+        ],
+        "status": "active",
+        "version": 1,
+        "created_at": 1700000000000,
+        "updated_at": 1700000000000
+      }
+    ],
+    "next_cursor": null
+  }
+}

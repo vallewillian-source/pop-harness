@@ -1,0 +1,83 @@
+[server]
+address = "127.0.0.1"
+port = 7480
+
+[data]
+directory = "data"
+
+[log]
+level = "info"
+format = "readable"
+
+[retention]
+days = 30
+
+[limits]
+simultaneous_turns = 200
+simultaneous_turns_per_org = 50
+rate_per_org_per_minute = 600
+
+[llm]
+provider = "antigravity2api"
+url_base = "http://127.0.0.1:8045/v1"
+key_env = "ANTIGRAVITY_API_KEY"
+model_turn_refusal = true
+model = "gemini-3.8-flash-tiered"
+timeout_seconds = 150
+retries = 2
+simultaneous = 32
+temperature = 0.0
+max_output_tokens = 4096
+
+[jev]
+active = false
+url_base = "https://api.typesafe.ai"
+model = "jev-latest"
+timeout_seconds = 8
+retries = 1
+
+[jev.gates]
+g1 = false
+g2 = false
+g3 = true
+g4 = false
+g5 = true
+g6 = false
+g7 = false
+g8 = true
+g9 = true
+
+[handoff]
+automatic_message = "Your conversation has been transferred to a human attendant on our team, who will answer it here. 🙋"
+guidance_active = true
+guidance_confidence = 0.5
+guidance_timeout_seconds = 4
+guidance_contact_product_ingestion = "⚠️ If someone swallowed or had contact with the product, seek medical help now or call SAMU (192) or the poison control line (0800 722 6001). Bring the product packaging. Do not induce vomiting and do not give anything to drink or eat without medical guidance."
+guidance_venomous_animal = "⚠️ Do not touch or try to catch the animal. Keep children and other people away from it and, if you can, close the door of the room. If someone was bitten, go to an emergency room now or call SAMU (192)."
+guidance_other_health_risk = "⚠️ If someone is at health risk right now, call SAMU (192) or go to an emergency room without waiting for our answer."
+
+[turn]
+dispatch_interval_ms = 1000
+model_failure_attempts = 3
+model_failure_delay_ms = 30000
+
+[flows]
+active = true
+max_flows_per_org = 100
+max_source_bytes = 32768
+max_nodes = 60
+max_data_bytes = 65536
+max_rule_ticks = 10000
+max_rule_heap = 1048576
+max_decision_jumps = 10
+revision_cache_mb = 16
+
+[admin]
+global_tokens = []
+
+[site_chat]
+max_text_bytes = 16384
+allowed_tools = []
+
+[adapter_chat]
+max_text_bytes = 16384

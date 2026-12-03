@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
 export PATH="$HOME/.cargo/bin:$PATH"
 
-BASE="$ROOT/tests/contratos/base"
+BASE="$ROOT/tests/contracts/base"
 MODE="${1:-}"
 
 fail() {
@@ -32,7 +32,7 @@ capture() {
     local target="$1"
     mkdir -p "$target" || return 1
 
-    echo "contracts: compilando o binário" >&2
+    echo "contracts: building the binary" >&2
     if ! cargo build --locked -q -p poph > "$target/.build.log" 2>&1; then
         tail -40 "$target/.build.log" >&2
         return 1
@@ -43,10 +43,10 @@ capture() {
     build_dir="$(cargo_target_dir)" || build_dir="$ROOT/target"
     binary="$build_dir/debug/poph"
     if [ ! -x "$binary" ]; then
-        fail "binário poph não encontrado em $binary; o diretório de build do Cargo é $build_dir"
+        fail "poph binary not found at $binary; the Cargo build directory is $build_dir"
     fi
 
-    echo "contracts: cli (todos os --help)" >&2
+    echo "contracts: cli (every --help)" >&2
     python3 scripts/contracts.py cli "$target/cli" "$binary" "$target" || return 1
 
     echo "contracts: openapi" >&2
@@ -55,11 +55,11 @@ capture() {
     python3 scripts/contracts.py canonical-json "$raw" "$target/openapi/openapi.json" || return 1
     rm -f "$raw"
 
-    echo "contracts: doctor e migração" >&2
+    echo "contracts: doctor and migration" >&2
     python3 scripts/contracts.py doctor "$target" "$binary" "$target/.dados" || return 1
     rm -rf "$target/.dados"
 
-    echo "contracts: api, banco, métricas, fluxos e configuração" >&2
+    echo "contracts: api, database, metrics, flows and configuration" >&2
     POPH_CONTRACT_SNAPSHOT_DIR="$target" cargo test --locked -q -p poph-server \
         --test contracts_baseline -- --ignored > "$target/.capture.log" 2>&1
     local status=$?
@@ -69,51 +69,51 @@ capture() {
     fi
     rm -f "$target/.capture.log"
 
-    echo "contracts: scripts de exemplo dos fluxos" >&2
+    echo "contracts: example flow scripts" >&2
     mkdir -p "$target/flows" || return 1
     cp tests/flows/examples/*.star "$target/flows/" || return 1
     return 0
 }
 
 scratch() {
-    mktemp -d "${TMPDIR:-/tmp}/poph-contratos.XXXXXX"
+    mktemp -d "${TMPDIR:-/tmp}/poph-contracts.XXXXXX"
 }
 
 case "$MODE" in
 snapshot)
     work="$(scratch)" || exit 1
     trap 'rm -rf "$work"' EXIT
-    capture "$work" || { echo "contracts: captura falhou" >&2; exit 1; }
+    capture "$work" || { echo "contracts: capture failed" >&2; exit 1; }
     if [ -f "$BASE/README.md" ]; then
         cp "$BASE/README.md" "$work/README.md" || exit 1
     fi
     rm -rf "$BASE"
     mkdir -p "$BASE" || exit 1
     cp -a "$work"/. "$BASE"/ || exit 1
-    echo "contracts: linha de base gravada em tests/contratos/base"
+    echo "contracts: baseline written to tests/contracts/base"
     ;;
 compare)
-    [ -d "$BASE" ] || fail "linha de base ausente: rode 'bash scripts/contracts.sh snapshot'"
+    [ -d "$BASE" ] || fail "baseline missing: run 'bash scripts/contracts.sh snapshot'"
     work="$(scratch)" || exit 1
     trap 'rm -rf "$work"' EXIT
-    capture "$work" || { echo "contracts: captura falhou" >&2; exit 1; }
+    capture "$work" || { echo "contracts: capture failed" >&2; exit 1; }
     differences="$(diff -r -x "README.md" "$BASE" "$work")"
     status=$?
     if [ "$status" -eq 0 ]; then
-        echo "0 diferenças"
+        echo "0 differences"
         exit 0
     fi
     if [ "$status" -eq 1 ]; then
         echo "$differences"
         echo
-        echo "contracts: contrato externo mudou"
+        echo "contracts: the external contract changed"
         exit 1
     fi
     echo "$differences" >&2
-    fail "diff falhou"
+    fail "diff failed"
     ;;
 *)
-    echo "uso: bash scripts/contracts.sh snapshot|compare" >&2
+    echo "usage: bash scripts/contracts.sh snapshot|compare" >&2
     exit 2
     ;;
 esac
