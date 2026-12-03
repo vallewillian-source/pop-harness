@@ -12,10 +12,31 @@ import { navigation as ptBRNavigation } from "./pt-BR/navigation";
 import { operation as ptBROperation } from "./pt-BR/operation";
 import { orgs as ptBROrgs } from "./pt-BR/orgs";
 import { products as ptBRProducts } from "./pt-BR/products";
+import { catalog as ptBRCatalog } from "./pt-BR/catalog";
 import { routing as ptBRRouting } from "./pt-BR/routing";
 import { shell as ptBRShell } from "./pt-BR/shell";
 import { structure as ptBRStructure } from "./pt-BR/structure";
+import { team as ptBRTeam } from "./pt-BR/team";
+import { company as ptBRCompany } from "./pt-BR/company";
+import { diagnostics as ptBRDiagnostics } from "./pt-BR/diagnostics";
+import { companies as ptBRCompanies } from "./pt-BR/companies";
 import { testChat as ptBRTestChat } from "./pt-BR/testChat";
+import { home as ptBRHome } from "./pt-BR/home";
+import { library as ptBRLibrary } from "./pt-BR/library";
+import { channels as ptBRChannels } from "./pt-BR/channels";
+import { whatsapp as ptBRWhatsapp } from "./pt-BR/whatsapp";
+import { element as ptBRElement } from "./pt-BR/element";
+import { helpCenter as ptBRHelpCenter } from "./pt-BR/helpCenter";
+import { agentHeader as ptBRAgentHeader } from "./pt-BR/agentHeader";
+import { agentTabs as ptBRAgentTabs } from "./pt-BR/agentTabs";
+import { assistantsScreen as ptBRAssistantsScreen } from "./pt-BR/assistantsScreen";
+import { agentWizard as ptBRAgentWizard } from "./pt-BR/agentWizard";
+import { agentSpeech as ptBRAgentSpeech } from "./pt-BR/agentSpeech";
+import { agentKnowledgeTab as ptBRAgentKnowledgeTab } from "./pt-BR/agentKnowledgeTab";
+import { agentServiceTab as ptBRAgentServiceTab } from "./pt-BR/agentServiceTab";
+import { agentFilesTab as ptBRAgentFilesTab } from "./pt-BR/agentFilesTab";
+import { agentTestTab as ptBRAgentTestTab } from "./pt-BR/agentTestTab";
+import { agentAdvancedTab as ptBRAgentAdvancedTab } from "./pt-BR/agentAdvancedTab";
 import { agents as enUSAgents } from "./en-US/agents";
 import { client as enUSClient } from "./en-US/client";
 import { common as enUSCommon } from "./en-US/common";
@@ -30,10 +51,31 @@ import { navigation as enUSNavigation } from "./en-US/navigation";
 import { operation as enUSOperation } from "./en-US/operation";
 import { orgs as enUSOrgs } from "./en-US/orgs";
 import { products as enUSProducts } from "./en-US/products";
+import { catalog as enUSCatalog } from "./en-US/catalog";
 import { routing as enUSRouting } from "./en-US/routing";
 import { shell as enUSShell } from "./en-US/shell";
 import { structure as enUSStructure } from "./en-US/structure";
+import { team as enUSTeam } from "./en-US/team";
+import { company as enUSCompany } from "./en-US/company";
+import { diagnostics as enUSDiagnostics } from "./en-US/diagnostics";
+import { companies as enUSCompanies } from "./en-US/companies";
 import { testChat as enUSTestChat } from "./en-US/testChat";
+import { home as enUSHome } from "./en-US/home";
+import { library as enUSLibrary } from "./en-US/library";
+import { channels as enUSChannels } from "./en-US/channels";
+import { whatsapp as enUSWhatsapp } from "./en-US/whatsapp";
+import { element as enUSElement } from "./en-US/element";
+import { helpCenter as enUSHelpCenter } from "./en-US/helpCenter";
+import { agentHeader as enUSAgentHeader } from "./en-US/agentHeader";
+import { agentTabs as enUSAgentTabs } from "./en-US/agentTabs";
+import { assistantsScreen as enUSAssistantsScreen } from "./en-US/assistantsScreen";
+import { agentWizard as enUSAgentWizard } from "./en-US/agentWizard";
+import { agentSpeech as enUSAgentSpeech } from "./en-US/agentSpeech";
+import { agentKnowledgeTab as enUSAgentKnowledgeTab } from "./en-US/agentKnowledgeTab";
+import { agentServiceTab as enUSAgentServiceTab } from "./en-US/agentServiceTab";
+import { agentFilesTab as enUSAgentFilesTab } from "./en-US/agentFilesTab";
+import { agentTestTab as enUSAgentTestTab } from "./en-US/agentTestTab";
+import { agentAdvancedTab as enUSAgentAdvancedTab } from "./en-US/agentAdvancedTab";
 import type { Locale } from "./types";
 
 export const ptBR = {
@@ -45,7 +87,12 @@ export const ptBR = {
     navigation: ptBRNavigation,
     agents: ptBRAgents,
     structure: ptBRStructure,
+    team: ptBRTeam,
+    company: ptBRCompany,
+    diagnostics: ptBRDiagnostics,
+    companies: ptBRCompanies,
     products: ptBRProducts,
+    catalog: ptBRCatalog,
     operation: ptBROperation,
     matrix: ptBRMatrix,
     instructions: ptBRInstructions,
@@ -55,6 +102,22 @@ export const ptBR = {
     modelJev: ptBRModelJev,
     integrations: ptBRIntegrations,
     testChat: ptBRTestChat,
+    home: ptBRHome,
+    library: ptBRLibrary,
+    channels: ptBRChannels,
+    whatsapp: ptBRWhatsapp,
+    element: ptBRElement,
+    helpCenter: ptBRHelpCenter,
+    agentHeader: ptBRAgentHeader,
+    agentTabs: ptBRAgentTabs,
+    assistantsScreen: ptBRAssistantsScreen,
+    agentWizard: ptBRAgentWizard,
+    agentSpeech: ptBRAgentSpeech,
+    agentKnowledgeTab: ptBRAgentKnowledgeTab,
+    agentServiceTab: ptBRAgentServiceTab,
+    agentFilesTab: ptBRAgentFilesTab,
+    agentTestTab: ptBRAgentTestTab,
+    agentAdvancedTab: ptBRAgentAdvancedTab,
 };
 
 export const enUS = {
@@ -66,7 +129,12 @@ export const enUS = {
     navigation: enUSNavigation,
     agents: enUSAgents,
     structure: enUSStructure,
+    team: enUSTeam,
+    company: enUSCompany,
+    diagnostics: enUSDiagnostics,
+    companies: enUSCompanies,
     products: enUSProducts,
+    catalog: enUSCatalog,
     operation: enUSOperation,
     matrix: enUSMatrix,
     instructions: enUSInstructions,
@@ -76,6 +144,22 @@ export const enUS = {
     modelJev: enUSModelJev,
     integrations: enUSIntegrations,
     testChat: enUSTestChat,
+    home: enUSHome,
+    library: enUSLibrary,
+    channels: enUSChannels,
+    whatsapp: enUSWhatsapp,
+    element: enUSElement,
+    helpCenter: enUSHelpCenter,
+    agentHeader: enUSAgentHeader,
+    agentTabs: enUSAgentTabs,
+    assistantsScreen: enUSAssistantsScreen,
+    agentWizard: enUSAgentWizard,
+    agentSpeech: enUSAgentSpeech,
+    agentKnowledgeTab: enUSAgentKnowledgeTab,
+    agentServiceTab: enUSAgentServiceTab,
+    agentFilesTab: enUSAgentFilesTab,
+    agentTestTab: enUSAgentTestTab,
+    agentAdvancedTab: enUSAgentAdvancedTab,
 };
 
 export type Catalog = {

@@ -15,7 +15,7 @@ export const SEARCH_GROUP_KEYS: Record<
     commands: "shell.searchGroupCommands",
 };
 
-export type ScreenSearchable = { label: string; path: string };
+export type ScreenSearchable = { label: string; path: string; keywords?: string[] };
 
 export type CommandSearchable = { texto: string; descricao: string };
 
@@ -78,7 +78,7 @@ export function searchEverything(
         });
     }
     for (const view of screens) {
-        if (!home(view.label)) continue;
+        if (!home(view.label, ...(view.keywords ?? []))) continue;
         options.push({
             chave: `tela-${view.path}`,
             group: "screens",

@@ -201,20 +201,32 @@ function baseLink(org: string, agente: string, group: string): string {
     return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}/knowledge/${encodeURIComponent(group)}`;
 }
 
+function readWarning(raw: unknown): string | null {
+    const body = (raw ?? {}) as Record<string, unknown>;
+    const warning = body["index_warning"];
+    return typeof warning === "string" && warning !== "" ? warning : null;
+}
+
 export async function linkGroup(
     org: string,
     agente: string,
     group: string,
-): Promise<void> {
-    await request<unknown>(baseLink(org, agente, group), { method: "POST" });
+): Promise<string | null> {
+    const raw = await request<unknown>(baseLink(org, agente, group), {
+        method: "POST",
+    });
+    return readWarning(raw);
 }
 
 export async function unlinkGroup(
     org: string,
     agente: string,
     group: string,
-): Promise<void> {
-    await request<unknown>(baseLink(org, agente, group), { method: "DELETE" });
+): Promise<string | null> {
+    const raw = await request<unknown>(baseLink(org, agente, group), {
+        method: "DELETE",
+    });
+    return readWarning(raw);
 }
 
 function countOrZero(value: unknown): number {

@@ -1,5 +1,5 @@
 
-import { ApiError, request, type Org } from "./client";
+import { ApiError, request, type Org, type OrgInList } from "./client";
 
 const RETENTION_KEY = "retention_days";
 
@@ -45,6 +45,11 @@ export async function createOrg(input: OrgInput): Promise<Org> {
 
 export async function getOrg(id: string): Promise<Org> {
     return request<Org>(`/admin/v1/orgs/${encodeURIComponent(id)}`);
+}
+
+export async function listOrgs(): Promise<OrgInList[]> {
+    const response = await request<{ items: OrgInList[] }>("/admin/v1/orgs?limit=200");
+    return response.items;
 }
 
 export async function updateOrg(

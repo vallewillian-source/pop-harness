@@ -91,6 +91,8 @@ export function Shell({ children }: { children: ReactNode }) {
     );
 }
 
+export const LegacyShell = Shell;
+
 export function CloseMark() {
     return <IconClose aria-hidden="true" />;
 }

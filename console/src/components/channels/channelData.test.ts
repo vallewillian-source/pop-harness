@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import type { Integracao } from "../../api/integrations";
+import {
+    isConnected,
+    isSiteKind,
+    isWhatsappKind,
+    siteUrl,
+    whatsappInstance,
+    whatsappPhone,
+} from "./channelData";
+import { siteHref, snippetFor } from "./EssentialChannels";
+
+function integration(overrides: Partial<Integracao> = {}): Integracao {
+    return {
+        id: "int-1",
+        kind: "whatsapp",
+        status: "active",
+        connection_state: "disconnected",
+        version: 1,
+        tem_segredo: false,
+        ["configuracao"]: {},
+        ...overrides,
+    };
+}
+
+describe("channelData", () => {
+    it("classifies WhatsApp and site kinds without case sensitivity", () => {
+        expect(isWhatsappKind("WhatsApp")).toBe(true);
+        expect(isWhatsappKind("webchat")).toBe(false);
+        expect(isSiteKind("web-chat")).toBe(true);
+        expect(isSiteKind("SITE")).toBe(true);
+        expect(isSiteKind("whatsapp")).toBe(false);
+    });
+
+    it("reads phone, instance and site URL from the integration configuration", () => {
+        const channel = integration({
+            ["configuracao"]: {
+                phone: "(11) 99999-8888",
+                instance: "clinica_aurora_bia",
+                public_url: "chat.clinicaaurora.com.br",
+            },
+        });
+        expect(whatsappPhone(channel)).toBe("(11) 99999-8888");
+        expect(whatsappInstance(channel)).toBe("clinica_aurora_bia");
+        expect(siteUrl(channel)).toBe("chat.clinicaaurora.com.br");
+    });
+
+    it("prefers the first configured phone and ignores empty values", () => {
+        const channel = integration({
+            ["configuracao"]: { phone: "", ["telefone"]: "(11) 98888-7777", ["numero"]: "11999998888" },
+        });
+        expect(whatsappPhone(channel)).toBe("(11) 98888-7777");
+    });
+
+    it("only treats connected as connected", () => {
+        expect(isConnected(integration({ connection_state: "connected" }))).toBe(true);
+        expect(isConnected(integration({ connection_state: "awaiting_scan" }))).toBe(false);
+    });
+});
+
+describe("site embed", () => {
+    it("normalizes the public URL before opening or embedding", () => {
+        expect(siteHref("chat.clinicaaurora.com.br")).toBe(
+            "https://chat.clinicaaurora.com.br",
+        );
+        expect(siteHref("https://chat.clinicaaurora.com.br/")).toBe(
+            "https://chat.clinicaaurora.com.br/",
+        );
+    });
+
+    it("builds the snippet without duplicating the protocol", () => {
+        expect(snippetFor("https://chat.clinicaaurora.com.br/", "bia-atendente")).toBe(
+            '<script src="https://chat.clinicaaurora.com.br/widget.js"\n  data-assistant="bia-atendente" async></script>',
+        );
+    });
+});
