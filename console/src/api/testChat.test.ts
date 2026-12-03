@@ -18,8 +18,8 @@ function chunkFlow(chunks: string[]): ReadableStream<Uint8Array> {
 
 describe("interpretarQuadro", () => {
     it("lê o nome do evento e o JSON da linha data", () => {
-        const evento = parseFrame('id: 3\nevent: texto\ndata: {"delta":"olá"}');
-        expect(evento).toEqual({ tipo: "texto", id: "3", dados: { delta: "olá" } });
+        const event = parseFrame('id: 3\nevent: texto\ndata: {"delta":"olá"}');
+        expect(event).toEqual({ kind: "texto", id: "3", data: { delta: "olá" } });
     });
 
     it("ignora o ping e os comentários, que não são do turno", () => {
@@ -28,8 +28,8 @@ describe("interpretarQuadro", () => {
     });
 
     it("mantém o texto cru quando a linha data não é JSON", () => {
-        const evento = parseFrame("event: erro\ndata: não é json");
-        expect(evento?.dados).toBe("não é json");
+        const event = parseFrame("event: erro\ndata: não é json");
+        expect(event?.data).toBe("não é json");
     });
 });
 
@@ -42,20 +42,20 @@ describe("lerFluxo", () => {
             'cebi"}\r\n\r\nevent: fim\ndata: {"state":"done"}\n\n',
         ]);
 
-        await readFlow(body, (evento) => received.push(evento));
+        await readFlow(body, (event) => received.push(event));
 
-        expect(received.map((evento) => evento.tipo)).toEqual(["mensagem", "inicio", "texto", "fim"]);
-        expect(received[2]?.dados).toEqual({ delta: "Recebi" });
-        expect(received[3]?.dados).toEqual({ state: "done" });
+        expect(received.map((event) => event.kind)).toEqual(["mensagem", "inicio", "texto", "fim"]);
+        expect(received[2]?.data).toEqual({ delta: "Recebi" });
+        expect(received[3]?.data).toEqual({ state: "done" });
     });
 
     it("entrega o último quadro mesmo quando o fluxo acaba sem a linha em branco", async () => {
         const received: TurnEvent[] = [];
-        await readFlow(chunkFlow(["event: fim\ndata: {\"state\":\"failed\"}"]), (evento) =>
-            received.push(evento),
+        await readFlow(chunkFlow(["event: fim\ndata: {\"state\":\"failed\"}"]), (event) =>
+            received.push(event),
         );
         expect(received).toHaveLength(1);
-        expect(received[0]?.tipo).toBe("fim");
+        expect(received[0]?.kind).toBe("fim");
     });
 
     it("aborto para a leitura com AbortError e não entrega mais eventos", async () => {
@@ -69,7 +69,7 @@ describe("lerFluxo", () => {
             },
         });
 
-        await expect(readFlow(body, (evento) => received.push(evento), controller.signal)).rejects.toMatchObject({
+        await expect(readFlow(body, (event) => received.push(event), controller.signal)).rejects.toMatchObject({
             name: "AbortError",
         });
         expect(received.length).toBeLessThanOrEqual(1);
@@ -87,8 +87,8 @@ describe("I18N-10: erro do turno sem eventos no idioma ativo", () => {
             "fetch",
             vi.fn(async () => new Response(null, { status: 200 })),
         );
-        const send = (texto: string) =>
-            sendTestMessage("org_1", "ag_1", "conv_1", { texto, files: [] }, { "onEvent": () => undefined });
+        const send = (text: string) =>
+            sendTestMessage("org_1", "ag_1", "conv_1", { text, files: [] }, { "onEvent": () => undefined });
 
         await expect(send("oi")).rejects.toThrow("a resposta do turno não trouxe eventos");
         setLocale("en-US");

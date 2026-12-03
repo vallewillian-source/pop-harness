@@ -38,8 +38,8 @@ function productBase(sobrescrito: Partial<Product> = {}): Product {
     };
 }
 
-function campo(nome: string): HTMLElement {
-    return screen.getByRole("textbox", { name: nome });
+function field(name: string): HTMLElement {
+    return screen.getByRole("textbox", { name: name });
 }
 
 function build(props: Partial<React.ComponentProps<typeof ModalProduct>> = {}) {
@@ -89,22 +89,22 @@ describe("ModalProduto", () => {
     it("cria produto com o corpo da API (centavos, listas, sem status e sem slug vazio)", async () => {
         const user = userEvent.setup();
         const created = productBase({ id: "prod_9", name: "Implante unitário", price_cents: 320000 });
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("POST", `/admin/v1/orgs/${ORG}/products`, { status: 201, body: created })
             .install();
         const { onSave, onClose } = build();
         await waitForModalFocus();
 
         await user.selectOptions(screen.getByRole("combobox", { name: "Categoria" }), "cat_2");
-        await user.type(campo("Nome"), "Implante unitário");
-        await user.type(campo("Outros nomes"), "implante, pino, implante simples");
-        await user.type(campo("Preço (R$)"), "3.200,00");
-        await user.type(campo("Etiquetas de busca"), "cirurgia");
+        await user.type(field("Nome"), "Implante unitário");
+        await user.type(field("Outros nomes"), "implante, pino, implante simples");
+        await user.type(field("Preço (R$)"), "3.200,00");
+        await user.type(field("Etiquetas de busca"), "cirurgia");
         await user.click(screen.getByRole("button", { name: "Criar produto" }));
 
         await waitFor(() => expect(onSave).toHaveBeenCalledWith(created));
         expect(onClose).toHaveBeenCalled();
-        const [request] = servidor.callsFor("POST", "/products");
+        const [request] = server.callsFor("POST", "/products");
         expect(request?.body).toEqual({
             category_id: "cat_2",
             name: "Implante unitário",
@@ -131,17 +131,17 @@ describe("ModalProduto", () => {
 
     it("sem categoria, nome vazio e preço inválido não chamam a API e marcam os campos", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer().install();
+        const server = new FakeServer().install();
         build();
         await waitForModalFocus();
 
-        await user.type(campo("Preço (R$)"), "abc");
+        await user.type(field("Preço (R$)"), "abc");
         await user.click(screen.getByRole("button", { name: "Criar produto" }));
 
         expect(await screen.findByText("escolha a categoria do produto")).toBeInTheDocument();
         expect(screen.getByText("informe o nome do produto")).toBeInTheDocument();
         expect(screen.getByText("use o formato 450 ou 450,00 (valor em reais)")).toBeInTheDocument();
-        expect(servidor.calls).toHaveLength(0);
+        expect(server.calls).toHaveLength(0);
     });
 
     it("erro de campo vindo da API (slug repetido) aparece no campo Identificador", async () => {
@@ -160,8 +160,8 @@ describe("ModalProduto", () => {
         await waitForModalFocus();
 
         await user.selectOptions(screen.getByRole("combobox", { name: "Categoria" }), "cat_1");
-        await user.type(campo("Nome"), "Clareamento");
-        await user.type(campo("Identificador (slug)"), "clareamento-dental");
+        await user.type(field("Nome"), "Clareamento");
+        await user.type(field("Identificador (slug)"), "clareamento-dental");
         await user.click(screen.getByRole("button", { name: "Criar produto" }));
 
         expect(
@@ -173,7 +173,7 @@ describe("ModalProduto", () => {
         const user = userEvent.setup();
         const onSave = vi.fn();
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", `/admin/v1/orgs/${ORG}/products/prod_1`, () => {
                 attempt += 1;
                 if (attempt === 1) {
@@ -193,18 +193,18 @@ describe("ModalProduto", () => {
         await waitForModalFocus();
 
         expect(screen.queryByRole("combobox", { name: "Situação" })).toBeInTheDocument();
-        await user.clear(campo("Nome"));
-        await user.type(campo("Nome"), "Clareamento caseiro");
+        await user.clear(field("Nome"));
+        await user.type(field("Nome"), "Clareamento caseiro");
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
 
         expect(await screen.findByText(/Outra pessoa salvou este produto/)).toBeInTheDocument();
         expect(screen.getByText(/agora na versão 3/)).toBeInTheDocument();
-        expect(campo("Nome")).toHaveValue("Clareamento caseiro");
+        expect(field("Nome")).toHaveValue("Clareamento caseiro");
 
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
         await waitFor(() => expect(onSave).toHaveBeenCalled());
 
-        const patches = servidor.callsFor("PATCH", "/products/prod_1");
+        const patches = server.callsFor("PATCH", "/products/prod_1");
         expect(patches).toHaveLength(2);
         expect(patches[0]?.headers["if-match"]).toBe("2");
         expect(patches[1]?.headers["if-match"]).toBe("3");
@@ -223,19 +223,19 @@ describe("preço como o cliente vê", () => {
 
     it("editar sem mexer no preço não envia o texto e mostra o que o cliente vê", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", URL_PRODUCT, { status: 200, body: productBase({ version: 3 }) })
             .install();
         build({ product: productBase() });
         await waitForModalFocus();
 
-        expect(campo("Preço como o cliente vê")).toHaveValue("");
+        expect(field("Preço como o cliente vê")).toHaveValue("");
         expect(screen.getByText(/Como o cliente vê: R\$ 450,00\./)).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
-        await waitFor(() => expect(servidor.callsFor("PATCH", "/products/prod_1")).toHaveLength(1));
+        await waitFor(() => expect(server.callsFor("PATCH", "/products/prod_1")).toHaveLength(1));
 
-        const [patch] = servidor.callsFor("PATCH", "/products/prod_1");
+        const [patch] = server.callsFor("PATCH", "/products/prod_1");
         expect(patch?.body).not.toHaveProperty("price_text");
         expect(patch?.body).toMatchObject({ price_cents: 45000 });
     });
@@ -243,7 +243,7 @@ describe("preço como o cliente vê", () => {
     it("mudar só o valor em centavos envia o texto vazio, a prévia acompanha e a lista recebe o preço novo", async () => {
         const user = userEvent.setup();
         const onSave = vi.fn();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", URL_PRODUCT, {
                 status: 200,
                 body: productBase({ version: 3, price_cents: 50000, price_text: "R$ 500,00" }),
@@ -252,59 +252,59 @@ describe("preço como o cliente vê", () => {
         build({ product: productBase(), onSave });
         await waitForModalFocus();
 
-        await user.clear(campo("Preço (R$)"));
-        await user.type(campo("Preço (R$)"), "500");
+        await user.clear(field("Preço (R$)"));
+        await user.type(field("Preço (R$)"), "500");
         expect(screen.getByText(/Como o cliente vê: R\$ 500,00\./)).toBeInTheDocument();
         expect(screen.getByText(/O preço mudou/)).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
         await waitFor(() => expect(onSave).toHaveBeenCalled());
 
-        const [patch] = servidor.callsFor("PATCH", "/products/prod_1");
+        const [patch] = server.callsFor("PATCH", "/products/prod_1");
         expect(patch?.body).toMatchObject({ price_cents: 50000, price_text: "" });
         expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ price_text: "R$ 500,00" }));
     });
 
     it("texto digitado pelo operador vai no corpo como foi digitado", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", URL_PRODUCT, { status: 200, body: productBase({ version: 3 }) })
             .install();
         build({ product: productBase({ price_cents: 32000, price_text: "R$ 320,00" }) });
         await waitForModalFocus();
 
-        await user.type(campo("Preço como o cliente vê"), "R$ 320,00 por visita");
+        await user.type(field("Preço como o cliente vê"), "R$ 320,00 por visita");
         expect(screen.getByText(/Como o cliente vê: R\$ 320,00 por visita\./)).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
-        await waitFor(() => expect(servidor.callsFor("PATCH", "/products/prod_1")).toHaveLength(1));
+        await waitFor(() => expect(server.callsFor("PATCH", "/products/prod_1")).toHaveLength(1));
 
-        const [patch] = servidor.callsFor("PATCH", "/products/prod_1");
+        const [patch] = server.callsFor("PATCH", "/products/prod_1");
         expect(patch?.body).toMatchObject({ price_cents: 32000, price_text: "R$ 320,00 por visita" });
     });
 
     it("apagar o texto digitado envia vazio e a prévia volta ao valor calculado", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", URL_PRODUCT, { status: 200, body: productBase({ version: 3 }) })
             .install();
         build({ product: productBase({ price_cents: 32000, price_text: "R$ 320,00" }) });
         await waitForModalFocus();
 
-        await user.type(campo("Preço como o cliente vê"), "x");
-        await user.clear(campo("Preço como o cliente vê"));
+        await user.type(field("Preço como o cliente vê"), "x");
+        await user.clear(field("Preço como o cliente vê"));
         expect(screen.getByText(/Como o cliente vê: R\$ 320,00\./)).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
-        await waitFor(() => expect(servidor.callsFor("PATCH", "/products/prod_1")).toHaveLength(1));
+        await waitFor(() => expect(server.callsFor("PATCH", "/products/prod_1")).toHaveLength(1));
 
-        const [patch] = servidor.callsFor("PATCH", "/products/prod_1");
+        const [patch] = server.callsFor("PATCH", "/products/prod_1");
         expect(patch?.body).toMatchObject({ price_text: "" });
     });
 
     it("com texto próprio gravado, o botão volta o texto a ser calculado pelo valor", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", URL_PRODUCT, { status: 200, body: productBase({ version: 3 }) })
             .install();
         build({ product: productBase({ price_cents: 32000, price_text: "R$ 320,00 por visita" }) });
@@ -318,8 +318,8 @@ describe("preço como o cliente vê", () => {
         ).not.toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
-        await waitFor(() => expect(servidor.callsFor("PATCH", "/products/prod_1")).toHaveLength(1));
-        expect(servidor.callsFor("PATCH", "/products/prod_1")[0]?.body).toMatchObject({
+        await waitFor(() => expect(server.callsFor("PATCH", "/products/prod_1")).toHaveLength(1));
+        expect(server.callsFor("PATCH", "/products/prod_1")[0]?.body).toMatchObject({
             price_text: "",
         });
     });

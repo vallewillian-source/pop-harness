@@ -11,7 +11,7 @@ import {
     SofaErrorState,
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
-import { disconnectWhatsapp, type Integracao } from "../../api/integrations";
+import { disconnectWhatsapp, type Integration } from "../../api/integrations";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useConsoleMode } from "../../components/shell/mode";
 import { useI18n } from "../../i18n";
@@ -30,7 +30,7 @@ import {
     type SiteConnection,
     type WhatsappConnection,
 } from "../../components/channels/channelData";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import "../../styles/channels.css";
 
 function failureText(failure: unknown): string | undefined {
@@ -53,8 +53,8 @@ export function ChannelsScreen() {
     const [siteOpen, setSiteOpen] = useState(false);
     const [elementOpen, setElementOpen] = useState(false);
     const [schemaRow, setSchemaRow] = useState<{
-        integration: Integracao;
-        agent: Agente;
+        integration: Integration;
+        agent: Agent;
     } | null>(null);
     const [schemaOpen, setSchemaOpen] = useState(false);
     const [disconnect, setDisconnect] = useState<WhatsappConnection | null>(null);
@@ -136,7 +136,7 @@ export function ChannelsScreen() {
         home.reload();
     };
 
-    const openSchema = (row: { integration: Integracao; agent: Agente }) => {
+    const openSchema = (row: { integration: Integration; agent: Agent }) => {
         setSchemaRow(row);
         setSchemaOpen(true);
     };
@@ -290,6 +290,7 @@ export function ChannelsScreen() {
 }
 
 function ChannelsSkeleton() {
+    const { translate } = useI18n();
     return (
         <div className="poph-ch-cards" role="status" aria-busy="true">
             {[0, 1, 2].map((key) => (
@@ -309,7 +310,7 @@ function ChannelsSkeleton() {
                     </div>
                 </SofaCard>
             ))}
-            <span className="sofa-visually-hidden">Carregando…</span>
+            <span className="sofa-visually-hidden">{translate("common.loading")}</span>
         </div>
     );
 }

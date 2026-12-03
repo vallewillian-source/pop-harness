@@ -35,34 +35,34 @@ export const TABS_AGENT: readonly Tab[] = [
 
 export type TabsAgentProps = {
     org: string;
-    agente: string;
+    agent: string;
     active: IdTabAgent;
-    nome?: string;
+    name?: string;
     model?: string | null;
 };
 
-export function TabsAgent({ org, agente, active, nome, model }: TabsAgentProps) {
+export function TabsAgent({ org, agent, active, name, model }: TabsAgentProps) {
     const { translate: t } = useI18n();
     const guard = useGuardChanges();
     const refs = useRef<Array<HTMLButtonElement | null>>([]);
 
     useEffect(() => {
-        if (nome) publishNameAgent(agente, nome);
-        publishAgentModel(agente, model ?? null);
-    }, [agente, nome, model]);
+        if (name) publishNameAgent(agent, name);
+        publishAgentModel(agent, model ?? null);
+    }, [agent, name, model]);
 
     function trocar(id: IdTabAgent) {
         const tab = TABS_AGENT.find((candidate) => candidate.id === id);
         if (!tab || id === active) return;
         guard.tryNavigate(
-            `/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}/${tab.route}`,
+            `/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}/${tab.route}`,
         );
     }
 
-    function moveFocus(index: number, evento: KeyboardEvent<HTMLButtonElement>) {
+    function moveFocus(index: number, event: KeyboardEvent<HTMLButtonElement>) {
         const last = TABS_AGENT.length - 1;
         let destination: number;
-        switch (evento.key) {
+        switch (event.key) {
             case "ArrowRight":
                 destination = index === last ? 0 : index + 1;
                 break;
@@ -78,7 +78,7 @@ export function TabsAgent({ org, agente, active, nome, model }: TabsAgentProps) 
             default:
                 return;
         }
-        evento.preventDefault();
+        event.preventDefault();
         refs.current[destination]?.focus();
     }
 
@@ -99,7 +99,7 @@ export function TabsAgent({ org, agente, active, nome, model }: TabsAgentProps) 
                             refs.current[index] = no;
                         }}
                         onClick={() => trocar(tab.id)}
-                        onKeyDown={(evento) => moveFocus(index, evento)}
+                        onKeyDown={(event) => moveFocus(index, event)}
                     >
                         {t(tab.labelKey)}
                     </button>
@@ -109,8 +109,8 @@ export function TabsAgent({ org, agente, active, nome, model }: TabsAgentProps) 
     );
 }
 
-function toneSituation(situacao: string): string {
-    switch (situacao) {
+function toneSituation(situation: string): string {
+    switch (situation) {
         case "active":
             return "poph-status--active";
         case "inactive":
@@ -121,8 +121,8 @@ function toneSituation(situacao: string): string {
     }
 }
 
-function labelSituation(situacao: string): string {
-    switch (situacao) {
+function labelSituation(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("agents.agentStatusActive");
         case "inactive":
@@ -130,27 +130,27 @@ function labelSituation(situacao: string): string {
         case "archived":
             return translate("agents.agentStatusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
 export type HeaderAgentProps = {
     org: string;
-    nome: string;
+    name: string;
     slug?: string;
-    situacao?: string;
+    situation?: string;
     organization?: string | null;
-    descricao?: ReactNode;
+    description?: ReactNode;
     actions?: ReactNode;
 };
 
 export function HeaderAgent({
     org,
-    nome,
+    name,
     slug,
-    situacao,
+    situation,
     organization,
-    descricao,
+    description,
     actions,
 }: HeaderAgentProps) {
     const { translate: t } = useI18n();
@@ -175,16 +175,16 @@ export function HeaderAgent({
                             ? t("agents.agentContextWithOrg", { org: organization })
                             : t("agents.agentContext")}
                     </p>
-                    <h1 className="poph-page__title">{nome}</h1>
+                    <h1 className="poph-page__title">{name}</h1>
                     <p className="poph-page__description poph-agent__meta">
-                        {situacao && (
-                            <span className={`poph-status ${toneSituation(situacao)}`}>
+                        {situation && (
+                            <span className={`poph-status ${toneSituation(situation)}`}>
                                 <span className="poph-status__point" aria-hidden="true" />
-                                {labelSituation(situacao)}
+                                {labelSituation(situation)}
                             </span>
                         )}
                         {slug && <span className="poph-mono-muted">{slug}</span>}
-                        {descricao && <span>{descricao}</span>}
+                        {description && <span>{description}</span>}
                     </p>
                 </div>
             </div>
@@ -195,12 +195,12 @@ export function HeaderAgent({
 
 export type SectionAgentProps = {
     title: string;
-    descricao?: ReactNode;
+    description?: ReactNode;
     actions?: ReactNode;
     children: ReactNode;
 };
 
-export function SectionAgent({ title, descricao, actions, children }: SectionAgentProps) {
+export function SectionAgent({ title, description, actions, children }: SectionAgentProps) {
     const idTitle = useId();
     return (
         <section className="poph-section poph-agent__section" aria-labelledby={idTitle}>
@@ -209,7 +209,7 @@ export function SectionAgent({ title, descricao, actions, children }: SectionAge
                     <h2 id={idTitle} className="poph-section__title">
                         {title}
                     </h2>
-                    {descricao && <p className="poph-agent__section-help">{descricao}</p>}
+                    {description && <p className="poph-agent__section-help">{description}</p>}
                 </div>
                 {actions && <div className="poph-agent__section-actions">{actions}</div>}
             </div>

@@ -54,7 +54,7 @@ export async function listOrgs(): Promise<OrgInList[]> {
 
 export async function updateOrg(
     id: string,
-    versao: number,
+    version: number,
     change: OrgChange,
 ): Promise<Org> {
     const body: Record<string, unknown> = {};
@@ -63,7 +63,7 @@ export async function updateOrg(
     if (change.config !== undefined) body["config"] = change.config;
     return request<Org>(`/admin/v1/orgs/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
         body: JSON.stringify(body),
     });
 }

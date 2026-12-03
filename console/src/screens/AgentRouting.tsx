@@ -19,8 +19,8 @@ import {
     SofaSwitch,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../api/client";
-import { getAgent, type Agente } from "../api/agents";
-import { listStructure, type Departamento } from "../api/structure";
+import { getAgent, type Agent } from "../api/agents";
+import { listStructure, type Department } from "../api/structure";
 import { getOrg } from "../api/orgs";
 import {
     LIMIT_REASON,
@@ -89,14 +89,14 @@ export function AgentRouting() {
     const guard = useGuardChanges();
     const { translate: t } = useI18n();
 
-    const [agente, setAgent] = useState<Agente | null>(null);
+    const [agent, setAgent] = useState<Agent | null>(null);
     const [saved, setSaved] = useState<Routing | null>(null);
     const [draft, setDraft] = useState<Routing | null>(null);
-    const [versao, setVersion] = useState<number>(0);
+    const [version, setVersion] = useState<number>(0);
     const [nameOrg, setOrgName] = useState<string | null>(null);
     const [errorLoad, setLoadError] = useState<string | null>(null);
 
-    const [departments, setDepartments] = useState<Departamento[]>([]);
+    const [departments, setDepartments] = useState<Department[]>([]);
     const [loadingDepartments, setLoadingDepartments] = useState(true);
     const [errorDepartments, setDepartmentsError] = useState<string | null>(null);
 
@@ -110,8 +110,8 @@ export function AgentRouting() {
         setLoadingDepartments(true);
         setDepartmentsError(null);
         try {
-            const list = await listStructure("departamento", orgId);
-            setDepartments(list as Departamento[]);
+            const list = await listStructure("department", orgId);
+            setDepartments(list as Department[]);
         } catch (failure) {
             setDepartmentsError(
                 failure instanceof Error ? failure.message : t("routing.loadDepartmentsFailed"),
@@ -125,10 +125,10 @@ export function AgentRouting() {
     const load = useCallback(async () => {
         setLoadError(null);
         try {
-            const dados = await getAgent(orgId, agentId);
-            const routing = agentRouting(dados);
-            setAgent(dados);
-            setVersion(dados.version);
+            const data = await getAgent(orgId, agentId);
+            const routing = agentRouting(data);
+            setAgent(data);
+            setVersion(data.version);
             setSaved(routing);
             setDraft(routing);
         } catch (failure) {
@@ -159,7 +159,7 @@ export function AgentRouting() {
     }, [orgId, agentId]);
 
     const save = useCallback(async (): Promise<boolean> => {
-        if (!draft || !saved || !agente) return true;
+        if (!draft || !saved || !agent) return true;
         const newErrors = validateRouting(draft);
         setErrors(newErrors);
         setGeneralError(null);
@@ -167,7 +167,7 @@ export function AgentRouting() {
         setNotice(null);
         if (Object.keys(newErrors).length > 0) return false;
 
-        const change = routingChange(saved, draft, agente.jev);
+        const change = routingChange(saved, draft, agent.jev);
         if (Object.keys(change).length === 0) {
             setNotice(t("routing.nothingToSave"));
             return true;
@@ -175,7 +175,7 @@ export function AgentRouting() {
 
         setSaving(true);
         try {
-            const recorded = await saveRouting(orgId, agentId, versao, change);
+            const recorded = await saveRouting(orgId, agentId, version, change);
             setAgent(recorded);
             setVersion(recorded.version);
             const fresh = agentRouting(recorded);
@@ -195,12 +195,12 @@ export function AgentRouting() {
             }
             if (failure instanceof ApiError) {
                 const details = failure.details as Record<string, unknown> | null | undefined;
-                const campo = typeof details?.["field"] === "string" ? details["field"] : "";
+                const field = typeof details?.["field"] === "string" ? details["field"] : "";
                 const reason =
                     typeof details?.["reason"] === "string" ? details["reason"] : null;
-                const chave = API_FIELDS[campo];
-                if (chave && reason) {
-                    setErrors((current) => ({ ...current, [chave]: reason }));
+                const key = API_FIELDS[field];
+                if (key && reason) {
+                    setErrors((current) => ({ ...current, [key]: reason }));
                     return false;
                 }
                 setGeneralError(
@@ -222,7 +222,7 @@ export function AgentRouting() {
         } finally {
             setSaving(false);
         }
-    }, [draft, saved, agente, versao, orgId, agentId, rereadAgent, t]);
+    }, [draft, saved, agent, version, orgId, agentId, rereadAgent, t]);
 
     useEffect(() => {
         if (!draft) return;
@@ -234,9 +234,9 @@ export function AgentRouting() {
     }, [guard]);
 
     useEffect(() => {
-        function onKeyPress(evento: KeyboardEvent) {
-            if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "s") {
-                evento.preventDefault();
+        function onKeyPress(event: KeyboardEvent) {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+                event.preventDefault();
                 if (dirty && !saving) void save();
             }
         }
@@ -245,12 +245,12 @@ export function AgentRouting() {
     }, [dirty, saving, save]);
 
     const optionsDepartment = useMemo(() => {
-        const options = departments.map((departamento) => ({
-            value: departamento.id,
+        const options = departments.map((department) => ({
+            value: department.id,
             label:
-                departamento.status === "active"
-                    ? departamento.name
-                    : t("routing.departmentInactive", { name: departamento.name }),
+                department.status === "active"
+                    ? department.name
+                    : t("routing.departmentInactive", { name: department.name }),
         }));
         for (const id of [draft?.defaultDepartment, draft?.handoffDepartment]) {
             if (id && !options.some((option) => option.value === id)) {
@@ -265,10 +265,10 @@ export function AgentRouting() {
         setNotice(null);
     }
 
-    function changeReason(index: number, texto: string) {
+    function changeReason(index: number, text: string) {
         if (!draft) return;
         const reasons = draft.reasons.map((reason, position) =>
-            position === index ? texto : reason,
+            position === index ? text : reason,
         );
         change({ reasons: reasons });
     }
@@ -292,7 +292,7 @@ export function AgentRouting() {
         setNotice(t("routing.discarded"));
     }
 
-    if (!agente && errorLoad) {
+    if (!agent && errorLoad) {
         return (
             <div className="poph-page">
                 <SofaErrorState
@@ -314,7 +314,7 @@ export function AgentRouting() {
         );
     }
 
-    if (!agente || !draft) {
+    if (!agent || !draft) {
         return (
             <div className="poph-page" aria-busy="true">
                 <SofaSkeleton lines={6} />
@@ -329,14 +329,14 @@ export function AgentRouting() {
         <div className="poph-page">
             <HeaderAgent
                 org={orgId}
-                nome={agente.name}
-                slug={agente.slug}
-                situacao={agente.status}
+                name={agent.name}
+                slug={agent.slug}
+                situation={agent.status}
                 organization={nameOrg}
-                descricao={t("routing.headerDescription")}
+                description={t("routing.headerDescription")}
             />
 
-            <TabsAgent org={orgId} agente={agentId} active="routing" nome={agente.name} model={agente.model ?? null} />
+            <TabsAgent org={orgId} agent={agentId} active="routing" name={agent.name} model={agent.model ?? null} />
 
             {conflict && (
                 <SofaBanner tone="warn" title={t("routing.conflictTitle")}>
@@ -365,7 +365,7 @@ export function AgentRouting() {
 
             <SectionAgent
                 title={t("routing.sectionDepartments")}
-                descricao={t("routing.sectionDepartmentsDescription")}
+                description={t("routing.sectionDepartmentsDescription")}
             >
                 {noDepartments ? (
                     <SofaEmptyState
@@ -388,8 +388,8 @@ export function AgentRouting() {
                         id="poph-form-roteamento"
                         className="poph-stack"
                         style={{ gap: "var(--pop-spacing-lg)" }}
-                        onSubmit={(evento) => {
-                            evento.preventDefault();
+                        onSubmit={(event) => {
+                            event.preventDefault();
                             void save();
                         }}
                         noValidate
@@ -404,8 +404,8 @@ export function AgentRouting() {
                                 <SofaSelect
                                     {...calls(control)}
                                     value={draft.defaultDepartment ?? ""}
-                                    onChange={(evento) =>
-                                        change({ defaultDepartment: evento.target.value || null })
+                                    onChange={(event) =>
+                                        change({ defaultDepartment: event.target.value || null })
                                     }
                                 >
                                     {draft.defaultDepartment === null && (
@@ -424,8 +424,8 @@ export function AgentRouting() {
                             label={t("routing.handoffLabel")}
                             description={t("routing.handoffDescription")}
                             checked={draft.humanHandoff}
-                            onChange={(evento) =>
-                                change({ humanHandoff: evento.target.checked })
+                            onChange={(event) =>
+                                change({ humanHandoff: event.target.checked })
                             }
                         />
 
@@ -439,8 +439,8 @@ export function AgentRouting() {
                                 <SofaSelect
                                     {...calls(control)}
                                     value={draft.handoffDepartment ?? ""}
-                                    onChange={(evento) =>
-                                        change({ handoffDepartment: evento.target.value || null })
+                                    onChange={(event) =>
+                                        change({ handoffDepartment: event.target.value || null })
                                     }
                                 >
                                     {draft.handoffDepartment === null && (
@@ -460,7 +460,7 @@ export function AgentRouting() {
 
             <SectionAgent
                 title={t("routing.sectionReasons")}
-                descricao={t("routing.sectionReasonsDescription", {
+                description={t("routing.sectionReasonsDescription", {
                     limit: LIMIT_REASONS,
                     maxLength: LIMIT_REASON,
                 })}
@@ -486,16 +486,16 @@ export function AgentRouting() {
                                     <SofaField
                                         label={t("routing.reasonLabel", { number: index + 1 })}
                                         hint={`${reason.trim().length}/${LIMIT_REASON}`}
-                                        error={errors[`motivo-${index}`]}
-                                        htmlFor={`poph-motivo-${index}`}
+                                        error={errors[`reason-${index}`]}
+                                        htmlFor={`poph-reason-${index}`}
                                     >
                                         {(control) => (
                                             <SofaInput
                                                 {...calls(control)}
                                                 value={reason}
                                                 autoComplete="off"
-                                                onChange={(evento) =>
-                                                    changeReason(index, evento.target.value)
+                                                onChange={(event) =>
+                                                    changeReason(index, event.target.value)
                                                 }
                                             />
                                         )}
@@ -525,7 +525,7 @@ export function AgentRouting() {
                     <span className="poph-status__point" aria-hidden="true" />
                     {dirty
                         ? t("routing.unsavedChanges")
-                        : t("routing.savedStatus", { version: versao })}
+                        : t("routing.savedStatus", { version: version })}
                 </span>
                 <SofaButton variant="subtle" disabled={!dirty || saving} onClick={descartar}>
                     {t("routing.discardChanges")}

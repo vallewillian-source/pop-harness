@@ -9,4 +9,5 @@ export const common: Record<keyof typeof ptBRCommon, string> = {
     loading: "Loading…",
     save: "Save",
     cancel: "Cancel",
+    closeNavigation: "Close navigation",
 };

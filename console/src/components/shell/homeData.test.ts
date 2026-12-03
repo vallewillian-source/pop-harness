@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Agente } from "../../api/agents";
-import type { Integracao } from "../../api/integrations";
+import type { Agent } from "../../api/agents";
+import type { Integration } from "../../api/integrations";
 import type { KnowledgeGroup } from "../../api/knowledge";
 import type { Product } from "../../api/products";
 import type { TestConversation } from "../../api/testChat";
@@ -40,7 +40,7 @@ const agent = {
     version: 1,
     created_at: NOW - 3000,
     updated_at: NOW - 2000,
-} as Agente;
+} as Agent;
 
 const group = {
     id: "group-1",
@@ -78,16 +78,16 @@ const conversation = {
     last_message_at: NOW - 900,
 } as TestConversation;
 
-function integration(overrides: Partial<Integracao>): Integracao {
+function integration(overrides: Partial<Integration>): Integration {
     return {
         id: "integration-1",
         kind: "whatsapp",
         status: "active",
         connection_state: "connected",
         version: 1,
-        "tem_segredo": false,
+        "has_secret": false,
         ...overrides,
-    } as Integracao;
+    } as Integration;
 }
 
 function data(overrides: Partial<HomeData> = {}): HomeData {
@@ -176,7 +176,7 @@ describe("homeActivities", () => {
                 tests: {},
                 integrations: {
                     [agent.id]: [
-                        integration({ configuracao: { phone: "(11) 99999-8888" } }),
+                        integration({ configuration: { phone: "(11) 99999-8888" } }),
                     ],
                 },
             }),
@@ -201,7 +201,7 @@ describe("homeActivities", () => {
                         integration({
                             kind: "site",
                             connection_state: "connected",
-                            configuracao: {},
+                            configuration: {},
                         }),
                     ],
                 },
@@ -213,7 +213,7 @@ describe("homeActivities", () => {
 
 describe("integrationPhone", () => {
     it("reads the phone from the integration configuration", () => {
-        expect(integrationPhone(integration({ configuracao: { phone: "123" } }))).toBe("123");
-        expect(integrationPhone(integration({ configuracao: {} }))).toBeUndefined();
+        expect(integrationPhone(integration({ configuration: { phone: "123" } }))).toBe("123");
+        expect(integrationPhone(integration({ configuration: {} }))).toBeUndefined();
     });
 });

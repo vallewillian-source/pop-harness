@@ -22,7 +22,7 @@ export function WizardStepper({ entries, current, label, onSelect }: WizardStepp
                         ? "done"
                         : entry.step === current
                           ? "current"
-                          : "todo";
+                          : "pending";
                 const body = (
                     <>
                         <span className="poph-wz-stepper__badge" aria-hidden="true">

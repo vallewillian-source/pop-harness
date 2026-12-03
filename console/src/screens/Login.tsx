@@ -18,7 +18,7 @@ import { useI18n } from "../i18n";
 import { resolveDefaultOrgPath, useSession } from "../session/Session";
 import "../styles/login.css";
 
-function instancia(): string {
+function instance(): string {
     return window.location.origin;
 }
 
@@ -32,8 +32,8 @@ export function Login() {
     const [networkError, setNetworkError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
 
-    async function send(evento: FormEvent) {
-        evento.preventDefault();
+    async function send(event: FormEvent) {
+        event.preventDefault();
         setTokenError(null);
         setNetworkError(null);
         setSending(true);
@@ -47,7 +47,7 @@ export function Login() {
                     setTokenError(translate("login.invalidToken"));
                 } else if (error.noServer) {
                     setNetworkError(
-                        translate("login.unreachableInstance", { origin: instancia() }),
+                        translate("login.unreachableInstance", { origin: instance() }),
                     );
                 } else {
                     setTokenError(error.message);
@@ -111,7 +111,7 @@ export function Login() {
                                     autoFocus
                                     spellCheck={false}
                                     placeholder={translate("login.tokenPlaceholder")}
-                                    onChange={(evento) => setToken(evento.target.value)}
+                                    onChange={(event) => setToken(event.target.value)}
                                 />
                                 <SofaIconButton
                                     label={
@@ -138,7 +138,7 @@ export function Login() {
                             {translate("login.instanceLabel")}
                         </span>
                         <span className="poph-fact__value poph-fact__value--mono">
-                            {instancia()}
+                            {instance()}
                         </span>
                     </div>
 

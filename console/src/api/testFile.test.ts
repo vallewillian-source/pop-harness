@@ -91,15 +91,15 @@ describe("origens de arquivo (HR-46e)", () => {
     it("o arquivo do agente sai da biblioteca, com a chave do item e a origem 'agente'", () => {
         const origin = agentFileOrigin("org_1", "ag_1", {
             id: "env_1",
-            "arquivo_id": "arq_9",
+            "file_id": "arq_9",
             name: "Catalogo.pdf",
             mime: "application/pdf",
         });
         expect(origin).toEqual({
-            chave: "envio:env_1",
-            nome: "Catalogo.pdf",
+            key: "envio:env_1",
+            name: "Catalogo.pdf",
             mime: "application/pdf",
-            de: "agente",
+            from: "agente",
             "path": "/admin/v1/orgs/org_1/agents/ag_1/files/arq_9/content",
         });
     });
@@ -110,8 +110,8 @@ describe("origens de arquivo (HR-46e)", () => {
             name: "laudo.png",
             mime: "image/png",
         });
-        expect(origin.de).toBe("cliente");
-        expect(origin.chave).toBe("anexo:anx_1");
+        expect(origin.from).toBe("cliente");
+        expect(origin.key).toBe("anexo:anx_1");
         expect(origin["path"]).toBe(
             "/admin/v1/orgs/org_1/agents/ag_1/test-chat/conv_1/messages/m1/attachments/anx_1/content",
         );

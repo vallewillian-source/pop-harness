@@ -15,7 +15,7 @@ import {
     SofaStatusIndicator,
     SofaTypeChip,
 } from "@sofacoding/sofa-ui";
-import type { Agente } from "../../../api/agents";
+import type { Agent } from "../../../api/agents";
 import { useI18n } from "../../../i18n";
 import {
     knowledgeText,
@@ -35,9 +35,9 @@ export type AgentsTableProps = {
     total: number;
     advanced: boolean;
     busyId: string | null;
-    onCopyId: (agent: Agente) => void;
-    onToggleStatus: (agent: Agente) => void;
-    onDelete: (agent: Agente) => void;
+    onCopyId: (agent: Agent) => void;
+    onToggleStatus: (agent: Agent) => void;
+    onDelete: (agent: Agent) => void;
     onClearFilters: () => void;
 };
 
@@ -60,9 +60,9 @@ export function AgentsTable({
     const navigate = useNavigate();
     const widths = advanced ? ADVANCED_WIDTHS : ESSENTIAL_WIDTHS;
 
-    const open = (agent: Agente) => navigate(agentPath(orgId, agent.id, "instructions"));
-    const test = (agent: Agente) => navigate(agentPath(orgId, agent.id, "test-chat"));
-    const configure = (agent: Agente) => navigate(agentPath(orgId, agent.id, "avancado"));
+    const open = (agent: Agent) => navigate(agentPath(orgId, agent.id, "instructions"));
+    const test = (agent: Agent) => navigate(agentPath(orgId, agent.id, "test-chat"));
+    const configure = (agent: Agent) => navigate(agentPath(orgId, agent.id, "avancado"));
 
     return (
         <div className="poph-al-table">

@@ -6,7 +6,7 @@ import {
     deleteDepartment,
     listAgents,
     type AgentSummary,
-    type Departamento,
+    type Department,
 } from "../api/structure";
 import { useI18n } from "../i18n";
 import { DialogExclusion } from "../components/DialogExclusion";
@@ -15,7 +15,7 @@ export type DialogDeleteDepartmentProps = {
     opened: boolean;
     onClose: () => void;
     org: string;
-    departamento: Departamento | null;
+    department: Department | null;
     onDelete: () => void;
 };
 
@@ -23,7 +23,7 @@ export function DialogDeleteDepartment({
     opened: isOpen,
     onClose,
     org,
-    departamento,
+    department,
     onDelete,
 }: DialogDeleteDepartmentProps) {
     const { translate } = useI18n();
@@ -32,14 +32,14 @@ export function DialogDeleteDepartment({
     const [failureVerify, setFailureVerify] = useState(false);
 
     useEffect(() => {
-        if (!isOpen || !departamento) return;
+        if (!isOpen || !department) return;
         let cancelled = false;
         setLoading(true);
         setAfetados(null);
         setFailureVerify(false);
         listAgents(org)
             .then((agents) => {
-                if (!cancelled) setAfetados(agentsUsing(agents, departamento.id));
+                if (!cancelled) setAfetados(agentsUsing(agents, department.id));
             })
             .catch(() => {
                 if (!cancelled) setFailureVerify(true);
@@ -50,9 +50,9 @@ export function DialogDeleteDepartment({
         return () => {
             cancelled = true;
         };
-    }, [isOpen, departamento, org]);
+    }, [isOpen, department, org]);
 
-    if (!departamento) return null;
+    if (!department) return null;
 
     function consequencia() {
         if (loading) {
@@ -72,7 +72,7 @@ export function DialogDeleteDepartment({
                 </p>
             );
         }
-        const names = afetados.map((agente) => agente.name).join(", ");
+        const names = afetados.map((agent) => agent.name).join(", ");
         return (
             <p style={{ margin: 0, color: "var(--pop-text-secondary)", lineHeight: 1.6 }}>
                 {afetados.length === 1
@@ -89,13 +89,13 @@ export function DialogDeleteDepartment({
             opened={isOpen}
             onClose={onClose}
             title={translate("structure.deleteDeptTitle")}
-            descricao={translate("structure.deleteDeptDescription", { name: departamento.name })}
-            resource={departamento.name}
+            description={translate("structure.deleteDeptDescription", { name: department.name })}
+            resource={department.name}
             labelResource={translate("structure.deleteDeptResourceLabel")}
             labelConfirm={translate("structure.deleteDeptConfirm")}
             consequencia={consequencia()}
             onConfirm={async () => {
-                await deleteDepartment(org, departamento.id);
+                await deleteDepartment(org, department.id);
             }}
             onDelete={onDelete}
         />

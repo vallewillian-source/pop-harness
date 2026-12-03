@@ -11,7 +11,7 @@ import {
     SofaSelect,
     SofaSwitch,
 } from "@sofacoding/sofa-ui";
-import { updateIntegration, type Integracao } from "../../api/integrations";
+import { updateIntegration, type Integration } from "../../api/integrations";
 import { useI18n } from "../../i18n";
 import { siteHref, snippetFor } from "./EssentialChannels";
 import type { SiteConnection } from "./channelData";
@@ -21,7 +21,7 @@ export type SiteDrawerProps = {
     orgId: string;
     site: SiteConnection;
     onOpenChange: (open: boolean) => void;
-    onSaved: (integration: Integracao) => void;
+    onSaved: (integration: Integration) => void;
 };
 
 export function SiteDrawer({

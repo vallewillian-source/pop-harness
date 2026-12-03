@@ -18,7 +18,7 @@ import {
 } from "../api/client";
 import { translate } from "../i18n";
 
-const CHAVE = "poph-console.sessao";
+const KEY = "poph-console.sessao";
 
 export type Scope = "global" | "org";
 
@@ -47,9 +47,9 @@ function tokenScope(token: string, orgs: Org[]): Scope {
 
 function readFromTab(): Session | null {
     try {
-        const texto = window.sessionStorage.getItem(CHAVE);
-        if (!texto) return null;
-        const loaded = JSON.parse(texto) as Partial<Session>;
+        const text = window.sessionStorage.getItem(KEY);
+        if (!text) return null;
+        const loaded = JSON.parse(text) as Partial<Session>;
         if (typeof loaded.token !== "string" || !Array.isArray(loaded.orgs)) return null;
         return {
             token: loaded.token,
@@ -64,9 +64,9 @@ function readFromTab(): Session | null {
 function saveToTab(session: Session | null): void {
     try {
         if (session) {
-            window.sessionStorage.setItem(CHAVE, JSON.stringify(session));
+            window.sessionStorage.setItem(KEY, JSON.stringify(session));
         } else {
-            window.sessionStorage.removeItem(CHAVE);
+            window.sessionStorage.removeItem(KEY);
         }
     } catch {
     }

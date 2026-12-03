@@ -201,8 +201,8 @@ function ClusterReport({ report }: { report: ReloadReport }) {
                                 <li key={change.org}>
                                     {t("diagnostics.clusterOrgChange", {
                                         org: change.org,
-                                        from: change.de ?? t("diagnostics.clusterNoDestination"),
-                                        to: change.para ?? t("diagnostics.clusterNoDestination"),
+                                        from: change.from ?? t("diagnostics.clusterNoDestination"),
+                                        to: change.to ?? t("diagnostics.clusterNoDestination"),
                                     })}
                                 </li>
                             ))}
@@ -224,20 +224,20 @@ function PluginRow({
     onOpen: () => void;
 }) {
     const { translate: t } = useI18n();
-    const available = item.situacao === "ok";
+    const available = item.situation === "ok";
     return (
         <li className="poph-dg-plugin">
             <div className="poph-dg-plugin__texts">
                 <span className="poph-dg-plugin__name">
-                    {item.nome ?? item.kind}
+                    {item.name ?? item.kind}
                 </span>
                 <span className="poph-dg-plugin__meta">
                     <SofaTag tier="quiet">{item.kind}</SofaTag>
-                    {available && item.versao !== undefined && (
-                        <span>{t("operation.pluginVersionSuffix", { version: item.versao })}</span>
+                    {available && item.version !== undefined && (
+                        <span>{t("operation.pluginVersionSuffix", { version: item.version })}</span>
                     )}
-                    {!available && item.mensagem !== undefined && (
-                        <span>{item.mensagem.replace(/`/g, "")}</span>
+                    {!available && item.message !== undefined && (
+                        <span>{item.message.replace(/`/g, "")}</span>
                     )}
                 </span>
             </div>
@@ -275,7 +275,7 @@ export function DiagnosticsScreen() {
     const orgName = session?.orgs.find((org) => org.id === orgId)?.name ?? "";
     const healthData = healthOf(health);
     const m = metrics.data;
-    const healthOk = health.data?.situacao === "ok";
+    const healthOk = health.data?.situation === "ok";
     const firstLoad =
         health.loading && health.data === null &&
         metrics.loading && metrics.data === null &&
@@ -832,7 +832,7 @@ export function DiagnosticsScreen() {
                     <dl className="poph-dg-details poph-dg-details--single">
                         <div>
                             <dt>{t("operation.propertyName")}</dt>
-                            <dd>{pluginManifest.nome}</dd>
+                            <dd>{pluginManifest.name}</dd>
                         </div>
                         <div>
                             <dt>{t("operation.propertyKind")}</dt>
@@ -840,15 +840,15 @@ export function DiagnosticsScreen() {
                         </div>
                         <div>
                             <dt>{t("operation.propertyVersion")}</dt>
-                            <dd>{pluginManifest.versao}</dd>
+                            <dd>{pluginManifest.version}</dd>
                         </div>
                         <div>
                             <dt>{t("operation.propertyConfigFields")}</dt>
-                            <dd>{formatNumber(manifestSummary(pluginManifest).configuracao)}</dd>
+                            <dd>{formatNumber(manifestSummary(pluginManifest).configuration)}</dd>
                         </div>
                         <div>
                             <dt>{t("operation.propertySecretFields")}</dt>
-                            <dd>{formatNumber(manifestSummary(pluginManifest).segredos)}</dd>
+                            <dd>{formatNumber(manifestSummary(pluginManifest).secrets)}</dd>
                         </div>
                     </dl>
                 ) : null}

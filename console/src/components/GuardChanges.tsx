@@ -20,7 +20,7 @@ export type RecordGuard = {
 
 type Context = {
     register: (registration: RecordGuard | null) => void;
-    tryNavigate: (para: string) => boolean;
+    tryNavigate: (to: string) => boolean;
 };
 
 const GuardContext = createContext<Context | null>(null);
@@ -33,11 +33,11 @@ export function useGuardChanges(): Context {
     return context;
 }
 
-function targetLink(evento: MouseEvent): string | null {
-    if (evento.defaultPrevented || evento.button !== 0) return null;
-    if (evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return null;
+function targetLink(event: MouseEvent): string | null {
+    if (event.defaultPrevented || event.button !== 0) return null;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
 
-    const target = evento.target as HTMLElement | null;
+    const target = event.target as HTMLElement | null;
     const link = target?.closest?.("a[href]") as HTMLAnchorElement | null;
     if (!link || link.target === "_blank" || link.hasAttribute("download")) return null;
 
@@ -69,35 +69,35 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
     const dirty = destination === null ? (registration.current?.dirty ?? false) : true;
 
     useEffect(() => {
-        const onExit = (evento: BeforeUnloadEvent) => {
+        const onExit = (event: BeforeUnloadEvent) => {
             if (!registration.current?.dirty) return;
-            evento.preventDefault();
-            evento.returnValue = "";
+            event.preventDefault();
+            event.returnValue = "";
         };
         window.addEventListener("beforeunload", onExit);
         return () => window.removeEventListener("beforeunload", onExit);
     }, []);
 
     useEffect(() => {
-        const onClick = (evento: MouseEvent) => {
+        const onClick = (event: MouseEvent) => {
             if (!registration.current?.dirty) return;
-            const para = targetLink(evento);
-            if (!para) return;
-            evento.preventDefault();
-            evento.stopPropagation();
-            setTarget(para);
+            const to = targetLink(event);
+            if (!to) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setTarget(to);
         };
         document.addEventListener("click", onClick, true);
         return () => document.removeEventListener("click", onClick, true);
     }, []);
 
     const tryNavigate = useCallback(
-        (para: string) => {
+        (to: string) => {
             if (registration.current?.dirty) {
-                setTarget(para);
+                setTarget(to);
                 return false;
             }
-            navigate(para);
+            navigate(to);
             return true;
         },
         [navigate],

@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { translate, useI18n } from "../i18n";
 import { useNameAgent } from "../components/nameAgent";
 
-export type Crumb = { label: string; para?: string };
+export type Crumb = { label: string; to?: string };
 
 const TAB_LABEL_KEYS = {
     instructions: "shell.tabInstructions",
@@ -23,11 +23,11 @@ export function trail(
     const parts = path.split("/").filter(Boolean);
     if (parts.length === 0) return [{ label: translate("shell.crumbConsole") }];
     if (parts[0] === "orgs") {
-        const crumbs: Crumb[] = [{ label: translate("shell.crumbOrgs"), para: "/orgs" }];
+        const crumbs: Crumb[] = [{ label: translate("shell.crumbOrgs"), to: "/orgs" }];
         const id = parts[1];
         if (id) {
             const org = orgs.find((candidate) => candidate.id === id);
-            const orgCrumb: Crumb = { label: org?.name ?? id, para: `/orgs/${id}` };
+            const orgCrumb: Crumb = { label: org?.name ?? id, to: `/orgs/${id}` };
             if (parts[2] === "agents" && parts[3]) {
                 const agentRoot = `/orgs/${id}/agents/${parts[3]}`;
                 const agentLabel = nameAgent ?? translate("shell.crumbAgent");
@@ -37,11 +37,11 @@ export function trail(
                         : undefined;
                 const tabLabel = tabKey ? translate(tabKey) : undefined;
                 if (!tabLabel) return [orgCrumb, { label: agentLabel }];
-                return [orgCrumb, { label: agentLabel, para: agentRoot }, { label: tabLabel }];
+                return [orgCrumb, { label: agentLabel, to: agentRoot }, { label: tabLabel }];
             }
             crumbs.push(orgCrumb);
             if (parts[2] === "agents") {
-                crumbs.push({ label: translate("shell.crumbAgents"), para: `/orgs/${id}/agents` });
+                crumbs.push({ label: translate("shell.crumbAgents"), to: `/orgs/${id}/agents` });
             } else if (parts[2] === "structure") {
                 crumbs.push({ label: translate("shell.crumbStructure") });
             } else if (parts[2] === "products") {
@@ -52,7 +52,7 @@ export function trail(
         }
         return crumbs;
     }
-    return [{ label: translate("shell.crumbOrgs"), para: "/orgs" }, { label: parts[0] ?? "" }];
+    return [{ label: translate("shell.crumbOrgs"), to: "/orgs" }, { label: parts[0] ?? "" }];
 }
 
 export function Trail({ orgs }: { orgs: { id: string; name: string }[] }) {
@@ -89,8 +89,8 @@ export function Trail({ orgs }: { orgs: { id: string; name: string }[] }) {
                                 /
                             </span>
                         )}
-                        {crumb.para && !last ? (
-                            <Link to={crumb.para} title={crumb.label}>
+                        {crumb.to && !last ? (
+                            <Link to={crumb.to} title={crumb.label}>
                                 {crumb.label}
                             </Link>
                         ) : (

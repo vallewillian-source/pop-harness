@@ -87,52 +87,52 @@ export const FORMATS = [
     { "value": "tables", labelKey: "instructions.formatTables" },
 ] as const;
 
-export const TOOLS: { nome: string; labelKey: TranslationKey; descriptionKey: TranslationKey }[] = [
+export const TOOLS: { name: string; labelKey: TranslationKey; descriptionKey: TranslationKey }[] = [
     {
-        nome: "consultar_base",
+        name: "consultar_base",
         labelKey: "instructions.toolConsultKnowledgeBase",
         descriptionKey: "instructions.toolConsultKnowledgeBaseDescription",
     },
     {
-        nome: "buscar_produto",
+        name: "buscar_produto",
         labelKey: "instructions.toolSearchProduct",
         descriptionKey: "instructions.toolSearchProductDescription",
     },
     {
-        nome: "enviar_arquivo",
+        name: "enviar_arquivo",
         labelKey: "instructions.toolSendFile",
         descriptionKey: "instructions.toolSendFileDescription",
     },
     {
-        nome: "transferir",
+        name: "transferir",
         labelKey: "instructions.toolTransfer",
         descriptionKey: "instructions.toolTransferDescription",
     },
     {
-        nome: "cart_add_item",
+        name: "cart_add_item",
         labelKey: "instructions.toolCartAdd",
         descriptionKey: "instructions.toolCartAddDescription",
     },
     {
-        nome: "cart_remove_item",
+        name: "cart_remove_item",
         labelKey: "instructions.toolCartRemove",
         descriptionKey: "instructions.toolCartRemoveDescription",
     },
     {
-        nome: "cart_summary",
+        name: "cart_summary",
         labelKey: "instructions.toolCartSummary",
         descriptionKey: "instructions.toolCartSummaryDescription",
     },
     {
-        nome: "cart_clear",
+        name: "cart_clear",
         labelKey: "instructions.toolCartClear",
         descriptionKey: "instructions.toolCartClearDescription",
     },
 ];
 
-export const TOOL_NAMES = TOOLS.map((tool) => tool.nome);
+export const TOOL_NAMES = TOOLS.map((tool) => tool.name);
 
-function texto(value: unknown, fallback = ""): string {
+function text(value: unknown, fallback = ""): string {
     return typeof value === "string" ? value : fallback;
 }
 
@@ -164,8 +164,8 @@ export function defaultStructured(): Structured {
             extra_restrictions: "",
         },
         tools: TOOLS.map((tool) => ({
-            name: tool.nome,
-            enabled: tool.nome === "consultar_base" || tool.nome === "buscar_produto",
+            name: tool.name,
+            enabled: tool.name === "consultar_base" || tool.name === "buscar_produto",
             when_to_use: "",
         })),
         extra_instructions: "",
@@ -177,41 +177,41 @@ export function normalizeStructured(value: unknown): Structured {
     const identity = asRecord(root.identity);
     const scope = asRecord(root.scope);
     const handoff = asRecord(scope.handoff);
-    const tom = asRecord(root.tone);
+    const tone = asRecord(root.tone);
     const fallback = defaultStructured();
 
     const tools = Array.isArray(root.tools)
         ? root.tools.map((entry) => {
               const tool = asRecord(entry);
               return {
-                  name: texto(tool.name),
+                  name: text(tool.name),
                   enabled: tool.enabled !== false,
-                  when_to_use: texto(tool.when_to_use),
+                  when_to_use: text(tool.when_to_use),
               };
           })
         : fallback.tools;
 
     return {
         identity: {
-            name: texto(identity.name),
-            role: texto(identity.role),
-            company: texto(identity.company),
-            company_description: texto(identity.company_description),
+            name: text(identity.name),
+            role: text(identity.role),
+            company: text(identity.company),
+            company_description: text(identity.company_description),
         },
         principles: Array.isArray(root.principles)
             ? root.principles.map((entry) => {
                   const principle = asRecord(entry);
                   return {
-                      rule: texto(principle.rule),
-                      fallback_action: texto(principle.fallback_action, "say_dont_know"),
+                      rule: text(principle.rule),
+                      fallback_action: text(principle.fallback_action, "say_dont_know"),
                   };
               })
             : [],
         scope: {
-            does: texto(scope.does),
-            does_not: texto(scope.does_not),
+            does: text(scope.does),
+            does_not: text(scope.does_not),
             handoff: {
-                department_id: texto(handoff.department_id),
+                department_id: text(handoff.department_id),
                 reasons: textArray(handoff.reasons),
             },
         },
@@ -219,22 +219,22 @@ export function normalizeStructured(value: unknown): Structured {
             ? root.flow_steps.map((entry) => {
                   const step = asRecord(entry);
                   return {
-                      name: texto(step.name),
-                      description: texto(step.description),
+                      name: text(step.name),
+                      description: text(step.description),
                       tools_used: textArray(step.tools_used),
                       auto_from_template: step.auto_from_template === true,
                   };
               })
             : [],
         tone: {
-            language: texto(tom.language, fallback.tone.language),
-            style: texto(tom.style, fallback.tone.style),
-            emoji_policy: texto(tom.emoji_policy, fallback.tone.emoji_policy),
-            format: texto(tom.format, fallback.tone.format),
-            extra_restrictions: texto(tom.extra_restrictions),
+            language: text(tone.language, fallback.tone.language),
+            style: text(tone.style, fallback.tone.style),
+            emoji_policy: text(tone.emoji_policy, fallback.tone.emoji_policy),
+            format: text(tone.format, fallback.tone.format),
+            extra_restrictions: text(tone.extra_restrictions),
         },
         tools: tools,
-        extra_instructions: texto(root.extra_instructions),
+        extra_instructions: text(root.extra_instructions),
     };
 }
 
@@ -242,13 +242,13 @@ export function sameInstructions(a: Structured, b: Structured): boolean {
     return JSON.stringify(normalizeStructured(a)) === JSON.stringify(normalizeStructured(b));
 }
 
-function basePath(org: string, agente: string): string {
-    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}/instructions`;
+function basePath(org: string, agent: string): string {
+    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}/instructions`;
 }
 
-export async function readInstructions(org: string, agente: string): Promise<Instructions | null> {
+export async function readInstructions(org: string, agent: string): Promise<Instructions | null> {
     try {
-        const response = await request<Instructions>(`${basePath(org, agente)}/current`);
+        const response = await request<Instructions>(`${basePath(org, agent)}/current`);
         return { ...response, structured: normalizeStructured(response.structured) };
     } catch (failure) {
         if (failure instanceof ApiError && failure.status === 404) return null;
@@ -258,17 +258,17 @@ export async function readInstructions(org: string, agente: string): Promise<Ins
 
 export async function saveInstructions(
     org: string,
-    agente: string,
+    agent: string,
     structured: Structured,
-    versao: number | null,
+    version: number | null,
 ): Promise<Instructions> {
     const body = JSON.stringify({ structured: structured });
     const response =
-        versao === null
-            ? await request<Instructions>(basePath(org, agente), { method: "POST", body: body })
-            : await request<Instructions>(`${basePath(org, agente)}/current`, {
+        version === null
+            ? await request<Instructions>(basePath(org, agent), { method: "POST", body: body })
+            : await request<Instructions>(`${basePath(org, agent)}/current`, {
                   method: "PATCH",
-                  headers: { "if-match": String(versao) },
+                  headers: { "if-match": String(version) },
                   body: body,
               });
     return { ...response, structured: normalizeStructured(response.structured) };
@@ -276,17 +276,17 @@ export async function saveInstructions(
 
 export async function saveInstructionsMarkdown(
     org: string,
-    agente: string,
+    agent: string,
     markdown: string,
-    versao: number | null,
+    version: number | null,
 ): Promise<Instructions> {
     const body = JSON.stringify({ markdown: markdown });
     const response =
-        versao === null
-            ? await request<Instructions>(basePath(org, agente), { method: "POST", body: body })
-            : await request<Instructions>(`${basePath(org, agente)}/current`, {
+        version === null
+            ? await request<Instructions>(basePath(org, agent), { method: "POST", body: body })
+            : await request<Instructions>(`${basePath(org, agent)}/current`, {
                   method: "PATCH",
-                  headers: { "if-match": String(versao) },
+                  headers: { "if-match": String(version) },
                   body: body,
               });
     return { ...response, structured: normalizeStructured(response.structured) };

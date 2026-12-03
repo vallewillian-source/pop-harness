@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Agente } from "../../api/agents";
-import type { Departamento } from "../../api/structure";
+import type { Agent } from "../../api/agents";
+import type { Department } from "../../api/structure";
 import {
     buildDepartmentRows,
     departmentAgents,
@@ -16,7 +16,7 @@ import {
     visibleDepartments,
 } from "./teamData";
 
-function department(partial: Partial<Departamento> & { id: string; name: string }): Departamento {
+function department(partial: Partial<Department> & { id: string; name: string }): Department {
     return {
         org_id: "org_1",
         description: "",
@@ -28,7 +28,7 @@ function department(partial: Partial<Departamento> & { id: string; name: string 
     };
 }
 
-function agent(partial: Partial<Agente> & { id: string; name: string }): Agente {
+function agent(partial: Partial<Agent> & { id: string; name: string }): Agent {
     return {
         org_id: "org_1",
         slug: partial.name.toLowerCase().replace(/\s+/g, "-"),
@@ -40,7 +40,7 @@ function agent(partial: Partial<Agente> & { id: string; name: string }): Agente 
         created_at: 0,
         updated_at: 0,
         ...partial,
-    } as Agente;
+    } as Agent;
 }
 
 const RECEPTION = department({ id: "dep_rec", name: "Recepção", description: "Primeiro contato" });

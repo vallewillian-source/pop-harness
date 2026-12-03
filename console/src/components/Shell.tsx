@@ -21,15 +21,15 @@ export function Shell({ children }: { children: ReactNode }) {
     const totalAgents = agents === null ? null : agents.length;
 
     useEffect(() => {
-        const onPress = (evento: KeyboardEvent) => {
-            const target = evento.target as HTMLElement | null;
+        const onPress = (event: KeyboardEvent) => {
+            const target = event.target as HTMLElement | null;
             const typing =
                 target instanceof HTMLInputElement ||
                 target instanceof HTMLTextAreaElement ||
                 target instanceof HTMLSelectElement ||
                 target?.isContentEditable === true;
-            if (evento.key === "?" && !typing) {
-                evento.preventDefault();
+            if (event.key === "?" && !typing) {
+                event.preventDefault();
                 setShortcuts(true);
             }
         };

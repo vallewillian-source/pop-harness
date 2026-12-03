@@ -12,7 +12,7 @@ import {
     type SofaFieldControlProps,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
-import { updateAgent, type Agente } from "../../api/agents";
+import { updateAgent, type Agent } from "../../api/agents";
 import {
     createStructure,
     updateStructure,
@@ -33,10 +33,10 @@ export type CategoryDrawerProps = {
     open: boolean;
     category: Category | null;
     categories: Category[];
-    agents: Agente[] | null;
+    agents: Agent[] | null;
     onClose: () => void;
     onSaved: (category: Category) => void;
-    onAgentUpdated: (agent: Agente) => void;
+    onAgentUpdated: (agent: Agent) => void;
 };
 
 export function CategoryDrawer({
@@ -113,8 +113,8 @@ export function CategoryDrawer({
             };
             const record =
                 current === null
-                    ? await createStructure("categoria", orgId, payload)
-                    : await updateStructure("categoria", orgId, current.id, current.version, {
+                    ? await createStructure("category", orgId, payload)
+                    : await updateStructure("category", orgId, current.id, current.version, {
                           ...payload,
                           status: active ? "active" : "inactive",
                       });

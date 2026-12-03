@@ -26,7 +26,7 @@ import {
     type AccessToken,
     type CreatedAccessToken,
 } from "../../api/tokens";
-import { useI18n } from "../../i18n";
+import { translate, useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { shortId } from "../team/teamData";
 
@@ -55,12 +55,13 @@ function useIsMobile(): boolean {
 }
 
 function downloadToken(label: string, value: string) {
-    const text = `${label}\n\n${value}\n\nGuarde esta chave em local seguro. Ela não aparece de novo.\n`;
+    const note = translate("company.tokenDownloadNote");
+    const text = `${label}\n\n${value}\n\n${note}\n`;
     const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `chave-${label.replace(/[^\p{L}\p{N}-]+/gu, "-").toLowerCase()}.txt`;
+    anchor.download = `key-${label.replace(/[^\p{L}\p{N}-]+/gu, "-").toLowerCase()}.txt`;
     anchor.rel = "noopener";
     document.body.appendChild(anchor);
     anchor.click();

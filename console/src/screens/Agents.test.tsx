@@ -12,7 +12,7 @@ import { setLocale } from "../i18n";
 
 const ORG = "org_1";
 
-function agente(partial: Record<string, unknown> = {}) {
+function agent(partial: Record<string, unknown> = {}) {
     return {
         id: "ag_1",
         org_id: ORG,
@@ -91,7 +91,7 @@ function buildTabs(active: IdTabAgent = "instructions", options: { dirty?: boole
         <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/ag_1/instructions`]}>
             <GuardChangesProvider>
                 {options.dirty ? <EditPending /> : null}
-                <TabsAgent org={ORG} agente="ag_1" active={active} />
+                <TabsAgent org={ORG} agent="ag_1" active={active} />
                 <Destination />
             </GuardChangesProvider>
         </MemoryRouter>,
@@ -109,11 +109,11 @@ function buildHeader() {
                             <>
                                 <HeaderAgent
                                     org={ORG}
-                                    nome="Beatriz"
+                                    name="Beatriz"
                                     slug="beatriz"
-                                    situacao="active"
+                                    situation="active"
                                     organization="Exemplo Odontologia"
-                                    descricao="modelo, busca na base e portões"
+                                    description="modelo, busca na base e portões"
                                 />
                                 <Destination />
                             </>
@@ -127,7 +127,7 @@ function buildHeader() {
 
 describe("Agentes", () => {
     it("lista os agentes da organização com o departamento padrão resolvido", async () => {
-        serverWith([agente(), agente({ id: "ag_2", name: "Triagem", slug: "triagem", default_department_id: null })]);
+        serverWith([agent(), agent({ id: "ag_2", name: "Triagem", slug: "triagem", default_department_id: null })]);
         build();
 
         expect(await screen.findByText("Beatriz")).toBeInTheDocument();
@@ -154,7 +154,7 @@ describe("Agentes", () => {
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, () =>
                 fail
                     ? apiError(500, "internal_error", "a instância falhou")
-                    : { status: 200, body: { items: [agente()], next_cursor: null } },
+                    : { status: 200, body: { items: [agent()], next_cursor: null } },
             )
             .respond("GET", `/admin/v1/orgs/${ORG}`, { status: 200, body: { id: ORG, name: "Exemplo" } })
             .install();
@@ -254,7 +254,7 @@ describe("I18N-04: tela de agentes e abas em en-US", () => {
     });
 
     it("a lista de agentes troca cabeçalhos, situação e ações para inglês", async () => {
-        serverWith([agente()]);
+        serverWith([agent()]);
         setLocale("en-US");
         build();
 
@@ -292,7 +292,7 @@ describe("I18N-04: tela de agentes e abas em en-US", () => {
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, () =>
                 fail
                     ? apiError(500, "internal_error", "the instance failed")
-                    : { status: 200, body: { items: [agente()], next_cursor: null } },
+                    : { status: 200, body: { items: [agent()], next_cursor: null } },
             )
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,

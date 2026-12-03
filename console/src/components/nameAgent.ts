@@ -1,7 +1,7 @@
 
 import { useSyncExternalStore } from "react";
 
-type Published = { agente: string; nome: string };
+type Published = { agent: string; name: string };
 
 let current: Published | null = null;
 const listeners = new Set<() => void>();
@@ -13,17 +13,17 @@ function inscrever(listener: () => void): () => void {
     };
 }
 
-export function publishNameAgent(agente: string, nome: string): void {
-    if (current?.agente === agente && current.nome === nome) return;
-    current = { agente, nome };
+export function publishNameAgent(agent: string, name: string): void {
+    if (current?.agent === agent && current.name === name) return;
+    current = { agent, name };
     listeners.forEach((listener) => listener());
 }
 
-export function nameAgentPublished(agente: string): string | null {
-    return current?.agente === agente ? current.nome : null;
+export function nameAgentPublished(agent: string): string | null {
+    return current?.agent === agent ? current.name : null;
 }
 
-export function useNameAgent(agente: string | undefined): string | null {
+export function useNameAgent(agent: string | undefined): string | null {
     useSyncExternalStore(inscrever, () => current);
-    return agente ? nameAgentPublished(agente) : null;
+    return agent ? nameAgentPublished(agent) : null;
 }

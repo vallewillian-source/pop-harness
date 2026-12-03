@@ -5,7 +5,7 @@ import {
     SofaFilterToggle,
     SofaSearchField,
 } from "@sofacoding/sofa-ui";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import type {
     KnowledgeRow,
@@ -18,7 +18,7 @@ export type KnowledgeToolbarProps = {
     advanced: boolean;
     rows: KnowledgeRow[];
     filtered: KnowledgeRow[];
-    agents: Agente[];
+    agents: Agent[];
     pending: boolean;
     onChange: (change: Partial<LibraryFilters>) => void;
 };

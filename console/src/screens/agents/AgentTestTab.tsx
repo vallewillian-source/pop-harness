@@ -79,8 +79,8 @@ type StreamingTurn = {
 };
 
 function fields(event: TurnEvent): Record<string, unknown> {
-    return event.dados && typeof event.dados === "object"
-        ? (event.dados as Record<string, unknown>)
+    return event.data && typeof event.data === "object"
+        ? (event.data as Record<string, unknown>)
         : {};
 }
 
@@ -268,7 +268,7 @@ export function AgentTestTab() {
 
     const handleEvent = (event: TurnEvent) => {
         const data = fields(event);
-        switch (event.tipo) {
+        switch (event.kind) {
             case "texto": {
                 const delta = text(data.delta) ?? "";
                 setTurn((current) =>
@@ -388,7 +388,7 @@ export function AgentTestTab() {
                 orgId,
                 agentId,
                 conversationId,
-                { texto: typed, files: sent },
+                { text: typed, files: sent },
                 {
                     signal: control.signal,
                     onEvent: (event) => {
@@ -490,7 +490,7 @@ export function AgentTestTab() {
     };
 
     const download = async (origin: FileOrigin) => {
-        setDownloading(origin.chave);
+        setDownloading(origin.key);
         setDownloadError(null);
         try {
             const file = await downloadContent(origin.path);
@@ -498,7 +498,7 @@ export function AgentTestTab() {
             downloadUrls.current.add(url);
             const link = document.createElement("a");
             link.href = url;
-            link.download = file.nome ?? origin.nome;
+            link.download = file.name ?? origin.name;
             document.body.appendChild(link);
             link.click();
             link.remove();
@@ -512,15 +512,15 @@ export function AgentTestTab() {
     const view = async (origin: FileOrigin) => {
         const order = previewOrder.current + 1;
         previewOrder.current = order;
-        setPreview({ origin, estado: "carregando", src: null, error: null });
+        setPreview({ origin, state: "carregando", src: null, error: null });
         try {
             const file = await downloadContent(origin.path);
             const src = await readAsDataUrl(file.blob, origin.mime);
             if (order !== previewOrder.current) return;
-            setPreview({ origin, estado: "pronta", src, error: null });
+            setPreview({ origin, state: "pronta", src, error: null });
         } catch (error) {
             if (order !== previewOrder.current) return;
-            setPreview({ origin, estado: "erro", src: null, error: failureText(error) });
+            setPreview({ origin, state: "erro", src: null, error: failureText(error) });
         }
     };
 
@@ -553,7 +553,7 @@ export function AgentTestTab() {
         if (history === null) return [];
         return message.attachments.map((attachment) => ({
             key: attachment.id,
-            nome: attachment.name,
+            name: attachment.name,
             sizeBytes: attachment.size_bytes,
             origin: clientAttachmentOrigin(
                 orgId,
@@ -569,7 +569,7 @@ export function AgentTestTab() {
         if (item === undefined) return [];
         return turnFiles(item).map((file) => ({
             key: file.id,
-            nome: file.name,
+            name: file.name,
             sizeBytes: file.size_bytes,
             origin: agentFileOrigin(orgId, agentId, file),
         }));
@@ -689,41 +689,41 @@ export function AgentTestTab() {
                             )}
 
                             {record.map((item) =>
-                                item.tipo === "mensagem" ? (
-                                    item.mensagem.direction === "in" ? (
+                                item.kind === "message" ? (
+                                    item.message.direction === "in" ? (
                                         <ClientBubble
-                                            key={item.mensagem.id}
-                                            text={item.mensagem.text}
-                                            at={item.mensagem.created_at}
-                                            files={filesOf(item.mensagem)}
+                                            key={item.message.id}
+                                            text={item.message.text}
+                                            at={item.message.created_at}
+                                            files={filesOf(item.message)}
                                             actions={fileActions}
                                         />
                                     ) : (
                                         <AgentBubble
-                                            key={item.mensagem.id}
-                                            text={item.mensagem.text}
+                                            key={item.message.id}
+                                            text={item.message.text}
                                             files={agentFiles(
-                                                item.mensagem.turn_id
-                                                    ? turnsById.get(item.mensagem.turn_id)
+                                                item.message.turn_id
+                                                    ? turnsById.get(item.message.turn_id)
                                                     : undefined,
                                             )}
                                             actions={fileActions}
                                             indicators={indicators(
-                                                item.mensagem.turn_id
-                                                    ? turnsById.get(item.mensagem.turn_id)
+                                                item.message.turn_id
+                                                    ? turnsById.get(item.message.turn_id)
                                                     : undefined,
                                             )}
                                         />
                                     )
                                 ) : (
                                     <NoResponseBubble
-                                        key={`turno-${item.turno.id}`}
-                                        text={phraseForStateWithoutResponse(item.turno.state)}
-                                        error={item.turno.error}
-                                        number={numberTurn.get(item.turno.id) ?? null}
-                                        state={item.turno.state}
+                                        key={`turno-${item.turn.id}`}
+                                        text={phraseForStateWithoutResponse(item.turn.state)}
+                                        error={item.turn.error}
+                                        number={numberTurn.get(item.turn.id) ?? null}
+                                        state={item.turn.state}
                                         onWhy={() => {
-                                            setWhyId(item.turno.id);
+                                            setWhyId(item.turn.id);
                                             if (activeRef.current !== null) {
                                                 void loadHistory(activeRef.current);
                                             }

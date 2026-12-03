@@ -27,8 +27,8 @@ export type SchemaObject = {
 
 export type ValuesSchema = Record<string, unknown>;
 
-type Campo = {
-    nome: string;
+type Field = {
+    name: string;
     property: PropertySchema;
     required: boolean;
     secret: boolean;
@@ -44,102 +44,102 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
     return { ...rest, "aria-describedby": describedBy };
 }
 
-export function labelField(nome: string, property: PropertySchema): string {
+export function labelField(name: string, property: PropertySchema): string {
     if (property.title && property.title.trim() !== "") return property.title;
-    const espacado = nome.replace(/[_-]+/g, " ").trim();
+    const espacado = name.replace(/[_-]+/g, " ").trim();
     return espacado.charAt(0).toUpperCase() + espacado.slice(1);
 }
 
 export function fieldsSchema(
-    configuracao: SchemaObject | null | undefined,
-    segredos: SchemaObject | null | undefined,
-): Campo[] {
-    const publicos = Object.entries(configuracao?.properties ?? {}).map(([nome, property]) => ({
-        nome,
+    configuration: SchemaObject | null | undefined,
+    secrets: SchemaObject | null | undefined,
+): Field[] {
+    const publicos = Object.entries(configuration?.properties ?? {}).map(([name, property]) => ({
+        name,
         property,
-        required: (configuracao?.required ?? []).includes(nome),
+        required: (configuration?.required ?? []).includes(name),
         secret: property.format === "password",
     }));
-    const names = new Set(publicos.map((campo) => campo.nome));
-    const ocultos = Object.entries(segredos?.properties ?? {})
-        .filter(([nome]) => !names.has(nome))
-        .map(([nome, property]) => ({
-            nome,
+    const names = new Set(publicos.map((field) => field.name));
+    const ocultos = Object.entries(secrets?.properties ?? {})
+        .filter(([name]) => !names.has(name))
+        .map(([name, property]) => ({
+            name,
             property,
-            required: (segredos?.required ?? []).includes(nome),
+            required: (secrets?.required ?? []).includes(name),
             secret: true,
         }));
     return [...publicos, ...ocultos];
 }
 
 export function valuesInitials(
-    configuracao: SchemaObject,
-    segredos: SchemaObject | null,
+    configuration: SchemaObject,
+    secrets: SchemaObject | null,
 ): ValuesSchema {
     const values: ValuesSchema = {};
-    for (const campo of fieldsSchema(configuracao, segredos)) {
-        values[campo.nome] = campo.secret ? "" : (campo.property.default ?? "");
+    for (const field of fieldsSchema(configuration, secrets)) {
+        values[field.name] = field.secret ? "" : (field.property.default ?? "");
     }
     return values;
 }
 
-function vazio(value: unknown): boolean {
+function empty(value: unknown): boolean {
     return (
         value === undefined || value === null || (typeof value === "string" && value.trim() === "")
     );
 }
 
 export function validateValuesSchema(
-    configuracao: SchemaObject | null | undefined,
-    segredos: SchemaObject | null,
+    configuration: SchemaObject | null | undefined,
+    secrets: SchemaObject | null,
     values: ValuesSchema,
     stateSecrets: StateSecrets = {},
 ): Record<string, string> {
     const errors: Record<string, string> = {};
     const filled = stateSecrets.filled ?? [];
     const removed = stateSecrets.removed ?? [];
-    for (const campo of fieldsSchema(configuracao, segredos)) {
-        const value = values[campo.nome];
+    for (const field of fieldsSchema(configuration, secrets)) {
+        const value = values[field.name];
         const alreadyStored =
-            campo.secret && filled.includes(campo.nome) && !removed.includes(campo.nome);
+            field.secret && filled.includes(field.name) && !removed.includes(field.name);
         if (
-            campo.required &&
+            field.required &&
             !alreadyStored &&
-            (campo.property.type === "boolean" ? value !== true : vazio(value))
+            (field.property.type === "boolean" ? value !== true : empty(value))
         ) {
-            errors[campo.nome] = campo.secret
+            errors[field.name] = field.secret
                 ? translate("integrations.schemaValidationSecretRequired")
                 : translate("integrations.schemaValidationFieldRequired");
             continue;
         }
-        const options = campo.property.enum;
-        if (options && !vazio(value) && !options.some((option) => String(option) === String(value))) {
-            errors[campo.nome] = translate("integrations.schemaValidationEnum", {
+        const options = field.property.enum;
+        if (options && !empty(value) && !options.some((option) => String(option) === String(value))) {
+            errors[field.name] = translate("integrations.schemaValidationEnum", {
                 options: options.map(String).join(", "),
             });
             continue;
         }
         const numerico =
-            campo.property.type === "number" || campo.property.type === "integer";
-        if (numerico && !vazio(value)) {
-            const numero = Number(value);
-            if (Number["isNaN"](numero)) {
-                errors[campo.nome] = translate("integrations.schemaValidationNumber");
+            field.property.type === "number" || field.property.type === "integer";
+        if (numerico && !empty(value)) {
+            const number = Number(value);
+            if (Number["isNaN"](number)) {
+                errors[field.name] = translate("integrations.schemaValidationNumber");
                 continue;
             }
-            if (campo.property.type === "integer" && !Number.isInteger(numero)) {
-                errors[campo.nome] = translate("integrations.schemaValidationInteger");
+            if (field.property.type === "integer" && !Number.isInteger(number)) {
+                errors[field.name] = translate("integrations.schemaValidationInteger");
                 continue;
             }
-            if (campo.property.minimum !== undefined && numero < campo.property.minimum) {
-                errors[campo.nome] = translate("integrations.schemaValidationMin", {
-                    min: campo.property.minimum,
+            if (field.property.minimum !== undefined && number < field.property.minimum) {
+                errors[field.name] = translate("integrations.schemaValidationMin", {
+                    min: field.property.minimum,
                 });
                 continue;
             }
-            if (campo.property.maximum !== undefined && numero > campo.property.maximum) {
-                errors[campo.nome] = translate("integrations.schemaValidationMax", {
-                    max: campo.property.maximum,
+            if (field.property.maximum !== undefined && number > field.property.maximum) {
+                errors[field.name] = translate("integrations.schemaValidationMax", {
+                    max: field.property.maximum,
                 });
             }
         }
@@ -148,69 +148,69 @@ export function validateValuesSchema(
 }
 
 export function valuesConfiguration(
-    configuracao: SchemaObject,
+    configuration: SchemaObject,
     values: ValuesSchema,
 ): Record<string, unknown> {
     const configurationSent: Record<string, unknown> = {};
-    for (const campo of fieldsSchema(configuracao, null)) {
-        if (campo.secret) continue;
-        const value = values[campo.nome];
-        if (campo.property.type === "boolean") {
-            configurationSent[campo.nome] = value === true;
+    for (const field of fieldsSchema(configuration, null)) {
+        if (field.secret) continue;
+        const value = values[field.name];
+        if (field.property.type === "boolean") {
+            configurationSent[field.name] = value === true;
             continue;
         }
-        if (vazio(value)) continue;
-        if (campo.property.type === "number" || campo.property.type === "integer") {
-            const numero = Number(value);
-            if (Number.isFinite(numero)) configurationSent[campo.nome] = numero;
+        if (empty(value)) continue;
+        if (field.property.type === "number" || field.property.type === "integer") {
+            const number = Number(value);
+            if (Number.isFinite(number)) configurationSent[field.name] = number;
             continue;
         }
-        configurationSent[campo.nome] = String(value);
+        configurationSent[field.name] = String(value);
     }
     return configurationSent;
 }
 
 export function valuesSecrets(
-    segredos: SchemaObject | null,
+    secrets: SchemaObject | null,
     values: ValuesSchema,
     removed: string[] = [],
 ): Record<string, string> {
     const sent: Record<string, string> = {};
-    for (const nome of Object.keys(segredos?.properties ?? {})) {
-        if (removed.includes(nome)) {
-            sent[nome] = "";
+    for (const name of Object.keys(secrets?.properties ?? {})) {
+        if (removed.includes(name)) {
+            sent[name] = "";
             continue;
         }
-        const value = values[nome];
-        if (vazio(value)) continue;
-        sent[nome] = String(value);
+        const value = values[name];
+        if (empty(value)) continue;
+        sent[name] = String(value);
     }
     return sent;
 }
 
 export function valuesIntegration(
-    configuracao: SchemaObject,
-    segredos: SchemaObject | null,
+    configuration: SchemaObject,
+    secrets: SchemaObject | null,
     stored: Record<string, unknown> | null | undefined,
 ): ValuesSchema {
-    return { ...valuesInitials(configuracao, segredos), ...(stored ?? {}) };
+    return { ...valuesInitials(configuration, secrets), ...(stored ?? {}) };
 }
 
 export type FormSchemaProps = {
-    configuracao: SchemaObject;
-    segredos?: SchemaObject | null;
+    configuration: SchemaObject;
+    secrets?: SchemaObject | null;
     values: ValuesSchema;
-    onChange: (nome: string, value: unknown) => void;
+    onChange: (name: string, value: unknown) => void;
     errors?: Record<string, string>;
     idPrefix: string;
     onlyRead?: boolean;
     secretsState?: StateSecrets;
-    onToggleRemoval?: (nome: string, remove: boolean) => void;
+    onToggleRemoval?: (name: string, remove: boolean) => void;
 };
 
 export function FormSchema({
-    configuracao,
-    segredos = null,
+    configuration,
+    secrets = null,
     values,
     onChange,
     errors = {},
@@ -220,10 +220,10 @@ export function FormSchema({
     onToggleRemoval,
 }: FormSchemaProps) {
     const { translate: t } = useI18n();
-    const campos = fieldsSchema(configuracao, segredos);
+    const fields = fieldsSchema(configuration, secrets);
     const filled = stateSecrets.filled ?? [];
     const removed = stateSecrets.removed ?? [];
-    if (campos.length === 0) {
+    if (fields.length === 0) {
         return (
             <p className="poph-mono-muted" style={{ margin: 0 }}>
                 {t("integrations.schemaEmptyManifest")}
@@ -233,17 +233,17 @@ export function FormSchema({
 
     return (
         <div className="poph-stack">
-            {campos.map((campo) => {
-                const id = `${idPrefix}-${campo.nome}`;
-                const label = labelField(campo.nome, campo.property);
-                const hint = campo.property.description;
-                const error = errors[campo.nome];
-                const value = values[campo.nome];
-                const options = campo.property.enum;
-                const alreadyStored = campo.secret && filled.includes(campo.nome);
-                const unreadable = campo.secret && stateSecrets.filled === null;
-                const removing = campo.secret && removed.includes(campo.nome);
-                const hintSecret = !campo.secret
+            {fields.map((field) => {
+                const id = `${idPrefix}-${field.name}`;
+                const label = labelField(field.name, field.property);
+                const hint = field.property.description;
+                const error = errors[field.name];
+                const value = values[field.name];
+                const options = field.property.enum;
+                const alreadyStored = field.secret && filled.includes(field.name);
+                const unreadable = field.secret && stateSecrets.filled === null;
+                const removing = field.secret && removed.includes(field.name);
+                const hintSecret = !field.secret
                     ? hint
                     : removing
                       ? t("integrations.schemaSecretRemovingHint")
@@ -253,27 +253,27 @@ export function FormSchema({
                           ? t("integrations.schemaSecretUnreadableHint")
                           : hint;
 
-                if (campo.property.type === "boolean") {
+                if (field.property.type === "boolean") {
                     return (
                         <SofaCheckbox
-                            key={campo.nome}
+                            key={field.name}
                             label={label}
                             description={hint}
                             checked={value === true}
                             disabled={onlyRead}
                             error={!!error}
-                            onChange={(evento) => onChange(campo.nome, evento.target.checked)}
+                            onChange={(event) => onChange(field.name, event.target.checked)}
                         />
                     );
                 }
 
                 return (
-                    <div key={campo.nome} className="poph-stack" style={{ gap: 4 }}>
+                    <div key={field.name} className="poph-stack" style={{ gap: 4 }}>
                         <SofaField
                             label={label}
                             hint={hintSecret}
                             error={error}
-                            required={campo.required && !alreadyStored}
+                            required={field.required && !alreadyStored}
                             htmlFor={id}
                         >
                             {(control) => {
@@ -284,8 +284,8 @@ export function FormSchema({
                                             {...connections}
                                             disabled={onlyRead}
                                             value={typeof value === "string" ? value : ""}
-                                            onChange={(evento) =>
-                                                onChange(campo.nome, evento.target.value)
+                                            onChange={(event) =>
+                                                onChange(field.name, event.target.value)
                                             }
                                         >
                                             <option value="">{t("integrations.schemaSelectChoose")}</option>
@@ -298,19 +298,19 @@ export function FormSchema({
                                     );
                                 }
                                 const numerico =
-                                    campo.property.type === "number" ||
-                                    campo.property.type === "integer";
+                                    field.property.type === "number" ||
+                                    field.property.type === "integer";
                                 return (
                                     <SofaInput
                                         {...connections}
                                         type={
-                                            campo.secret ? "password" : numerico ? "number" : "text"
+                                            field.secret ? "password" : numerico ? "number" : "text"
                                         }
                                         inputMode={numerico ? "decimal" : undefined}
-                                        autoComplete={campo.secret ? "new-password" : "off"}
+                                        autoComplete={field.secret ? "new-password" : "off"}
                                         disabled={onlyRead || removing}
                                         placeholder={
-                                            campo.secret
+                                            field.secret
                                                 ? alreadyStored
                                                     ? t("integrations.schemaSecretSavedPlaceholder")
                                                     : unreadable
@@ -323,28 +323,28 @@ export function FormSchema({
                                                 ? ""
                                                 : String(value)
                                         }
-                                        onChange={(evento) =>
-                                            onChange(campo.nome, evento.target.value)
+                                        onChange={(event) =>
+                                            onChange(field.name, event.target.value)
                                         }
                                     />
                                 );
                             }}
                         </SofaField>
-                        {campo.secret && alreadyStored && !campo.required && onToggleRemoval && (
+                        {field.secret && alreadyStored && !field.required && onToggleRemoval && (
                             <SofaCheckbox
                                 label={t("integrations.schemaSecretRemoveCheckbox")}
                                 checked={removing}
-                                onChange={(evento) =>
-                                    onToggleRemoval(campo.nome, evento.target.checked)
+                                onChange={(event) =>
+                                    onToggleRemoval(field.name, event.target.checked)
                                 }
                             />
                         )}
-                        {campo.secret && alreadyStored && campo.required && (
+                        {field.secret && alreadyStored && field.required && (
                             <span className="poph-mono-muted">
                                 {t("integrations.schemaSecretRequiredNote")}
                             </span>
                         )}
-                        {campo.secret && !alreadyStored && unreadable && !onlyRead && (
+                        {field.secret && !alreadyStored && unreadable && !onlyRead && (
                             <span className="poph-mono-muted">
                                 {t("integrations.schemaSecretUnreadableNote")}
                             </span>

@@ -357,7 +357,7 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
   active agent), in amber, wrapping, with a copy button and the announcement "Copiado" ("Copied") in `aria-live`.
 - **Properties (`dl`, label on the left and value on the right, no line between the rows):** history retention
   (`config.retention_days`, "default" ["default"] when absent); Matrix mirror; allocated instance; updated at;
-  created at — full dates in pt-BR (`dd/mm/yyyy at hh:mm`).
+  created at — full dates in the active locale (`dd/mm/yyyy` in pt-BR, `mm/dd/yyyy` in en-US).
 - **Matrix mirror:** from `GET /admin/v1/orgs/{org}/matrix`. `Not configured` when `connected`
   is `null` (module not configured in the instance), `Off in this organisation`
   when `enabled` is `false`, `Desconectado` when `connected` is `false` and `Conectado` when it is `true`. The
@@ -689,7 +689,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 
 - **Scope:** the Console interface only. The Rust server, CLI output, logs and free-form server messages keep
   their original language.
-- **Locales:** `pt-BR` (default when nothing is stored) and `en-US`. `navigator.language` is never read, so the
+- **Locales:** `en-US` (default when nothing is stored) and `pt-BR`. `navigator.language` is never read, so the
   first screen is always the same for every operator.
 - **Persistence:** `localStorage["poph-console.locale"]`, read and written inside `try/catch`; when the storage is
   unavailable the Console keeps working in memory.

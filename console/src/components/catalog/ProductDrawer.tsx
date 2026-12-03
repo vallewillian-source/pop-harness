@@ -19,7 +19,7 @@ import {
     type ProductStatus,
 } from "../../api/products";
 import type { Category } from "../../api/structure";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import {
     agentsForCategory,
@@ -61,7 +61,7 @@ export type ProductDrawerProps = {
     duplicate: Product | null;
     initialName?: string;
     categories: Category[];
-    agents: Agente[] | null;
+    agents: Agent[] | null;
     advanced: boolean;
     onClose: () => void;
     onSaved: (product: Product) => void;

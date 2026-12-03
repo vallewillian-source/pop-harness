@@ -1,10 +1,10 @@
 
 import { useEffect, useRef, useState } from "react";
-import { listAgents, type Agente } from "../api/agents";
+import { listAgents, type Agent } from "../api/agents";
 
-export function useOrgAgents(orgId: string): Agente[] | null {
-    const queries = useRef(new Map<string, Promise<Agente[]>>());
-    const [result, setResult] = useState<{ org: string; agents: Agente[] } | null>(null);
+export function useOrgAgents(orgId: string): Agent[] | null {
+    const queries = useRef(new Map<string, Promise<Agent[]>>());
+    const [result, setResult] = useState<{ org: string; agents: Agent[] } | null>(null);
 
     useEffect(() => {
         if (!orgId) return;

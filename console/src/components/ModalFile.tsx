@@ -25,13 +25,13 @@ const TIPOS_ACEITOS =
 
 export type ModalFileProps = {
     org: string;
-    agente: string;
+    agent: string;
     opened: boolean;
     onClose: () => void;
     onSend: (file: LibraryFile) => void;
 };
 
-type Errors = { file?: string; nome?: string; descricao?: string };
+type Errors = { file?: string; name?: string; description?: string };
 
 function withoutDescribedBy(control: SofaFieldControlProps) {
     const { describedBy, ...rest } = control;
@@ -54,11 +54,11 @@ export function errorSize(bytes: number): string | null {
     return null;
 }
 
-export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: ModalFileProps) {
+export function ModalFile({ org, agent, opened: isOpen, onClose, onSend }: ModalFileProps) {
     const { translate: t } = useI18n();
     const [chosen, setChosen] = useState<File | null>(null);
-    const [nome, setName] = useState("");
-    const [descricao, setDescription] = useState("");
+    const [name, setName] = useState("");
+    const [description, setDescription] = useState("");
     const [errors, setErrors] = useState<Errors>({});
     const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
@@ -91,19 +91,19 @@ export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: Moda
             const size = errorSize(chosen.size);
             if (size) freshItems.file = size;
         }
-        if (nome.trim().length > LIMIT_FILE_NAME) {
-            freshItems.nome = t("files.nameTooLong", { limit: LIMIT_FILE_NAME });
+        if (name.trim().length > LIMIT_FILE_NAME) {
+            freshItems.name = t("files.nameTooLong", { limit: LIMIT_FILE_NAME });
         }
-        if (descricao.trim().length > LIMIT_FILE_DESCRIPTION) {
-            freshItems.descricao = t("files.descriptionTooLong", {
+        if (description.trim().length > LIMIT_FILE_DESCRIPTION) {
+            freshItems.description = t("files.descriptionTooLong", {
                 limit: LIMIT_FILE_DESCRIPTION,
             });
         }
         return freshItems;
     }
 
-    async function send(evento?: FormEvent) {
-        evento?.preventDefault();
+    async function send(event?: FormEvent) {
+        event?.preventDefault();
         const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
@@ -111,16 +111,16 @@ export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: Moda
 
         setSending(true);
         try {
-            const created = await sendFile(org, agente, chosen, nome, descricao);
+            const created = await sendFile(org, agent, chosen, name, description);
             onSend(created);
             onClose();
         } catch (failure) {
             if (failure instanceof ApiError) {
                 const details = failure.details as Record<string, unknown> | null | undefined;
-                const motivo =
+                const reason =
                     typeof details?.["reason"] === "string" ? details["reason"] : null;
-                if (motivo && failure.status === 400) {
-                    setErrors({ file: motivo });
+                if (reason && failure.status === 400) {
+                    setErrors({ file: reason });
                     return;
                 }
                 setErrorGeneral(t("files.apiErrorWithCode", {
@@ -166,7 +166,7 @@ export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: Moda
                 id="poph-form-arquivo"
                 className="poph-stack"
                 style={{ gap: "var(--pop-spacing-lg)" }}
-                onSubmit={(evento) => void send(evento)}
+                onSubmit={(event) => void send(event)}
                 noValidate
             >
                 {errorGeneral && (
@@ -188,8 +188,8 @@ export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: Moda
                             type="file"
                             accept={TIPOS_ACEITOS}
                             invalid={Boolean(errors.file)}
-                            onChange={(evento) =>
-                                onChoose(evento.target.files?.[0] ?? null)
+                            onChange={(event) =>
+                                onChoose(event.target.files?.[0] ?? null)
                             }
                         />
                     )}
@@ -206,15 +206,15 @@ export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: Moda
                 <SofaField
                     label={t("files.nameLabel")}
                     hint={t("files.nameHint", { limit: LIMIT_FILE_NAME })}
-                    error={errors.nome}
+                    error={errors.name}
                     htmlFor="poph-arquivo-nome"
                 >
                     {(control) => (
                         <SofaInput
                             {...withoutDescribedBy(control)}
-                            value={nome}
+                            value={name}
                             autoComplete="off"
-                            onChange={(evento) => setName(evento.target.value)}
+                            onChange={(event) => setName(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -222,15 +222,15 @@ export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: Moda
                 <SofaField
                     label={t("files.descriptionLabel")}
                     hint={t("files.descriptionHint", { limit: LIMIT_FILE_DESCRIPTION })}
-                    error={errors.descricao}
+                    error={errors.description}
                     htmlFor="poph-arquivo-descricao"
                 >
                     {(control) => (
                         <SofaTextarea
                             {...withoutDescribedBy(control)}
-                            value={descricao}
+                            value={description}
                             rows={3}
-                            onChange={(evento) => setDescription(evento.target.value)}
+                            onChange={(event) => setDescription(event.target.value)}
                         />
                     )}
                 </SofaField>

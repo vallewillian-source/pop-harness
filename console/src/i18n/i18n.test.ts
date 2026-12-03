@@ -26,11 +26,11 @@ beforeEach(() => {
 });
 
 describe("locale store", () => {
-    it("falls back to pt-BR when nothing is stored", async () => {
+    it("falls back to en-US when nothing is stored", async () => {
         const { getLocale } = await import("./index");
 
-        expect(getLocale()).toBe("pt-BR");
-        expect(document.documentElement.lang).toBe("pt-BR");
+        expect(getLocale()).toBe("en-US");
+        expect(document.documentElement.lang).toBe("en-US");
         expect(document.title).toBe("POP Harness — Console");
         expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
     });
@@ -60,7 +60,7 @@ describe("locale store", () => {
 
         const { getLocale } = await import("./index");
 
-        expect(getLocale()).toBe("pt-BR");
+        expect(getLocale()).toBe("en-US");
     });
 
     it("notifies subscribers once per locale change", async () => {
@@ -74,12 +74,12 @@ describe("locale store", () => {
         const { act, render } = await import("@testing-library/react");
         render(createElement(Probe));
 
-        act(() => setLocale("en-US"));
-        act(() => setLocale("en-US"));
         act(() => setLocale("pt-BR"));
+        act(() => setLocale("pt-BR"));
+        act(() => setLocale("en-US"));
 
-        expect(getLocale()).toBe("pt-BR");
-        expect(counts).toEqual(["pt-BR", "en-US", "pt-BR"]);
+        expect(getLocale()).toBe("en-US");
+        expect(counts).toEqual(["en-US", "pt-BR", "en-US"]);
     });
 });
 
@@ -88,7 +88,7 @@ describe("translate", () => {
         const { translate } = await import("./index");
 
         expect(translate("client.networkError", { reason: "offline" })).toBe(
-            "não foi possível falar com a instância do POP Harness (offline)",
+            "could not reach the POP Harness instance (offline)",
         );
         expect(translate("client.networkError")).toContain("{reason}");
     });
@@ -97,13 +97,13 @@ describe("translate", () => {
         const { setLocale, translate } = await import("./index");
 
         expect(translate("client.healthError", { status: 500 })).toBe(
-            "a instância respondeu 500",
+            "the instance responded 500",
         );
 
-        setLocale("en-US");
+        setLocale("pt-BR");
 
         expect(translate("client.healthError", { status: 500 })).toBe(
-            "the instance responded 500",
+            "a instância respondeu 500",
         );
     });
 });
@@ -169,6 +169,7 @@ describe("mounted shell", () => {
         const { "GuardChangesProvider": ChangeGuardProvider } = await import("../components/GuardChanges");
         const { Shell } = await import("../components/Shell");
         const { setLocale } = await import("./index");
+        setLocale("pt-BR");
 
         const user = userEvent.setup();
         render(

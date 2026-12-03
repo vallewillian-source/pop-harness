@@ -10,11 +10,11 @@ import {
 import type { I18n, Locale, LocaleMeta, TranslationParams } from "./types";
 
 const STORAGE_KEY = "poph-console.locale";
-const DEFAULT_LOCALE: Locale = "pt-BR";
+const DEFAULT_LOCALE: Locale = "en-US";
 
 export const LOCALES: Record<Locale, LocaleMeta> = {
-    "pt-BR": { short: "PT", label: "Português (Brasil)" },
-    "en-US": { short: "EN", label: "English (United States)" },
+    "pt-BR": { short: "PT" },
+    "en-US": { short: "EN" },
 };
 
 const listeners = new Set<() => void>();

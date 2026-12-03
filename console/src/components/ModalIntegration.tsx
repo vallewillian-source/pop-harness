@@ -25,7 +25,7 @@ import {
     noManifestForType,
     validateIntegration,
     type IntegrationData,
-    type Integracao,
+    type Integration,
     type PluginManifest,
     type IntegrationStatus,
 } from "../api/integrations";
@@ -48,33 +48,31 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 
 const FIELDS_API: Record<string, string> = {
     kind: "kind",
-    tipo: "kind",
-    status: "situacao",
-    situacao: "situacao",
+    status: "situation",
 };
 
-export function fieldErrorApi(campo: string): string | null {
-    const direct = FIELDS_API[campo];
+export function fieldErrorApi(field: string): string | null {
+    const direct = FIELDS_API[field];
     if (direct) return direct;
     for (const prefix of ["config_json.", "secrets."]) {
-        if (campo.startsWith(prefix)) {
-            const rest = campo.slice(prefix.length);
+        if (field.startsWith(prefix)) {
+            const rest = field.slice(prefix.length);
             return rest.split(".")[0] || null;
         }
     }
     return null;
 }
 
-export function stateInitialSecrets(integracao: Integracao | null): string[] | null {
-    if (!integracao) return [];
-    const filled = integracao["segredos_preenchidos"];
+export function stateInitialSecrets(integration: Integration | null): string[] | null {
+    if (!integration) return [];
+    const filled = integration["secrets_filled"];
     if (Array.isArray(filled)) return filled;
     if (filled === null) return null;
-    return integracao["tem_segredo"] ? null : [];
+    return integration["has_secret"] ? null : [];
 }
 
-function toneConnection(estado: string): SofaStatusTone {
-    switch (estado) {
+function toneConnection(state: string): SofaStatusTone {
+    switch (state) {
         case "connected":
             return "success";
         case "awaiting_scan":
@@ -87,38 +85,38 @@ function toneConnection(estado: string): SofaStatusTone {
 }
 
 type StateManifest =
-    | { situacao: "ocioso" }
-    | { situacao: "carregando" }
-    | { situacao: "pronto"; manifesto: PluginManifest }
-    | { situacao: "sem_formulario" }
-    | { situacao: "falha"; mensagem: string; messageKey?: TranslationKey; code?: string; tipKey?: TranslationKey };
+    | { situation: "ocioso" }
+    | { situation: "carregando" }
+    | { situation: "pronto"; manifest: PluginManifest }
+    | { situation: "without_form" }
+    | { situation: "failure"; message: string; messageKey?: TranslationKey; code?: string; tipKey?: TranslationKey };
 
 const MANIFEST_TIP_KEYS: Record<string, TranslationKey> = {
-    manifesto_indisponivel: "integrations.manifestTipUnavailable",
+    manifest_unavailable: "integrations.manifestTipUnavailable",
     network: "integrations.manifestTipNetwork",
     not_found: "integrations.manifestTipNotFound",
 };
 
 export function configurationSend(
-    manifesto: PluginManifest,
+    manifest: PluginManifest,
     values: ValuesSchema,
     stored: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> {
     const sent: Record<string, unknown> = { ...(stored ?? {}) };
-    const editaveis = valuesConfiguration(manifesto.configuracao, values);
-    for (const campo of fieldsSchema(manifesto.configuracao, null)) {
-        if (campo.secret) continue;
+    const editaveis = valuesConfiguration(manifest.configuration, values);
+    for (const field of fieldsSchema(manifest.configuration, null)) {
+        if (field.secret) continue;
         const desenhado =
-            campo.property.enum !== undefined ||
-            campo.property.type === "string" ||
-            campo.property.type === "number" ||
-            campo.property.type === "integer" ||
-            campo.property.type === "boolean";
+            field.property.enum !== undefined ||
+            field.property.type === "string" ||
+            field.property.type === "number" ||
+            field.property.type === "integer" ||
+            field.property.type === "boolean";
         if (!desenhado) continue;
-        if (campo.nome in editaveis) {
-            sent[campo.nome] = editaveis[campo.nome];
+        if (field.name in editaveis) {
+            sent[field.name] = editaveis[field.name];
         } else {
-            delete sent[campo.nome];
+            delete sent[field.name];
         }
     }
     return sent;
@@ -126,32 +124,32 @@ export function configurationSend(
 
 export type ModalIntegrationProps = {
     org: string;
-    agente: string;
+    agent: string;
     opened: boolean;
     onClose: () => void;
-    integracao: Integracao | null;
-    onSave: (integracao: Integracao) => void;
+    integration: Integration | null;
+    onSave: (integration: Integration) => void;
 };
 
 export function ModalIntegration({
     org,
-    agente,
+    agent,
     opened: isOpen,
     onClose,
-    integracao,
+    integration,
     onSave,
 }: ModalIntegrationProps) {
     const { translate: t } = useI18n();
-    const editing = integracao !== null;
+    const editing = integration !== null;
     const [kind, setKind] = useState("");
-    const [situacao, setSituation] = useState<IntegrationStatus>("active");
-    const [versao, setVersion] = useState(0);
+    const [situation, setSituation] = useState<IntegrationStatus>("active");
+    const [version, setVersion] = useState(0);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
     const [conflict, setConflict] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
 
-    const [manifesto, setManifest] = useState<StateManifest>({ situacao: "ocioso" });
+    const [manifest, setManifest] = useState<StateManifest>({ situation: "ocioso" });
     const [values, setValues] = useState<ValuesSchema>({});
     const [kindValues, setKindValues] = useState<string | null>(null);
     const [secretsRemoved, setSecretsRemoved] = useState<string[]>([]);
@@ -159,75 +157,75 @@ export function ModalIntegration({
 
     useEffect(() => {
         if (!isOpen) return;
-        setKind(integracao?.kind ?? "");
-        setSituation((integracao?.status as IntegrationStatus | undefined) ?? "active");
-        setVersion(integracao?.version ?? 0);
+        setKind(integration?.kind ?? "");
+        setSituation((integration?.status as IntegrationStatus | undefined) ?? "active");
+        setVersion(integration?.version ?? 0);
         setErrors({});
         setErrorGeneral(null);
         setConflict(null);
         setSending(false);
-        setManifest({ situacao: "ocioso" });
+        setManifest({ situation: "ocioso" });
         setValues({});
         setKindValues(null);
         setSecretsRemoved([]);
-        setSecretsFilled(stateInitialSecrets(integracao));
-    }, [isOpen, integracao]);
+        setSecretsFilled(stateInitialSecrets(integration));
+    }, [isOpen, integration]);
 
     useEffect(() => {
         if (!isOpen) return;
-        const tipo = (editing ? (integracao?.kind ?? "") : kind).trim();
-        if (tipo === "") {
-            setManifest({ situacao: "ocioso" });
+        const resolvedKind = (editing ? (integration?.kind ?? "") : kind).trim();
+        if (resolvedKind === "") {
+            setManifest({ situation: "ocioso" });
             return;
         }
         let cancelled = false;
         const temporizador = setTimeout(
             () => {
-                setManifest({ situacao: "carregando" });
-                getManifest(org, tipo)
+                setManifest({ situation: "carregando" });
+                getManifest(org, resolvedKind)
                     .then((read) => {
                         if (cancelled) return;
                         if (
                             !read ||
-                            typeof read.configuracao !== "object" ||
-                            read.configuracao === null
+                            typeof read.configuration !== "object" ||
+                            read.configuration === null
                         ) {
                             setManifest({
-                                situacao: "falha",
-                                mensagem: "",
+                                situation: "failure",
+                                message: "",
                                 messageKey: "integrations.manifestInvalidError",
                                 code: "manifesto_invalido",
                             });
                             return;
                         }
-                        setManifest({ situacao: "pronto", manifesto: read });
+                        setManifest({ situation: "pronto", manifest: read });
                         setValues(
                             valuesIntegration(
-                                read.configuracao,
-                                read.segredos ?? null,
-                                editing ? integracao?.configuracao : null,
+                                read.configuration,
+                                read.secrets ?? null,
+                                editing ? integration?.configuration : null,
                             ),
                         );
-                        setKindValues(tipo);
+                        setKindValues(kind);
                     })
                     .catch((failure: unknown) => {
                         if (cancelled) return;
                         if (noManifestForType(failure)) {
-                            setManifest({ situacao: "sem_formulario" });
+                            setManifest({ situation: "without_form" });
                             return;
                         }
                         if (failure instanceof ApiError) {
                             setManifest({
-                                situacao: "falha",
-                                mensagem: failure.message,
+                                situation: "failure",
+                                message: failure.message,
                                 code: failure.code,
                                 tipKey: MANIFEST_TIP_KEYS[failure.code],
                             });
                             return;
                         }
                         setManifest({
-                            situacao: "falha",
-                            mensagem: failure instanceof Error ? failure.message : "",
+                            situation: "failure",
+                            message: failure instanceof Error ? failure.message : "",
                             messageKey:
                                 failure instanceof Error ? undefined : "integrations.manifestReadError",
                         });
@@ -239,56 +237,56 @@ export function ModalIntegration({
             cancelled = true;
             clearTimeout(temporizador);
         };
-    }, [isOpen, kind, editing, integracao, org]);
+    }, [isOpen, kind, editing, integration, org]);
 
     useEffect(() => {
-        if (manifesto.situacao !== "pronto") return;
-        const tipo = manifesto.manifesto.kind || (editing ? (integracao?.kind ?? "") : kind);
-        if (kindValues === tipo) return;
+        if (manifest.situation !== "pronto") return;
+        const resolvedKind = manifest.manifest.kind || (editing ? (integration?.kind ?? "") : kind);
+        if (kindValues === resolvedKind) return;
         setValues(
             valuesIntegration(
-                manifesto.manifesto.configuracao,
-                manifesto.manifesto.segredos ?? null,
-                editing ? integracao?.configuracao : null,
+                manifest.manifest.configuration,
+                manifest.manifest.secrets ?? null,
+                editing ? integration?.configuration : null,
             ),
         );
-        setKindValues(tipo);
-    }, [manifesto, kindValues, editing, integracao, kind]);
+        setKindValues(resolvedKind);
+    }, [manifest, kindValues, editing, integration, kind]);
 
     function showErrorApi(failure: ApiError) {
         const details = failure.details as Record<string, unknown> | null | undefined;
-        const campo = typeof details?.["field"] === "string" ? details["field"] : undefined;
-        const motivo =
+        const field = typeof details?.["field"] === "string" ? details["field"] : undefined;
+        const reason =
             typeof details?.["reason"] === "string" ? details["reason"] : failure.message;
-        const target = campo ? fieldErrorApi(campo) : null;
+        const target = field ? fieldErrorApi(field) : null;
         if (target) {
-            setErrors({ [target]: motivo });
+            setErrors({ [target]: reason });
             return;
         }
         setErrorGeneral(failure.message);
     }
 
-    const toggleRemoval = useCallback((nome: string, remove: boolean) => {
+    const toggleRemoval = useCallback((name: string, remove: boolean) => {
         setSecretsRemoved((current) =>
-            remove ? [...new Set([...current, nome])] : current.filter((item) => item !== nome),
+            remove ? [...new Set([...current, name])] : current.filter((item) => item !== name),
         );
     }, []);
 
-    async function save(evento?: FormEvent) {
-        evento?.preventDefault();
-        const freshItems = validateIntegration({ kind, situacao, editing: editing });
+    async function save(event?: FormEvent) {
+        event?.preventDefault();
+        const freshItems = validateIntegration({ kind, situation, editing: editing });
 
-        if (manifesto.situacao === "carregando") {
+        if (manifest.situation === "carregando") {
             setErrorGeneral(t("integrations.manifestLoadingSaveError"));
             return;
         }
-        const ready = manifesto.situacao === "pronto" ? manifesto.manifesto : null;
+        const ready = manifest.situation === "pronto" ? manifest.manifest : null;
         if (ready) {
             Object.assign(
                 freshItems,
                 validateValuesSchema(
-                    ready.configuracao,
-                    ready.segredos ?? null,
+                    ready.configuration,
+                    ready.secrets ?? null,
                     values,
                     { filled: secretsFilled, removed: secretsRemoved },
                 ),
@@ -299,43 +297,43 @@ export function ModalIntegration({
         setConflict(null);
         if (Object.keys(freshItems).length > 0) return;
 
-        const dados: IntegrationData = { status: situacao };
+        const data: IntegrationData = { status: situation };
         if (ready) {
-            dados.configuracao = configurationSend(
+            data.configuration = configurationSend(
                 ready,
                 values,
-                editing ? integracao?.configuracao : null,
+                editing ? integration?.configuration : null,
             );
-            const segredos = valuesSecrets(
-                ready.segredos ?? null,
+            const secrets = valuesSecrets(
+                ready.secrets ?? null,
                 values,
                 secretsRemoved,
             );
-            if (Object.keys(segredos).length > 0) dados.segredos = segredos;
+            if (Object.keys(secrets).length > 0) data.secrets = secrets;
         }
 
         setSending(true);
         try {
-            if (!integracao) {
-                const created = await createIntegration(org, agente, kind.trim(), dados);
+            if (!integration) {
+                const created = await createIntegration(org, agent, kind.trim(), data);
                 onSave(created);
                 onClose();
                 return;
             }
             const changed = await updateIntegration(
                 org,
-                agente,
-                integracao.id,
-                versao,
-                dados,
+                agent,
+                integration.id,
+                version,
+                data,
             );
             onSave(changed);
             onClose();
         } catch (failure) {
-            if (failure instanceof ApiError && failure.status === 412 && integracao) {
+            if (failure instanceof ApiError && failure.status === 412 && integration) {
                 let versionCurrent: number | undefined;
                 try {
-                    const current = await getIntegration(org, agente, integracao.id);
+                    const current = await getIntegration(org, agent, integration.id);
                     versionCurrent = current.version;
                     setSecretsFilled(stateInitialSecrets(current));
                 } catch {
@@ -364,8 +362,8 @@ export function ModalIntegration({
     }
 
     const title = editing ? t("integrations.modalTitleEdit") : t("integrations.modalTitleNew");
-    const blockedByManifest = manifesto.situacao === "falha";
-    const withoutConfiguration = manifesto.situacao === "sem_formulario";
+    const blockedByManifest = manifest.situation === "failure";
+    const withoutConfiguration = manifest.situation === "without_form";
 
     return (
         <SofaModal
@@ -402,7 +400,7 @@ export function ModalIntegration({
                 id="poph-form-integracao"
                 className="poph-stack"
                 style={{ gap: "var(--pop-spacing-lg)" }}
-                onSubmit={(evento) => void save(evento)}
+                onSubmit={(event) => void save(event)}
                 noValidate
             >
                 {conflict && (
@@ -432,25 +430,25 @@ export function ModalIntegration({
                             value={kind}
                             autoComplete="off"
                             disabled={editing}
-                            onChange={(evento) => setKind(evento.target.value)}
+                            onChange={(event) => setKind(event.target.value)}
                         />
                     )}
                 </SofaField>
 
-                {editing && integracao && (
+                {editing && integration && (
                     <div className="poph-stack" style={{ gap: 4 }}>
                         <span className="poph-mono-muted">
                             {t("integrations.connectionStateLabel")}
                         </span>
                         <div>
-                            <SofaStatusIndicator tone={toneConnection(integracao.connection_state)}>
-                                {connectionLabel(integracao.connection_state)}
+                            <SofaStatusIndicator tone={toneConnection(integration.connection_state)}>
+                                {connectionLabel(integration.connection_state)}
                             </SofaStatusIndicator>
                         </div>
                     </div>
                 )}
 
-                {manifesto.situacao === "carregando" && (
+                {manifest.situation === "carregando" && (
                     <div className="poph-stack" style={{ gap: 4 }} role="status">
                         <span className="poph-mono-muted">
                             {t("integrations.manifestLoadingText")}
@@ -459,20 +457,20 @@ export function ModalIntegration({
                     </div>
                 )}
 
-                {manifesto.situacao === "pronto" && (
+                {manifest.situation === "pronto" && (
                     <div className="poph-stack" style={{ gap: "var(--pop-spacing-sm, 8px)" }}>
                         <span className="poph-mono-muted">
                             {t("integrations.pluginConfigHeader", {
-                                name: manifesto.manifesto.nome,
-                                version: manifesto.manifesto.versao,
+                                name: manifest.manifest.name,
+                                version: manifest.manifest.version,
                             })}
                         </span>
                         <FormSchema
-                            configuracao={manifesto.manifesto.configuracao}
-                            segredos={manifesto.manifesto.segredos ?? null}
+                            configuration={manifest.manifest.configuration}
+                            secrets={manifest.manifest.secrets ?? null}
                             values={values}
-                            onChange={(nome, value) =>
-                                setValues((current) => ({ ...current, [nome]: value }))
+                            onChange={(name, value) =>
+                                setValues((current) => ({ ...current, [name]: value }))
                             }
                             errors={errors}
                             idPrefix="poph-integracao"
@@ -491,13 +489,13 @@ export function ModalIntegration({
                     </SofaBanner>
                 )}
 
-                {manifesto.situacao === "falha" && (
+                {manifest.situation === "failure" && (
                     <SofaBanner tone="danger" title={t("integrations.manifestErrorTitle")}>
-                        {manifesto.messageKey ? t(manifesto.messageKey) : manifesto.mensagem}
-                        {manifesto.tipKey ? ` ${t(manifesto.tipKey)}` : ""}
-                        {manifesto.code ? (
+                        {manifest.messageKey ? t(manifest.messageKey) : manifest.message}
+                        {manifest.tipKey ? ` ${t(manifest.tipKey)}` : ""}
+                        {manifest.code ? (
                             <span className="poph-mono-muted">
-                                {t("integrations.manifestErrorCode", { code: manifesto.code })}
+                                {t("integrations.manifestErrorCode", { code: manifest.code })}
                             </span>
                         ) : null}
                     </SofaBanner>
@@ -506,16 +504,16 @@ export function ModalIntegration({
                 <SofaField
                     label={t("integrations.fieldStatusLabel")}
                     hint={t("integrations.fieldStatusHint")}
-                    error={errors["situacao"]}
+                    error={errors["situation"]}
                     required
                     htmlFor="poph-integracao-situacao"
                 >
                     {(control) => (
                         <SofaSelect
                             {...withoutDescribedBy(control)}
-                            value={situacao}
-                            onChange={(evento) =>
-                                setSituation(evento.target.value as IntegrationStatus)
+                            value={situation}
+                            onChange={(event) =>
+                                setSituation(event.target.value as IntegrationStatus)
                             }
                         >
                             {INTEGRATION_STATUSES.map((option) => (
@@ -527,13 +525,13 @@ export function ModalIntegration({
                     )}
                 </SofaField>
 
-                {secretsFilled === null && integracao?.["tem_segredo"] !== false && (
+                {secretsFilled === null && integration?.["has_secret"] !== false && (
                     <p className="poph-mono-muted" style={{ margin: 0 }}>
                         {t("integrations.unreadableSecretsNote")}
                     </p>
                 )}
 
-                {manifesto.situacao === "pronto" && (
+                {manifest.situation === "pronto" && (
                     <p className="poph-mono-muted" style={{ margin: 0 }}>
                         {t("integrations.secretsBlankNote")}
                     </p>

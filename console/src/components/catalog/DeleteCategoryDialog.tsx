@@ -1,6 +1,6 @@
 import type { Category } from "../../api/structure";
 import { deleteCategory, type CategoryProduct } from "../../api/structure";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import { DialogExclusion } from "../DialogExclusion";
 
@@ -9,7 +9,7 @@ export type DeleteCategoryDialogProps = {
     orgId: string;
     category: Category | null;
     products: CategoryProduct[];
-    agents: Agente[];
+    agents: Agent[];
     onClose: () => void;
     onDeleted: () => void;
 };
@@ -52,7 +52,7 @@ export function DeleteCategoryDialog({
             opened={open}
             onClose={onClose}
             title={t("catalog.deleteCategoryTitle", { name: category.name })}
-            descricao={t("catalog.deleteCategoryBody")}
+            description={t("catalog.deleteCategoryBody")}
             resource={category.name}
             labelResource={t("catalog.deleteCategoryResource")}
             labelConfirm={t("catalog.deleteCategoryConfirm")}

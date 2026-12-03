@@ -8,7 +8,7 @@ import {
     SofaSwitch,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { linkGroup, unlinkGroup } from "../../api/knowledge";
 import { useI18n } from "../../i18n";
 import { agentInitials, type KnowledgeRow } from "./libraryData";
@@ -17,7 +17,7 @@ export type LinksDrawerProps = {
     orgId: string;
     open: boolean;
     row: KnowledgeRow | null;
-    agents: Agente[];
+    agents: Agent[];
     onClose: () => void;
     onSaved: () => void;
     onWarning: (warning: string | null) => void;

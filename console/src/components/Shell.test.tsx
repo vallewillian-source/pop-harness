@@ -83,7 +83,7 @@ describe("Casca do Console (HR-61)", () => {
     it("mostra o total de agentes da organização aberta, com uma consulta só ao navegar", async () => {
         const user = userEvent.setup();
         prepareSession();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH })
             .respond("GET", "/admin/v1/orgs/org_1/agents", { status: 200, body: THREE_AGENTS })
             .install();
@@ -95,13 +95,13 @@ describe("Casca do Console (HR-61)", () => {
         await user.click(screen.getByRole("link", { name: /Produtos e catálogo/ }));
         await user.click(screen.getByRole("link", { name: /Agentes/ }));
         expect(screen.getByRole("link", { name: /Agentes/ })).toHaveTextContent("3");
-        expect(servidor.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1);
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1);
     });
 
     it("lista os agentes da organização no menu, sem segunda consulta", async () => {
         const user = userEvent.setup();
         prepareSession();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH })
             .respond("GET", "/admin/v1/orgs/org_1/agents", {
                 status: 200,
@@ -120,31 +120,31 @@ describe("Casca do Console (HR-61)", () => {
         await user.click(screen.getByRole("link", { name: /Produtos e catálogo/ }));
         await user.click(screen.getByRole("link", { name: /Agentes/ }));
         expect(screen.getByRole("link", { name: /Vendas/ })).toBeInTheDocument();
-        expect(servidor.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1);
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1);
     });
 
     it("sem organização aberta, o item Agentes não tem contador nem faz consulta", () => {
         prepareSession();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH })
             .install();
         build("/orgs");
 
         const agents = screen.getByRole("button", { name: /Agentes/ });
         expect(agents).not.toHaveTextContent(/\d/);
-        expect(servidor.callsFor("GET", "/agents")).toHaveLength(0);
+        expect(server.callsFor("GET", "/agents")).toHaveLength(0);
     });
 
     it("se a consulta de agentes falha, o item fica sem contador e a tela segue", async () => {
         prepareSession();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH })
             .respond("GET", "/admin/v1/orgs/org_1/agents", apiError(500, "interno", "falha de teste"))
             .install();
         build("/orgs/org_1/structure");
 
         await waitFor(() =>
-            expect(servidor.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1),
+            expect(server.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1),
         );
         await new Promise((resolver) => setTimeout(resolver, 20));
 

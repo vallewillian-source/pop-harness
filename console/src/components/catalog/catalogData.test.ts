@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import type { Product } from "../../api/products";
 import type { Category } from "../../api/structure";
 import {
@@ -60,7 +60,7 @@ function product(
     };
 }
 
-function agent(id: string, name: string, linked: string[]): Agente {
+function agent(id: string, name: string, linked: string[]): Agent {
     return {
         id,
         org_id: ORG,

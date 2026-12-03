@@ -73,7 +73,7 @@ describe("DialogoExcluirCategoria", () => {
         const user = userEvent.setup();
         const onDelete = vi.fn();
         const onClose = vi.fn();
-        const servidor = serverLinks([], false)
+        const server = serverLinks([], false)
             .respond("DELETE", `/categories/cat_1`, { status: 204 })
             .install();
 
@@ -89,21 +89,21 @@ describe("DialogoExcluirCategoria", () => {
 
         await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
         expect(onClose).toHaveBeenCalled();
-        const [request] = servidor.callsFor("DELETE", "/categories/cat_1");
+        const [request] = server.callsFor("DELETE", "/categories/cat_1");
         expect(request?.url).not.toContain("force");
     });
 
     it("com produtos e agentes, mostra a contagem, recusa sem force e libera a confirmação extra", async () => {
         const user = userEvent.setup();
         const onDelete = vi.fn();
-        const servidor = serverLinks(["ag_1"], true)
+        const server = serverLinks(["ag_1"], true)
             .respond("DELETE", `/categories/cat_1`, (call) => {
                 if (call.url.includes("force=true")) return { status: 204 };
                 return apiError(
                     409,
                     "conflict",
                     "a categoria tem 2 produto(s) e 1 agente(s) vinculados; excluir apaga os produtos dela e tira a categoria dos agentes. Para confirmar, repita com force=true",
-                    { produtos: 2, agentes: 1 },
+                    { products: 2, agents: 1 },
                 );
             })
             .install();
@@ -126,7 +126,7 @@ describe("DialogoExcluirCategoria", () => {
         ).toBeInTheDocument();
         expect(within(dialog).getByText(/código: conflict/)).toBeInTheDocument();
         expect(onDelete).not.toHaveBeenCalled();
-        expect(servidor.callsFor("DELETE", "/categories/cat_1")[0]?.url).not.toContain("force");
+        expect(server.callsFor("DELETE", "/categories/cat_1")[0]?.url).not.toContain("force");
         expect(dialog).toBeInTheDocument();
 
         const extra = within(dialog).getByRole("checkbox", {
@@ -136,7 +136,7 @@ describe("DialogoExcluirCategoria", () => {
         await user.click(confirm);
 
         await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
-        const requests = servidor.callsFor("DELETE", "/categories/cat_1");
+        const requests = server.callsFor("DELETE", "/categories/cat_1");
         expect(requests.at(-1)?.url).toContain("force=true");
         expect(requests).toHaveLength(2);
     });
@@ -144,7 +144,7 @@ describe("DialogoExcluirCategoria", () => {
 
 describe("DialogoExcluirCategoria · contagem dos produtos", () => {
     it("lê todas as páginas de produtos só com cursor, sem mandar limit, e conta as duas", async () => {
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", "/products?all=true", (call) => {
                 if (call.url.includes("limit=")) {
                     return apiError(400, "invalid_request", "parâmetros de paginação inválidos");
@@ -190,7 +190,7 @@ describe("DialogoExcluirCategoria · contagem dos produtos", () => {
         expect(within(dialog).getByText(/Clareamento a laser, Clareamento caseiro/)).toBeInTheDocument();
         expect(within(dialog).queryByText(/Não consegui contar/)).toBeNull();
 
-        const listings = servidor.callsFor("GET", "/products?all=true");
+        const listings = server.callsFor("GET", "/products?all=true");
         expect(listings).toHaveLength(2);
         expect(listings.every((call) => !call.url.includes("limit="))).toBe(true);
         expect(listings[1]?.url).toContain("cursor=cur_1");

@@ -1,7 +1,7 @@
 
 import { request } from "./client";
 import { listStructure, type Category } from "./structure";
-import { listAgents, getAgent, type Agente } from "./agents";
+import { listAgents, getAgent, type Agent } from "./agents";
 
 export type ProductStatus = "active" | "inactive" | "archived";
 
@@ -88,12 +88,12 @@ export async function createProduct(org: string, input: ProductInput): Promise<P
 export async function updateProduct(
     org: string,
     id: string,
-    versao: number,
+    version: number,
     change: ProductChange,
 ): Promise<Product> {
     return request<Product>(`${base(org)}/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
         body: JSON.stringify(change),
     });
 }
@@ -114,24 +114,24 @@ export type CartCount = { cartItems: number; carts: number };
 export function refusalCount(details: unknown): CartCount | null {
     if (!details || typeof details !== "object") return null;
     const raw = details as Record<string, unknown>;
-    const cartItems = raw["itens_de_carrinho"];
-    const carts = raw["carrinhos"];
+    const cartItems = raw["cart_items"];
+    const carts = raw["carts"];
     if (typeof cartItems !== "number" || typeof carts !== "number") return null;
     return { cartItems, carts };
 }
 
 export async function listCategories(org: string): Promise<Category[]> {
-    return (await listStructure("categoria", org)) as Category[];
+    return (await listStructure("category", org)) as Category[];
 }
 
-export async function loadAgentsWithCategories(org: string): Promise<Agente[]> {
+export async function loadAgentsWithCategories(org: string): Promise<Agent[]> {
     const agents = await listAgents(org);
-    return Promise.all(agents.map((agente) => getAgent(org, agente.id)));
+    return Promise.all(agents.map((agent) => getAgent(org, agent.id)));
 }
 
-export function agentsSeeingProduct(agents: Agente[], product: Product): Agente[] {
-    return agents.filter((agente) => {
-        const categories = agente.product_category_ids ?? [];
+export function agentsSeeingProduct(agents: Agent[], product: Product): Agent[] {
+    return agents.filter((agent) => {
+        const categories = agent.product_category_ids ?? [];
         return categories.length === 0 || categories.includes(product.category_id);
     });
 }

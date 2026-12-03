@@ -41,14 +41,14 @@ function IconServer(props: SofaIconProps) {
 }
 
 export function ChipDoCluster({
-    situacao,
+    situation,
     compact = false,
 }: {
-    situacao: SituationCluster;
+    situation: SituationCluster;
     compact?: boolean;
 }) {
     const { translate: t } = useI18n();
-    const label = t("orgs.clusterLabel", { status: t(LABELS[situacao]) });
+    const label = t("orgs.clusterLabel", { status: t(LABELS[situation]) });
     return (
         <div
             className={
@@ -60,7 +60,7 @@ export function ChipDoCluster({
         >
             <IconServer className="poph-rail__cluster-icon" aria-hidden="true" />
             <span className="poph-rail__cluster-name">POP Harness Cluster</span>
-            <span className={CLASS_NAMES[situacao]} aria-hidden="true" />
+            <span className={CLASS_NAMES[situation]} aria-hidden="true" />
             <span className="poph-rail__only-reader">{label}</span>
         </div>
     );

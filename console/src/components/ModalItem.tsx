@@ -39,13 +39,11 @@ export type ModalItemProps = {
     onSave: (item: KnowledgeItem) => void;
 };
 
-type Errors = { title?: string; content?: string; ordem?: string };
+type Errors = { title?: string; content?: string; order?: string };
 
 const FIELDS_API: Record<string, keyof Errors> = {
     title: "title",
-    "titulo": "title",
     content: "content",
-    "conteudo": "content",
 };
 
 function withoutDescribedBy(control: SofaFieldControlProps) {
@@ -69,8 +67,8 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
     const [content, setContent] = useState("");
     const [tags, setTags] = useState("");
     const [position, setPosition] = useState("0");
-    const [situacao, setSituation] = useState("active");
-    const [versao, setVersion] = useState(0);
+    const [situation, setSituation] = useState("active");
+    const [version, setVersion] = useState(0);
     const [errors, setErrors] = useState<Errors>({});
     const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
     const [conflict, setConflict] = useState<string | null>(null);
@@ -108,19 +106,19 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
             });
         }
         if (position.trim() && !Number.isInteger(Number(position))) {
-            freshItems.ordem = t("knowledge.itemOrderInvalid");
+            freshItems.order = t("knowledge.itemOrderInvalid");
         }
         return freshItems;
     }
 
     function showErrorApi(failure: ApiError) {
         const details = failure.details as Record<string, unknown> | null | undefined;
-        const campo = typeof details?.["field"] === "string" ? details["field"] : undefined;
-        const motivo =
+        const field = typeof details?.["field"] === "string" ? details["field"] : undefined;
+        const reason =
             typeof details?.["reason"] === "string" ? details["reason"] : failure.message;
-        const target = campo ? FIELDS_API[campo] : undefined;
+        const target = field ? FIELDS_API[field] : undefined;
         if (target) {
-            setErrors({ [target]: motivo });
+            setErrors({ [target]: reason });
             return;
         }
         setErrorGeneral(t("knowledge.apiErrorWithCode", {
@@ -129,15 +127,15 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
         }));
     }
 
-    async function save(evento?: FormEvent) {
-        evento?.preventDefault();
+    async function save(event?: FormEvent) {
+        event?.preventDefault();
         const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);
         if (Object.keys(freshItems).length > 0) return;
 
-        const ordem = position.trim() ? Number(position) : 0;
+        const order = position.trim() ? Number(position) : 0;
         setSending(true);
         try {
             if (!item) {
@@ -145,19 +143,19 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
                     title: title.trim(),
                     content,
                     tags: readTags(tags),
-                    position: ordem,
+                    position: order,
                 });
                 onSave(created);
                 onClose();
                 return;
             }
 
-            const changed = await updateItem(org, group, item.id, versao, {
+            const changed = await updateItem(org, group, item.id, version, {
                 title: title.trim(),
                 content,
                 tags: readTags(tags),
-                position: ordem,
-                status: situacao,
+                position: order,
+                status: situation,
             });
             onSave(changed);
             onClose();
@@ -224,7 +222,7 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
                 id="poph-form-item"
                 className="poph-stack"
                 style={{ gap: "var(--pop-spacing-lg)" }}
-                onSubmit={(evento) => void save(evento)}
+                onSubmit={(event) => void save(event)}
                 noValidate
             >
                 {conflict && (
@@ -250,7 +248,7 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
                             {...withoutDescribedBy(control)}
                             value={title}
                             autoComplete="off"
-                            onChange={(evento) => setTitle(evento.target.value)}
+                            onChange={(event) => setTitle(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -267,7 +265,7 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
                             {...withoutDescribedBy(control)}
                             value={content}
                             rows={8}
-                            onChange={(evento) => setContent(evento.target.value)}
+                            onChange={(event) => setContent(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -300,14 +298,14 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
                                 {...withoutDescribedBy(control)}
                                 value={tags}
                                 autoComplete="off"
-                                onChange={(evento) => setTags(evento.target.value)}
+                                onChange={(event) => setTags(event.target.value)}
                             />
                         )}
                     </SofaField>
                     <SofaField
                         label={t("knowledge.orderLabel")}
                         hint={t("knowledge.orderHint")}
-                        error={errors.ordem}
+                        error={errors.order}
                         htmlFor="poph-item-ordem"
                     >
                         {(control) => (
@@ -315,7 +313,7 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
                                 {...withoutDescribedBy(control)}
                                 value={position}
                                 inputMode="numeric"
-                                onChange={(evento) => setPosition(evento.target.value)}
+                                onChange={(event) => setPosition(event.target.value)}
                             />
                         )}
                     </SofaField>
@@ -330,8 +328,8 @@ export function ModalItem({ org, group, opened: isOpen, onClose, item, onSave }:
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={situacao}
-                                onChange={(evento) => setSituation(evento.target.value)}
+                                value={situation}
+                                onChange={(event) => setSituation(event.target.value)}
                             >
                                 {SITUATIONS.map((option) => (
                                     <option key={option.value} value={option.value}>

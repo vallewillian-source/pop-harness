@@ -27,7 +27,7 @@
 }
 
 .poph-operation__notice::before {
-    content: "Atenção: ";
+    content: "Warning: ";
     font-weight: 600;
 }
 

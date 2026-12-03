@@ -6,7 +6,7 @@ import {
     type CartCount,
     type Product,
 } from "../../api/products";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import { DialogExclusion } from "../DialogExclusion";
 
@@ -14,7 +14,7 @@ export type DeleteProductDialogProps = {
     open: boolean;
     orgId: string;
     product: Product | null;
-    agents: Agente[];
+    agents: Agent[];
     onClose: () => void;
     onDeleted: (warning: string | null) => void;
 };
@@ -53,7 +53,7 @@ export function DeleteProductDialog({
             opened={open}
             onClose={onClose}
             title={t("catalog.deleteProductTitle", { name: product.name })}
-            descricao={t("catalog.deleteProductBody")}
+            description={t("catalog.deleteProductBody")}
             resource={product.name}
             labelResource={t("catalog.deleteProductResource")}
             labelConfirm={t("catalog.deleteProductConfirm")}

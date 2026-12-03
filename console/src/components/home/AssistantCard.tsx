@@ -11,13 +11,13 @@ import {
     SofaStatusIndicator,
     SofaTag,
 } from "@sofacoding/sofa-ui";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 
 export type AssistantCardProps = {
     orgId: string;
-    agent: Agente;
+    agent: Agent;
     channel: string | null;
     meta: string;
 };

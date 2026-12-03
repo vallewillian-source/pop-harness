@@ -47,7 +47,7 @@ export type TestSentFile = {
     id: string;
     turn_id: string;
     seq: number;
-    "arquivo_id": string;
+    "file_id": string;
     name: string;
     mime: string;
     size_bytes: number;
@@ -95,13 +95,13 @@ export type TurnEventName =
     | "erro";
 
 export type TurnEvent = {
-    tipo: TurnEventName;
+    kind: TurnEventName;
     id: string | null;
-    dados: unknown;
+    data: unknown;
 };
 
 export type ClientMessage = {
-    texto: string;
+    text: string;
     files: File[];
 };
 
@@ -116,106 +116,106 @@ const EVENT_NAMES = new Set<string>([
     "erro",
 ]);
 
-function conversationsPath(org: string, agente: string): string {
-    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}/test-chat`;
+function conversationsPath(org: string, agent: string): string {
+    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}/test-chat`;
 }
 
 export async function listTestConversations(
     org: string,
-    agente: string,
+    agent: string,
     cursor?: string | null,
 ): Promise<TestConversationList> {
     const after = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
     return request<TestConversationList>(
-        `${conversationsPath(org, agente)}?limit=${LIMIT_CONVERSATIONS}${after}`,
+        `${conversationsPath(org, agent)}?limit=${LIMIT_CONVERSATIONS}${after}`,
     );
 }
 
-export async function createTestConversation(org: string, agente: string): Promise<TestConversation> {
-    return request<TestConversation>(conversationsPath(org, agente), { method: "POST" });
+export async function createTestConversation(org: string, agent: string): Promise<TestConversation> {
+    return request<TestConversation>(conversationsPath(org, agent), { method: "POST" });
 }
 
 export async function getTestHistory(
     org: string,
-    agente: string,
-    conversa: string,
+    agent: string,
+    conversation: string,
 ): Promise<TestHistory> {
     return request<TestHistory>(
-        `${conversationsPath(org, agente)}/${encodeURIComponent(conversa)}`,
+        `${conversationsPath(org, agent)}/${encodeURIComponent(conversation)}`,
     );
 }
 
 export async function reopenTestConversation(
     org: string,
-    agente: string,
-    conversa: string,
-    versao: number,
+    agent: string,
+    conversation: string,
+    version: number,
 ): Promise<TestConversation> {
     return request<TestConversation>(
-        `${conversationsPath(org, agente)}/${encodeURIComponent(conversa)}/reopen`,
-        { method: "POST", headers: { "if-match": String(versao) } },
+        `${conversationsPath(org, agent)}/${encodeURIComponent(conversation)}/reopen`,
+        { method: "POST", headers: { "if-match": String(version) } },
     );
 }
 
 export async function sendTestMessage(
     org: string,
-    agente: string,
-    conversa: string,
-    mensagem: ClientMessage,
-    options: { "signal"?: AbortSignal; "onEvent": (evento: TurnEvent) => void },
+    agent: string,
+    conversation: string,
+    message: ClientMessage,
+    options: { "signal"?: AbortSignal; "onEvent": (event: TurnEvent) => void },
 ): Promise<void> {
     const body = new FormData();
-    const texto = mensagem.texto.trim();
-    if (texto) {
-        body.append("text", texto);
+    const text = message.text.trim();
+    if (text) {
+        body.append("text", text);
     }
-    for (const file of mensagem.files) {
+    for (const file of message.files) {
         body.append("file", file, file.name);
     }
 
     const response = await requestFlow(
-        `${conversationsPath(org, agente)}/${encodeURIComponent(conversa)}/messages`,
+        `${conversationsPath(org, agent)}/${encodeURIComponent(conversation)}/messages`,
         { method: "POST", body: body, signal: options["signal"] },
     );
     if (!response.body) {
-        throw new ApiError(response.status, "sem_fluxo", translate("testChat.streamWithoutEvents"));
+        throw new ApiError(response.status, "without_flow", translate("testChat.streamWithoutEvents"));
     }
     await readFlow(response.body, options["onEvent"], options["signal"]);
 }
 
 export function parseFrame(frame: string): TurnEvent | null {
-    let nome = "message";
+    let name = "message";
     let id: string | null = null;
     const dataLines: string[] = [];
 
     for (const line of frame.split("\n")) {
         if (line === "" || line.startsWith(":")) continue;
         const separator = line.indexOf(":");
-        const campo = separator === -1 ? line : line.slice(0, separator);
+        const field = separator === -1 ? line : line.slice(0, separator);
         let value = separator === -1 ? "" : line.slice(separator + 1);
         if (value.startsWith(" ")) value = value.slice(1);
-        if (campo === "event") nome = value;
-        else if (campo === "id") id = value;
-        else if (campo === "data") dataLines.push(value);
+        if (field === "event") name = value;
+        else if (field === "id") id = value;
+        else if (field === "data") dataLines.push(value);
     }
 
-    if (!EVENT_NAMES.has(nome)) return null;
+    if (!EVENT_NAMES.has(name)) return null;
 
     const raw = dataLines.join("\n");
-    let dados: unknown = raw;
+    let data: unknown = raw;
     if (raw) {
         try {
-            dados = JSON.parse(raw) as unknown;
+            data = JSON.parse(raw) as unknown;
         } catch {
-            dados = raw;
+            data = raw;
         }
     }
-    return { tipo: nome as TurnEventName, id, dados };
+    return { kind: name as TurnEventName, id, data };
 }
 
 export async function readFlow(
     body: ReadableStream<Uint8Array>,
-    onEvent: (evento: TurnEvent) => void,
+    onEvent: (event: TurnEvent) => void,
     signal?: AbortSignal,
 ): Promise<void> {
     const reader = body.getReader();
@@ -223,14 +223,14 @@ export async function readFlow(
     let pending = "";
 
     const deliver = (frame: string) => {
-        const evento = parseFrame(frame);
-        if (evento) onEvent(evento);
+        const event = parseFrame(frame);
+        if (event) onEvent(event);
     };
 
     for (;;) {
         if (signal?.aborted) {
             await reader.cancel().catch(() => undefined);
-            throw new DOMException("turno cancelado pelo operador", "AbortError");
+            throw new DOMException("turn cancelled by the operator", "AbortError");
         }
         const { done, value } = await reader.read();
         if (done) break;

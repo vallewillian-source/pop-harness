@@ -24,10 +24,10 @@ import {
     linkMatrixSpace,
     unlinkMatrixSpace,
     updateMatrixModule,
-    type Espaco,
+    type Space,
     type MatrixState,
 } from "../../api/matrix";
-import type { Departamento } from "../../api/structure";
+import type { Department } from "../../api/structure";
 import { useMatrixOverview } from "../../components/channels/channelData";
 import { useConsoleMode } from "../../components/shell/mode";
 import { formatDate, formatTime } from "../../i18n/format";
@@ -35,8 +35,8 @@ import { useI18n } from "../../i18n";
 import "../../styles/channels.css";
 
 type Row = {
-    department: Departamento;
-    space: Espaco | null;
+    department: Department;
+    space: Space | null;
 };
 
 const column = createColumnHelper<Row>();

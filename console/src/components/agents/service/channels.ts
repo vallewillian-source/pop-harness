@@ -1,10 +1,10 @@
-import type { Integracao } from "../../../api/integrations";
+import type { Integration } from "../../../api/integrations";
 
 export type ChannelId = "whatsapp" | "site" | "element";
 
 export type ChannelIntegration = {
     id: ChannelId;
-    integration: Integracao | null;
+    integration: Integration | null;
     connected: boolean;
     paused: boolean;
     state: "connected" | "connecting" | "awaiting_scan" | "disconnected" | "other";
@@ -31,14 +31,14 @@ export function channelOfKind(kind: string): ChannelId | null {
 }
 
 export function integrationOfKind(
-    integrations: Integracao[],
+    integrations: Integration[],
     channel: ChannelId,
-): Integracao | null {
+): Integration | null {
     return integrations.find((item) => channelOfKind(item.kind) === channel) ?? null;
 }
 
-function identifierFrom(integration: Integracao, channel: ChannelId): string | null {
-    const config = integration.configuracao;
+function identifierFrom(integration: Integration, channel: ChannelId): string | null {
+    const config = integration.configuration;
     if (!config || typeof config !== "object") return null;
     for (const key of IDENTIFIER_KEYS[channel]) {
         const value = (config as Record<string, unknown>)[key];
@@ -49,7 +49,7 @@ function identifierFrom(integration: Integracao, channel: ChannelId): string | n
 }
 
 export function channelState(
-    integrations: Integracao[],
+    integrations: Integration[],
     channel: ChannelId,
 ): ChannelIntegration {
     const integration = integrationOfKind(integrations, channel);

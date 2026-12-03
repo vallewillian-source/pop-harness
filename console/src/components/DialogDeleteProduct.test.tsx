@@ -49,7 +49,7 @@ function refusalCart(items: number, carts: number) {
         409,
         "conflict",
         `o produto está em ${items} item(ns) de ${carts} carrinho(s); excluir faz esses itens ficarem como "produto removido do catálogo" (o preço gravado continua). Para confirmar, repita com force=true`,
-        { itens_de_carrinho: items, carrinhos: carts },
+        { cart_items: items, carts: carts },
     );
 }
 
@@ -83,7 +83,7 @@ describe("DialogoExcluirProduto", () => {
 
     it("manda o DELETE sem force, chama aoExcluir com o aviso do índice e fecha", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("DELETE", `/admin/v1/orgs/${ORG}/products/prod_1`, {
                 status: 200,
                 body: {
@@ -103,7 +103,7 @@ describe("DialogoExcluirProduto", () => {
                 "índice de produtos não atualizado; execute product reindex",
             ),
         );
-        const [request] = servidor.callsFor("DELETE", "/products/prod_1");
+        const [request] = server.callsFor("DELETE", "/products/prod_1");
         expect(request?.url).not.toContain("force");
     });
 
@@ -129,7 +129,7 @@ describe("DialogoExcluirProduto", () => {
 
     it("com itens de carrinho, a 1ª tentativa sai sem force; o 409 mostra a contagem, não apaga e libera a confirmação extra", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("DELETE", `/admin/v1/orgs/${ORG}/products/prod_1`, (call) =>
                 call.url.includes("force=true")
                     ? { status: 200, body: { deleted: true, index_warning: null } }
@@ -152,7 +152,7 @@ describe("DialogoExcluirProduto", () => {
         expect(onDelete).not.toHaveBeenCalled();
         expect(onClose).not.toHaveBeenCalled();
         expect(dialog).toBeInTheDocument();
-        expect(servidor.callsFor("DELETE", "/products/prod_1")[0]?.url).not.toContain("force");
+        expect(server.callsFor("DELETE", "/products/prod_1")[0]?.url).not.toContain("force");
 
         const extra = within(dialog).getByRole("checkbox", {
             name: /Excluir mesmo assim: 3 itens de carrinho/,
@@ -162,14 +162,14 @@ describe("DialogoExcluirProduto", () => {
 
         await waitFor(() => expect(onDelete).toHaveBeenCalledWith(null));
         expect(onClose).toHaveBeenCalled();
-        const requests = servidor.callsFor("DELETE", "/products/prod_1");
+        const requests = server.callsFor("DELETE", "/products/prod_1");
         expect(requests).toHaveLength(2);
         expect(requests.at(-1)?.url).toContain("force=true");
     });
 
     it("no segundo passo, Esc fecha sem excluir", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("DELETE", `/admin/v1/orgs/${ORG}/products/prod_1`, refusalCart(1, 1))
             .install();
         const { onDelete, onClose } = build(0);
@@ -183,7 +183,7 @@ describe("DialogoExcluirProduto", () => {
         await user.keyboard("{Escape}");
         await waitFor(() => expect(onClose).toHaveBeenCalled());
         expect(onDelete).not.toHaveBeenCalled();
-        expect(servidor.callsFor("DELETE", "/products/prod_1")).toHaveLength(1);
+        expect(server.callsFor("DELETE", "/products/prod_1")).toHaveLength(1);
     });
 
     it("renders consequences and 409 cart count in en-US", async () => {

@@ -16,7 +16,7 @@ import {
     SofaSkeleton,
     SofaTable,
 } from "@sofacoding/sofa-ui";
-import type { Agente } from "../api/agents";
+import type { Agent } from "../api/agents";
 import type { Category } from "../api/structure";
 import { getOrg } from "../api/orgs";
 import {
@@ -32,25 +32,25 @@ import { ModalProduct } from "../components/ModalProduct";
 import { useI18n } from "../i18n";
 import "../styles/products.css";
 
-type Situacao = "todas" | ProductStatus;
+type Situation = "todas" | ProductStatus;
 
 type Filters = {
     search: string;
-    situacao: Situacao;
+    situation: Situation;
     category: string;
 };
 
-const INITIAL_FILTERS: Filters = { search: "", situacao: "todas", category: "todas" };
+const INITIAL_FILTERS: Filters = { search: "", situation: "todas", category: "todas" };
 
-function classStatus(situacao: string): string {
-    return situacao === "active" ? "poph-status--active" : "poph-status--inactive";
+function classStatus(situation: string): string {
+    return situation === "active" ? "poph-status--active" : "poph-status--inactive";
 }
 
 function labelStatus(
-    situacao: string,
+    situation: string,
     translate: ReturnType<typeof useI18n>["translate"],
 ): string {
-    switch (situacao) {
+    switch (situation) {
         case "active":
             return translate("products.statusActive");
         case "inactive":
@@ -58,12 +58,12 @@ function labelStatus(
         case "archived":
             return translate("products.statusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
-function normalize(texto: string): string {
-    return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function normalize(text: string): string {
+    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
 function matchesSearch(product: Product, search: string): boolean {
@@ -98,7 +98,7 @@ export function Products() {
     const [error, setError] = useState<string | null>(null);
     const [products, setProducts] = useState<Product[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
-    const [agents, setAgents] = useState<Agente[] | null>(null);
+    const [agents, setAgents] = useState<Agent[] | null>(null);
     const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
     const [noticeIndex, setIndexNotice] = useState<string | null>(null);
     const [edit, setEdit] = useState<{ opened: boolean; product: Product | null }>({
@@ -161,7 +161,7 @@ export function Products() {
             products.filter(
                 (product) =>
                     matchesSearch(product, filters.search) &&
-                    (filters.situacao === "todas" || product.status === filters.situacao) &&
+                    (filters.situation === "todas" || product.status === filters.situation) &&
                     (filters.category === "todas" || product.category_id === filters.category),
             ),
         [products, filters],
@@ -215,7 +215,7 @@ export function Products() {
                 ),
             }),
             column.display({
-                id: "agentes",
+                id: "agents",
                 header: translate("products.colAgents"),
                 cell: (info) => (
                     <span
@@ -433,10 +433,10 @@ export function Products() {
                                         value={filters.search}
                                         placeholder={translate("products.filterSearchPlaceholder")}
                                         autoComplete="off"
-                                        onChange={(evento) =>
+                                        onChange={(event) =>
                                             setFilters((current) => ({
                                                 ...current,
-                                                search: evento.target.value,
+                                                search: event.target.value,
                                             }))
                                         }
                                     />
@@ -446,11 +446,11 @@ export function Products() {
                                 {(control) => (
                                     <SofaSelect
                                         id={control.id}
-                                        value={filters.situacao}
-                                        onChange={(evento) =>
+                                        value={filters.situation}
+                                        onChange={(event) =>
                                             setFilters((current) => ({
                                                 ...current,
-                                                situacao: evento.target.value as Situacao,
+                                                situation: event.target.value as Situation,
                                             }))
                                         }
                                     >
@@ -466,10 +466,10 @@ export function Products() {
                                     <SofaSelect
                                         id={control.id}
                                         value={filters.category}
-                                        onChange={(evento) =>
+                                        onChange={(event) =>
                                             setFilters((current) => ({
                                                 ...current,
-                                                category: evento.target.value,
+                                                category: event.target.value,
                                             }))
                                         }
                                     >

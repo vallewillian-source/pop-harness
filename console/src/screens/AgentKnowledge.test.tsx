@@ -10,7 +10,7 @@ import { setLocale } from "../i18n";
 import { AgentKnowledge } from "./AgentKnowledge";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
+const AGENT = "ag_1";
 
 type Group = {
     id: string;
@@ -67,7 +67,7 @@ function item(partial: Partial<Item> & { id: string; title: string }): Item {
 }
 
 const AGENT_JSON = {
-    id: AGENTE,
+    id: AGENT,
     org_id: ORG,
     name: "Beatriz",
     slug: "beatriz",
@@ -82,7 +82,7 @@ const AGENT_JSON = {
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/knowledge-base`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/knowledge-base`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route
@@ -103,21 +103,21 @@ type Scenario = {
 };
 
 function serverWith(scenario: Scenario): FakeServer {
-    const servidor = new FakeServer()
-        .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+    const server = new FakeServer()
+        .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
         .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
             status: 200,
             body: { items: [AGENT_JSON], next_cursor: null },
         });
 
-    servidor.respond("GET", "/items", (call) => {
+    server.respond("GET", "/items", (call) => {
         const groupId = call.url.split("/knowledge/")[1]?.split("/")[0] ?? "";
         return {
             status: 200,
             body: { items: scenario.items[groupId] ?? [], next_cursor: null },
         };
     });
-    servidor.respond("POST", "/items", (call) => {
+    server.respond("POST", "/items", (call) => {
         const body = call.body as {
             title: string;
             content: string;
@@ -137,7 +137,7 @@ function serverWith(scenario: Scenario): FakeServer {
         return { status: 201, body: created };
     });
 
-    servidor.respond("GET", "/knowledge/grupo-", (call) => {
+    server.respond("GET", "/knowledge/grupo-", (call) => {
         const id = call.url.split("/knowledge/")[1]?.split("?")[0] ?? "";
         const found = scenario.groups.find((current) => current.id === id);
         return found
@@ -145,7 +145,7 @@ function serverWith(scenario: Scenario): FakeServer {
             : apiError(404, "not_found", "grupo não encontrado");
     });
 
-    servidor
+    server
         .respond("GET", `/admin/v1/orgs/${ORG}/knowledge`, () => ({
             status: 200,
             body: { items: scenario.groups, next_cursor: null },
@@ -161,36 +161,36 @@ function serverWith(scenario: Scenario): FakeServer {
             scenario.groups.push({ ...created, agents: [] });
             return { status: 201, body: created };
         })
-        .respond("POST", `/agents/${AGENTE}/knowledge/reindex`, {
+        .respond("POST", `/agents/${AGENT}/knowledge/reindex`, {
             status: 200,
             body: {
-                agent: AGENTE,
+                agent: AGENT,
                 indexed: {
-                    itens_novos: 2,
-                    itens_alterados: 1,
-                    itens_inalterados: 0,
-                    itens_removidos: 0,
-                    embeddings_gerados: 3,
-                    trechos_gravados: 3,
+                    items_new: 2,
+                    items_changed: 1,
+                    items_unchanged: 0,
+                    items_removed: 0,
+                    embeddings_generated: 3,
+                    passages_stored: 3,
                 },
             },
         })
-        .respond("DELETE", `/agents/${AGENTE}/knowledge/`, { status: 200, body: {} })
-        .respond("POST", `/agents/${AGENTE}/knowledge/`, { status: 200, body: {} })
+        .respond("DELETE", `/agents/${AGENT}/knowledge/`, { status: 200, body: {} })
+        .respond("POST", `/agents/${AGENT}/knowledge/`, { status: 200, body: {} })
         .respond("DELETE", `/knowledge/grupo-1`, { status: 200, body: {} });
 
-    servidor.respond("GET", `/admin/v1/orgs/${ORG}`, {
+    server.respond("GET", `/admin/v1/orgs/${ORG}`, {
         status: 200,
         body: { id: ORG, name: "Exemplo Odontologia" },
     });
 
-    return servidor.install();
+    return server.install();
 }
 
 function scenarioDefault(): Scenario {
     return {
         groups: [
-            group({ id: "grupo-1", name: "Políticas da loja", description: "Entrega e frete", agents: [AGENTE] }),
+            group({ id: "grupo-1", name: "Políticas da loja", description: "Entrega e frete", agents: [AGENT] }),
             group({ id: "grupo-2", name: "Perguntas frequentes", description: "Dúvidas gerais" }),
         ],
         items: {
@@ -204,10 +204,10 @@ function scenarioDefault(): Scenario {
 async function chooseInMenu(
     user: ReturnType<typeof userEvent.setup>,
     row: string,
-    acao: string,
+    action: string,
 ) {
     await user.click(screen.getByRole("button", { name: row }));
-    await user.click(await screen.findByRole("menuitem", { name: acao }));
+    await user.click(await screen.findByRole("menuitem", { name: action }));
 }
 
 describe("AgenteConhecimento", () => {
@@ -260,14 +260,14 @@ describe("AgenteConhecimento", () => {
         build();
 
         await screen.findByText("Prazo de entrega");
-        const nome = screen.getByRole("button", { name: "Perguntas frequentes" });
-        nome.focus();
-        expect(nome).toHaveFocus();
+        const name = screen.getByRole("button", { name: "Perguntas frequentes" });
+        name.focus();
+        expect(name).toHaveFocus();
         await user.keyboard("{Enter}");
         expect(await screen.findByText("Grupo sem trechos")).toBeInTheDocument();
 
-        const gatilho = screen.getByRole("button", { name: "Ações de Políticas da loja" });
-        gatilho.focus();
+        const trigger = screen.getByRole("button", { name: "Ações de Políticas da loja" });
+        trigger.focus();
         await user.keyboard("{Enter}");
         const menu = await screen.findByRole("menu");
         expect(within(menu).getByRole("menuitem", { name: "Editar" })).toBeInTheDocument();
@@ -278,7 +278,7 @@ describe("AgenteConhecimento", () => {
     it("cria grupo enviando o nome e o corpo que a API espera", async () => {
         const user = userEvent.setup();
         const scenario = scenarioDefault();
-        const servidor = serverWith(scenario);
+        const server = serverWith(scenario);
         build();
 
         await screen.findByText("Políticas da loja");
@@ -288,13 +288,13 @@ describe("AgenteConhecimento", () => {
         await user.click(screen.getByRole("button", { name: "Criar grupo" }));
 
         await waitFor(() => expect(screen.getByText("Horários")).toBeInTheDocument());
-        const [order] = servidor.callsFor("POST", `/admin/v1/orgs/${ORG}/knowledge`);
+        const [order] = server.callsFor("POST", `/admin/v1/orgs/${ORG}/knowledge`);
         expect(order?.body).toEqual({ name: "Horários" });
     });
 
     it("cria trecho no grupo aberto, com o contador de caracteres e as tags em lista", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
         await screen.findByText("Prazo de entrega");
@@ -313,7 +313,7 @@ describe("AgenteConhecimento", () => {
         await user.click(screen.getByRole("button", { name: "Criar trecho" }));
 
         await waitFor(() => expect(screen.getByText("Frete grátis")).toBeInTheDocument());
-        const [order] = servidor.callsFor(
+        const [order] = server.callsFor(
             "POST",
             `/admin/v1/orgs/${ORG}/knowledge/grupo-1/items`,
         );
@@ -327,7 +327,7 @@ describe("AgenteConhecimento", () => {
 
     it("valida o trecho antes de chamar a API e põe o erro no campo", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
         await screen.findByText("Prazo de entrega");
@@ -337,7 +337,7 @@ describe("AgenteConhecimento", () => {
 
         expect(await screen.findByText("informe o título do trecho")).toBeInTheDocument();
         expect(screen.getByText("informe o conteúdo do trecho")).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/items")).toHaveLength(0);
+        expect(server.callsFor("POST", "/items")).toHaveLength(0);
     });
 
     it("mostra no campo o nome repetido que a API devolve", async () => {
@@ -370,7 +370,7 @@ describe("AgenteConhecimento", () => {
 
     it("exclui o grupo só depois de digitar o nome e manda force=true", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
         await screen.findByText("Políticas da loja");
@@ -390,15 +390,15 @@ describe("AgenteConhecimento", () => {
         await user.click(button);
 
         await waitFor(() =>
-            expect(servidor.callsFor("DELETE", "/knowledge/grupo-1")).toHaveLength(1),
+            expect(server.callsFor("DELETE", "/knowledge/grupo-1")).toHaveLength(1),
         );
-        const [order] = servidor.callsFor("DELETE", "/knowledge/grupo-1");
+        const [order] = server.callsFor("DELETE", "/knowledge/grupo-1");
         expect(order?.url).toContain("force=true");
     });
 
     it("desvincula o grupo do agente pela linha da lista", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
         await screen.findByText("Políticas da loja");
@@ -406,7 +406,7 @@ describe("AgenteConhecimento", () => {
 
         await waitFor(() =>
             expect(
-                servidor.callsFor("DELETE", `/agents/${AGENTE}/knowledge/grupo-1`),
+                server.callsFor("DELETE", `/agents/${AGENT}/knowledge/grupo-1`),
             ).toHaveLength(1),
         );
     });
@@ -415,8 +415,8 @@ describe("AgenteConhecimento", () => {
         const user = userEvent.setup();
         const scenario = scenarioDefault();
         scenario.groups[0]!.version = 2;
-        const servidor = serverWith(scenario);
-        servidor.respond("PATCH", "/knowledge/grupo-1", () => {
+        const server = serverWith(scenario);
+        server.respond("PATCH", "/knowledge/grupo-1", () => {
             scenario.groups[0]!.version = 3;
             return apiError(412, "version_conflict", "versão desatualizada", {
                 expected_version: 2,
@@ -428,24 +428,24 @@ describe("AgenteConhecimento", () => {
         await screen.findByText("Políticas da loja");
         await chooseInMenu(user, "Ações de Políticas da loja", "Editar");
         await waitForModalFocus();
-        const campo = screen.getByRole("textbox", { name: /^Nome/ });
-        await user.clear(campo);
-        await user.type(campo, "Políticas novas");
+        const field = screen.getByRole("textbox", { name: /^Nome/ });
+        await user.clear(field);
+        await user.type(field, "Políticas novas");
         await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
 
         expect(
             await screen.findByText(/Outra pessoa salvou este grupo antes de você \(agora na versão 3\)/),
         ).toBeInTheDocument();
         expect(screen.getByDisplayValue("Políticas novas")).toBeInTheDocument();
-        const [order] = servidor.callsFor("PATCH", "/knowledge/grupo-1");
+        const [order] = server.callsFor("PATCH", "/knowledge/grupo-1");
         expect(order?.headers["if-match"]).toBe("2");
     });
 
     it("no 412 do trecho mantém o texto digitado e passa a usar a versão nova", async () => {
         const user = userEvent.setup();
         const scenario = scenarioDefault();
-        const servidor = serverWith(scenario);
-        servidor.respond("PATCH", "/items/item-1", () => {
+        const server = serverWith(scenario);
+        server.respond("PATCH", "/items/item-1", () => {
             scenario.items["grupo-1"] = [
                 { ...scenario.items["grupo-1"]![0]!, version: 2 },
             ];
@@ -472,8 +472,8 @@ describe("AgenteConhecimento", () => {
 
     it("exclui trecho só depois da confirmação pelo título", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
-        servidor.respond("DELETE", "/items/item-1", { status: 200, body: { removido: true } });
+        const server = serverWith(scenarioDefault());
+        server.respond("DELETE", "/items/item-1", { status: 200, body: { removed: true } });
         build();
 
         await screen.findByText("Prazo de entrega");
@@ -490,7 +490,7 @@ describe("AgenteConhecimento", () => {
         await user.click(button);
 
         await waitFor(() =>
-            expect(servidor.callsFor("DELETE", "/items/item-1")).toHaveLength(1),
+            expect(server.callsFor("DELETE", "/items/item-1")).toHaveLength(1),
         );
         await waitFor(() => expect(screen.queryByText("Prazo de entrega")).not.toBeInTheDocument());
     });
@@ -521,7 +521,7 @@ describe("AgenteConhecimento", () => {
         const scenario = scenarioDefault();
         let fail = true;
         new FakeServer()
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
                 status: 200,
                 body: { items: [AGENT_JSON], next_cursor: null },
@@ -560,7 +560,7 @@ describe("AgenteConhecimento", () => {
 
     it("reindexa o agente e mostra o relatório do índice", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
         await screen.findByText("Índice não verificado");
@@ -570,14 +570,14 @@ describe("AgenteConhecimento", () => {
         expect(await screen.findByText(/2 novos/)).toBeInTheDocument();
         expect(screen.getByText(/3 embeddings gerados/)).toBeInTheDocument();
         expect(
-            servidor.callsFor("POST", `/agents/${AGENTE}/knowledge/reindex`),
+            server.callsFor("POST", `/agents/${AGENT}/knowledge/reindex`),
         ).toHaveLength(1);
     });
 
     it("explica quando o modelo de embedding não está instalado", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+        const server = new FakeServer()
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
                 status: 200,
                 body: { items: [AGENT_JSON], next_cursor: null },
@@ -585,16 +585,16 @@ describe("AgenteConhecimento", () => {
             .respond("GET", "/items", { status: 200, body: { items: [], next_cursor: null } })
             .respond("GET", `/knowledge/grupo-1`, {
                 status: 200,
-                body: group({ id: "grupo-1", name: "Políticas da loja", agents: [AGENTE] }),
+                body: group({ id: "grupo-1", name: "Políticas da loja", agents: [AGENT] }),
             })
             .respond("GET", `/admin/v1/orgs/${ORG}/knowledge`, {
                 status: 200,
                 body: {
-                    items: [group({ id: "grupo-1", name: "Políticas da loja", agents: [AGENTE] })],
+                    items: [group({ id: "grupo-1", name: "Políticas da loja", agents: [AGENT] })],
                     next_cursor: null,
                 },
             })
-            .respond("POST", `/agents/${AGENTE}/knowledge/reindex`, () =>
+            .respond("POST", `/agents/${AGENT}/knowledge/reindex`, () =>
                 apiError(503, "embedding_unavailable", "modelo de embedding indisponível; instale o modelo"),
             )
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
@@ -610,7 +610,7 @@ describe("AgenteConhecimento", () => {
         expect(
             await screen.findByText(/O índice não mudou\. Instale o modelo de embedding/),
         ).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/reindex")).toHaveLength(1);
+        expect(server.callsFor("POST", "/reindex")).toHaveLength(1);
     });
 });
 
@@ -651,7 +651,7 @@ describe("I18N-08: Base de conhecimento em en-US", () => {
 
     it("reindexa em inglês e mostra o relatório do índice", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         setLocale("en-US");
         build();
 
@@ -662,13 +662,13 @@ describe("I18N-08: Base de conhecimento em en-US", () => {
         expect(await screen.findByText(/2 new/)).toBeInTheDocument();
         expect(screen.getByText(/3 embeddings generated/)).toBeInTheDocument();
         expect(
-            servidor.callsFor("POST", `/agents/${AGENTE}/knowledge/reindex`),
+            server.callsFor("POST", `/agents/${AGENT}/knowledge/reindex`),
         ).toHaveLength(1);
     });
 
     it("valida o trecho em inglês antes de chamar a API", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         setLocale("en-US");
         build();
 
@@ -680,12 +680,12 @@ describe("I18N-08: Base de conhecimento em en-US", () => {
         expect(await screen.findByText("enter the entry title")).toBeInTheDocument();
         expect(screen.getByText("enter the entry content")).toBeInTheDocument();
         expect(screen.getByText(/0 \/ 1000 characters/)).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/items")).toHaveLength(0);
+        expect(server.callsFor("POST", "/items")).toHaveLength(0);
     });
 
     it("exclui o grupo em inglês com a consequência e a confirmação pelo nome", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         setLocale("en-US");
         build();
 
@@ -709,9 +709,9 @@ describe("I18N-08: Base de conhecimento em en-US", () => {
         await user.click(button);
 
         await waitFor(() =>
-            expect(servidor.callsFor("DELETE", "/knowledge/grupo-1")).toHaveLength(1),
+            expect(server.callsFor("DELETE", "/knowledge/grupo-1")).toHaveLength(1),
         );
-        expect(servidor.callsFor("DELETE", "/knowledge/grupo-1")[0]?.url).toContain(
+        expect(server.callsFor("DELETE", "/knowledge/grupo-1")[0]?.url).toContain(
             "force=true",
         );
     });

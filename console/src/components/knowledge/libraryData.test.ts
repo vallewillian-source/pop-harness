@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import type { KnowledgeGroup, KnowledgeItem } from "../../api/knowledge";
 import {
     EMPTY_FILTERS,
@@ -59,7 +59,7 @@ function item(
     };
 }
 
-function agent(id: string, name: string): Agente {
+function agent(id: string, name: string): Agent {
     return {
         id,
         org_id: ORG,
@@ -80,7 +80,7 @@ const bia = agent("agent-bia", "Bia Atendente");
 function row(
     data: KnowledgeGroup,
     snippets: KnowledgeItem[],
-    agents: Agente[] = [],
+    agents: Agent[] = [],
 ): KnowledgeRow {
     return {
         group: data,

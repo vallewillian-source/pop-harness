@@ -9,7 +9,7 @@ import {
     SofaStatusIndicator,
     SofaTag,
 } from "@sofacoding/sofa-ui";
-import { listAgents, type Agente } from "../../api/agents";
+import { listAgents, type Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import type { Org } from "../../api/client";
 import { statusLabelKey, statusTone, modelUses } from "./companyData";
@@ -27,7 +27,7 @@ function modelLabel(value: string, empty: string): string {
 export function CompanyAiTab({ org, advanced }: CompanyAiTabProps) {
     const { translate: t } = useI18n();
     const navigate = useNavigate();
-    const [agents, setAgents] = useState<Agente[] | null>(null);
+    const [agents, setAgents] = useState<Agent[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
 

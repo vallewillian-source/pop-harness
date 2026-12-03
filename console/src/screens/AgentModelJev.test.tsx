@@ -13,11 +13,11 @@ import { FakeServer, apiError } from "../testing/server";
 import { AgentModelJev } from "./AgentModelJev";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
+const AGENT = "ag_1";
 
 function agentJson(partial: Record<string, unknown> = {}) {
     return {
-        id: AGENTE,
+        id: AGENT,
         org_id: ORG,
         name: "Beatriz",
         slug: "beatriz",
@@ -37,7 +37,7 @@ function agentJson(partial: Record<string, unknown> = {}) {
         rag_top_k: 3,
         rag_min_score: 0,
         jev: {
-            despedida: "Até logo!",
+            farewell: "Até logo!",
             situacoes_de_handoff: ["cliente pede segunda via"],
             gates: { g8: false },
         },
@@ -51,7 +51,7 @@ function agentJson(partial: Record<string, unknown> = {}) {
 function build() {
     return render(
         <I18nProvider>
-            <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/model-jev`]}>
+            <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/model-jev`]}>
                 <GuardChangesProvider>
                     <Routes>
                         <Route path="/orgs/:orgId/agents/:agentId/model-jev" element={<AgentModelJev />} />
@@ -65,35 +65,35 @@ function build() {
 }
 
 function serverWith(options: {
-    agente?: Record<string, unknown>;
+    agent?: Record<string, unknown>;
     patches?: Array<{ status: number; body?: unknown }>;
     relido?: Record<string, unknown>;
     readFailure?: boolean;
 } = {}) {
     let reads = 0;
     let patches = 0;
-    const agente = options.agente ?? agentJson();
-    const servidor = new FakeServer()
-        .respond("PATCH", `/agents/${AGENTE}`, () => {
+    const agent = options.agent ?? agentJson();
+    const server = new FakeServer()
+        .respond("PATCH", `/agents/${AGENT}`, () => {
             const response = options.patches?.[patches] ?? { status: 200, body: agentJson({ version: 2 }) };
             patches += 1;
             return response;
         })
-        .respond("GET", `/agents/${AGENTE}`, () => {
+        .respond("GET", `/agents/${AGENT}`, () => {
             reads += 1;
             if (options.readFailure) return apiError(500, "internal", "falha simulada");
             if (reads > 1 && options.relido) return { status: 200, body: options.relido };
-            return { status: 200, body: agente };
+            return { status: 200, body: agent };
         })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
             body: { id: ORG, name: "Clínica Teste", status: "active", version: 1 },
         });
-    return servidor.install();
+    return server.install();
 }
 
-function patchBody(servidor: FakeServer, index = 0): Record<string, unknown> {
-    return servidor.callsFor("PATCH", `/agents/${AGENTE}`)[index]!.body as Record<string, unknown>;
+function patchBody(server: FakeServer, index = 0): Record<string, unknown> {
+    return server.callsFor("PATCH", `/agents/${AGENT}`)[index]!.body as Record<string, unknown>;
 }
 
 describe("Aba Modelo e Jev", () => {
@@ -110,8 +110,8 @@ describe("Aba Modelo e Jev", () => {
             "herda o padrão do servidor",
         );
         expect(screen.getByLabelText("Trechos recuperados (top-k)")).toHaveValue("3");
-        expect(screen.getByLabelText("G8 · A conversa foi encerrada pelo cliente?")).toHaveValue("desligado");
-        expect(screen.getByLabelText("G3 · Precisa de base, de produto ou de nada?")).toHaveValue("herdar");
+        expect(screen.getByLabelText("G8 · A conversa foi encerrada pelo cliente?")).toHaveValue("disabled");
+        expect(screen.getByLabelText("G3 · Precisa de base, de produto ou de nada?")).toHaveValue("inherit");
         expect(screen.getByText(/situacoes_de_handoff/)).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Salvar modelo e Jev" })).toBeDisabled();
 
@@ -122,7 +122,7 @@ describe("Aba Modelo e Jev", () => {
     });
 
     it("grava só o que mudou no modelo e no RAG, com If-Match da versão", async () => {
-        const servidor = serverWith();
+        const server = serverWith();
         build();
         await screen.findByLabelText("Modelo");
         const user = userEvent.setup();
@@ -133,21 +133,21 @@ describe("Aba Modelo e Jev", () => {
         await user.type(screen.getByLabelText("Trechos recuperados (top-k)"), "5");
         await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
 
-        await waitFor(() => expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(1));
-        const send = servidor.callsFor("PATCH", `/agents/${AGENTE}`)[0]!;
+        await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
+        const send = server.callsFor("PATCH", `/agents/${AGENT}`)[0]!;
         expect(send.headers["if-match"]).toBe("1");
         expect(send.body).toEqual({ model: "gemini-3.8-flash-high", rag_top_k: 5 });
         expect(await screen.findByRole("status")).toHaveTextContent("Modelo e Jev gravados (versão 2)");
     });
 
     it("ligar um gate manda o jev_json com despedida, motivos e chaves desconhecidas preservadas", async () => {
-        const servidor = serverWith({
-            agente: agentJson({
+        const server = serverWith({
+            agent: agentJson({
                 jev: {
-                    despedida: "Até logo!",
+                    farewell: "Até logo!",
                     situacoes_de_handoff: ["cliente pede segunda via"],
-                    resposta_segura: "Vou confirmar e já te respondo.",
-                    g7_acao: "registrar",
+                    response_safe: "Vou confirmar e já te respondo.",
+                    g7_action: "registrar",
                     unknown_key: 7,
                     gates: { g8: false },
                 },
@@ -157,40 +157,40 @@ describe("Aba Modelo e Jev", () => {
         await screen.findByLabelText("G2 · Esperar mais mensagens ou responder agora?");
         const user = userEvent.setup();
 
-        await user.selectOptions(screen.getByLabelText("G2 · Esperar mais mensagens ou responder agora?"), "ligado");
+        await user.selectOptions(screen.getByLabelText("G2 · Esperar mais mensagens ou responder agora?"), "enabled");
         await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
 
-        await waitFor(() => expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(1));
-        const body = patchBody(servidor);
+        await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
+        const body = patchBody(server);
         expect(Object.keys(body)).toEqual(["jev_json"]);
         expect(JSON.parse(body.jev_json as string)).toEqual({
-            despedida: "Até logo!",
+            farewell: "Até logo!",
             situacoes_de_handoff: ["cliente pede segunda via"],
-            resposta_segura: "Vou confirmar e já te respondo.",
-            g7_acao: "registrar",
+            response_safe: "Vou confirmar e já te respondo.",
+            g7_action: "registrar",
             unknown_key: 7,
             gates: { g8: false, g2: true },
         });
     });
 
     it("herdar um gate tira a chave dele, mas não mexe no resto", async () => {
-        const servidor = serverWith();
+        const server = serverWith();
         build();
         await screen.findByLabelText("G8 · A conversa foi encerrada pelo cliente?");
         const user = userEvent.setup();
 
-        await user.selectOptions(screen.getByLabelText("G8 · A conversa foi encerrada pelo cliente?"), "herdar");
+        await user.selectOptions(screen.getByLabelText("G8 · A conversa foi encerrada pelo cliente?"), "inherit");
         await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
 
-        await waitFor(() => expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(1));
-        expect(JSON.parse(patchBody(servidor).jev_json as string)).toEqual({
-            despedida: "Até logo!",
+        await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
+        expect(JSON.parse(patchBody(server).jev_json as string)).toEqual({
+            farewell: "Até logo!",
             situacoes_de_handoff: ["cliente pede segunda via"],
         });
     });
 
     it("desligar o Jev no agente manda ativo: false e preserva o resto", async () => {
-        const servidor = serverWith();
+        const server = serverWith();
         build();
         await screen.findByLabelText("Modelo");
         const user = userEvent.setup();
@@ -198,17 +198,17 @@ describe("Aba Modelo e Jev", () => {
         await user.click(screen.getByRole("switch", { name: /Desligar o Jev neste agente/ }));
         await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
 
-        await waitFor(() => expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(1));
-        expect(JSON.parse(patchBody(servidor).jev_json as string)).toEqual({
-            despedida: "Até logo!",
+        await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
+        expect(JSON.parse(patchBody(server).jev_json as string)).toEqual({
+            farewell: "Até logo!",
             situacoes_de_handoff: ["cliente pede segunda via"],
             gates: { g8: false },
-            ativo: false,
+            active: false,
         });
     });
 
     it("validação de faixa recusa a janela de 9000 ms sem chamar a API", async () => {
-        const servidor = serverWith();
+        const server = serverWith();
         build();
         await screen.findByLabelText("Janela de agrupamento (ms)");
         const user = userEvent.setup();
@@ -218,11 +218,11 @@ describe("Aba Modelo e Jev", () => {
         await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
 
         expect(await screen.findByText(/use um número de 0 a 8000 ms/)).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(0);
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(0);
     });
 
     it("temperatura já definida não volta a vazio pela tela: avisa, sem chamar a API", async () => {
-        const servidor = serverWith({ agente: agentJson({ temperature: 0.7 }) });
+        const server = serverWith({ agent: agentJson({ temperature: 0.7 }) });
         build();
         const temperature = await screen.findByLabelText("Temperatura");
         expect(temperature).toHaveValue("0.7");
@@ -232,11 +232,11 @@ describe("Aba Modelo e Jev", () => {
         await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
 
         expect(await screen.findByText(/a tela não volta ao padrão do servidor/)).toBeInTheDocument();
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(0);
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(0);
     });
 
     it("412 relê, adota a versão atual e mantém o que foi digitado; o próximo salvamento usa a nova versão", async () => {
-        const servidor = serverWith({
+        const server = serverWith({
             patches: [
                 { status: 412, body: { code: "version_conflict", message: "versão desatualizada", details: { current_version: 2, expected_version: 1 } } },
                 { status: 200, body: agentJson({ version: 3, model: "gemini-3.8-flash-high" }) },
@@ -255,9 +255,9 @@ describe("Aba Modelo e Jev", () => {
         expect(screen.getByLabelText("Modelo")).toHaveValue("gemini-3.8-flash-high");
 
         await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
-        await waitFor(() => expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)).toHaveLength(2));
-        expect(servidor.callsFor("PATCH", `/agents/${AGENTE}`)[1]!.headers["if-match"]).toBe("2");
-        expect(patchBody(servidor, 1)).toEqual({ model: "gemini-3.8-flash-high" });
+        await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(2));
+        expect(server.callsFor("PATCH", `/agents/${AGENT}`)[1]!.headers["if-match"]).toBe("2");
+        expect(patchBody(server, 1)).toEqual({ model: "gemini-3.8-flash-high" });
     });
 
     it("erro de campo da API aparece no campo, com a mensagem da API", async () => {

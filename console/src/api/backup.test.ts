@@ -18,7 +18,7 @@ import {
 describe("caminhos", () => {
     it("exportação sem conversas não tem query; com conversas, com_conversas=true", () => {
         expect(exportPath("org_1", false)).toBe("/admin/v1/orgs/org_1/backup");
-        expect(exportPath("org_1", true)).toBe("/admin/v1/orgs/org_1/backup?com_conversas=true");
+        expect(exportPath("org_1", true)).toBe("/admin/v1/orgs/org_1/backup?with_conversations=true");
     });
 
     it("importação vai para a org do caminho", () => {
@@ -27,7 +27,7 @@ describe("caminhos", () => {
 
     it("sem autorização não há query; com autorização, sobrescrever=true", () => {
         expect(importPath("org_9", false)).toBe("/admin/v1/orgs/org_9/backup/import");
-        expect(importPath("org_9", true)).toBe("/admin/v1/orgs/org_9/backup/import?sobrescrever=true");
+        expect(importPath("org_9", true)).toBe("/admin/v1/orgs/org_9/backup/import?overwrite=true");
     });
 
     it("o id da org é codificado no caminho", () => {
@@ -70,7 +70,7 @@ describe("falhaDeBackup", () => {
             "import",
         );
         expect(failure["title"]).toBe("Importação recusada");
-        expect(failure.texto).toMatch(/Nada foi gravado/);
+        expect(failure.text).toMatch(/Nada foi gravado/);
         expect(failure["conflicts"]?.["items"]).toHaveLength(SHOWN_CONFLICTS);
         expect(failure["conflicts"]?.["more"]).toBe(2);
         expect(failure["canRetry"]).toBe(false);
@@ -82,7 +82,7 @@ describe("falhaDeBackup", () => {
             "import",
         );
         expect(failure["versions"]).toEqual({ "file": 7, "installation": 1 });
-        expect(failure.texto).not.toMatch(/cru/);
+        expect(failure.text).not.toMatch(/cru/);
     });
 
     it("400 invalid_backup sem versões não inventa números", () => {
@@ -92,7 +92,7 @@ describe("falhaDeBackup", () => {
 
     it("413 diz o limite de 64 MB e não oferece nova tentativa", () => {
         const failure = backupFailure(new ApiError(413, "payload_too_large", "cru"), "import");
-        expect(failure.texto).toMatch(/64 MB/);
+        expect(failure.text).toMatch(/64 MB/);
         expect(failure["canRetry"]).toBe(false);
     });
 
@@ -113,21 +113,21 @@ describe("falhaDeBackup", () => {
     });
 
     it("backup_incompleto explica a biblioteca sem conteúdo e não oferece nova tentativa", () => {
-        const failure = backupFailure(new ApiError(409, "backup_incompleto", "x", { name: "a.png" }), "export");
-        expect(failure.texto).toMatch(/biblioteca/);
-        expect(failure.texto).not.toMatch(/a\.png/);
+        const failure = backupFailure(new ApiError(409, "backup_incomplete", "x", { name: "a.png" }), "export");
+        expect(failure.text).toMatch(/biblioteca/);
+        expect(failure.text).not.toMatch(/a\.png/);
         expect(failure["canRetry"]).toBe(false);
     });
 
     it("erro que não é da API vira mensagem genérica", () => {
         const failure = backupFailure(new Error("bagunçado"), "import");
-        expect(failure.texto).toBe("Algo deu errado. Tente de novo.");
+        expect(failure.text).toBe("Algo deu errado. Tente de novo.");
         expect(failure["canRetry"]).toBe(true);
     });
 
     it("sem servidor pede para conferir se a instância está no ar", () => {
         const failure = backupFailure(new ApiError(0, "rede", "x"), "export");
-        expect(failure.texto).toMatch(/servidor está no ar/);
+        expect(failure.text).toMatch(/servidor está no ar/);
     });
 });
 
@@ -145,14 +145,14 @@ describe("backup em en-US", () => {
 
         const session = backupFailure(new ApiError(401, "invalid_token", "cru"), "export");
         expect(session["title"]).toBe("Session ended");
-        expect(session.texto).toMatch(/Sign in again/);
+        expect(session.text).toMatch(/Sign in again/);
 
         const conflict = backupFailure(
             new ApiError(409, "conflict", "cru", { conflicts: ["a"], conflicts_more: 1 }),
             "import",
         );
         expect(conflict["title"]).toBe("Import refused");
-        expect(conflict.texto).toMatch(/Nothing was written/);
+        expect(conflict.text).toMatch(/Nothing was written/);
 
         const large = backupFailure(new ApiError(413, "payload_too_large", "cru"), "import");
         expect(large["title"]).toBe("File too large");
@@ -162,14 +162,14 @@ describe("backup em en-US", () => {
 describe("recusa de sobrescrita (HR-48e-4)", () => {
     it("lê tabelas, total e exemplos do detalhe, pelo code importacao_sobrescreve", () => {
         const refusal = overwriteRefusal(
-            new ApiError(409, "importacao_sobrescreve", "x", {
-                tabelas: { agents: 1, products: 3 },
-                "linhas": 4,
+            new ApiError(409, "import_overwrites", "x", {
+                tables: { agents: 1, products: 3 },
+                "lines": 4,
                 "exemplos": ["agents: bia", "products: dedetizacao"],
             }),
         );
         expect(refusal).toEqual({
-            tabelas: { agents: 1, products: 3 },
+            tables: { agents: 1, products: 3 },
             "lines": 4,
             "examples": ["agents: bia", "products: dedetizacao"],
         });
@@ -177,19 +177,19 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
 
     it("limita os exemplos a 5 e descarta tabelas com valor inválido", () => {
         const refusal = overwriteRefusal(
-            new ApiError(409, "importacao_sobrescreve", "x", {
-                tabelas: { agents: 2, products: "três", zero: 0 },
+            new ApiError(409, "import_overwrites", "x", {
+                tables: { agents: 2, products: "três", zero: 0 },
                 "exemplos": ["a: 1", "a: 2", "a: 3", "a: 4", "a: 5", "a: 6"],
             }),
         );
-        expect(refusal?.tabelas).toEqual({ agents: 2 });
+        expect(refusal?.tables).toEqual({ agents: 2 });
         expect(refusal?.["lines"]).toBe(2);
         expect(refusal?.["examples"]).toHaveLength(5);
     });
 
     it("não é recusa de sobrescrita: conflito de nome, outro status ou erro que não é da API", () => {
         expect(overwriteRefusal(new ApiError(409, "conflict", "x", {}))).toBeNull();
-        expect(overwriteRefusal(new ApiError(400, "importacao_sobrescreve", "x", {}))).toBeNull();
+        expect(overwriteRefusal(new ApiError(400, "import_overwrites", "x", {}))).toBeNull();
         expect(overwriteRefusal(new Error("solto"))).toBeNull();
     });
 
@@ -201,7 +201,7 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
     });
 
     it("a falha genérica da recusa não oferece tentar de novo", () => {
-        const failure = backupFailure(new ApiError(409, "importacao_sobrescreve", "x", null), "import");
+        const failure = backupFailure(new ApiError(409, "import_overwrites", "x", null), "import");
         expect(failure["title"]).toBe("Esta importação vai sobrescrever o que já existe");
         expect(failure["canRetry"]).toBe(false);
     });

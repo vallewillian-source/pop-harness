@@ -24,7 +24,7 @@ export function ChatHeader({ title }: ChatHeaderProps) {
                         variant="subtle"
                         size="sm"
                         disabled
-                        aria-describedby="poph-tst-sem-renomear"
+                        aria-describedby="poph-tst-no-rename"
                     >
                         {translate("agentTestTab.rename")}
                     </SofaButton>
@@ -37,15 +37,15 @@ export function ChatHeader({ title }: ChatHeaderProps) {
                         size={32}
                         disabled
                         label={translate("agentTestTab.deleteConversation")}
-                        aria-describedby="poph-tst-sem-excluir"
+                        aria-describedby="poph-tst-no-delete"
                     >
                         <IconTrash size={15} aria-hidden="true" />
                     </SofaIconButton>
                 </span>
-                <span id="poph-tst-sem-renomear" className="poph-tst__sr">
+                <span id="poph-tst-no-rename" className="poph-tst__sr">
                     {translate("agentTestTab.renameUnavailable")}
                 </span>
-                <span id="poph-tst-sem-excluir" className="poph-tst__sr">
+                <span id="poph-tst-no-delete" className="poph-tst__sr">
                     {translate("agentTestTab.deleteUnavailable")}
                 </span>
             </div>

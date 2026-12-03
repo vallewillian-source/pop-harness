@@ -1517,7 +1517,7 @@ Rules that used to be in the comments of `console/src/api`, `console/src/session
   the scope comes from the response: a single organisation means an organisation token.
 - The last opened organisation goes in the URL; the `/login` route stays outside the authenticated shell and
   `/orgs/:orgId/agents/:agentId` opens the Instructions tab.
-- The language stays in `localStorage` (key `poph-console.locale`), with default `pt-BR`. Text that comes from the server
+- The language stays in `localStorage` (key `poph-console.locale`), with default `en-US`. Text that comes from the server
   is not translated.
 - At entry, the order of the CSS matters: the styles of SofaUI come first and the app CSS after.
 
@@ -1720,7 +1720,7 @@ declares itself skipped so that the CI of a clean clone does not depend on the n
 
 ## Internationalization of the Console (i18n)
 
-The Console ships two interface languages: `pt-BR` (default) and `en-US`. Only the Console is
+The Console ships two interface languages: `en-US` (default) and `pt-BR`. Only the Console is
 translated — the Rust server, the CLI, log lines and free-form server messages stay in Portuguese.
 
 ### Where it lives
@@ -1742,7 +1742,7 @@ Domains: `common`, `client`, `shell`, `login`, `orgs`, `navigation`, `agents`, `
 
 The choice lives in `localStorage["poph-console.locale"]`, read and written inside `try/catch`; a
 storage failure is ignored and the Console keeps working in memory. With nothing stored the Console
-opens in `pt-BR`; `navigator.language` is never read. `setLocale()` writes the key, updates
+opens in `en-US`; `navigator.language` is never read. `setLocale()` writes the key, updates
 `<html lang>` and `document.title` and notifies subscribers once per change; the document language
 and the title are applied again on load.
 

@@ -9,20 +9,20 @@ import { setLocale } from "../i18n";
 
 const ORG = "org_1";
 const NAME_FILE = "org-origem-backup-20261121-1118.json";
-const CONTENT_FILE = JSON.stringify({ formato: "poph-backup-org", versao_formato: 1 });
+const CONTENT_FILE = JSON.stringify({ format: "poph-backup-org", format_version: 1 });
 
 const REPORT = {
-    org: { id: "org_1", criada: false },
-    com_conversas: false,
-    tabelas: {
-        agents: { inseridas: 2, atualizadas: 0 },
-        products: { inseridas: 0, atualizadas: 3 },
-        departments: { inseridas: 0, atualizadas: 0 },
+    org: { id: "org_1", created: false },
+    with_conversations: false,
+    tables: {
+        agents: { inserted: 2, updated: 0 },
+        products: { inserted: 0, updated: 3 },
+        departments: { inserted: 0, updated: 0 },
     },
     total: 5,
-    segredos_a_redigitar: 1,
-    indice: { base_conhecimento: { agentes: 1, trechos: 4 }, produtos: { trechos: 2 } },
-    aviso: null,
+    secrets_to_reenter: 1,
+    indice: { knowledge_base: { agents: 1, passages: 4 }, products: { passages: 2 } },
+    notice: null,
 };
 
 const headerAttachment = { "content-disposition": `attachment; filename="${NAME_FILE}"` };
@@ -30,7 +30,7 @@ const headerAttachment = { "content-disposition": `attachment; filename="${NAME_
 let clicks: string[] = [];
 let createUrl: ReturnType<typeof vi.fn>;
 let revokeUrl: ReturnType<typeof vi.fn>;
-const urlOriginal = { criar: URL.createObjectURL, revoke: URL.revokeObjectURL };
+const urlOriginal = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
 
 beforeEach(() => {
     clicks = [];
@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    URL.createObjectURL = urlOriginal.criar;
+    URL.createObjectURL = urlOriginal.create;
     URL.revokeObjectURL = urlOriginal.revoke;
 });
 
@@ -52,8 +52,8 @@ function build() {
     return render(<ExportImportOrganization org={ORG} />);
 }
 
-function fileJson(content = CONTENT_FILE, nome = "backup.json", size?: number): File {
-    const file = new File([content], nome, { type: "application/json" });
+function fileJson(content = CONTENT_FILE, name = "backup.json", size?: number): File {
+    const file = new File([content], name, { type: "application/json" });
     if (size !== undefined) {
         Object.defineProperty(file, "size", { value: size });
     }
@@ -61,9 +61,9 @@ function fileJson(content = CONTENT_FILE, nome = "backup.json", size?: number): 
 }
 
 function fieldFile(): HTMLInputElement {
-    const campo = document.querySelector('input[type="file"]');
-    if (!(campo instanceof HTMLInputElement)) throw new Error("campo de arquivo ausente");
-    return campo;
+    const field = document.querySelector('input[type="file"]');
+    if (!(field instanceof HTMLInputElement)) throw new Error("campo de arquivo ausente");
+    return field;
 }
 
 async function choose(file: File) {
@@ -84,7 +84,7 @@ describe("backup em en-US", () => {
         new FakeServer()
             .respond("GET", "/backup", {
                 status: 200,
-                texto: CONTENT_FILE,
+                text: CONTENT_FILE,
                 headers: headerAttachment,
             })
             .respond("POST", "/backup/import", { status: 200, body: REPORT })
@@ -118,11 +118,11 @@ describe("backup em en-US", () => {
             .respond("POST", "/backup/import", {
                 status: 409,
                 body: {
-                    code: "importacao_sobrescreve",
+                    code: "import_overwrites",
                     message: "cru",
                     details: {
-                        tabelas: { agents: 1, products: 3 },
-                        linhas: 4,
+                        tables: { agents: 1, products: 3 },
+                        lines: 4,
                         exemplos: ["agents: bia", "products: dedetizacao"],
                     },
                 },
@@ -150,15 +150,15 @@ describe("backup em en-US", () => {
 
 describe("exportar", () => {
     it("sem conversas: chama a rota sem query e baixa com o nome que o servidor mandou", async () => {
-        const servidor = new FakeServer()
-            .respond("GET", "/backup", { status: 200, texto: CONTENT_FILE, headers: headerAttachment })
+        const server = new FakeServer()
+            .respond("GET", "/backup", { status: 200, text: CONTENT_FILE, headers: headerAttachment })
             .install();
         build();
 
         await userEvent.click(screen.getByRole("button", { name: "Baixar arquivo da organização" }));
 
         await waitFor(() => expect(clicks).toEqual([NAME_FILE]));
-        const calls = servidor.callsFor("GET", "/backup");
+        const calls = server.callsFor("GET", "/backup");
         expect(calls).toHaveLength(1);
         expect(calls[0]?.url).toBe("/admin/v1/orgs/org_1/backup");
         expect(createUrl).toHaveBeenCalledTimes(1);
@@ -166,8 +166,8 @@ describe("exportar", () => {
     });
 
     it("com 'Incluir conversas' marcado: manda com_conversas=true", async () => {
-        const servidor = new FakeServer()
-            .respond("GET", "/backup", { status: 200, texto: CONTENT_FILE, headers: headerAttachment })
+        const server = new FakeServer()
+            .respond("GET", "/backup", { status: 200, text: CONTENT_FILE, headers: headerAttachment })
             .install();
         build();
 
@@ -178,14 +178,14 @@ describe("exportar", () => {
         await userEvent.click(screen.getByRole("button", { name: "Baixar arquivo da organização" }));
 
         await waitFor(() => expect(clicks).toHaveLength(1));
-        expect(servidor.callsFor("GET", "/backup")[0]?.url).toBe(
-            "/admin/v1/orgs/org_1/backup?com_conversas=true",
+        expect(server.callsFor("GET", "/backup")[0]?.url).toBe(
+            "/admin/v1/orgs/org_1/backup?with_conversations=true",
         );
     });
 
     it("409 backup_incompleto explica o que fazer e não oferece tentar de novo", async () => {
         new FakeServer()
-            .respond("GET", "/backup", apiError(409, "backup_incompleto", "arquivo sem conteúdo", { name: "catalogo.png" }))
+            .respond("GET", "/backup", apiError(409, "backup_incomplete", "arquivo sem conteúdo", { name: "catalogo.png" }))
             .install();
         build();
 
@@ -200,12 +200,12 @@ describe("exportar", () => {
 
     it("erro de servidor no download mostra 'Tentar de novo' e o botão refaz a exportação", async () => {
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", "/backup", () => {
                 attempt += 1;
                 return attempt === 1
-                    ? apiError(500, "interno", "falha")
-                    : { status: 200, texto: CONTENT_FILE, headers: headerAttachment };
+                    ? apiError(500, "interno", "failure")
+                    : { status: 200, text: CONTENT_FILE, headers: headerAttachment };
             })
             .install();
         build();
@@ -215,23 +215,23 @@ describe("exportar", () => {
         await userEvent.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
 
         await waitFor(() => expect(clicks).toEqual([NAME_FILE]));
-        expect(servidor.callsFor("GET", "/backup")).toHaveLength(2);
+        expect(server.callsFor("GET", "/backup")).toHaveLength(2);
     });
 
     it("não dispara exportação nem importação ao montar a seção", () => {
-        const servidor = new FakeServer()
-            .respond("GET", "/backup", { status: 200, texto: CONTENT_FILE, headers: headerAttachment })
+        const server = new FakeServer()
+            .respond("GET", "/backup", { status: 200, text: CONTENT_FILE, headers: headerAttachment })
             .respond("POST", "/backup/import", { status: 200, body: REPORT })
             .install();
         build();
 
-        expect(servidor.calls).toHaveLength(0);
+        expect(server.calls).toHaveLength(0);
     });
 });
 
 describe("importar", () => {
     it("sucesso: envia o texto do arquivo como JSON cru e mostra o relatório com segredos e índice", async () => {
-        const servidor = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
+        const server = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
         build();
 
         await choose(fileJson());
@@ -239,7 +239,7 @@ describe("importar", () => {
         await confirmImport();
         expect(await screen.findByText(/linhas gravadas: 2 novas e 3 atualizadas/)).toBeInTheDocument();
 
-        const dispatch = servidor.callsFor("POST", "/backup/import")[0];
+        const dispatch = server.callsFor("POST", "/backup/import")[0];
         expect(dispatch?.url).toBe("/admin/v1/orgs/org_1/backup/import");
         expect(dispatch?.headers["content-type"]).toBe("application/json");
         expect(dispatch?.raw).toBe(CONTENT_FILE);
@@ -262,9 +262,9 @@ describe("importar", () => {
                 status: 200,
                 body: {
                     ...REPORT,
-                    segredos_a_redigitar: 0,
-                    indice: { base_conhecimento: { agentes: 0, trechos: 0 }, produtos: { trechos: 0 } },
-                    aviso: "modelo de embedding indisponível (model_int8.onnx)",
+                    secrets_to_reenter: 0,
+                    indice: { knowledge_base: { agents: 0, passages: 0 }, products: { passages: 0 } },
+                    notice: "modelo de embedding indisponível (model_int8.onnx)",
                 },
             })
             .install();
@@ -360,7 +360,7 @@ describe("importar", () => {
 
     it("403 com 'Tentar de novo': o botão pede a confirmação de novo e o segundo envio funciona", async () => {
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("POST", "/backup/import", () => {
                 attempt += 1;
                 return attempt === 1 ? apiError(403, "forbidden", "sem permissão") : { status: 200, body: REPORT };
@@ -379,18 +379,18 @@ describe("importar", () => {
         await userEvent.click(within(dialog).getByRole("button", { name: "Importar agora" }));
 
         expect(await screen.findByText(/linhas gravadas/)).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(2);
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(2);
     });
 
     it("arquivo acima de 64 MB é recusado na tela e nada é enviado", async () => {
-        const servidor = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
+        const server = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
         build();
 
         await choose(fileJson(CONTENT_FILE, "grande.json", LIMIT_IMPORT_BYTES + 1));
 
         expect(await screen.findByText(/acima do limite de 64 MB/)).toBeInTheDocument();
         expect(screen.getByRole("button", { name: /Importar arquivo nesta organização/ })).toBeDisabled();
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(0);
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(0);
     });
 
     it("sem arquivo escolhido, o botão de importar fica desligado", () => {
@@ -400,7 +400,7 @@ describe("importar", () => {
     });
 
     it("Esc e 'Cancelar' fecham a confirmação sem enviar nada", async () => {
-        const servidor = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
+        const server = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
         build();
 
         await choose(fileJson());
@@ -414,7 +414,7 @@ describe("importar", () => {
         await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(0);
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(0);
     });
 
     it("a confirmação explica que importar não apaga o que já existe", async () => {
@@ -429,18 +429,18 @@ describe("importar", () => {
 });
 
 const DETAIL_OVERWRITES = {
-    tabelas: { agents: 1, products: 3 },
-    linhas: 4,
+    tables: { agents: 1, products: 3 },
+    lines: 4,
     exemplos: ["agents: bia", "products: dedetizacao", "product_categories: Pragas"],
 };
 
 describe("recusa de sobrescrita (HR-48e-4)", () => {
     it("(a) recusa mostra o que seria sobrescrito, o total, os exemplos e o botão de autorizar, sem enviar de novo", async () => {
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond(
                 "POST",
                 "/backup/import",
-                apiError(409, "importacao_sobrescreve", "a importação atualizaria 4 linha(s)", DETAIL_OVERWRITES),
+                apiError(409, "import_overwrites", "a importação atualizaria 4 linha(s)", DETAIL_OVERWRITES),
             )
             .install();
         build();
@@ -464,18 +464,18 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
         expect(items[2]).toHaveTextContent("Categorias de produto: Pragas");
 
         expect(within(alert).getByRole("button", { name: "Sobrescrever e importar" })).toBeEnabled();
-        const sends = servidor.callsFor("POST", "/backup/import");
+        const sends = server.callsFor("POST", "/backup/import");
         expect(sends).toHaveLength(1);
         expect(sends[0]?.url).toBe("/admin/v1/orgs/org_1/backup/import");
     });
 
-    it("(b) 'Sobrescrever e importar' reenvia com ?sobrescrever=true e mostra o relatório do 200", async () => {
+    it("(b) 'Sobrescrever e importar' reenvia com ?overwrite=true e mostra o relatório do 200", async () => {
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("POST", "/backup/import", () => {
                 attempt += 1;
                 return attempt === 1
-                    ? apiError(409, "importacao_sobrescreve", "a importação atualizaria 4 linha(s)", DETAIL_OVERWRITES)
+                    ? apiError(409, "import_overwrites", "a importação atualizaria 4 linha(s)", DETAIL_OVERWRITES)
                     : { status: 200, body: REPORT };
             })
             .install();
@@ -487,9 +487,9 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
         await userEvent.click(within(alert).getByRole("button", { name: "Sobrescrever e importar" }));
 
         expect(await screen.findByText(/linhas gravadas: 2 novas e 3 atualizadas/)).toBeInTheDocument();
-        const sends = servidor.callsFor("POST", "/backup/import");
+        const sends = server.callsFor("POST", "/backup/import");
         expect(sends).toHaveLength(2);
-        expect(sends[1]?.url).toBe("/admin/v1/orgs/org_1/backup/import?sobrescrever=true");
+        expect(sends[1]?.url).toBe("/admin/v1/orgs/org_1/backup/import?overwrite=true");
         expect(sends[1]?.raw).toBe(CONTENT_FILE);
         expect(screen.queryByText("Esta importação vai sobrescrever o que já existe")).toBeNull();
     });
@@ -509,8 +509,8 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
     });
 
     it("'Cancelar' tira a recusa da tela sem enviar nada de novo", async () => {
-        const servidor = new FakeServer()
-            .respond("POST", "/backup/import", apiError(409, "importacao_sobrescreve", "x", DETAIL_OVERWRITES))
+        const server = new FakeServer()
+            .respond("POST", "/backup/import", apiError(409, "import_overwrites", "x", DETAIL_OVERWRITES))
             .install();
         build();
 
@@ -520,12 +520,12 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
         await userEvent.click(within(alert).getByRole("button", { name: "Cancelar" }));
 
         await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(1);
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(1);
     });
 
     it("a recusa sem detalhes ainda aparece com o aviso e o botão, sem tabela", async () => {
         new FakeServer()
-            .respond("POST", "/backup/import", apiError(409, "importacao_sobrescreve", "x", null))
+            .respond("POST", "/backup/import", apiError(409, "import_overwrites", "x", null))
             .install();
         build();
 

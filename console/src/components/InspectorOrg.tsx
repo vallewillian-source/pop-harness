@@ -12,14 +12,14 @@ import {
     SofaButton,
     SofaIconButton,
 } from "@sofacoding/sofa-ui";
-import { listAgents, type Agente } from "../api/agents";
+import { listAgents, type Agent } from "../api/agents";
 import type { Org } from "../api/client";
 import { readMatrixState, type MatrixState } from "../api/matrix";
 import { translate, useI18n } from "../i18n";
 import { formatDate, formatTime } from "../i18n/format";
 import "../styles/inspector.css";
 
-export type OrgNode = { id: string; situacao: string };
+export type OrgNode = { id: string; situation: string };
 
 export type InspectorOrgProps = {
     org: Org;
@@ -38,48 +38,48 @@ const DEADLINE_READ_MS = 12_000;
 const AGENTS_BLOCK = 8;
 
 type Resource<T> =
-    | { estado: "carregando" }
-    | { estado: "pronto"; dados: T }
-    | { estado: "erro"; mensagem: string };
+    | { state: "carregando" }
+    | { state: "pronto"; data: T }
+    | { state: "erro"; message: string };
 
-function useRead<T>(chave: string, read: () => Promise<T>): Resource<T> {
-    const [resource, setResource] = useState<Resource<T>>({ estado: "carregando" });
+function useRead<T>(key: string, read: () => Promise<T>): Resource<T> {
+    const [resource, setResource] = useState<Resource<T>>({ state: "carregando" });
     const readNow = useRef(read);
     readNow.current = read;
 
     useEffect(() => {
         let ended = false;
-        setResource({ estado: "carregando" });
+        setResource({ state: "carregando" });
         const deadline = setTimeout(() => {
             if (ended) return;
             ended = true;
-            setResource({ estado: "erro", mensagem: translate("orgs.inspectorBacklogTimeout") });
+            setResource({ state: "erro", message: translate("orgs.inspectorBacklogTimeout") });
         }, DEADLINE_READ_MS);
         readNow
             .current()
-            .then((dados) => {
+            .then((data) => {
                 if (ended) return;
                 ended = true;
                 clearTimeout(deadline);
-                setResource({ estado: "pronto", dados });
+                setResource({ state: "pronto", data });
             })
             .catch((failure: unknown) => {
                 if (ended) return;
                 ended = true;
                 clearTimeout(deadline);
-                setResource({ estado: "erro", mensagem: messageError(failure) });
+                setResource({ state: "erro", message: messageError(failure) });
             });
         return () => {
             ended = true;
             clearTimeout(deadline);
         };
-    }, [chave]);
+    }, [key]);
 
     return resource;
 }
 
-function labelSituation(situacao: string): string {
-    switch (situacao) {
+function labelSituation(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("orgs.statusActive");
         case "inactive":
@@ -87,16 +87,16 @@ function labelSituation(situacao: string): string {
         case "archived":
             return translate("orgs.statusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
-function toneSituation(situacao: string): string {
-    return situacao === "active" ? "poph-status--active" : "poph-status--inactive";
+function toneSituation(situation: string): string {
+    return situation === "active" ? "poph-status--active" : "poph-status--inactive";
 }
 
-function labelAgent(situacao: string): string {
-    switch (situacao) {
+function labelAgent(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("orgs.agentStatusActive");
         case "inactive":
@@ -104,11 +104,11 @@ function labelAgent(situacao: string): string {
         case "archived":
             return translate("orgs.agentStatusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
-function retencao(org: Org): string {
+function retention(org: Org): string {
     const config = org.config as Record<string, unknown> | undefined;
     const value = config?.["retention_days"] ?? config?.["retencao_dias"];
     if (typeof value === "number") {
@@ -134,7 +134,7 @@ function nodeText(no: OrgNode | null | undefined): { chip: string; value: string
     if (no.id === "") {
         return { chip: translate("orgs.nodeLocal"), value: translate("orgs.nodeLocal") };
     }
-    switch (no.situacao) {
+    switch (no.situation) {
         case "local":
             return {
                 chip: translate("orgs.nodePrimary"),
@@ -155,9 +155,9 @@ function nodeText(no: OrgNode | null | undefined): { chip: string; value: string
     }
 }
 
-function mirrorMatrix(estado: MatrixState): { value: string; detail: string } {
-    const pending = estado.backlog?.messages ?? 0;
-    const age = estado.backlog?.oldest_seconds ?? 0;
+function mirrorMatrix(state: MatrixState): { value: string; detail: string } {
+    const pending = state.backlog?.messages ?? 0;
+    const age = state.backlog?.oldest_seconds ?? 0;
     const parts: string[] = [];
     if (pending > 0) {
         parts.push(
@@ -167,33 +167,33 @@ function mirrorMatrix(estado: MatrixState): { value: string; detail: string } {
         );
         if (age > 0) parts.push(translate("orgs.matrixOldest", { seconds: age }));
     }
-    if (estado.pending_failures > 0) {
+    if (state.pending_failures > 0) {
         parts.push(
             translate(
-                estado.pending_failures === 1 ? "orgs.matrixFailureOne" : "orgs.matrixFailureMany",
-                { count: estado.pending_failures },
+                state.pending_failures === 1 ? "orgs.matrixFailureOne" : "orgs.matrixFailureMany",
+                { count: state.pending_failures },
             ),
         );
     }
-    if (estado.last_failure) {
-        parts.push(translate("orgs.matrixLastFailure", { reason: estado.last_failure }));
+    if (state.last_failure) {
+        parts.push(translate("orgs.matrixLastFailure", { reason: state.last_failure }));
     }
     const detail =
         parts.length > 0 ? parts.join(" · ") : translate("orgs.matrixNothingPending");
 
-    if (estado.connected === null || estado.connected === undefined) {
+    if (state.connected === null || state.connected === undefined) {
         return {
             value: translate("orgs.matrixNotConfigured"),
             detail: translate("orgs.matrixNotConfiguredDetail"),
         };
     }
-    if (!estado.enabled) {
+    if (!state.enabled) {
         return {
             value: translate("orgs.matrixDisabled"),
             detail: translate("orgs.matrixDisabledDetail", { detail }),
         };
     }
-    if (estado.connected) {
+    if (state.connected) {
         return { value: translate("orgs.matrixConnected"), detail };
     }
     return {
@@ -202,11 +202,11 @@ function mirrorMatrix(estado: MatrixState): { value: string; detail: string } {
     };
 }
 
-function metaAgent(agente: Agente): string {
-    const modelo = agente.model?.trim()
-        ? agente.model.trim()
+function metaAgent(agent: Agent): string {
+    const model = agent.model?.trim()
+        ? agent.model.trim()
         : translate("orgs.agentModelDefault");
-    return `${modelo} · ${labelAgent(agente.status)}`;
+    return `${model} · ${labelAgent(agent.status)}`;
 }
 
 export function InspectorOrg({
@@ -236,11 +236,11 @@ export function InspectorOrg({
     const close = useCallback(() => onClose(), [onClose]);
 
     useEffect(() => {
-        const onPress = (evento: KeyboardEvent) => {
-            if (evento.key !== "Escape" || evento.defaultPrevented) return;
-            const target = evento.target as HTMLElement | null;
+        const onPress = (event: KeyboardEvent) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return;
+            const target = event.target as HTMLElement | null;
             if (target?.closest?.('[role="menu"], [role="dialog"], [role="listbox"]')) return;
-            evento.preventDefault();
+            event.preventDefault();
             close();
         };
         window.addEventListener("keydown", onPress);
@@ -259,8 +259,8 @@ export function InspectorOrg({
         [],
     );
 
-    const agentsList = agents.estado === "pronto" ? agents.dados : [];
-    const firstActive = agentsList.find((agente) => agente.status === "active") ?? null;
+    const agentsList = agents.state === "pronto" ? agents.data : [];
+    const firstActive = agentsList.find((agent) => agent.status === "active") ?? null;
     const command = `poph chat --org ${org.slug} ${firstActive?.slug ?? "<agente>"}`;
     const describeNode = nodeText(no);
     const idShort = org.id.length > 8 ? `${org.id.slice(0, 8)}…` : org.id;
@@ -270,7 +270,7 @@ export function InspectorOrg({
         setFailureCopy(null);
         try {
             if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-                throw new Error("clipboard indisponível");
+                throw new Error("clipboard unavailable");
             }
             await navigator.clipboard.writeText(command);
         } catch {
@@ -365,27 +365,27 @@ export function InspectorOrg({
                     <dl className="poph-properties">
                         <div className="poph-property">
                             <dt className="poph-property__key">{t("orgs.inspectorRetention")}</dt>
-                            <dd className="poph-property__value">{retencao(org)}</dd>
+                            <dd className="poph-property__value">{retention(org)}</dd>
                         </div>
                         <div className="poph-property">
                             <dt className="poph-property__key">{t("orgs.inspectorMatrix")}</dt>
                             <dd className="poph-property__value">
-                                {matrix.estado === "carregando" && (
+                                {matrix.state === "carregando" && (
                                     <span className="poph-inspector__resource">
                                         {t("orgs.inspectorLoading")}
                                     </span>
                                 )}
-                                {matrix.estado === "erro" && (
+                                {matrix.state === "erro" && (
                                     <span
                                         className="poph-inspector__resource poph-inspector__resource--error"
-                                        title={matrix.mensagem}
+                                        title={matrix.message}
                                     >
                                         {t("orgs.inspectorUnavailable")}
                                     </span>
                                 )}
-                                {matrix.estado === "pronto" &&
+                                {matrix.state === "pronto" &&
                                     (() => {
-                                        const mirror = mirrorMatrix(matrix.dados);
+                                        const mirror = mirrorMatrix(matrix.data);
                                         return (
                                             <span className="poph-inspector__with-hint" title={mirror.detail}>
                                                 {mirror.value}
@@ -423,44 +423,44 @@ export function InspectorOrg({
                 <section className="poph-inspector__section" aria-labelledby="poph-inspetor-agentes">
                     <h3 id="poph-inspetor-agentes" className="poph-inspector__section-title">
                         {t("orgs.inspectorAgentsTitle")}
-                        {agents.estado === "pronto" && agentsList.length > 0 && (
+                        {agents.state === "pronto" && agentsList.length > 0 && (
                             <span className="poph-inspector__count"> ({agentsList.length})</span>
                         )}
                     </h3>
-                    {agents.estado === "carregando" && (
+                    {agents.state === "carregando" && (
                         <p className="poph-inspector__resource">{t("orgs.inspectorAgentsLoading")}</p>
                     )}
-                    {agents.estado === "erro" && (
+                    {agents.state === "erro" && (
                         <p
                             className="poph-inspector__resource poph-inspector__resource--error"
-                            title={agents.mensagem}
+                            title={agents.message}
                         >
                             {t("orgs.inspectorAgentsError")}
                         </p>
                     )}
-                    {agents.estado === "pronto" && agentsList.length === 0 && (
+                    {agents.state === "pronto" && agentsList.length === 0 && (
                         <p className="poph-inspector__resource">{t("orgs.inspectorAgentsEmpty")}</p>
                     )}
-                    {agents.estado === "pronto" && agentsList.length > 0 && (
+                    {agents.state === "pronto" && agentsList.length > 0 && (
                         <>
                             <ul className="poph-inspector__agents">
-                                {agentsBlock.map((agente) => {
+                                {agentsBlock.map((agent) => {
                                     const content = (
                                         <>
                                             <span className="poph-inspector__agent-tile" aria-hidden="true">
                                                 <IconBot size={14} aria-hidden="true" />
                                             </span>
                                             <span className="poph-inspector__agent-text">
-                                                <span className="poph-inspector__agent-name">{agente.name}</span>
+                                                <span className="poph-inspector__agent-name">{agent.name}</span>
                                                 <span className="poph-inspector__agent-meta">
-                                                    {metaAgent(agente)}
+                                                    {metaAgent(agent)}
                                                 </span>
                                             </span>
                                             <IconChevronRight size={14} aria-hidden="true" />
                                         </>
                                     );
                                     return (
-                                        <li key={agente.id}>
+                                        <li key={agent.id}>
                                             {remote ? (
                                                 <div
                                                     className="poph-inspector__agent poph-inspector__agent--static"
@@ -471,7 +471,7 @@ export function InspectorOrg({
                                             ) : (
                                                 <Link
                                                     className="poph-inspector__agent"
-                                                    to={`/orgs/${org.id}/agents/${agente.id}`}
+                                                    to={`/orgs/${org.id}/agents/${agent.id}`}
                                                 >
                                                     {content}
                                                 </Link>

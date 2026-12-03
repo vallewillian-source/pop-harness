@@ -152,4 +152,6 @@ export const company = {
     accessCountMany: "{count} chaves",
     exportHelp: "Gera um arquivo com configuração, catálogo, conhecimento e biblioteca. Segredos de integração ficam de fora.",
     importHelp: "Grava um arquivo nesta empresa sem apagar o que já existe. Se um recurso tiver o mesmo nome, nada é gravado.",
+    tokenDownloadNote: "Guarde esta chave em local seguro. Ela não aparece de novo.",
+    providerOpenAiCompatible: "OpenAI compatível",
 } as const satisfies Record<string, string>;

@@ -3,7 +3,7 @@ import { request } from "./client";
 
 export const LIMIT_AGENTS = 200;
 
-export type Agente = {
+export type Agent = {
     id: string;
     org_id: string;
     name: string;
@@ -32,8 +32,8 @@ export type Agente = {
     updated_at: number;
 };
 
-export async function listAgents(org: string): Promise<Agente[]> {
-    const response = await request<{ items: Agente[]; next_cursor?: string | null }>(
+export async function listAgents(org: string): Promise<Agent[]> {
+    const response = await request<{ items: Agent[]; next_cursor?: string | null }>(
         `/admin/v1/orgs/${encodeURIComponent(org)}/agents?limit=${LIMIT_AGENTS}`,
     );
     return response.items;
@@ -62,7 +62,7 @@ export type AgentChange = {
     product_category_ids?: string[];
 };
 
-export async function createAgent(org: string, input: AgentCreate): Promise<Agente> {
+export async function createAgent(org: string, input: AgentCreate): Promise<Agent> {
     const body: Record<string, unknown> = { name: input.name };
     if (input.description !== undefined && input.description.trim() !== "") {
         body["description"] = input.description;
@@ -73,7 +73,7 @@ export async function createAgent(org: string, input: AgentCreate): Promise<Agen
     if (input.model !== undefined) body["model"] = input.model;
     if (input.type !== undefined) body["type"] = input.type;
     if (input.category !== undefined) body["category"] = input.category;
-    return request<Agente>(`/admin/v1/orgs/${encodeURIComponent(org)}/agents`, {
+    return request<Agent>(`/admin/v1/orgs/${encodeURIComponent(org)}/agents`, {
         method: "POST",
         body: JSON.stringify(body),
     });
@@ -84,12 +84,12 @@ export async function updateAgent(
     id: string,
     version: number,
     change: AgentChange,
-): Promise<Agente> {
+): Promise<Agent> {
     const body: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(change)) {
         if (value !== undefined) body[key] = value;
     }
-    return request<Agente>(
+    return request<Agent>(
         `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(id)}`,
         {
             method: "PATCH",
@@ -107,8 +107,8 @@ export async function deleteAgent(org: string, id: string, force = true): Promis
     );
 }
 
-export async function getAgent(org: string, id: string): Promise<Agente> {
-    return request<Agente>(
+export async function getAgent(org: string, id: string): Promise<Agent> {
+    return request<Agent>(
         `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(id)}`,
     );
 }

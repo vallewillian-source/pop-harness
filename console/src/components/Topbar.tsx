@@ -74,7 +74,7 @@ function screensAvailable(context: ContextNavigation): ScreenSearchable[] {
           ]
         : ITEMS_NAVIGATION;
     return items.flatMap((item) => {
-        if (item.estado !== "ativo") return [];
+        if (item.state !== "ativo") return [];
         const path = item.route(context);
         return path ? [{ label: item.caption, path }] : [];
     });
@@ -86,7 +86,7 @@ function SearchGlobal({ screens, placeholder }: { screens: ScreenSearchable[]; p
     const { translate } = useI18n();
     const { session } = useSession();
     const guard = useGuardChanges();
-    const campo = useRef<HTMLInputElement>(null);
+    const field = useRef<HTMLInputElement>(null);
     const idBase = useId();
     const [term, setTerm] = useState("");
     const [opened, setOpen] = useState(false);
@@ -102,13 +102,13 @@ function SearchGlobal({ screens, placeholder }: { screens: ScreenSearchable[]; p
     const idOption = (position: number) => `${idBase}-opcao-${position}`;
 
     useEffect(() => {
-        const onPress = (evento: globalThis.KeyboardEvent) => {
-            if (!(evento.ctrlKey || evento.metaKey) || evento.altKey || evento.shiftKey) return;
-            if (evento.key.toLowerCase() !== "k") return;
-            const input = campo.current;
+        const onPress = (event: globalThis.KeyboardEvent) => {
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+            if (event.key.toLowerCase() !== "k") return;
+            const input = field.current;
             if (!input) return;
-            if (evento.target !== input && isTyping(evento.target)) return;
-            evento.preventDefault();
+            if (event.target !== input && isTyping(event.target)) return;
+            event.preventDefault();
             input.focus();
             input.select();
         };
@@ -128,47 +128,47 @@ function SearchGlobal({ screens, placeholder }: { screens: ScreenSearchable[]; p
         if (foi) setTerm("");
     }
 
-    function copyCommand(texto: string) {
+    function copyCommand(text: string) {
         setOpen(false);
         setTerm("");
         if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-            setNotice(translate("shell.copyFailure", { command: texto }));
+            setNotice(translate("shell.copyFailure", { command: text }));
             return;
         }
-        navigator.clipboard.writeText(texto).then(
-            () => setNotice(translate("shell.copySuccess", { command: texto })),
-            () => setNotice(translate("shell.copyFailure", { command: texto })),
+        navigator.clipboard.writeText(text).then(
+            () => setNotice(translate("shell.copySuccess", { command: text })),
+            () => setNotice(translate("shell.copyFailure", { command: text })),
         );
     }
 
     function run(option: OptionSearch) {
-        if (option.destination.tipo === "caminho") {
+        if (option.destination.kind === "caminho") {
             goTo(option.destination.path);
         } else {
-            copyCommand(option.destination.texto);
+            copyCommand(option.destination.text);
         }
     }
 
-    function onPress(evento: KeyboardEvent<HTMLInputElement>) {
-        if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+    function onPress(event: KeyboardEvent<HTMLInputElement>) {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             if (options.length === 0) return;
-            evento.preventDefault();
+            event.preventDefault();
             setOpen(true);
-            const step = evento.key === "ArrowDown" ? 1 : -1;
+            const step = event.key === "ArrowDown" ? 1 : -1;
             const total = options.length;
             setIndex(((indexActive + step) % total + total) % total);
             return;
         }
-        if (evento.key === "Enter") {
+        if (event.key === "Enter") {
             const chosen = options[indexActive];
             if (!showList || !chosen) return;
-            evento.preventDefault();
+            event.preventDefault();
             run(chosen);
             return;
         }
-        if (evento.key === "Escape") {
+        if (event.key === "Escape") {
             if (term === "") return;
-            evento.preventDefault();
+            event.preventDefault();
             setTerm("");
             setOpen(false);
         }
@@ -184,7 +184,7 @@ function SearchGlobal({ screens, placeholder }: { screens: ScreenSearchable[]; p
             </span>
             <input
                 id={idField}
-                ref={campo}
+                ref={field}
                 type="text"
                 role="combobox"
                 className="poph-search__field"
@@ -199,8 +199,8 @@ function SearchGlobal({ screens, placeholder }: { screens: ScreenSearchable[]; p
                 aria-activedescendant={
                     showList && indexActive >= 0 ? idOption(indexActive) : undefined
                 }
-                onChange={(evento) => {
-                    setTerm(evento.target.value);
+                onChange={(event) => {
+                    setTerm(event.target.value);
                     setIndex(0);
                     setOpen(true);
                 }}
@@ -238,7 +238,7 @@ function SearchGlobal({ screens, placeholder }: { screens: ScreenSearchable[]; p
                                         const active = position === indexActive;
                                         return (
                                             <div
-                                                key={option.chave}
+                                                key={option.key}
                                                 id={idOption(position)}
                                                 role="option"
                                                 aria-selected={active}
@@ -247,7 +247,7 @@ function SearchGlobal({ screens, placeholder }: { screens: ScreenSearchable[]; p
                                                         ? "poph-search__option poph-search__option--active"
                                                         : "poph-search__option"
                                                 }
-                                                onMouseDown={(evento) => evento.preventDefault()}
+                                                onMouseDown={(event) => event.preventDefault()}
                                                 onClick={() => run(option)}
                                             >
                                                 <span className="poph-search__label-option">
@@ -295,45 +295,45 @@ function IconHelp(props: SofaIconProps) {
 }
 
 function stateInstance(
-    dados: { status: string } | null,
+    data: { status: string } | null,
     withoutConnection: boolean,
     degraded: boolean,
     memory: number | null,
-): { texto: string; alert: boolean } {
-    if (withoutConnection) return { texto: translate("shell.statusOffline"), alert: true };
-    if (degraded) return { texto: translate("shell.statusDegraded503"), alert: true };
-    if (!dados) return { texto: translate("shell.statusChecking"), alert: false };
-    const situacao =
-        dados.status === "ok" ? "200 OK" : translate("shell.statusDegradedWord");
+): { text: string; alert: boolean } {
+    if (withoutConnection) return { text: translate("shell.statusOffline"), alert: true };
+    if (degraded) return { text: translate("shell.statusDegraded503"), alert: true };
+    if (!data) return { text: translate("shell.statusChecking"), alert: false };
+    const situation =
+        data.status === "ok" ? "200 OK" : translate("shell.statusDegradedWord");
     const mb = memory == null ? null : Math.round(memory / 1048576);
-    const texto =
+    const text =
         mb == null
-            ? translate("shell.statusEngine", { state: situacao })
-            : translate("shell.statusEngineWithMemory", { state: situacao, mb });
-    return { texto, alert: dados.status !== "ok" };
+            ? translate("shell.statusEngine", { state: situation })
+            : translate("shell.statusEngineWithMemory", { state: situation, mb });
+    return { text, alert: data.status !== "ok" };
 }
 
 function healthChip(
-    dados: { status: string } | null,
+    data: { status: string } | null,
     withoutConnection: boolean,
     degraded: boolean,
 ): string {
     if (withoutConnection) return translate("shell.chipOffline");
     if (degraded) return translate("shell.chipDegraded503");
-    if (!dados) return translate("shell.chipChecking");
-    return dados.status === "ok" ? "200 OK" : translate("shell.statusDegradedWord");
+    if (!data) return translate("shell.chipChecking");
+    return data.status === "ok" ? "200 OK" : translate("shell.statusDegradedWord");
 }
 
 function stateAgent(
     model: string | null,
-    dados: { status: string } | null,
+    data: { status: string } | null,
     withoutConnection: boolean,
     degraded: boolean,
-): { modelo: string; health: string; alert: boolean } {
+): { model: string; health: string; alert: boolean } {
     return {
-        modelo: translate("shell.agentModel", { model: model ?? "—" }),
-        health: healthChip(dados, withoutConnection, degraded),
-        alert: withoutConnection || degraded || (dados !== null && dados.status !== "ok"),
+        model: translate("shell.agentModel", { model: model ?? "—" }),
+        health: healthChip(data, withoutConnection, degraded),
+        alert: withoutConnection || degraded || (data !== null && data.status !== "ok"),
     };
 }
 
@@ -348,7 +348,7 @@ export function Topbar({
     const { session, signOut: exit } = useSession();
     const navigate = useNavigate();
     const { pathname } = useLocation();
-    const { health: dados, disconnected: withoutConnection, degraded } = useHealth();
+    const { health: data, disconnected: withoutConnection, degraded } = useHealth();
     const memory = useMemoryProcess();
     const tokenScope =
         session?.scope === "org"
@@ -358,8 +358,8 @@ export function Topbar({
     const routeAgent = context.agentId !== null;
     const modelAgent = useAgentModel(context.agentId ?? undefined);
     const screens = screensAvailable(context);
-    const estado = stateInstance(dados, withoutConnection, degraded, memory);
-    const chipAgent = stateAgent(modelAgent, dados, withoutConnection, degraded);
+    const state = stateInstance(data, withoutConnection, degraded, memory);
+    const chipAgent = stateAgent(modelAgent, data, withoutConnection, degraded);
     const titleChip = translate("shell.chipTitle", {
         address: addressInstance(),
         scope: tokenScope,
@@ -374,12 +374,12 @@ export function Topbar({
             <div className="poph-topbar__left">
                 <div className="poph-topbar__mark">
                     <span className="poph-topbar__name">POP HARNESS</span>
-                    {dados?.version && (
+                    {data?.version && (
                         <span
                             className="poph-topbar__version"
                             title={translate("shell.instanceVersionTitle")}
                         >
-                            v{dados.version}
+                            v{data.version}
                         </span>
                     )}
                 </div>
@@ -409,20 +409,20 @@ export function Topbar({
                         title={titleChip}
                     >
                         <span className="poph-topbar__point" aria-hidden="true" />
-                        <span className="poph-topbar__state-text">{chipAgent.modelo}</span>
+                        <span className="poph-topbar__state-text">{chipAgent.model}</span>
                         <span className="poph-topbar__health">{chipAgent.health}</span>
                     </span>
                 ) : (
                     <span
                         className={
-                            estado.alert
+                            state.alert
                                 ? "poph-topbar__state poph-topbar__state--none"
                                 : "poph-topbar__state"
                         }
                         title={titleChip}
                     >
                         <span className="poph-topbar__point" aria-hidden="true" />
-                        <span className="poph-topbar__state-text">{estado.texto}</span>
+                        <span className="poph-topbar__state-text">{state.text}</span>
                     </span>
                 )}
                 {}

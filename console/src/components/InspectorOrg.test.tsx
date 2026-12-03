@@ -4,7 +4,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { InspectorOrg, type InspectorOrgProps } from "../components/InspectorOrg";
-import type { Agente } from "../api/agents";
+import type { Agent } from "../api/agents";
 import type { Org } from "../api/client";
 import { FakeServer } from "../testing/server";
 import "../testing/setup";
@@ -21,7 +21,7 @@ const ORG: Org = {
     config: { retention_days: 30 } as unknown as Org["config"],
 };
 
-const AGENT_MATRIX: Agente = {
+const AGENT_MATRIX: Agent = {
     id: "agt_matrix",
     org_id: ORG.id,
     name: "Atendente Matrix",
@@ -52,11 +52,11 @@ function stateMatrix(extra: Partial<Record<string, unknown>> = {}) {
 }
 
 type Scenario = {
-    agents?: Agente[] | "erro";
+    agents?: Agent[] | "erro";
     matrix?: ReturnType<typeof stateMatrix> | "erro";
 };
 
-function servidor({ agents = [AGENT_MATRIX], matrix = stateMatrix() }: Scenario = {}) {
+function server({ agents = [AGENT_MATRIX], matrix = stateMatrix() }: Scenario = {}) {
     const fake = new FakeServer();
     fake.respond("GET", "/agents", () =>
         agents === "erro"
@@ -81,7 +81,7 @@ function build(props: Partial<InspectorOrgProps> = {}) {
         <MemoryRouter>
             <InspectorOrg
                 org={ORG}
-                no={{ id: "local:18490", situacao: "local" }}
+                no={{ id: "local:18490", situation: "local" }}
                 onClose={onClose}
                 onAccess={onAccess}
                 onEdit={onEdit}
@@ -97,7 +97,7 @@ function build(props: Partial<InspectorOrgProps> = {}) {
 
 describe("InspetorOrg · cabeçalho e badges (prancha 01b)", () => {
     it("mostra o nome, o slug com a versão de concorrência e o botão de fechar", async () => {
-        servidor();
+        server();
         const { drawer } = build();
 
         expect(within(drawer).getByRole("heading", { name: "Sessão Matrix" })).toBeInTheDocument();
@@ -110,11 +110,11 @@ describe("InspetorOrg · cabeçalho e badges (prancha 01b)", () => {
     });
 
     it("mostra a situação, o nó primário e o id abreviado com o id inteiro no title", async () => {
-        servidor();
+        server();
         const { drawer } = build();
 
-        const situacao = within(drawer).getByText("Ativa");
-        expect(situacao.closest(".poph-status")).toHaveClass("poph-status--active");
+        const situation = within(drawer).getByText("Ativa");
+        expect(situation.closest(".poph-status")).toHaveClass("poph-status--active");
 
         expect(within(drawer).getByText("Nó primário")).toHaveAttribute(
             "title",
@@ -126,15 +126,15 @@ describe("InspetorOrg · cabeçalho e badges (prancha 01b)", () => {
     });
 
     it("instalação de nó único (id vazio) aparece como 'nó local'", async () => {
-        servidor();
-        const { drawer } = build({ no: { id: "", situacao: "local" } });
+        server();
+        const { drawer } = build({ no: { id: "", situation: "local" } });
 
         expect(within(drawer).getAllByText("nó local")).toHaveLength(2);
         expect(within(drawer).queryByTitle("nó local")).not.toBeInTheDocument();
     });
 
     it("sem o estado do cluster (token de org) a instância aparece como — com explicação", async () => {
-        servidor();
+        server();
         const { drawer } = build({ no: null });
 
         const value = within(drawer).getByTitle(
@@ -144,7 +144,7 @@ describe("InspetorOrg · cabeçalho e badges (prancha 01b)", () => {
     });
 
     it("organização inativa mostra a pílula inativa", async () => {
-        servidor();
+        server();
         const { drawer } = build({ org: { ...ORG, status: "inactive" } });
 
         expect(within(drawer).getByText("Inativa").closest(".poph-status")).toHaveClass(
@@ -155,7 +155,7 @@ describe("InspetorOrg · cabeçalho e badges (prancha 01b)", () => {
 
 describe("InspetorOrg · propriedades", () => {
     it("mostra retenção, datas completas em pt-BR e a instância alocada", async () => {
-        servidor();
+        server();
         const { drawer } = build();
 
         expect(within(drawer).getByText("Retenção de histórico")).toBeInTheDocument();
@@ -166,14 +166,14 @@ describe("InspetorOrg · propriedades", () => {
     });
 
     it("retenção ausente na config aparece como 'padrão'", async () => {
-        servidor();
+        server();
         const { drawer } = build({ org: { ...ORG, config: {} as unknown as Org["config"] } });
 
         expect(within(drawer).getByText("padrão")).toBeInTheDocument();
     });
 
     it("Espelho Matrix conectado mostra o estado real, com o detalhe no title", async () => {
-        servidor({ matrix: stateMatrix() });
+        server({ matrix: stateMatrix() });
         const { drawer } = build();
 
         const value = await within(drawer).findByText("Conectado");
@@ -181,7 +181,7 @@ describe("InspetorOrg · propriedades", () => {
     });
 
     it("Espelho Matrix ligado e desconectado aparece como 'Desconectado'", async () => {
-        servidor({ matrix: stateMatrix({ connected: false }) });
+        server({ matrix: stateMatrix({ connected: false }) });
         const { drawer } = build();
 
         const value = await within(drawer).findByText("Desconectado");
@@ -189,21 +189,21 @@ describe("InspetorOrg · propriedades", () => {
     });
 
     it("Espelho Matrix desligado na organização aparece como 'Desligado nesta organização'", async () => {
-        servidor({ matrix: stateMatrix({ enabled: false }) });
+        server({ matrix: stateMatrix({ enabled: false }) });
         const { drawer } = build();
 
         expect(await within(drawer).findByText("Desligado nesta organização")).toBeInTheDocument();
     });
 
     it("módulo não configurado na instância aparece como 'Não configurado'", async () => {
-        servidor({ matrix: stateMatrix({ connected: null, enabled: false }) });
+        server({ matrix: stateMatrix({ connected: null, enabled: false }) });
         const { drawer } = build();
 
         expect(await within(drawer).findByText("Não configurado")).toBeInTheDocument();
     });
 
     it("falha na rota do Matrix vira 'indisponível' com o motivo no title, sem derrubar a gaveta", async () => {
-        servidor({ matrix: "erro" });
+        server({ matrix: "erro" });
         const { drawer } = build();
 
         const value = await within(drawer).findByText("indisponível");
@@ -215,7 +215,7 @@ describe("InspetorOrg · propriedades", () => {
 
 describe("InspetorOrg · agentes vinculados", () => {
     it("mostra um card por agente, com modelo, situação e link para o agente", async () => {
-        servidor();
+        server();
         const { drawer } = build();
 
         expect(await within(drawer).findByText("Atendente Matrix")).toBeInTheDocument();
@@ -230,7 +230,7 @@ describe("InspetorOrg · agentes vinculados", () => {
     });
 
     it("agente sem modelo cai no padrão do servidor, sem inventar nome de modelo", async () => {
-        servidor({ agents: [{ ...AGENT_MATRIX, model: undefined, status: "inactive" }] });
+        server({ agents: [{ ...AGENT_MATRIX, model: undefined, status: "inactive" }] });
         const { drawer } = build();
 
         expect(
@@ -239,7 +239,7 @@ describe("InspetorOrg · agentes vinculados", () => {
     });
 
     it("organização sem agente mostra o estado vazio honesto", async () => {
-        servidor({ agents: [] });
+        server({ agents: [] });
         const { drawer } = build();
 
         expect(
@@ -249,7 +249,7 @@ describe("InspetorOrg · agentes vinculados", () => {
     });
 
     it("falha na listagem de agentes aparece só no bloco, sem derrubar a gaveta", async () => {
-        servidor({ agents: "erro" });
+        server({ agents: "erro" });
         const { drawer } = build();
 
         const notice = await within(drawer).findByText("não consegui carregar os agentes");
@@ -265,7 +265,7 @@ describe("InspetorOrg · agentes vinculados", () => {
             name: `Atendente ${index}`,
             slug: `atendente-${index}`,
         }));
-        servidor({ agents: muitos });
+        server({ agents: muitos });
         const { drawer } = build();
 
         expect(await within(drawer).findByText("Atendente 0")).toBeInTheDocument();
@@ -277,9 +277,9 @@ describe("InspetorOrg · agentes vinculados", () => {
     });
 
     it("organização de outro nó não navega para o agente", async () => {
-        servidor();
+        server();
         const { drawer } = build({
-            no: { id: "node-2", situacao: "ok" },
+            no: { id: "node-2", situation: "ok" },
             remote: true,
         });
 
@@ -290,7 +290,7 @@ describe("InspetorOrg · agentes vinculados", () => {
 
 describe("InspetorOrg · rodapé de ações", () => {
     it("com token global oferece Acessar, Editar, Exportar e Excluir, cada um chamando o pai", async () => {
-        servidor();
+        server();
         const user = userEvent.setup();
         const { drawer, onAccess, onEdit, onExport, onDelete } = build();
 
@@ -306,7 +306,7 @@ describe("InspetorOrg · rodapé de ações", () => {
     });
 
     it("com token de organização o rodapé tem só o Acessar", async () => {
-        servidor();
+        server();
         const { drawer } = build({ canManage: false });
 
         expect(within(drawer).getByRole("button", { name: "Acessar Organização →" })).toBeInTheDocument();
@@ -318,8 +318,8 @@ describe("InspetorOrg · rodapé de ações", () => {
     });
 
     it("organização de outro nó desabilita Acessar e Editar, como na lista", async () => {
-        servidor();
-        const { drawer } = build({ no: { id: "node-2", situacao: "ok" }, remote: true });
+        server();
+        const { drawer } = build({ no: { id: "node-2", situation: "ok" }, remote: true });
 
         expect(within(drawer).getByRole("button", { name: "Acessar Organização →" })).toBeDisabled();
         expect(within(drawer).getByRole("button", { name: "Editar" })).toBeDisabled();
@@ -329,7 +329,7 @@ describe("InspetorOrg · rodapé de ações", () => {
 
 describe("InspetorOrg · comando de teste", () => {
     it("usa o slug do primeiro agente ativo e copia para o clipboard", async () => {
-        servidor();
+        server();
         const user = userEvent.setup();
         const write = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, "clipboard", {
@@ -348,7 +348,7 @@ describe("InspetorOrg · comando de teste", () => {
     });
 
     it("sem agente ativo o comando fica com o marcador <agente>", async () => {
-        servidor({ agents: [] });
+        server({ agents: [] });
         const { drawer } = build();
 
         expect(
@@ -361,14 +361,14 @@ describe("InspetorOrg em en-US", () => {
     afterEach(() => setLocale("pt-BR"));
 
     it("mostra cabeçalho, propriedades, datas e agentes em inglês", async () => {
-        servidor();
+        server();
         setLocale("en-US");
 
         render(
             <MemoryRouter>
                 <InspectorOrg
                     org={ORG}
-                    no={{ id: "local:18490", situacao: "local" }}
+                    no={{ id: "local:18490", situation: "local" }}
                     onClose={vi.fn()}
                     onAccess={vi.fn()}
                 />
@@ -389,7 +389,7 @@ describe("InspetorOrg em en-US", () => {
     });
 
     it("troca o idioma da gaveta aberta sem recarregar", async () => {
-        servidor();
+        server();
         setLocale("pt-BR");
         const { drawer } = build();
 
@@ -404,7 +404,7 @@ describe("InspetorOrg em en-US", () => {
 
 describe("InspetorOrg · teclado", () => {
     it("Esc fecha a gaveta e delega o fechamento a quem a monta", async () => {
-        servidor();
+        server();
         const user = userEvent.setup();
         const { onClose } = build();
 
@@ -414,15 +414,15 @@ describe("InspetorOrg · teclado", () => {
     });
 
     it("Esc dentro de um diálogo aberto não fecha a gaveta por baixo", async () => {
-        servidor();
+        server();
         const { onClose } = build();
 
         const dialog = document.createElement("div");
         dialog.setAttribute("role", "dialog");
         document.body.appendChild(dialog);
-        const evento = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
-        evento.preventDefault();
-        dialog.dispatchEvent(evento);
+        const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+        event.preventDefault();
+        dialog.dispatchEvent(event);
 
         await waitFor(() => expect(onClose).not.toHaveBeenCalled());
         dialog.remove();

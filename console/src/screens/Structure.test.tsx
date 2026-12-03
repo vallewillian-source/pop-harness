@@ -10,12 +10,12 @@ import { Structure } from "./Structure";
 
 const ORG = "org_1";
 
-function departamento(id: string, nome: string, descricao = "") {
+function department(id: string, name: string, description = "") {
     return {
         id,
         org_id: ORG,
-        name: nome,
-        description: descricao,
+        name: name,
+        description: description,
         status: "active",
         version: 1,
         created_at: 1_700_000_000_000,
@@ -23,8 +23,8 @@ function departamento(id: string, nome: string, descricao = "") {
     };
 }
 
-function category(id: string, nome: string) {
-    return { ...departamento(id, nome), description: "" };
+function category(id: string, name: string) {
+    return { ...department(id, name), description: "" };
 }
 
 function build() {
@@ -44,8 +44,8 @@ describe("Estrutura", () => {
                 status: 200,
                 body: {
                     items: [
-                        departamento("dep_1", "Financeiro", "Cobrança e convênios"),
-                        departamento("dep_2", "Plantão"),
+                        department("dep_1", "Financeiro", "Cobrança e convênios"),
+                        department("dep_2", "Plantão"),
                     ],
                     next_cursor: null,
                 },
@@ -134,8 +134,8 @@ describe("Estrutura", () => {
 
     it("excluir departamento mostra quem fica sem ele, libera o botão só com o nome e apaga sem force", async () => {
         const user = userEvent.setup();
-        let departments = [departamento("dep_1", "Financeiro"), departamento("dep_2", "Plantão")];
-        const servidor = new FakeServer()
+        let departments = [department("dep_1", "Financeiro"), department("dep_2", "Plantão")];
+        const server = new FakeServer()
             .respond("DELETE", `/departments/dep_1`, () => {
                 departments = departments.filter((item) => item.id !== "dep_1");
                 return { status: 204 };
@@ -179,7 +179,7 @@ describe("Estrutura", () => {
         await waitFor(() =>
             expect(screen.queryByRole("dialog", { name: "Excluir departamento?" })).toBeNull(),
         );
-        const [order] = servidor.callsFor("DELETE", "/departments/dep_1");
+        const [order] = server.callsFor("DELETE", "/departments/dep_1");
         expect(order).toBeDefined();
         expect(order?.url).not.toContain("force");
         await waitFor(() =>
@@ -193,7 +193,7 @@ describe("Estrutura", () => {
         new FakeServer()
             .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
                 status: 200,
-                body: { items: [departamento("dep_1", "Financeiro")], next_cursor: null },
+                body: { items: [department("dep_1", "Financeiro")], next_cursor: null },
             })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, { status: 200, body: { items: [], next_cursor: null } })
             .respond("GET", `/admin/v1/orgs/${ORG}/categories`, () => {
@@ -218,7 +218,7 @@ describe("Estrutura", () => {
 
     it("é duas seções planas com título, sem cartão", async () => {
         new FakeServer()
-            .respond("GET", `/admin/v1/orgs/${ORG}/departments`, { status: 200, body: { items: [departamento("dep_1", "Financeiro")], next_cursor: null } })
+            .respond("GET", `/admin/v1/orgs/${ORG}/departments`, { status: 200, body: { items: [department("dep_1", "Financeiro")], next_cursor: null } })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, { status: 200, body: { items: [], next_cursor: null } })
             .respond("GET", `/admin/v1/orgs/${ORG}/categories`, { status: 200, body: { items: [category("cat_1", "Ortodontia")], next_cursor: null } })
             .respond("GET", `/admin/v1/orgs/${ORG}`, { status: 200, body: { id: ORG, name: "Exemplo" } })
@@ -238,7 +238,7 @@ describe("Estrutura", () => {
         new FakeServer()
             .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
                 status: 200,
-                body: { items: [departamento("dep_1", "Finance")], next_cursor: null },
+                body: { items: [department("dep_1", "Finance")], next_cursor: null },
             })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
                 status: 200,

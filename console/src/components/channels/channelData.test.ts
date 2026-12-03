@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Integracao } from "../../api/integrations";
+import type { Integration } from "../../api/integrations";
 import {
     isConnected,
     isSiteKind,
@@ -10,15 +10,15 @@ import {
 } from "./channelData";
 import { siteHref, snippetFor } from "./EssentialChannels";
 
-function integration(overrides: Partial<Integracao> = {}): Integracao {
+function integration(overrides: Partial<Integration> = {}): Integration {
     return {
         id: "int-1",
         kind: "whatsapp",
         status: "active",
         connection_state: "disconnected",
         version: 1,
-        tem_segredo: false,
-        ["configuracao"]: {},
+        has_secret: false,
+        ["configuration"]: {},
         ...overrides,
     };
 }
@@ -34,7 +34,7 @@ describe("channelData", () => {
 
     it("reads phone, instance and site URL from the integration configuration", () => {
         const channel = integration({
-            ["configuracao"]: {
+            ["configuration"]: {
                 phone: "(11) 99999-8888",
                 instance: "clinica_aurora_bia",
                 public_url: "chat.clinicaaurora.com.br",
@@ -47,7 +47,7 @@ describe("channelData", () => {
 
     it("prefers the first configured phone and ignores empty values", () => {
         const channel = integration({
-            ["configuracao"]: { phone: "", ["telefone"]: "(11) 98888-7777", ["numero"]: "11999998888" },
+            ["configuration"]: { phone: "", ["telefone"]: "(11) 98888-7777", ["numero"]: "11999998888" },
         });
         expect(whatsappPhone(channel)).toBe("(11) 98888-7777");
     });

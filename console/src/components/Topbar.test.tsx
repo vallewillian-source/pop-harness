@@ -303,7 +303,7 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
             .respond("GET", "/healthz", { status: 200, body: HEALTH_VERSION })
             .respond("GET", "/metrics", {
                 status: 200,
-                texto: "# TYPE poph_memoria_processo_bytes gauge\npoph_memoria_processo_bytes 131072000\n",
+                text: "# TYPE poph_process_memory_bytes gauge\npoph_process_memory_bytes 131072000\n",
             })
             .install();
 

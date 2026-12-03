@@ -54,7 +54,7 @@ export function ReindexDialog({
             description={all ? t("library.reindexBody") : t("library.reindexGroupBody")}
             closeLabel={t("library.reindexClose")}
             size="sm"
-            id="poph-klib-reindexar"
+            id="poph-klib-reindex"
             footer={
                 report !== null ? (
                     <SofaButton variant="primary" onClick={onClose}>

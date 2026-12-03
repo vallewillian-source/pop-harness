@@ -28,12 +28,12 @@ function prepareSession(token: string, scope: "global" | "org") {
 }
 
 function serverWithOrg(org: Org = ORG) {
-    const servidor = new FakeServer();
-    servidor
+    const server = new FakeServer();
+    server
         .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: org })
         .respond("GET", "/admin/v1/orgs", { status: 200, body: { items: [org], next_cursor: null } })
         .install();
-    return servidor;
+    return server;
 }
 
 function build() {
@@ -113,7 +113,7 @@ describe("OrgPainel", () => {
     it("Excluir chega à confirmação com o slug da organização", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global");
-        const servidor = serverWithOrg();
+        const server = serverWithOrg();
 
         build();
         await screen.findByRole("heading", { level: 1, name: "Loja Antiga" });
@@ -122,7 +122,7 @@ describe("OrgPainel", () => {
         const dialog = await screen.findByRole("dialog");
         expect(dialog).toHaveAccessibleName("Excluir organização?");
         expect(within(dialog).getByRole("textbox")).toBeInTheDocument();
-        expect(servidor.callsFor("DELETE", "/admin/v1/orgs/org_1")).toHaveLength(0);
+        expect(server.callsFor("DELETE", "/admin/v1/orgs/org_1")).toHaveLength(0);
     });
 
     it("token de org não vê Editar nem Excluir, mas vê os atalhos", async () => {

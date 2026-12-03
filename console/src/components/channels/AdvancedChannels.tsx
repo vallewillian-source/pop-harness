@@ -14,13 +14,13 @@ import {
     SofaTag,
     type SofaStatusTone,
 } from "@sofacoding/sofa-ui";
-import { getManifest, type Integracao, type PluginManifest } from "../../api/integrations";
+import { getManifest, type Integration, type PluginManifest } from "../../api/integrations";
 import type { MatrixState } from "../../api/matrix";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import type { SiteConnection, WhatsappConnection } from "./channelData";
 
-type Row = { integration: Integracao; agent: Agente };
+type Row = { integration: Integration; agent: Agent };
 
 const column = createColumnHelper<Row>();
 
@@ -104,7 +104,7 @@ export function AdvancedChannels({
         new Set(
             Object.values(manifests)
                 .filter((manifest): manifest is PluginManifest => manifest !== null)
-                .map((manifest) => `${manifest.nome} v${manifest.versao}`),
+                .map((manifest) => `${manifest.name} v${manifest.version}`),
         ),
     );
     const failures = matrix?.pending_failures ?? 0;
@@ -150,7 +150,7 @@ export function AdvancedChannels({
                 },
             }),
             column.accessor(
-                (row) => manifests[row.integration.kind]?.nome ?? "",
+                (row) => manifests[row.integration.kind]?.name ?? "",
                 {
                     id: "plugin",
                     header: t("channels.columnPlugin"),
@@ -161,7 +161,7 @@ export function AdvancedChannels({
                             <span className="poph-ch-tech__mono">
                                 {manifest === undefined || manifest === null
                                     ? t("channels.noPlugin")
-                                    : `${manifest.nome} · v${manifest.versao}`}
+                                    : `${manifest.name} · v${manifest.version}`}
                             </span>
                         );
                     },
@@ -177,7 +177,7 @@ export function AdvancedChannels({
                     </SofaStatusIndicator>
                 ),
             }),
-            column.accessor((row) => row.integration.tem_segredo, {
+            column.accessor((row) => row.integration.has_secret, {
                 id: "secret",
                 header: t("channels.columnSecret"),
                 size: 120,

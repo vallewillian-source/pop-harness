@@ -10,13 +10,13 @@ import { Products } from "./Products";
 const ORG = "org_1";
 const BASE = `/admin/v1/orgs/${ORG}`;
 
-function product(id: string, nome: string, category: string, sobrescrito: Record<string, unknown> = {}) {
+function product(id: string, name: string, category: string, sobrescrito: Record<string, unknown> = {}) {
     return {
         id,
         org_id: ORG,
         category_id: category,
-        name: nome,
-        slug: nome.toLowerCase().replace(/\s+/g, "-"),
+        name: name,
+        slug: name.toLowerCase().replace(/\s+/g, "-"),
         aliases: [],
         description: "",
         price_text: "R$ 450,00",
@@ -34,8 +34,8 @@ function product(id: string, nome: string, category: string, sobrescrito: Record
     };
 }
 
-function category(id: string, nome: string) {
-    return { id, org_id: ORG, name: nome, description: "", status: "active", version: 1, created_at: 0, updated_at: 0 };
+function category(id: string, name: string) {
+    return { id, org_id: ORG, name: name, description: "", status: "active", version: 1, created_at: 0, updated_at: 0 };
 }
 
 const PRODUCTS = [
@@ -85,20 +85,20 @@ function build() {
     );
 }
 
-function rowOf(nome: string): HTMLElement {
-    return screen.getByText(nome).closest("tr") as HTMLElement;
+function rowOf(name: string): HTMLElement {
+    return screen.getByText(name).closest("tr") as HTMLElement;
 }
 
 describe("Produtos", () => {
     it("lista todas as situações sem mandar limit e conta os agentes que oferecem cada produto", async () => {
-        const servidor = serverDefault();
+        const server = serverDefault();
         build();
 
         expect(await screen.findByText("Clareamento dental")).toBeInTheDocument();
         expect(screen.getByText("Implante unitário")).toBeInTheDocument();
         expect(screen.getByText("também: clareamento")).toBeInTheDocument();
 
-        const [listing] = servidor.callsFor("GET", `${BASE}/products`);
+        const [listing] = server.callsFor("GET", `${BASE}/products`);
         expect(listing?.url).toContain("all=true");
         expect(listing?.url).not.toContain("limit");
 
@@ -174,8 +174,8 @@ describe("Produtos", () => {
 
     it("trocar o preço em centavos atualiza o preço que a lista mostra, sem reenviar o texto antigo", async () => {
         const user = userEvent.setup();
-        const servidor = serverDefault();
-        servidor.respond("PATCH", `${BASE}/products/prod_1`, {
+        const server = serverDefault();
+        server.respond("PATCH", `${BASE}/products/prod_1`, {
             status: 200,
             body: product("prod_1", "Clareamento dental", "cat_1", {
                 price_cents: 50000,
@@ -195,7 +195,7 @@ describe("Produtos", () => {
 
         expect(await within(rowOf("Clareamento dental")).findByText("R$ 500,00")).toBeInTheDocument();
         expect(within(rowOf("Clareamento dental")).queryByText("R$ 450,00")).not.toBeInTheDocument();
-        const [patch] = servidor.callsFor("PATCH", `${BASE}/products/prod_1`);
+        const [patch] = server.callsFor("PATCH", `${BASE}/products/prod_1`);
         expect(patch?.body).toMatchObject({ price_cents: 50000, price_text: "" });
     });
 
