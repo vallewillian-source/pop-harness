@@ -1214,7 +1214,7 @@ response_fields = {{ status = "/lead/status" }}
     assert!(matches!(
         requests[8].messages.last(),
         Some(Message::Resultado { id, content })
-            if id == "foreign-call" && content.starts_with("erro:")
+            if id == "foreign-call" && content.starts_with("error:")
     ));
     let tool = &requests[0].tools[0];
     assert_eq!(tool.nome, "register_lead");
@@ -1233,12 +1233,12 @@ response_fields = {{ status = "/lead/status" }}
         (
             &requests[4],
             "original-call",
-            "erro: http_tool_http_error: serviço recusou a chamada",
+            "error: http_tool_http_error: the service refused the call",
         ),
         (
             &requests[6],
             "slow-call",
-            "erro: http_tool_timeout: serviço demorou para responder",
+            "error: http_tool_timeout: the service took too long to answer",
         ),
     ] {
         assert_eq!(

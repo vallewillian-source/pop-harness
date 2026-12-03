@@ -43,7 +43,7 @@ impl Choice {
     fn default(default: Option<DepartmentId>, motivo: Option<String>) -> Self {
         let motivo = match (default, motivo) {
             (_, Some(motivo)) => Some(motivo),
-            (None, None) => Some("agente sem departamento de transferência configurado".to_owned()),
+            (None, None) => Some("agent without a configured transfer department".to_owned()),
             (Some(_), None) => None,
         };
         Self {
@@ -84,13 +84,13 @@ pub fn resolver(
         [] => Choice::default(
             default,
             Some(format!(
-                "o departamento \"{canonical}\" não é um departamento ativo desta empresa"
+                "the department \"{canonical}\" is not an active department of this company"
             )),
         ),
         varios => Choice::default(
             default,
             Some(format!(
-                "o departamento \"{canonical}\" é ambíguo: {} departamentos ativos têm esse nome",
+                "the department \"{canonical}\" is ambiguous: {} active departments have that name",
                 varios.len()
             )),
         ),
@@ -114,9 +114,9 @@ mod tests {
 
     #[test]
     fn choice_validates_jev() {
-        let candidates = vec![candidate("Comercial"), candidate("Financeiro")];
+        let candidates = vec![candidate("Sales"), candidate("Finance")];
         let default = DepartmentId::generate();
-        let choice = resolver(Some("Financeiro"), &candidates, Some(default), None);
+        let choice = resolver(Some("Finance"), &candidates, Some(default), None);
         assert_eq!(choice.departamento, Some(candidates[1].id));
         assert_eq!(choice.origin, Origin::G4);
         assert_eq!(choice.motivo, None);
@@ -124,50 +124,50 @@ mod tests {
 
     #[test]
     fn name_with_box_different_case_with_o_canonical() {
-        let candidates = vec![candidate("Comercial"), candidate("Financeiro")];
-        let choice = resolver(Some(" financeiro "), &candidates, None, None);
+        let candidates = vec![candidate("Sales"), candidate("Finance")];
+        let choice = resolver(Some(" finance "), &candidates, None, None);
         assert_eq!(choice.departamento, Some(candidates[1].id));
         assert_eq!(choice.origin, Origin::G4);
     }
 
     #[test]
     fn department_of_other_org_or_missing_falls_default() {
-        let candidates = vec![candidate("Comercial"), candidate("Suporte")];
+        let candidates = vec![candidate("Sales"), candidate("Support")];
         let default = DepartmentId::generate();
-        for choice in ["Jurídico", "Comercial de outra org", ""] {
+        for choice in ["Legal", "Sales from another org", ""] {
             let resultado = resolver(Some(choice), &candidates, Some(default), None);
             assert_eq!(
                 resultado.departamento,
                 Some(default),
-                "escolha {choice:?} devia cair no padrão"
+                "choice {choice:?} should fall back to the default"
             );
             assert_eq!(resultado.origin, Origin::Default);
             assert!(
                 resultado.motivo.is_some(),
-                "escolha recusada precisa de motivo registrado"
+                "a refused choice needs a recorded reason"
             );
         }
     }
 
     #[test]
     fn without_choice_jev_uses_o_default_with_o_reason_of_abstention() {
-        let candidates = vec![candidate("Comercial"), candidate("Suporte")];
+        let candidates = vec![candidate("Sales"), candidate("Support")];
         let default = DepartmentId::generate();
         let choice = resolver(
             None,
             &candidates,
             Some(default),
-            Some("confiança 0.40 abaixo"),
+            Some("confidence 0.40 below"),
         );
         assert_eq!(choice.departamento, Some(default));
         assert_eq!(choice.origin, Origin::Default);
-        assert_eq!(choice.motivo.as_deref(), Some("confiança 0.40 abaixo"));
+        assert_eq!(choice.motivo.as_deref(), Some("confidence 0.40 below"));
     }
 
     #[test]
     fn without_default_transfere_without_department() {
-        let candidates = vec![candidate("Comercial"), candidate("Suporte")];
-        for choice in [None, Some("Jurídico")] {
+        let candidates = vec![candidate("Sales"), candidate("Support")];
+        for choice in [None, Some("Legal")] {
             let resultado = resolver(choice, &candidates, None, None);
             assert_eq!(resultado.departamento, None);
             assert_eq!(resultado.origin, Origin::Default);
@@ -177,24 +177,24 @@ mod tests {
 
     #[test]
     fn name_ambiguo_falls_default() {
-        let candidates = vec![candidate("Financeiro"), candidate("Financeiro")];
+        let candidates = vec![candidate("Finance"), candidate("Finance")];
         let default = DepartmentId::generate();
-        let choice = resolver(Some("Financeiro"), &candidates, Some(default), None);
+        let choice = resolver(Some("Finance"), &candidates, Some(default), None);
         assert_eq!(choice.departamento, Some(default));
         assert!(
             choice
                 .motivo
                 .as_deref()
                 .unwrap_or_default()
-                .contains("ambíguo")
+                .contains("ambiguous")
         );
     }
 
     #[test]
     fn candidate_outside_of_list_of_ids_not_enters() {
-        let candidates = vec![candidate("Comercial"), candidate("Suporte")];
-        let choice = resolver(Some("Suporte"), &candidates, None, None);
+        let candidates = vec![candidate("Sales"), candidate("Support")];
+        let choice = resolver(Some("Support"), &candidates, None, None);
         let valid = ids(&candidates);
-        assert!(valid.contains(&choice.departamento.expect("escolheu")));
+        assert!(valid.contains(&choice.departamento.expect("chose")));
     }
 }

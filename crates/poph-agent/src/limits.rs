@@ -111,14 +111,14 @@ impl Limiter {
         wait: Duration,
     ) -> Resultado<Slot> {
         let beginning = Instant::now();
-        let global = self.acquire(&self.global, "instância", wait).await?;
+        let global = self.acquire(&self.global, "instance", wait).await?;
         let org_semaphore = self.semaphore_of_org(org);
         let by_org = self.acquire(&org_semaphore, "org", wait).await?;
         let by_agent = if self.options.turns_by_agent == 0 {
             None
         } else {
             let semaphore = self.semaphore_agent(org, agente);
-            Some(self.acquire(&semaphore, "agente", wait).await?)
+            Some(self.acquire(&semaphore, "agent", wait).await?)
         };
         self.metrics
             .wait_slot_seconds
@@ -140,7 +140,7 @@ impl Limiter {
             Ok(Ok(permit)) => permit,
             Ok(Err(_)) => {
                 return Err(AgentError::Internal(format!(
-                    "semáforo do provedor `{provider}` fechado inesperadamente"
+                    "provider `{provider}` semaphore closed unexpectedly"
                 )));
             }
             Err(_) => {
@@ -188,7 +188,7 @@ impl Limiter {
         match tokio::time::timeout(wait, Arc::clone(semaphore).acquire_owned()).await {
             Ok(Ok(permit)) => Ok(permit),
             Ok(Err(_)) => Err(AgentError::Internal(format!(
-                "semáforo de {scope} fechado inesperadamente"
+                "{scope} semaphore closed unexpectedly"
             ))),
             Err(_) => Err(AgentError::WithoutSlot {
                 scope: scope.to_owned(),

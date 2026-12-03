@@ -542,11 +542,11 @@ async fn action_validates_advances_reply_says_step_new() {
         .into_iter()
         .next()
         .expect("o modelo recebeu o resultado da ferramenta");
-    assert!(resultado.contains("avançou"), "{resultado}");
+    assert!(resultado.contains("moved forward"), "{resultado}");
     assert!(resultado.contains("Confirmação"), "{resultado}");
     assert!(resultado.contains("`confirmar`"), "{resultado}");
     assert!(
-        resultado.contains("agendou uma mensagem própria"),
+        resultado.contains("scheduled a message of its own"),
         "a resposta avisa do efeito enfileirado: {resultado}"
     );
 
@@ -678,7 +678,7 @@ async fn tool_disabled_agent_refused_without_run() {
         .into_iter()
         .next()
         .expect("o modelo recebeu a recusa");
-    assert!(resultado.contains("não está habilitada"), "{resultado}");
+    assert!(resultado.contains("is not enabled"), "{resultado}");
 
     let calls = scenario.calls(conversa);
     assert_eq!(calls[0]["estado"], "recusada");
@@ -714,7 +714,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
         "com o Jev respondendo, iniciar fluxo não é do modelo: {names:?}"
     );
     assert!(
-        results(&provider.received()[1])[0].contains("não é sua decisão"),
+        results(&provider.received()[1])[0].contains("is not your decision"),
         "a chamada inventada é recusada"
     );
     assert!(scenario.active(conversa).is_none(), "nada iniciou");
@@ -745,7 +745,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
         .into_iter()
         .next()
         .expect("o modelo recebeu o estado da etapa de entrada");
-    assert!(resultado.contains("iniciado"), "{resultado}");
+    assert!(resultado.contains("started"), "{resultado}");
     assert!(resultado.contains("`seguir`"), "{resultado}");
     let started = scenario
         .events(conversa)
@@ -778,7 +778,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
         .next()
         .expect("o modelo recebeu a recusa");
     assert!(
-        resultado.contains("não está entre os liberados"),
+        resultado.contains("is not among the ones released"),
         "{resultado}"
     );
     assert!(scenario.active(conversa).is_none(), "nada iniciou");
@@ -803,7 +803,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
         .next()
         .expect("o modelo recebeu a recusa");
     assert!(
-        resultado.contains("está inativo e não inicia execução nova"),
+        resultado.contains("is inactive and does not start a new execution"),
         "{resultado}"
     );
     assert!(scenario.active(conversa).is_none(), "nada iniciou");
@@ -849,10 +849,7 @@ async fn key_repeated_not_duplicates_event_nor_effect() {
         .into_iter()
         .next()
         .expect("o modelo recebeu a resposta da repetição");
-    assert!(
-        resultado.contains("já tinha sido registrada"),
-        "{resultado}"
-    );
+    assert!(resultado.contains("was already recorded"), "{resultado}");
 
     let execution = scenario.execution(conversa);
     assert_eq!(execution.no_atual, "confirmacao", "não andou de novo");
@@ -894,7 +891,7 @@ async fn limit_calls_by_message_continues_counting() {
     assert!(
         results
             .iter()
-            .any(|texto| texto.contains("limite de 1 chamadas")),
+            .any(|texto| texto.contains("limit of 1 tool calls")),
         "a segunda chamada é recusada pelo teto: {results:?}"
     );
     let calls = scenario.calls(conversa);
@@ -928,7 +925,10 @@ async fn abandon_records_reason_not_generates_effect() {
         .into_iter()
         .next()
         .expect("o modelo recebeu a confirmação");
-    assert!(resultado.contains("abandonado"), "{resultado}");
+    assert!(
+        resultado.contains("was already abandoned") || resultado.contains("abandoned"),
+        "{resultado}"
+    );
 
     let execution = scenario.execution(conversa);
     assert_eq!(execution.status, ExecutionStatus::Abandoned);
@@ -972,7 +972,7 @@ async fn action_ends_service_closes_case() {
         .into_iter()
         .last()
         .expect("o modelo recebeu o desfecho");
-    assert!(resultado.contains("fim"), "{resultado}");
+    assert!(resultado.contains("reached the end"), "{resultado}");
 
     let ficha = scenario.ficha(conversa);
     assert_eq!(ficha.status, RecordStatus::Closed);
@@ -1055,7 +1055,7 @@ async fn close_agent_closes_repetition_idempotent() {
     assert!(offered(&provider.received()[0]).contains(&"atendimento_encerrar".to_owned()));
     let replies = results(&provider.received()[1]);
     assert!(
-        replies.iter().any(|s| s.contains("já encerrado")),
+        replies.iter().any(|s| s.contains("already closed")),
         "{replies:?}"
     );
     assert_eq!(

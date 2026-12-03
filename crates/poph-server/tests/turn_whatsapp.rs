@@ -543,7 +543,7 @@ async fn client_message_becomes_reply_via_evolution_once() {
 
     let logs = logs_so_far();
     assert!(
-        info_line(&logs, "turno concluído"),
+        info_line(&logs, "turn completed"),
         "o turno deixou uma linha de info"
     );
     for forbidden in [QUESTION, REPLY, PHONE, JID, EVO_KEY, SECRET] {
@@ -645,7 +645,7 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
         last.error
             .as_deref()
             .unwrap_or_default()
-            .contains("não responde"),
+            .contains("does not answer"),
         "o motivo fica registrado no turno"
     );
     assert_eq!(scenario.stored_replies().len(), 1);
@@ -764,7 +764,7 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
             .error
             .as_deref()
             .unwrap_or_default()
-            .contains("não respondida"),
+            .contains("not answered"),
         "o motivo fica registrado no turno"
     );
     assert_eq!(
@@ -774,7 +774,7 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
     );
     let logs = logs_so_far();
     assert!(
-        info_line(&logs, "turno sem resposta"),
+        info_line(&logs, "turn without a reply"),
         "o motivo de não responder sai no log, em info"
     );
     assert!(
@@ -1015,7 +1015,7 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
     );
     let logs = logs_so_far();
     assert!(
-        logs.contains("falha do modelo: mensagem adiada para nova tentativa"),
+        logs.contains("model failure: message deferred for a new attempt"),
         "o adiamento deixou uma linha"
     );
     for forbidden in [QUESTION, REPLY, PHONE, JID, EVO_KEY, SECRET] {
@@ -1059,7 +1059,7 @@ async fn model_failure_exhausted_sends_nothing_and_logs_reason() {
     );
     let logs = logs_so_far();
     assert!(
-        logs.contains("tentativas esgotadas; mensagem concluída sem resposta"),
+        logs.contains("attempts exhausted; message completed without a reply"),
         "a falha definitiva deixou uma linha"
     );
     for forbidden in [QUESTION, PHONE, JID, EVO_KEY, SECRET] {
@@ -1108,7 +1108,7 @@ async fn provider_refusal_401_does_not_retry_warns_operation_and_sends_nothing()
     );
     let logs = logs_so_far();
     assert!(
-        logs.contains("provedor recusou o pedido"),
+        logs.contains("provider refused the request"),
         "o aviso da recusa apareceu no log"
     );
     for forbidden in [QUESTION, REPLY, PHONE, JID, EVO_KEY, SECRET] {

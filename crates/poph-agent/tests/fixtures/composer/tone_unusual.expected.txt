@@ -1,8 +1,8 @@
 
-## Tom e Comunicacao
+## Tone and Communication
 
-- Idioma: fr
-- Tom: poetico
+- Language: fr
+- Tone: poetico
 - Emojis: 
-- Formato: markdown
+- Format: markdown
 - Sem gírias.

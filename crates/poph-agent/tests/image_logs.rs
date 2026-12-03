@@ -84,7 +84,8 @@ async fn image_client_not_goes_for_log() {
 
     let log = capture.texto();
     assert!(
-        log.contains("imagem omitida do turno") && log.contains("não consegui ler a imagem"),
+        log.contains("image omitted from the turn")
+            && log.contains("could not read the attachment image"),
         "os avisos de degradação têm de estar no log; veio: {log}"
     );
     assert!(

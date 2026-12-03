@@ -1,16 +1,16 @@
 
-## Escopo
+## Scope
 
-**O que voce faz:** Apenas agenda.
+**What you do:** Apenas agenda.
 
 
-## Tom e Comunicacao
+## Tone and Communication
 
-- Idioma: Portugues Brasileiro
-- Tom: Profissional
-- Emojis: Com moderacao
-- Formato: Listas simples (melhor para WhatsApp)
+- Language: Brazilian Portuguese
+- Tone: Professional
+- Emojis: Moderate
+- Format: Simple lists (best for WhatsApp)
 
-## Instrucoes Adicionais
+## Additional Instructions
 
   Texto extra com espaços nas pontas.  

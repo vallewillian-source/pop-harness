@@ -738,7 +738,7 @@ async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
     let requests = provider.received();
     assert!(requests[0].tools.iter().any(|f| f.nome == "fluxo_iniciar"));
     assert!(!format!("{:?}", requests[0].messages).contains("triagem_suporte"));
-    assert!(format!("{:?}", requests[1].messages).contains("não está entre os liberados"));
+    assert!(format!("{:?}", requests[1].messages).contains("is not among the ones released"));
     assert_eq!(c.execution(conversa).no_atual, "coleta");
     let runs = c
         .store

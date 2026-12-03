@@ -47,7 +47,7 @@ impl OutputTransport for TransportConsole {
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner());
             if writeln!(saida, "{texto}").is_err() {
-                return Box::pin(async { Err(SendFailure::transient("saída padrão fechada")) });
+                return Box::pin(async { Err(SendFailure::transient("standard output closed")) });
             }
             let _ = saida.flush();
         }
@@ -72,6 +72,6 @@ mod tests {
         assert_eq!(text_item(r#"{"texto":"oi"}"#).as_deref(), Some("oi"));
         assert_eq!(text_item(r#"{"text":"hi"}"#).as_deref(), Some("hi"));
         assert_eq!(text_item(r#"{"outro":1}"#), None);
-        assert_eq!(text_item("não é json"), None);
+        assert_eq!(text_item("not json"), None);
     }
 }

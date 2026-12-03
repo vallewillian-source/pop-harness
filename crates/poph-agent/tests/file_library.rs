@@ -290,7 +290,7 @@ async fn id_other_agent_same_org_refused() {
         .invoke(turno, json!({"id": foreign.to_string()}))
         .await
         .expect_err("id de outro agente é recusado");
-    assert!(error.contains("não existe arquivo"), "{error}");
+    assert!(error.contains("there is no file"), "{error}");
     assert!(scenario.outputs(turno).is_empty(), "nada foi enfileirado");
 }
 
@@ -319,7 +319,7 @@ async fn id_other_org_refused_same_with_org_forged() {
         .invoke(TurnId::generate(), json!({"id": file_foreign.to_string()}))
         .await
         .expect_err("arquivo de outra org é recusado");
-    assert!(error.contains("não existe arquivo"), "{error}");
+    assert!(error.contains("there is no file"), "{error}");
 
     let turno = TurnId::generate();
     let tool = scenario.tool();
@@ -329,7 +329,7 @@ async fn id_other_org_refused_same_with_org_forged() {
         .run(context, json!({"id": scenario.catalog.to_string()}))
         .await
         .expect_err("id do próprio agente não vale com a org trocada");
-    assert!(error.contains("não existe arquivo"), "{error}");
+    assert!(error.contains("there is no file"), "{error}");
     assert!(scenario.outputs(turno).is_empty());
 }
 
@@ -343,8 +343,8 @@ async fn id_missing_returns_error_readable_turn_follows() {
         )
         .await
         .expect_err("id inexistente é recusado");
-    assert!(error.starts_with("erro:"), "{error}");
-    assert!(error.contains("lista de arquivos"), "{error}");
+    assert!(error.starts_with("error:"), "{error}");
+    assert!(error.contains("list of available files"), "{error}");
 
     let (engine, _fake) = scenario.engine(vec![
         call("c1", json!({"id": FileId::generate().to_string()})),
@@ -367,7 +367,7 @@ async fn send_enqueues_file_outbox_repeat_not_duplicates() {
         .invoke(turno, json!({"id": scenario.catalog.to_string()}))
         .await
         .expect("enfileira");
-    assert!(first.contains("enfileirado"), "{first}");
+    assert!(first.contains("queued for sending"), "{first}");
 
     let outputs = scenario.outputs(turno);
     assert_eq!(outputs.len(), 1);
@@ -385,7 +385,7 @@ async fn send_enqueues_file_outbox_repeat_not_duplicates() {
         .invoke(turno, json!({"id": scenario.catalog.to_string()}))
         .await
         .expect("repetição é aceita");
-    assert!(second.contains("já estava enfileirado"), "{second}");
+    assert!(second.contains("was already queued"), "{second}");
     assert_eq!(scenario.outputs(turno).len(), 1);
 
     scenario
@@ -475,7 +475,7 @@ async fn library_empty_appears_as_such_not_breaks_turn() {
         .find(|tool| tool.nome == NAME_TOOL)
         .expect("a ferramenta continua no pedido");
     assert!(
-        tool.descricao.contains("biblioteca de arquivos está vazia"),
+        tool.descricao.contains("file library is empty"),
         "{}",
         tool.descricao
     );
@@ -492,7 +492,7 @@ async fn argument_beyond_id_refused() {
         )
         .await
         .expect_err("caminho não é aceito");
-    assert!(error.contains("não existe nesta ferramenta"), "{error}");
+    assert!(error.contains("does not exist in this tool"), "{error}");
     assert!(scenario.outputs(turno).is_empty());
     assert!(scenario.invoke(turno, json!({"id": "  "})).await.is_err());
 }

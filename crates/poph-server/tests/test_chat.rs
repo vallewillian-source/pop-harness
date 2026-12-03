@@ -991,7 +991,7 @@ async fn history_carries_tool_call_record() {
         call["resultado"]
             .as_str()
             .expect("resultado")
-            .contains("Arquivo enfileirado"),
+            .contains("File queued for sending"),
         "o resultado é o texto devolvido ao modelo: {call}"
     );
 

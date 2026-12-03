@@ -225,8 +225,8 @@ async fn query_base_respects_list_enabled_returns_source() {
         )
         .await
         .expect("a ferramenta executa");
-    assert!(response.contains("fonte: Região atendida"), "{response}");
-    assert!(response.contains("grupo: Políticas"), "{response}");
+    assert!(response.contains("source: Região atendida"), "{response}");
+    assert!(response.contains("group: Políticas"), "{response}");
     assert!(response.contains("ABC paulista"), "{response}");
 
     let without_argument = tool.run(context, serde_json::json!({})).await;
