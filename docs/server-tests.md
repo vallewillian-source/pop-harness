@@ -1,9 +1,5 @@
 # Server tests: what each file proves
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 This document covers the integration tests in `crates/poph-server/tests/`. The explanatory comments that used to sit at the top of these files and inside them were moved here, so the test source keeps no comments. Each section lists what the file checks, which test checks it, and the notes that were in the comments.
 
 Where a comment made a claim that the test does not fully check, the section says so under "Gaps". Nothing was added to or removed from the tests themselves.
@@ -12,13 +8,13 @@ Where a comment made a claim that the test does not fully check, the section say
 
 | Previous name | Current name |
 | --- | --- |
-| `teste_chat_encaminhado.rs` | `forwarded_chat_test.rs` |
-| `produto_exclusao.rs` | `product_deletion.rs` |
-| `orgs_agentes_ativos.rs` | `orgs_active_agents.rs` |
-| `resiliencia_queda.rs` | `crash_resilience.rs` |
-| `conteudo_arquivo.rs` | `file_content.rs` |
-| `manifestos_plugins.rs` | `plugin_manifests.rs` |
-| `teste_chat.rs` | `test_chat.rs` |
+| `forwarded_chat_test.rs` | `forwarded_chat_test.rs` |
+| `product_deletion.rs` | `product_deletion.rs` |
+| `orgs_active_agents.rs` | `orgs_active_agents.rs` |
+| `matrix_resilience.rs` | `crash_resilience.rs` |
+| `file_content.rs` | `file_content.rs` |
+| `plugin_manifests.rs` | `plugin_manifests.rs` |
+| `test_chat.rs` | `test_chat.rs` |
 
 `console.rs`, `site_chat.rs`, `cluster_reload.rs` and `backup_http.rs` keep their names.
 
@@ -96,7 +92,7 @@ Tests:
 - `product_without_cart_deletes_without_force`
 - `token_from_other_org_does_not_delete_and_missing_product_answers_404`
 
-What the 409 test checks: two cart items in two carts with the same product report `itens_de_carrinho = 2` and `carrinhos = 2`. The product still exists, and both cart rows keep the product name.
+What the 409 test checks: two cart items in two carts with the same product report `cart_items = 2` and `carts = 2`. The product still exists, and both cart rows keep the product name.
 
 Gaps:
 
@@ -133,7 +129,7 @@ Notes from the removed comments:
 
 - Changing the agent status through the API is a `PATCH` that requires `If-Match`. The test sets the status in the repository instead, because the removed comment said the API path was not the point of this check.
 
-## `crash_resilience.rs` (was `resiliencia_queda.rs`)
+## `crash_resilience.rs` (was `matrix_resilience.rs`)
 
 Covers resilience when the process dies or the model provider fails in the middle of a turn (HR-57). Each test starts a real server on an ephemeral port, with the turn running on a fake LLM provider. No external network and no key is used. The database is temporary.
 
@@ -144,7 +140,7 @@ What it checks:
 - A provider failure (down, timeout, cut stream) ends the turn as `failed` with a reason, with no invented answer and no duplicated answer.
 - A test turn reservation expires, so a conversation is not stuck in `409` forever.
 
-Tests: `turno_interrompido_vira_falha_na_subida_e_a_conversa_aceita_a_proxima_mensagem` (now `turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_the_next_message`), `modelo_indisponivel_deixa_turno_falho_sem_perder_a_mensagem`, `stream_cortado_no_meio_deixa_turno_falho_sem_resposta_parcial`, `saida_do_console_presa_em_sending_e_confirmada_na_subida`, `reserva_de_turno_de_teste_vence`.
+Tests: `turn_interrompido_becomes_failure_towards_rise_e_a_conversation_accepts_a_next_message` (now `turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_the_next_message`), `model_unavailable_leaves_turn_falho_without_perder_a_message`, `stream_cut_no_middle_leaves_turn_falho_without_response_partial`, `console_outbox_stuck_in_sending_is_confirmed_on_boot`, `reservation_of_turn_of_test_vence`.
 
 Gaps:
 
@@ -162,13 +158,13 @@ Covers reloading the cluster map (HR-50a) end to end, with a real server and a r
 What it checks:
 
 - `POST /admin/v1/cluster/reload` with the global token re-reads `cluster.toml` from the running process. It returns a fingerprint before and after, a summary of both maps, and what changed.
-- Editing the file changes the map. An organization that moves to another instance shows up in `orgs_que_trocaram`.
-- An invalid file returns `400 cluster_invalido` and keeps the old map. A later reload with the good file confirms the old map was the one in use.
+- Editing the file changes the map. An organization that moves to another instance shows up in `orgs_that_swapped`.
+- An invalid file returns `400 invalid_cluster` and keeps the old map. A later reload with the good file confirms the old map was the one in use.
 - No token returns `401`. An organization token returns `403`, because reload needs the global token.
 - A missing file returns to single-instance mode.
 - No response carries the shared secret, and the fingerprint does not carry it either.
 
-Tests: `recarga_le_o_arquivo_do_processo_vivo_e_aponta_o_que_mudou` (now `reload_reads_the_live_process_file_and_reports_what_changed`) and `recarga_exige_token_global` (now `reload_requires_global_token`).
+Tests: `reload_le_o_file_do_process_live_e_aponta_o_that_changed` (now `reload_reads_the_live_process_file_and_reports_what_changed`) and `reload_requires_token_global` (now `reload_requires_global_token`).
 
 Gaps: none recorded in the header beyond the claims above.
 
@@ -176,7 +172,7 @@ Notes from the removed comments:
 
 - Since HR-50b the map is applied for real: an organization missing from `[orgs]` goes to `default_instance`. This test creates an organization at run time to get an organization token, so the default is the local instance. Otherwise the request would be forwarded to `b`, which does not exist in this test.
 
-## `file_content.rs` (was `conteudo_arquivo.rs`)
+## `file_content.rs` (was `file_content.rs`)
 
 Covers file content served through the admin API (HR-46b). Two routes return bytes: the file in an agent's library, and an attachment of a message in the test chat.
 
@@ -186,7 +182,7 @@ What it checks:
 - `401` without a token. `403` with a token from another organization. `404` for an unknown id, for a file of another agent in the same organization, for an attachment outside its path (organization, agent, conversation, message), and for a blob missing from disk.
 - No response carries the blob path (`data/blobs`, `<org>/<sha256>`). The metadata route still has no `blob_path`.
 
-Tests: `biblioteca_conteudo_entrega_os_bytes_com_cabecalhos` (now `library_content_serves_bytes_with_headers`), `biblioteca_conteudo_isola_org_agente_e_id` (now `library_content_isolates_org_agent_and_id`), `anexo_conteudo_entrega_os_bytes_do_chat_de_teste` (now `attachment_content_serves_bytes_from_the_test_chat`).
+Tests: `library_content_delivery_os_bytes_with_headers` (now `library_content_serves_bytes_with_headers`), `library_content_isola_org_agent_e_id` (now `library_content_isolates_org_agent_and_id`), `attachment_content_delivery_os_bytes_do_chat_of_test` (now `attachment_content_serves_bytes_from_the_test_chat`).
 
 Gaps: none recorded in the header beyond the claims above.
 
@@ -195,7 +191,7 @@ Notes from the removed comments:
 - The PNG used in the tests is a minimal file (signature and IHDR), the same one the other tests use.
 - The attachment helper uses the same path format the inbound receiver writes.
 
-## `plugin_manifests.rs` (was `manifestos_plugins.rs`)
+## `plugin_manifests.rs` (was `plugin_manifests.rs`)
 
 Covers the plugin manifest and the integration configuration and secret (HR-44c), end to end. The server runs on an ephemeral port with a temporary database and a real HTTP client. The fake plugin runs as an external process and speaks the protocol over stdio, the same path as `poph-plugin-eco`. There is no external network.
 
@@ -235,12 +231,12 @@ Covers the export and import routes of an organization (HR-48e-1), end to end: a
 
 What it checks:
 
-- Export returns the same format as the CLI (`poph-backup-org` version 2, source organization, `tables`, `blobs`) as an attachment. Conversations are left out by default and included with `com_conversas=true`. An invalid value is refused with `400`. Tests: `export_returns_org_file_without_secret_or_path` (with the `export_source` helper).
+- Export returns the same format as the CLI (`poph-backup-org` version 2, source organization, `tables`, `blobs`) as an attachment. Conversations are left out by default and included with `with_conversations=true`. An invalid value is refused with `400`. Tests: `export_returns_org_file_without_secret_or_path` (with the `export_source` helper).
 - The export has no integration secret, neither in clear text nor encrypted, and no blob path. Test: `export_returns_org_file_without_secret_or_path`.
-- Import rebuilds the target organization, keeps the SHA-256 of each blob (the download returns the same bytes), asks for the secrets again, and does not duplicate anything on a second import with `?sobrescrever=true`. Test: `import_rebuilds_org_keeps_blob_and_does_not_duplicate`.
-- A natural-key conflict (same slug, different id) returns `409` and writes nothing, even with `?sobrescrever=true`. Test: `slug_conflict_is_409_and_writes_nothing`.
+- Import rebuilds the target organization, keeps the SHA-256 of each blob (the download returns the same bytes), asks for the secrets again, and does not duplicate anything on a second import with `?overwrite=true`. Test: `import_rebuilds_org_keeps_blob_and_does_not_duplicate`.
+- A natural-key conflict (same slug, different id) returns `409` and writes nothing, even with `?overwrite=true`. Test: `slug_conflict_is_409_and_writes_nothing`.
 - Importing into the same instance for another organization returns `409`, because the ids are preserved. Test: `import_same_instance_other_org_is_409`.
-- A second import that would update rows returns `409` with what would change, and writes nothing, unless `?sobrescrever=true` is given. With the flag, the agent goes back to the file's state. A non-boolean value returns `400`. Test: `import_that_would_update_rows_is_refused_without_overwrite`.
+- A second import that would update rows returns `409` with what would change, and writes nothing, unless `?overwrite=true` is given. With the flag, the agent goes back to the file's state. A non-boolean value returns `400`. Test: `import_that_would_update_rows_is_refused_without_overwrite`.
 - A corrupt file and an unknown version both return `400` without writing. Test: `corrupt_file_and_unknown_version_are_400_without_writing`.
 - Without a token, `401`. With a token of another organization, `403`. This holds on both routes. Test: `requires_token_and_respects_token_org`.
 - A body over the limit returns `413` and is refused without loading the whole body. Test: `body_over_limit_is_413`.
@@ -258,16 +254,16 @@ Notes from the removed comments:
 - The secret that must not appear in the file or in a response is a fixed sentinel value.
 - The PNG used in the library is a minimal file (signature only), because content detection uses the signature.
 - Each scenario server has its own database, blob folder and configuration. Dropping the scenario stops the server and removes the folder.
-- `com_modelo` links the repository model folder into the data folder, only when that folder exists, as the CLI tests do.
+- `with_model` links the repository model folder into the data folder, only when that folder exists, as the CLI tests do.
 - The organization helper builds the material a backup must carry: an agent with instructions, a category, a department, a product, a group and a base item, a library file (a real blob), and an integration with a secret.
 - The group link is created on purpose. Without it, the agent cannot see the group, and the base has no chunks to reindex.
 - Importing into another instance (another database) is the real use: restoring a file on a new install. Importing into the same instance for another organization is refused on purpose, because the ids are preserved.
-- Importing back into the same organization would revert what changed after the file was made. By default the import refuses; only `?sobrescrever=true` authorizes it.
+- Importing back into the same organization would revert what changed after the file was made. By default the import refuses; only `?overwrite=true` authorizes it.
 - One case changes the agent's name after the export. That is the adjustment that a reimport would revert.
 - The byte-limit test sends one byte above the cap and expects a refusal, instead of loading the body.
 - Without the model, the test on the model path returns early, as noted in the gaps.
 
-## `test_chat.rs` (was `teste_chat.rs`)
+## `test_chat.rs` (was `test_chat.rs`)
 
 Covers the test chat of the Console (HR-22): server-sent events (SSE), attachments, cancellation and concurrency. Each test starts a real server on an ephemeral port, with the turn running over a fake LLM provider and a fake extractor script. There is no external network and no key. The database is temporary.
 
@@ -290,7 +286,7 @@ Gaps:
 
 Notes from the removed comments:
 
-- The fake extractor is a script that imitates `poph-extrator`: it returns the document text without reading it.
+- The fake extractor is a script that imitates `poph-extractor`: it returns the document text without reading it.
 - The multipart body is built by hand, because the test client does not have the multipart feature.
 - The helper that waits for the last turn to leave the running state is `wait_turn_finish`.
 - The scenario can put a file in the agent's library with the `send_file` tool enabled. The scripts receive the id of that file, so the model can ask for it. The tool list comes from the agent's instructions, which is how the turn knows which tools to offer the model.

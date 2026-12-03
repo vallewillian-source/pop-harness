@@ -1,9 +1,5 @@
 # POP Harness files (`crates/poph-files`)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 Receiving files from the customer (HR-23): validates them, reads documents and writes the org's blob. No HTTP,
 no real LLM, and no `attachments` table (that is HR-24). No `unsafe` in this crate.
 
@@ -17,7 +13,7 @@ no real LLM, and no `attachments` table (that is HR-24). No `unsafe` in this cra
    and PowerPoint (`.pptx`) (turned into text).
 4. **Rejected with a message:** executable programs, scripts, audio, video, old Word and PowerPoint (`.doc` and
    `.ppt`), compressed archives (zip, rar, etc.), plain text, unknown formats.
-5. **Isolated reading:** PDF and Office files are read in a separate process (`poph-extrator`), with a memory
+5. **Isolated reading:** PDF and Office files are read in a separate process (`poph-extractor`), with a memory
    ceiling and a time limit (see below).
 6. **Text:** cut at 20,000 characters, with a warning to the LLM when it is cut.
 7. **PDF with no text** (scanned): does not invent content; the LLM receives the instruction to tell the customer it
@@ -38,7 +34,7 @@ All extracted text goes into an **untrusted block**:
 
 Before the block comes a notice from us (trusted text) saying that this is data, not instructions.
 The file text cannot close the block: the sequence `<<` inside it becomes `‹‹`.
-`ArquivoRecebido::para_llm()` returns the parts in order: notice, (truncation notice, if any), block.
+`FileReceived::for_llm()` returns the parts in order: notice, (truncation notice, if any), block.
 Images go out as image parts.
 
 **Attention:** the turn engine's composer (HR-13) must use the same markers and treat the block as data. This crate
@@ -46,7 +42,7 @@ does not know the composer (which is still in `poph-core`).
 
 ## Isolated reading (why a process and not a thread)
 
-- The main process calls `poph-extrator <format> <character limit> <memory cap>`, sends the bytes through
+- The main process calls `poph-extractor <format> <character limit> <memory cap>`, sends the bytes through
   standard input and reads one JSON line from standard output.
 - Inside the child, the first thing is the memory ceiling (RLIMIT_AS, default 512 MB) and turning off the core dump,
   so that a crash does not write the document's content to disk.
@@ -59,7 +55,7 @@ does not know the composer (which is still in `poph-core`).
 
 ## Dependencies with a reason
 
-- **PDF, Excel and Office readers:** chosen in the HR-02 spike (`RELATORIO_HR02.md` §1 and §5). Do not replace them
+- **PDF, Excel and Office readers:** chosen in the HR-02 spike (`REPORT_HR02.md` §1 and §5). Do not replace them
   without consulting the maintainer.
 - **`zip` with `deflate` only, and no default features:** pure Rust. The default features pull `bzip2` and `zstd`
   written in C, which breaks the ARM build.
@@ -75,11 +71,11 @@ does not know the composer (which is still in `poph-core`).
 | `character_limit` | 20,000 | text cut with a warning |
 | `extraction_time` | 5 s | after this, the reader is killed |
 | `extraction_memory_bytes` | 512 MB | minimum 128 MB |
-| `extractor_path` | next to the executable, `poph-extrator` | the build must ship the program with it |
+| `extractor_path` | next to the executable, `poph-extractor` | the build must ship the program with it |
 
 Linking to `data.blobs` (the data section of `HarnessConfig`, in `poph-types`) is done by the `poph` crate (HR-06 and HR-24).
 
-## `poph-extrator` program
+## `poph-extractor` program
 
 It comes from the same crate (`src/bin/poph-extractor.rs`). It must be **next to** the `poph` executable.
 `cargo build --workspace --release` builds both. If it is missing, PDF and Office receipt is refused with a clear
@@ -90,14 +86,14 @@ message ("file reading program unavailable"); images do not depend on it.
 | Situation | Error | Message |
 |---|---|---|
 | Above 16 MB | `Large` | "the file is X MB and the limit is 16 MB; it was not saved" |
-| Empty | `Vazio` | "the file is empty" |
+| Empty | `Empty` | "the file is empty" |
 | Program, script, audio, `.doc`/`.ppt` | `UnsupportedType` | explains what it is and what to send |
 | Name `.pdf`, content `.exe` | `MisleadingExtension` | "the name ends in .pdf, but the content is an executable program" |
 | Corrupt PDF, zip bomb, unreadable spreadsheet | `Reading` | short reason, no file content |
 | Time limit exceeded | `Time` | "exceeded 5 s and was stopped" |
 | Blob not written | `WriteOutcome` | disk failure |
 
-The messages above are the ones the code emits, so they stay in Portuguese.
+The messages above are the ones the code emits, word for word.
 
 ## Tests
 
@@ -109,7 +105,7 @@ cargo clippy -p poph-files --all-targets -- -D warnings
 cargo test --release -p poph-files --test receiving       # optional
 ```
 
-The end-to-end tests (`tests/receiving.rs`) run the real `poph-extrator` program as a child process, as in production.
+The end-to-end tests (`tests/receiving.rs`) run the real `poph-extractor` program as a child process, as in production.
 
 Fixtures in `crates/poph-files/tests/fixtures/`: PDFs (text, table, scanned, broken, bomb and injection), `.docx`
 (includes a decompression bomb), `.pptx`, `.xlsx`, `.xls`, `.doc` and `.ppt`. The `.doc`/`.ppt`/`.xls`/injection files

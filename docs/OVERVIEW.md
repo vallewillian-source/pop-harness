@@ -1,15 +1,11 @@
 # POP Harness (Rust): overview
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Starting point for the project. It says what the Harness is, what is in and out of scope, the base decisions and
 > the path of a message from end to end. What is missing for `1.0` is in [`../ROADMAP.md`](../ROADMAP.md).
-> The channel contract is in [`CONTRATO_CANAL.md`](CHANNEL_CONTRACT.md). The identifiers `HR-xx`, `RL-xx`,
+> The channel contract is in [`CHANNEL_CONTRACT.md`](CHANNEL_CONTRACT.md). The identifiers `HR-xx`, `RL-xx`,
 > `MX-xx`, `FX-xx` and `RP-xx` that appear in comments and documents are task numbers from the project history:
 > the commit that closed the task cites them. The original specification (PRD and task list) is not part of this
-> repository; what was valid in it is here, in `DECISOES.md` and in the docs by topic.
+> repository; what was valid in it is here, in `DECISIONS.md` and in the docs by topic.
 
 ## 1. What it is
 
@@ -29,22 +25,22 @@ agent framework).
 - Orgs, product categories, agents, departments (with a default department), structured instructions, knowledge
   base, products with a quote cart, the agent's file library and integrations.
 - Own search (RAG): local embedding, hybrid search (vector + text) with a relevance cut.
-  [`BASE_DE_CONHECIMENTO.md`](KNOWLEDGE_BASE.md).
+  [`KNOWLEDGE_BASE.md`](KNOWLEDGE_BASE.md).
 - Jev (quick decisions) at 9 points, G1 to G9 (G9 starts flows), each behind a flag. [`JEV.md`](JEV.md).
 - LLM behind an interface; today one provider, compatible with the OpenAI chat API, with the model configurable per
   agent.
 - Channels as integrations with a single contract: WhatsApp through EvolutionAPI (native module) and a plugin running
-  in an external process. [`CONTRATO_CANAL.md`](CHANNEL_CONTRACT.md), [`PLUGIN_PROTOCOLO.md`](PLUGIN_PROTOCOL.md).
+  in an external process. [`CHANNEL_CONTRACT.md`](CHANNEL_CONTRACT.md), [`PLUGIN_PROTOCOL.md`](PLUGIN_PROTOCOL.md).
 - Files: images and PDF/Office (as text) received; files from the agent's library sent.
-  [`ARQUIVOS.md`](FILES.md).
+  [`FILES.md`](FILES.md).
 - Local history with configurable retention, org backup/restore, static routing between instances.
-  [`RETENCAO.md`](RETENTION.md), [`BACKUP.md`](BACKUP.md), [`CLUSTER.md`](CLUSTER.md).
+  [`RETENTION.md`](RETENTION.md), [`BACKUP.md`](BACKUP.md), [`CLUSTER.md`](CLUSTER.md).
 - Cases and flows: every conversation starts with a Case, which closes with the conversation. Flows are Starlark
   scripts, owned by the org, with immutable revisions and per-agent permission. The engine runs in the turn, before the
-  text model. [`FLUXOS.md`](FLOWS.md), [`FLUXOS_LINGUAGEM.md`](FLOW_LANGUAGE.md).
+  text model. [`FLOWS.md`](FLOWS.md), [`FLOW_LANGUAGE.md`](FLOW_LANGUAGE.md).
 - Matrix and human handoff: a removable module (`poph-matrix`) that mirrors the conversation in an Element room,
-  receives the reply from the human operator and pauses the agent. [`MATRIX_AMBIENTE_LOCAL.md`](MATRIX_LOCAL_ENVIRONMENT.md),
-  [`DADOS.md`](DATA.md) §11.
+  receives the reply from the human operator and pauses the agent. [`MATRIX_LOCAL_ENVIRONMENT.md`](MATRIX_LOCAL_ENVIRONMENT.md),
+  [`DATA.md`](DATA.md) §11.
 
 ## 3. What is outside
 
@@ -55,7 +51,7 @@ in [`../ROADMAP.md`](../ROADMAP.md).
 
 ## 4. Base decisions (D1 to D13)
 
-These decisions came from the original specification and still hold. Later ones are in [`DECISOES.md`](DECISIONS.md)
+These decisions came from the original specification and still hold. Later ones are in [`DECISIONS.md`](DECISIONS.md)
 (D-01 onwards, with a hyphen so they are not confused with these).
 
 | # | Decision |
@@ -76,7 +72,7 @@ These decisions came from the original specification and still hold. Later ones 
 
 ## 5. One message, end to end
 
-Details in [`TURNO.md`](TURN.md) and [`ENTRADA_E_SAIDA.md`](INPUT_AND_OUTPUT.md).
+Details in [`TURN.md`](TURN.md) and [`INPUT_AND_OUTPUT.md`](INPUT_AND_OUTPUT.md).
 
 1. **Input.** The channel (Evolution webhook, plugin, Console chat or CLI) delivers the message. It is saved in the
    `inbox` with a unique key per channel and external id (duplicates are discarded), and only then does the webhook
@@ -98,7 +94,7 @@ Details in [`TURNO.md`](TURN.md) and [`ENTRADA_E_SAIDA.md`](INPUT_AND_OUTPUT.md)
 
 Memory (hot state, lost on restart), `harness.db` (durable SQLite), `rag.db` (rebuildable SQLite) and blobs on disk per
 org and hash. Every business table has `org_id` and every access filters by it; the vector index and caches are
-partitioned by org. Details in [`DADOS.md`](DATA.md).
+partitioned by org. Details in [`DATA.md`](DATA.md).
 Secrets are encrypted at rest, come only from the environment, and never appear in logs. Admin tokens are stored as
 hashes, with global or org scope.
 
@@ -126,10 +122,10 @@ Uppercase labels and counters in the menu follow the approved layout design.
 | Subject | Document |
 |---|---|
 | What is missing for `1.0` | [`../ROADMAP.md`](../ROADMAP.md) |
-| Channels and integration contract | [`CONTRATO_CANAL.md`](CHANNEL_CONTRACT.md) |
-| Later decisions | [`DECISOES.md`](DECISIONS.md) |
-| Configuration and variables | [`CONFIGURACAO.md`](CONFIGURATION.md) |
-| Data, schema, concurrency | [`DADOS.md`](DATA.md), [`MEMORIA_E_CONCORRENCIA.md`](MEMORY_AND_CONCURRENCY.md) |
+| Channels and integration contract | [`CHANNEL_CONTRACT.md`](CHANNEL_CONTRACT.md) |
+| Later decisions | [`DECISIONS.md`](DECISIONS.md) |
+| Configuration and variables | [`CONFIGURATION.md`](CONFIGURATION.md) |
+| Data, schema, concurrency | [`DATA.md`](DATA.md), [`MEMORY_AND_CONCURRENCY.md`](MEMORY_AND_CONCURRENCY.md) |
 | Administrative API | [`API.md`](API.md) |
 | Operations | [`RUNBOOKS.md`](RUNBOOKS.md), [`../DEVELOPMENT.md`](../DEVELOPMENT.md) |
 | Code map and working rules | [`../AGENTS.md`](../AGENTS.md) |
@@ -142,23 +138,23 @@ Comments in the Rust code and some docs still cite sections of the removed PRD. 
 |---|---|
 | §3 (scope) | sections 2 and 3 of this document |
 | §4 (decisions D1–D13) | section 4 of this document |
-| §5.2, §5.3, §5.4 (crates, dependencies) | [`../AGENTS.md`](../AGENTS.md), [`../DEVELOPMENT.md`](../DEVELOPMENT.md), `DECISOES.md` D-08 |
-| §6, §6.1, §6.3 (turn, prompt, window) | [`TURNO.md`](TURN.md) |
-| §7, §7.1, §7.2, §7.3 (data) | [`DADOS.md`](DATA.md) |
-| §7.4 (retention) | [`RETENCAO.md`](RETENTION.md) |
+| §5.2, §5.3, §5.4 (crates, dependencies) | [`../AGENTS.md`](../AGENTS.md), [`../DEVELOPMENT.md`](../DEVELOPMENT.md), `DECISIONS.md` D-08 |
+| §6, §6.1, §6.3 (turn, prompt, window) | [`TURN.md`](TURN.md) |
+| §7, §7.1, §7.2, §7.3 (data) | [`DATA.md`](DATA.md) |
+| §7.4 (retention) | [`RETENTION.md`](RETENTION.md) |
 | §8.1 (API) | [`API.md`](API.md) |
-| §8.3 (integration contract) | [`CONTRATO_CANAL.md`](CHANNEL_CONTRACT.md) |
-| §8.4 (LLM provider) | [`CONFIGURACAO.md`](CONFIGURATION.md) (`llm.*`) |
+| §8.3 (integration contract) | [`CHANNEL_CONTRACT.md`](CHANNEL_CONTRACT.md) |
+| §8.4 (LLM provider) | [`CONFIGURATION.md`](CONFIGURATION.md) (`llm.*`) |
 | §8.5, §10 (Jev) | [`JEV.md`](JEV.md) |
-| §9 (RAG) | [`BASE_DE_CONHECIMENTO.md`](KNOWLEDGE_BASE.md), `DECISOES.md` D-09 |
-| §11 (files) | [`ARQUIVOS.md`](FILES.md) |
+| §9 (RAG) | [`KNOWLEDGE_BASE.md`](KNOWLEDGE_BASE.md), `DECISIONS.md` D-09 |
+| §11 (files) | [`FILES.md`](FILES.md) |
 | §12 (cluster) | [`CLUSTER.md`](CLUSTER.md) |
 | §13 (Console) | [`CONSOLE.md`](CONSOLE.md) and section 7 of this document |
-| §14, §15 (security, observability) | section 6 of this document, [`CONFIGURACAO.md`](CONFIGURATION.md), [`RUNBOOKS.md`](RUNBOOKS.md) |
+| §14, §15 (security, observability) | section 6 of this document, [`CONFIGURATION.md`](CONFIGURATION.md), [`RUNBOOKS.md`](RUNBOOKS.md) |
 | §16 (risks) | section 8 of this document |
 | §17 (acceptance criteria) | [`../ROADMAP.md`](../ROADMAP.md) |
 | HR-xx, RL-xx, MX-xx, FX-xx, RP-xx | commit that closed the task (`git log --grep`) |
 
-The same comments cite `PARIDADE_AGENTE.md` (what POP Harness inherited from POP Atende), `ESTADO.md` (internal task
+The same comments cite `PARIDADE_AGENT.md` (what POP Harness inherited from POP Atende), `STATE.md` (internal task
 list) and `spike/` (measurement prototypes). None of the three is published; the content that matters to users of the
 project is in the documents in this folder.

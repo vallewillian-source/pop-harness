@@ -1,9 +1,5 @@
 # POP Harness: data (`harness.db` and `rag.db`)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 Delivery of **HR-04b** and **HR-07**. It describes the schema, the migrations, the concurrency and what already
 has a repository. The content contract is PRD §7.2; what changed name or shape is marked as a **decision** below.
 
@@ -15,7 +11,7 @@ has a repository. The content contract is PRD §7.2; what changed name or shape 
 | `data/rag.db` | excerpts, int8 vectors and text index (FTS5) | file created, **without tables** (HR-16 creates the migrations) |
 
 The paths come from the configuration (`data.directory`, `data.harness_db`, `data.rag_db`) — see
-`docs/CONFIGURATION.md`. `Store::abrir` creates the folder and migrates both; `poph migrate` does the same from
+`docs/CONFIGURATION.md`. `Store::open` creates the folder and migrates both; `poph migrate` does the same from
 the terminal, with the server stopped.
 
 > **Schema break.** The database objects are now named in English. There is no compatibility view, alias table or
@@ -92,7 +88,7 @@ not gain above 512). Numbers with the final schema (composite keys included).
 
 Two throughput decisions, measured in this delivery:
 - **The message `write` does not update the conversation.** Updating `last_message_at` on every message brought it
-  from 75 thousand down to 54 thousand msg/s. The marker is moved by the turn, once per batch (`Conversas::tocar`),
+  from 75 thousand down to 54 thousand msg/s. The marker is moved by the turn, once per batch (`Conversations::touch`),
   and the conversation list stays accurate to one turn.
 - **The attachment uses a simple foreign key to the message** (and not a composite one with `org_id`): the extra
   unique index on `messages` brought it from 75 thousand down to 30 thousand msg/s.
@@ -107,7 +103,7 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
 - `poph migrate` (and the opening of the `Store`) applies only what is missing; running it again does nothing.
 - Each migration runs in a `SAVEPOINT`: it works on its own or inside the writer's transaction, and a migration
   that fails does not take the others with it.
-- **To create a new migration:** add the file in `migrations/harness/NNNN_nome.sql` and register it in
+- **To create a new migration:** add the file in `migrations/harness/NNNN_name.sql` and register it in
   `HARNESS_MIGRATIONS` with the next number. Never edit an already published migration.
 - `rag.db` has an empty list today; its version is `0` and the doctor shows `schema version 0`.
 - The numbering skips `0014`: the file does not exist in the repository and `migrations.rs` does not register it.
@@ -180,17 +176,17 @@ answer through Element writes `actor_kind = 'matrix_user'` (the attendant's Matr
 SQLite 12-step pattern: every existing row is copied unchanged and the two indexes (`ix_audit_log_time`,
 `ix_audit_log_org`) are recreated. A value outside the list remains refused.
 
-**Human answer (MX-04).** `Mensagens::registrar_resposta_humana` writes, in a single write and in one writer
+**Human answer (MX-04).** `Messages::register_response_human` writes, in a single write and in one writer
 savepoint: the message (`direction out`, `role assistant`, `origin human`, `author_name`,
 `external_id = id of the Matrix event`, new `turn_id`), the `outbox` item (`text`, seq 0, payload
-`{"texto": ...}` already formatted, same `turn_id`), the transition from `open` to `transferred` (the version
+`{"text": ...}` already formatted, same `turn_id`), the transition from `open` to `transferred` (the version
 rises once; an already transferred conversation does not rise) and the `human_takeover` audit. It returns
-`Gravada`, `Duplicada` (same event id in the conversation: nothing is written again), `ConversaFechada` or
-`ConversaInexistente` (including when the conversation belongs to another org). If the audit fails, the message,
+`Stored`, `Duplicate` (same event id in the conversation: nothing is written again), `ConversationClosed` or
+`ConversationMissing` (including when the conversation belongs to another org). If the audit fails, the message,
 the output item and the transition are not written either.
 | `attachments` | `message_id`, `name`, `mime`, `size_bytes`, `sha256`, `blob_path`, `extracted_text`, `extraction_status` (`pending`/`ok`/`failed`/`skipped`) |
 
-**Human answer with a file (MX-44).** `Mensagens::registrar_resposta_humana_com_arquivo` is the same operation as
+**Human answer with a file (MX-44).** `Messages::register_response_human_with_file` is the same operation as
 MX-04 (same idempotency by the event id, same transition to `transferred`, same `human_takeover` audit), with
 three differences:
 
@@ -206,7 +202,7 @@ three differences:
 
 The blob is already on the disk when the operation runs: whoever downloads the file from the room (with a 16 MB
 cap and without following a redirect), checks the type and writes it as a blob of the org is the Matrix module,
-before calling the repository. Re-delivery of the same event returns `Duplicada` and creates neither a second
+before calling the repository. Re-delivery of the same event returns `Duplicate` and creates neither a second
 attachment nor a second queue item.
 
 `messages` has a partial unique index on `(conversation_id, external_id)`: writing the same external message
@@ -228,7 +224,7 @@ the webhook).
   Console) nor `last_message_at`. Always filtered by org.
 - **Re-delivery:** a repeated delivery (same external id) returns the message already written and does not write
   the name again. The customer's next `pushName`, in a new message, is what updates it.
-- **Public operation:** `Conversas::definir_nome_cliente` makes the same write, with its own transaction, for use
+- **Public operation:** `Conversations::define_name_client` makes the same write, with its own transaction, for use
   outside the webhook.
 
 ### Conversation listing by customer and by activity (RP-02)
@@ -238,8 +234,8 @@ creates the index; no table or datum changes.
 
 | Query | Key and order | Filter | Index |
 |---|---|---|---|
-| `Conversas::listar_filtrado` (list without `sort`) | `id` ascending, after the cursor | optional `status` and `external_peer` | with customer: `ix_conversations_org_peer_id`; without customer: whatever the planner chooses (`ux_conversations_org_id`) |
-| `Conversas::listar_recentes` (`sort=recent`) | `COALESCE(last_message_at, created_at)` descending, tie-break `id` descending; no cursor | same | with customer: `ix_conversations_org_peer_id`, fixed with `INDEXED BY` |
+| `Conversations::list_filter` (list without `sort`) | `id` ascending, after the cursor | optional `status` and `external_peer` | with customer: `ix_conversations_org_peer_id`; without customer: whatever the planner chooses (`ux_conversations_org_id`) |
+| `Conversations::list_recents` (`sort=recent`) | `COALESCE(last_message_at, created_at)` descending, tie-break `id` descending; no cursor | same | with customer: `ix_conversations_org_peer_id`, fixed with `INDEXED BY` |
 
 Why this index and not the old one: `ix_conversations_peer (org_id, channel, external_peer)` starts with the
 channel, which the filter does not bring, so the search by customer would fall into a scan. The new index starts
@@ -253,7 +249,7 @@ the index does not exist, the query fails with a database error, instead of beco
 The test `customer_query_plan_uses_new_index_and_does_not_scan_table`
 (`crates/poph-store/tests/conversation_filters.rs`) checks the plan (`EXPLAIN QUERY PLAN`) of both orders.
 
-**Customer identifier.** `Conversa::identificador_cliente()` is the `external_peer` without leading or trailing
+**Customer identifier.** `Conversation::identifier_client()` is the `external_peer` without leading or trailing
 spaces, or the conversation id when it is empty. It is the value the Matrix room uses as `client_identifier`. The
 Matrix modules still compute the same rule at each point of use; the test
 `customer_identifier_is_peer_without_space_or_id_when_empty` fixes what it returns. Limit: the filter compares the
@@ -268,51 +264,50 @@ when the service closes. Migration `0012_cases_and_events`, additive (it does no
 
 | Table | Own columns |
 |---|---|
-| `fichas` | `conversation_id` (**unique**), `agent_id`, `canal`, `peer_externo`, `status` (`open`/`closed`), `aberta_em`, `fechada_em`, `fechada_por` (`cliente`/`agente`/`atendente`/`admin`/`fluxo`/`sistema`/`migracao`), `fechada_motivo`, `version` |
-| `ficha_eventos` | `ficha_id`, `execucao_id` (null when the event is not from a flow), `seq`, `tipo`, `ator_tipo` (`agente`/`atendente`/`sistema`/`jev`/`admin`), `ator_ref`, `payload_json`, `chave_idempotencia` |
+| `cases` | `conversation_id` (**unique**), `agent_id`, `channel`, `external_peer`, `status` (`open`/`closed`), `opened_at`, `closed_at`, `closed_by` (`cliente`/`agente`/`atendente`/`admin`/`fluxo`/`sistema`/`migracao`), `closed_reason`, `version` |
+| `case_events` | `case_id`, `execution_id` (null when the event is not from a flow), `seq`, `kind`, `actor_kind` (`agente`/`atendente`/`sistema`/`jev`/`admin`), `actor_ref`, `payload_json`, `idempotency_key` |
 
 Rules that the database guarantees on its own (test `crates/poph-store/tests/cases_migration.rs`):
 
-- **One Case per conversation**: unique index on `fichas.conversation_id`. In SQLite several `NULL`s are distinct
+- **One Case per conversation**: unique index on `cases.conversation_id`. In SQLite several `NULL`s are distinct
   in a unique index, so the Case that survived the deleted conversation (`ON DELETE SET NULL`) does not collide
   with the others.
-- **A closed Case carries the closing, an open Case does not**: two `CHECK`s tie `status` to `fechada_em` and to
-  `fechada_por`, in both directions.
-- **`seq` unique per Case** (`ux_ficha_eventos_seq`): it is the pagination cursor of the timeline.
-- **Optional idempotency**: `ux_ficha_eventos_idem` is a partial unique index on `(ficha_id, chave_idempotencia)`,
+- **A closed Case carries the closing, an open Case does not**: two `CHECK`s tie `status` to `closed_at` and to
+  `closed_by`, in both directions.
+- **`seq` unique per Case** (`ux_case_events_seq`): it is the pagination cursor of the timeline.
+- **Optional idempotency**: `ux_case_events_idem` is a partial unique index on `(case_id, idempotency_key)`,
   so an event without a key never collides.
-- **An event does not cross orgs**: the reference is composite, `(org_id, ficha_id)` → `fichas (org_id, id)`, with
+- **An event does not cross orgs**: the reference is composite, `(org_id, case_id)` → `cases (org_id, id)`, with
   `ON DELETE CASCADE`.
-- **The texts accepted in the columns `status`, `fechada_por`, `tipo` and `ator_tipo`** are exactly the ones of
+- **The texts accepted in the columns `status`, `closed_by`, `kind` and `actor_kind`** are exactly the ones of
   the `poph-types` vocabulary (FX-03); the test writes one of each and confirms that an invented value is refused.
 
 Two decisions that the reader of the schema needs to know:
 
-- **The column names of these two tables are the ones of PRD §7.1 and are in Portuguese** (`canal`,
-  `peer_externo`, `aberta_em`, `fechada_em`), unlike the rest of the database (`channel`, `external_peer`,
-  `created_at`). It was a contract decision of the maintainer in FX-05: they are the names the API and the Console
-  will use.
-- **`agent_id`, `canal` and `peer_externo` are a snapshot, without a foreign key**: deleting the agent deletes its
-  conversations (cascade) and the Case stays for the history. `execucao_id` also stayed without an FK: in FX-05
-  `fluxo_execucoes` did not exist yet, and SQLite does not add a foreign key to an existing table without
-  rebuilding it. In FX-06 the maintainer decided **not** to rebuild `ficha_eventos` — whoever checks the org and
+- **The column names of these two tables are the ones of PRD §7.1** (`channel`, `external_peer`, `opened_at`,
+  `closed_at`). It was a contract decision of the maintainer in FX-05: they are the names the API and the Console
+  use.
+- **`agent_id`, `channel` and `external_peer` are a snapshot, without a foreign key**: deleting the agent deletes its
+  conversations (cascade) and the Case stays for the history. `execution_id` also stayed without an FK: in FX-05
+  `flow_executions` did not exist yet, and SQLite does not add a foreign key to an existing table without
+  rebuilding it. In FX-06 the maintainer decided **not** to rebuild `case_events` — whoever checks the org and
   the execution is the repository (FX-07).
 
 **Backfill (PRD §6.1-5).** The migration creates one Case for each conversation that already existed: `open` and
-`transferred` become a Case `open`; `closed` becomes a Case `closed` with `fechada_por = 'migracao'`, `fechada_em`
+`transferred` become a Case `open`; `closed` becomes a Case `closed` with `closed_by = 'migracao'`, `closed_at`
 equal to the `updated_at` of the conversation (in a closed conversation it is the instant of the closing) and
-`aberta_em` equal to the `created_at`. The id is a UUID v7 assembled in the SQL itself (conversation time in the
+`opened_at` equal to the `created_at`. The id is a UUID v7 assembled in the SQL itself (conversation time in the
 high 48 bits), so it remains sortable by time like the ids of the code. The command has a `NOT EXISTS` guard, so
-repeating it creates no new Case. The backfill does **not** write an event in `ficha_eventos` nor a row in
-`audit_log`: what records what happened is `fechada_por = 'migracao'`.
+repeating it creates no new Case. The backfill does **not** write an event in `case_events` nor a row in
+`audit_log`: what records what happened is `closed_by = 'migracao'`.
 
 **The invariant applies to a new conversation since FX-07.** The Case is born **in the same write** that creates
 the conversation, in two points — the only ones that create a conversation in the repository:
 
-- `Conversas::criar` (every caller goes through it: `fila_integracao.rs`, `test_chat.rs`, `poph/src/chat.rs`,
+- `Conversations::create` (every caller goes through it: `queue_integration.rs`, `test_chat.rs`, `poph/src/chat.rs`,
   `poph-plugin-eco/src/demo.rs`);
-- `CaixaEntrada::receber_do_canal`, which inserts the conversation in its own SQL — it is the path WhatsApp
-  actually uses, and that is why the Case is also created there. A Case created only in `Conversas::criar` would
+- `receive_from_channel`, which inserts the conversation in its own SQL — it is the path WhatsApp
+  actually uses, and that is why the Case is also created there. A Case created only in `Conversations::create` would
   leave the real service without a record.
 
 Being born with the conversation includes the event `ficha_aberta` (actor `sistema`), so the timeline of a new
@@ -321,95 +316,95 @@ conversation creates no new Case (test
 `channel_reception_creates_one_case_per_conversation_and_not_per_message`).
 
 **Closing the conversation closes the Case, in the same transaction** (PRD L5 and L6). The paths are
-`Conversas::fechar_auditado` (`POST …/close`, with `fechada_por = 'admin'`) and
-`Conversas::mudar_status(Fechada)` (`fechada_por = 'sistema'`, because that generic path receives no author). In
+`Conversations::close_audited` (`POST …/close`, with `closed_by = 'admin'`) and
+`Conversations::change_status(Closed)` (`closed_by = 'sistema'`, because that generic path receives no author). In
 the same write, the `ativa` flow execution of the Case becomes `abandonada` with
-`motivo_fim = 'atendimento_encerrado'`, and the timeline gains `execucao_abandonada` (when there was an
+`end_reason = 'atendimento_encerrado'`, and the timeline gains `execucao_abandonada` (when there was an
 execution) and `ficha_fechada`, in that order. The writer savepoint is the guarantee: a failure injected in the
 middle does not leave a closed conversation with an open Case (test
 `failure_midway_through_closing_leaves_no_closed_conversation_with_open_case`).
 
 **A `closed` conversation does not reopen** (PRD L13): `reopen_audited` and `change_status(Open)` return
-`ConversaEncerrada` (409 `conversa_encerrada`). A `transferred` conversation keeps reopening and its Case stays
+`ConversationClosed` (409 `conversation_closed`). A `transferred` conversation keeps reopening and its Case stays
 open — transferring does not close the service. The next message from a customer with the conversation closed
 opens **another** conversation and **another** Case; the old Case stays closed and refuses a new event.
 
 **The repository (`Store::cases()`)** offers `create`, `get`, `by_conversation`, `list` (filters `status`,
-`agente`, `canal` and `since`, with pagination by id cursor), `events` (paginated by `seq`, which is the cursor of
-the timeline) and `register_event` (idempotent by `chave_idempotencia`). The `seq` is computed as `MAX(seq) + 1`
-inside the write, so two events do not dispute the same position. `ficha_eventos.execucao_id` remains without a
+`agent`, `channel` and `since`, with pagination by id cursor), `events` (paginated by `seq`, which is the cursor of
+the timeline) and `register_event` (idempotent by `idempotency_key`). The `seq` is computed as `MAX(seq) + 1`
+inside the write, so two events do not dispute the same position. `case_events.execution_id` remains without a
 foreign key: whoever checks that the execution exists **in this org** is the repository, before writing.
 
 **What does not exist yet:** the Case route (FX-29), the start of an execution and the transition of the engine
-(FX-08, FX-13) and the effect queue (FX-21). Until then, nobody writes to `fluxo_execucoes` through the
+(FX-08, FX-13) and the effect queue (FX-21). Until then, nobody writes to `flow_executions` through the
 repository: the only effect of the closing on an execution is the abandonment described above.
 
 ### Flows, revisions, executions and effects (FX-06)
 
 The flow belongs to the **organisation**, not to the agent: the agent receives an explicit permission to use each
 flow. Migration `0013_flows_revisions_executions_and_effects`, additive — it changes no existing table; the only
-addition outside the six tables is the index `ix_fichas_org_agente` in `fichas` (the `?agente=` filter of the Cases
+addition outside the six tables is the index `ix_cases_org_agent` in `cases` (the `?agent=` filter of the Cases
 list, which was missing in 0012).
 
 | Table | Own columns |
 |---|---|
-| `fluxos` | `slug` (unique per org, comes from the `id` of the script), `nome`, `descricao`, `status` (`active`/`inactive`), `rascunho_fonte`, `revisao_atual`, `version` |
-| `fluxo_revisoes` | `fluxo_id`, `numero` (unique per flow), `fonte`, `fonte_sha256`, `definicao_json` (the IR), `schema_versao`, `publicada_em`, `publicada_por`, `resolucoes_json`. **Immutable** |
-| `agente_fluxos` | `agent_id` + `fluxo_id` (primary key with `org_id`), `liberado_em` — the permission |
-| `fluxo_execucoes` | `ficha_id`, `fluxo_id`, `revisao_id`, `status` (`ativa`/`concluida`/`abandonada`/`falha`), `no_atual`, `dados_json`, `resultado`, `motivo_fim`, `iniciada_em`, `finalizada_em`, `version` |
-| `fluxo_execucao_etapas` | `execucao_id`, `no_id`, `ordem`, `status` (`pendente`/`parcial`/`concluida`), `dados_json`, `atores_que_agiram_json`, `entrou_em`, `concluiu_em` |
-| `fluxo_efeitos` | `ficha_id`, `execucao_id`, `chave` (unique per execution), `tipo`, `payload_json`, `estado`, `tentativas`, `ultimo_erro`, `proxima_tentativa`, `enviado_em`, `created_at` |
+| `flows` | `slug` (unique per org, comes from the `id` of the script), `name`, `description`, `status` (`active`/`inactive`), `draft_source`, `current_revision`, `version` |
+| `flow_revisions` | `flow_id`, `number` (unique per flow), `source`, `source_sha256`, `definition_json` (the IR), `schema_version`, `published_at`, `published_by`, `resolutions_json`. **Immutable** |
+| `agent_flows` | `agent_id` + `flow_id` (primary key with `org_id`), `released_at` — the permission |
+| `flow_executions` | `case_id`, `flow_id`, `revision_id`, `status` (`ativa`/`concluida`/`abandonada`/`falha`), `current_node`, `data_json`, `result`, `end_reason`, `started_at`, `completed_at`, `version` |
+| `flow_execution_steps` | `execution_id`, `no_id`, `order`, `status` (`pendente`/`parcial`/`concluida`), `data_json`, `actors_that_acted_json`, `entered_at`, `finished_at` |
+| `flow_effects` | `case_id`, `execution_id`, `key` (unique per execution), `kind`, `payload_json`, `state`, `attempts`, `last_error`, `next_attempt_at`, `sent_at`, `created_at` |
 
 Rules that the database guarantees on its own (test `crates/poph-store/tests/flows_migration.rs`):
 
-- **One `ativa` execution per Case**: `ux_fluxo_execucoes_ativa` is a **partial** unique index
+- **One `ativa` execution per Case**: `ux_flow_executions_active` is a **partial** unique index
   (`WHERE status = 'ativa'`). Closed executions accumulate as a history of which flow went through that service.
-- **A published revision is immutable**: the triggers `tr_fluxo_revisoes_sem_update` and
-  `tr_fluxo_revisoes_sem_delete` refuse `UPDATE` and `DELETE` with a message in Portuguese. The deletion trigger has
+- **A published revision is immutable**: the triggers `tr_flow_revisions_without_update` and
+  `tr_flow_revisions_without_delete` refuse `UPDATE` and `DELETE` with an explanatory message. The deletion trigger has
   a `WHEN` on purpose: deleting the **flow** (`DELETE /flows/{id}?force=true`) keeps working and takes its revisions
   in the cascade — at that instant the flow no longer exists, and the trigger only blocks the deletion of a loose
   revision, with the flow standing.
 - **Nothing crosses an organisation**: the references are composite — revision → flow, permission → agent and →
   flow, execution → Case, step → execution, effect → Case and → execution. All with `ON DELETE CASCADE` on the
   parent.
-- **Deleting the agent deletes only the permission**: `agente_fluxos` cascades with `agents`, and neither the flow
+- **Deleting the agent deletes only the permission**: `agent_flows` cascades with `agents`, and neither the flow
   nor the revisions (which belong to the organisation) disappear with it.
-- **`slug` unique per org, `numero` unique per flow**: the same slug in another organisation is accepted (the flow
+- **`slug` unique per org, `number` unique per flow**: the same slug in another organisation is accepted (the flow
   is theirs); the number 1 exists in each flow.
-- **Effect idempotency**: `ux_fluxo_efeitos_chave` is unique on `(org_id, execucao_id, chave)`; repeating the same
+- **Effect idempotency**: `ux_flow_effects_key` is unique on `(org_id, execution_id, key)`; repeating the same
   transition generates no second message.
-- **Coherence between situation and instant**: `CHECK`s tie `fluxo_execucoes.status` to `finalizada_em`,
-  `fluxo_execucao_etapas.status` to `concluiu_em` and `fluxo_efeitos.estado` to `enviado_em`, in both directions.
-- **The situation texts** (`status`, `estado`) and the effect types (`tipo`) are a closed list; the test crosses
+- **Coherence between situation and instant**: `CHECK`s tie `flow_executions.status` to `completed_at`,
+  `flow_execution_steps.status` to `finished_at` and `flow_effects.state` to `sent_at`, in both directions.
+- **The situation texts** (`status`, `state`) and the effect types (`kind`) are a closed list; the test crosses
   them with the `poph-types` vocabulary (FX-03) and confirms that an invented value is refused.
-  The effect types are `mensagem_ao_cliente`, `notificar_whatsapp` and `encaminhar` (migration `0013`), plus
-  `sincronizar_agenda` and `agendar_transicao`, added by migration `0020_flow_http_effects`. The `0020` migration
-  rebuilds `fluxo_efeitos` in one transaction, keeps every id, state, payload and index, and only widens the `tipo` check.
+  The effect types are `message_to_customer`, `notify_whatsapp` and `forward` (migration `0013`), plus
+  `sync_calendar` and `agendar_transicao`, added by migration `0020_flow_http_effects`. The `0020` migration
+  rebuilds `flow_effects` in one transaction, keeps every id, state, payload and index, and only widens the `kind` check.
   `agendar_transicao` is accepted by the database but is not enabled (PA-138b not released).
 
-The HTTP delivery of `sincronizar_agenda` creates no table or column. The configuration is in `[http_effects]`
-([CONFIGURATION.md](CONFIGURATION.md)) and the state of the effect continues in the columns above (`estado`,
-`tentativas`, `ultimo_erro`, `proxima_tentativa`). The reason stored in `ultimo_erro` is fixed and may carry only
+The HTTP delivery of `sync_calendar` creates no table or column. The configuration is in `[http_effects]`
+([CONFIGURATION.md](CONFIGURATION.md)) and the state of the effect continues in the columns above (`state`,
+`attempts`, `last_error`, `next_attempt_at`). The reason stored in `last_error` is fixed and may carry only
 the error code of the service. The receipt that prevents the second creation of the event stays in pop-api
-(`pa_ficha_effect_receipts`, to be created by A-03), not in the Harness.
+(`pa_case_effect_receipts`, to be created by A-03), not in the Harness.
 
 Decisions that the reader of the schema needs to know:
 
-- **`fluxo_execucoes.fluxo_id` and `revisao_id` stay without a foreign key.** Deleting a flow cannot delete the
+- **`flow_executions.flow_id` and `revision_id` stay without a foreign key.** Deleting a flow cannot delete the
   history of the service (§6.2: "Cases and events remain"); with a cascading FK, the forced deletion of the flow
   would take the executions with it. Whoever checks the org and the existence is the repository, in the same
-  transaction (the same precedent as `ficha_eventos.execucao_id`; maintainer decision in FX-06: **not** to rebuild
-  `ficha_eventos` to add an FK).
-- **`fluxos.revisao_atual` is a number, without an FK to `fluxo_revisoes`.** The two tables would reference each
+  transaction (the same precedent as `case_events.execution_id`; maintainer decision in FX-06: **not** to rebuild
+  `case_events` to add an FK).
+- **`flows.current_revision` is a number, without an FK to `flow_revisions`.** The two tables would reference each
   other (the revision points at the flow, the flow points at the current revision) and this project does not use
   deferrable FKs: whoever guarantees the coherence is the publication transaction (FX-09).
-- **`fluxo_revisoes.publicada_por` keeps the type of the actor** (`admin_token`, `cli`, `system`, `plugin`,
+- **`flow_revisions.published_by` keeps the type of the actor** (`admin_token`, `cli`, `system`, `plugin`,
   `matrix_user` — the vocabulary of `audit_log.actor_kind`). The id of the actor and the detail stay in `audit_log`
   (`flow_publish`), so as not to duplicate the audit inside an immutable row.
-- **`fluxos` has no `created_at`/`updated_at`**: the flow list orders by name, and the columns are exactly the ones
+- **`flows` has no `created_at`/`updated_at`**: the flow list orders by name, and the columns are exactly the ones
   of PRD §7.1. If the screen needs "created at", it is a new migration.
-- **The table and column names are in Portuguese**, like the ones of the Cases: they are the names the API and the
-  Console will use (contract decision of the maintainer in FX-06).
+- **The table and column names follow the ones of the Cases**: they are the names the API and the Console use
+  (contract decision of the maintainer in FX-06).
 
 **Message write throughput, before and after** (`cargo test --release -p poph-store --test throughput
 -- --ignored --nocapture`; the station had other agents compiling, so the comparison is valid, not the absolute
@@ -423,7 +418,7 @@ value):
 | p95 of the write | 105 µs | 97 / 204 µs |
 
 The ranges overlap and the write path of `messages` was not touched: the new indexes belong to tables that the
-message does not write (`fichas` only receives reads from the new index).
+message does not write (`cases` only receives reads from the new index).
 
 **What does not exist yet:** the repositories of flows, revisions, permission and Cases are FX-07 and FX-09; the
 engine that writes execution, step and effect is FX-13 onwards. Until then, nobody writes to these tables — only the
@@ -431,40 +426,40 @@ schema exists.
 
 ### Repository of flows and per-agent permission (FX-08)
 
-`Store::flows()` (`crates/poph-store/src/repos/flows.rs`) is the only door to the `fluxos` and `agente_fluxos`
-tables. It does not compile a script and does not publish a revision: whoever writes `fluxo_revisoes` is FX-09.
+`Store::flows()` (`crates/poph-store/src/repos/flows.rs`) is the only door to the `flows` and `agent_flows`
+tables. It does not compile a script and does not publish a revision: whoever writes `flow_revisions` is FX-09.
 
 - **Registration.** `create`, `get`, `by_slug` (returns `None` when it does not exist), `list` (situation filter,
   cursor by id) and `update` with `If-Match` (`expected` = `version`). An old version returns
-  `ConflitoDeVersao` (412) and writes nothing. `archived` is refused: the flow stays `active` or `inactive`.
+  `ConflictOfVersion` (412) and writes nothing. `archived` is refused: the flow stays `active` or `inactive`.
 - **Slug.** It follows the rule of the language (`FLX13`): lowercase letters, digits and `_`, starting with a
-  letter, from 2 to 64 characters. Repeated in the same org it is refused (`Validacao` on the `slug` field); in
+  letter, from 2 to 64 characters. Repeated in the same org it is refused (`Validation` on the `slug` field); in
   another org it is accepted.
-- **Deletion (`excluir(org, fluxo, force)`).** It returns how many **active** executions the flow had.
+- **Deletion (`delete(org, flow, force)`).** It returns how many **active** executions the flow had.
   - Without an active execution: deletes and returns `0`.
   - With an active execution and `force = false`: refuses (`Conflito`, 409) with the count in the message; nothing
     changes.
-  - With `force = true`: each active execution becomes `abandonada` with `motivo_fim = fluxo_excluido` and
-    `finalizada_em` now, and gains the event `execucao_abandonada` in the timeline of the Case (actor `sistema`).
+  - With `force = true`: each active execution becomes `abandonada` with `end_reason = fluxo_excluido` and
+    `completed_at` now, and gains the event `execucao_abandonada` in the timeline of the Case (actor `sistema`).
     Revisions and permissions leave with it (cascade). **Executions and Cases stay**: the history of the service
     has no foreign key to the flow.
   - All in a single write: either the flow leaves with the executions abandoned, or nothing changes.
 - **Permission.** `release`, `revoke`, `list_from_agent` (released flows, by slug), `list_agents_of_flow` and
   `replace_list`.
   - **Cap of 20 flows per agent** (`CAP_FLOWS_BY_AGENT`, PRD §15). The release of the 21st is refused with
-    `TetoDeFluxosPorAgente` (API code `teto_de_fluxos_por_agente`, 409). Repeating the release of a flow that is
+    `CapOfFlowsByAgent` (API code `max_flows_per_agent`, 409). Repeating the release of a flow that is
     already released does not count again.
-  - **Batch swap (`substituir_lista(org, agente, esperada, fluxos)`).** In a single write: it checks the version of
+  - **Batch swap (`substituir_list(org, agent, expected, flows)`).** In a single write: it checks the version of
     the **agent** (`If-Match`), the cap, that each flow belongs to the org, and swaps the whole list. If any step
     fails, the old list and the version of the agent stay as they were. A repeated flow counts once; an empty list
     is allowed (it removes every permission).
-  - **Org.** A flow or agent from another org (or nonexistent) is refused with `NaoEncontrado`, not with a foreign
+  - **Org.** A flow or agent from another org (or nonexistent) is refused with `NotFound`, not with a foreign
     key error.
   - **Agent version.** `release`, `revoke` (when it removes something) and `replace_list` advance `agents.version`
     and `agents.updated_at`. That way whoever read the list with the old version gets 412 on the next `If-Match`
     and does not overwrite someone else's change. Decision of this delivery: the permission is part of the agent
     configuration for the purpose of `If-Match`.
-- **Deleting an agent** takes only the `agente_fluxos` row; the flow and the revisions belong to the organisation.
+- **Deleting an agent** takes only the `agent_flows` row; the flow and the revisions belong to the organisation.
 - **Isolation.** Every read and write receives `org_id`. The test `no_repository_reads_record_of_other_org`
   (`storage.rs`) covers flows, permission and deletion.
 
@@ -502,9 +497,9 @@ additive: items already sent keep `NULL` (their id was never stored).
   `sent`, in the same write as the confirmation (`confirm_send_with_id`). A send that fails leaves no id: the column
   is only written when the channel confirms.
 - **Channel without an id:** a plugin in an external process may return no id, and Evolution may answer without
-  `key.id`. Then the column stays `NULL`, and that is **not** a send failure: the channel contract (`FuturoComando`,
+  `key.id`. Then the column stays `NULL`, and that is **not** a send failure: the channel contract (`FutureCommand`,
   in `poph-types`) carries no id; whoever needs it uses `WhatsAppEvolution::send_with_receipt` (`ReceiptFuture`).
-- **Read:** `caixa_saida().id_externo(org, id)`. It stays out of the `ItemSaida` format on purpose — the format of
+- **Read:** `box_output().external_id(org, id)`. It stays out of the `ItemOutput` format on purpose — the format of
   the item is used by other crates and the column is a detail of the channel.
 - **Backup:** the column travels with `outbox` in `--with-conversations`; an old file, without it, imports and leaves
   the id null.
@@ -544,9 +539,9 @@ repository by repository (categories, departments, agents, agent categories, ins
 turns, input, output, tokens and audit).
 
 **Reads without an org, on purpose (two):**
-- `Tokens::por_hash` — authentication step, which does not yet know which org the token belongs to. It returns only
+- `Tokens::by_hash` — authentication step, which does not yet know which org the token belongs to. It returns only
   a token that is not revoked.
-- `Matrix::orgs_ligadas` — discovery step of the mirroring loop, which also does not yet know which org to look at.
+- `Matrix::orgs_linkeds` — discovery step of the mirroring loop, which also does not yet know which org to look at.
   It returns only org, backfill cut and timestamps: no conversation and no customer.
 
 ## 7. Repositories of this delivery
@@ -615,10 +610,10 @@ Everything scoped by `org_id`.
 Rules of the repository that the schema does not express on its own:
 
 - `slug` is derived from the name when it does not come; unique per org (index `ux_products_slug`).
-- `preco_centavos >= 0` (the `CHECK` exists; the validation error names the field).
+- `price_cents >= 0` (the `CHECK` exists; the validation error names the field).
 - `category_id` is checked in the repository before the write: a category from another org gives "not found", not a
   raw SQLite error.
-- `None` in `MudancaProduto` = "do not touch" (same rule as HR-07).
+- `None` in `ChangeProduct` = "do not touch" (same rule as HR-07).
 
 In `rag.db`, the products gained their own tables (`rag_produtos`, `rag_produtos_trechos`, `rag_produtos_fts`),
 created by the same `CREATE TABLE IF NOT EXISTS` as the HR-16 tables — an existing `rag.db` only gains the tables on
@@ -638,20 +633,20 @@ belong to this crate, `poph-matrix` is an HTTP client and keeps depending only o
 | Table | What it keeps |
 |---|---|
 | `matrix_orgs` | `org_id` (primary key), `enabled`, `enabled_at` (backfill cut), `updated_at` |
-| `matrix_rooms` | `conversation_id` (primary key), `org_id`, `room_id` (unique), `space_room_id`, `last_status`, `client_name_espelhado` (§11.7), `state` (`creating`/`ready`), timestamps |
+| `matrix_rooms` | `conversation_id` (primary key), `org_id`, `room_id` (unique), `space_room_id`, `last_status`, `client_name_mirrored` (§11.7), `state` (`creating`/`ready`), timestamps |
 | `matrix_spaces` | `id`, `org_id`, `department_id`, `space_room_id`, `alias`, `origin` (`auto`/`linked`), timestamps |
-| `matrix_estado` | `org_id` (primary key), `messages_cursor`, `messages_cursor_id`, `conversations_cursor_at`, `conversations_cursor_id`, `version`, `updated_at` |
-| `matrix_falhas` | `id`, `org_id`, `message_id`, `motivo` (short code, up to 64 characters), `tentativas`, timestamps |
+| `matrix_state` | `org_id` (primary key), `messages_cursor`, `messages_cursor_id`, `conversations_cursor_at`, `conversations_cursor_id`, `version`, `updated_at` |
+| `matrix_failures` | `id`, `org_id`, `message_id`, `reason` (short code, up to 64 characters), `attempts`, timestamps |
 
 Rules that the schema and the repository guarantee:
 
 - **Every row has `org_id`** and deleting the org deletes the rows of the module (`ON DELETE CASCADE`); the room
   points at the conversation by composite key `(org_id, conversation_id)`.
 - **No column keeps customer text, phone or token** — the only exception, on purpose, is
-  `matrix_rooms.client_name_espelhado` (§11.7), which keeps the display name already sent to the room. A new column
+  `matrix_rooms.client_name_mirrored` (§11.7), which keeps the display name already sent to the room. A new column
   in those tables goes through the test `no_column_of_module_tables_stores_customer_text_phone_or_token`
   (`crates/poph-store/tests/matrix.rs`), which compares the list of columns with the reviewed one.
-- **`matrix_falhas.message_id` without a foreign key**, on purpose: the extra unique index on `messages` brought the
+- **`matrix_failures.message_id` without a foreign key**, on purpose: the extra unique index on `messages` brought the
   write throughput down (§2). The org of the message is checked by the repository.
 - **One space per department** and one space/alias per org does not serve two departments; the uniqueness is per org
   because two orgs of the same Synapse may link the same space (phase 3). `matrix_rooms.room_id` is unique
@@ -663,8 +658,8 @@ Rules that the schema and the repository guarantee:
 
 ### 11.1 The room provisioning port (MX-11)
 
-The room provisioning (`crates/poph-matrix/src/salas.rs`) writes no SQL and does not talk to the database: it
-receives the persistence through the `PortaSalas` port, whose implementation in production is the `store.matrix()`
+The room provisioning (`crates/poph-matrix/src/rooms.rs`) writes no SQL and does not talk to the database: it
+receives the persistence through the `RoomsPort` port, whose implementation in production is the `store.matrix()`
 of this crate, wired by `poph-server`. The port asks for four things, and that is what the implementation has to
 guarantee:
 
@@ -672,16 +667,16 @@ guarantee:
 |---|---|
 | `room` | reads the row of the conversation (`room` of the repository) |
 | `ensure_room` | writes in `creating` and returns the row that already existed (the first `room_id` wins; a room of another conversation is a conflict) |
-| `marcar_pronta` | `creating` → `ready` |
+| `mark_ready` | `creating` → `ready` |
 | `had_messages_before` | is there a message of the conversation before the `enabled_at` cut? (it decides the notice of non-mirrored history) |
 
 That way the decision to create the room stays in the module (which needs it for the injected-failure test) and the
 database remains the responsibility of this crate — the dependency table of `AGENTS.md` gains no new edge.
 
-**Power on creation.** The `createRoom` sends the agent's ghost as creator with power **100** (`PODER_CRIACAO`): it
+**Power on creation.** The `createRoom` sends the agent's ghost as creator with power **100** (`POWER_CREATION`): it
 is what Synapse requires for the creator to write its own `m.room.power_levels` on creation. Once the room is done
 (name, topic, metadata, participants and notice), the creation reads the `m.room.power_levels`, changes **only** the
-agent's power to `matrix.agent_power` respecting the floor of 50 (`PODER_MINIMO_AGENTE`, the minimum for the module
+agent's power to `matrix.agent_power` respecting the floor of 50 (`POWER_MINIMUM_AGENT`, the minimum for the module
 to keep rewriting metadata and name) and rewrites the event preserving the other fields. If the demotion fails, the
 room remains usable with the creation power and the log carries `rebaixamento_de_poder_falhou` (there is no new
 attempt). With the creator below 100, Synapse answers `403 M_FORBIDDEN` (`user_level (50) < send_level (100)`) and
@@ -698,7 +693,7 @@ Repository operations (all with `org_id`, except the discovery `linked_orgs`):
 | `room` / `room_by_room_id` | read by conversation or by the Synapse id |
 | `define_last_status` | writes the last situation of the mirrored conversation |
 | `ensure_space` / `espaco` / `list_spaces` | idempotent per department; a space of another department is a conflict |
-| `disable_space` | deletes the `matrix_spaces` row of the department and zeroes the `space_room_id` of the rooms of that space (§11.4); nothing is deleted in Synapse; repeating returns `removido = false` |
+| `disable_space` | deletes the `matrix_spaces` row of the department and zeroes the `space_room_id` of the rooms of that space (§11.4); nothing is deleted in Synapse; repeating returns `removed = false` |
 | `set_space_of_room` | writes (or removes, with `None`) the `space_room_id` of the room; repeating the same space does not rewrite |
 | `read_cursors` / `advance_messages` / `advance_conversations` | monotonic cursors; an org without a row reads zeros |
 | `delay_of_messages` | counts the messages of the org after the cursor (same filter as the loop: `user`/`assistant`) and returns the creation of the oldest one — it is the "lag" of the API of MX-22 |
@@ -711,55 +706,55 @@ dispute with them:
 
 | Query | Key and order | Filter | Index |
 |---|---|---|---|
-| `Mensagens::desde(apos, limite)` | `rowid` ascending, after `apos` | only `role` `user` and `assistant` (`tool` and `system` never enter) | the `rowid` of the table itself |
-| `Conversas::alteradas_desde(apos, limite)` | `(updated_at, id)` ascending, after the pair `apos` (`None` starts from the beginning) | none (global read) | `ix_conversations_atualizada (updated_at, id)` |
+| `Messages::since(after, limit)` | `rowid` ascending, after `apos` | only `role` `user` and `assistant` (`tool` and `system` never enter) | the `rowid` of the table itself |
+| `Conversations::changed_since(after, limit)` | `(updated_at, id)` ascending, after the pair `apos` (`None` starts from the beginning) | none (global read) | `ix_conversations_updated (updated_at, id)` |
 
 - `since` returns `MessageSince`: `rowid` (the cursor), `id` (from where the `txnId` comes, MX-13), org,
   conversation, direction, role, origin, author, text, attachments, external id and `created_at`. Cap of 1000 rows
   per page.
-- `alteradas_desde` returns the complete `Conversa`. The id breaks the tie when two conversations change in the same
+- `changed_since` returns the complete `Conversation`. The id breaks the tie when two conversations change in the same
   millisecond, so none disappears between pages. Cap of 1000.
 - Both are global, without an org filter: each row brings `org_id`, and whoever mirrors filters. The cursors of
-  `matrix_estado` are per org (see §11), so the loop (MX-14) decides how to use them.
+  `matrix_state` are per org (see §11), so the loop (MX-14) decides how to use them.
 
-**Migration `0006` (MX-05): `ix_conversations_atualizada (updated_at, id)`.** Additive, it only creates the index.
-Reason: without it, `alteradas_desde` does `SCAN conversations` and sorts in a temporary structure on every page
+**Migration `0006` (MX-05): `ix_conversations_updated (updated_at, id)`.** Additive, it only creates the index.
+Reason: without it, `changed_since` does `SCAN conversations` and sorts in a temporary structure on every page
 (plan measured before the index). With it, the plan becomes `SEARCH conversations USING INDEX
 ix_conversations_atualizada`. The simpler index `(org_id, updated_at)`, suggested in the task, does not serve the
 global query, which is why the key is `(updated_at, id)`.
 
 **Cursor by `rowid` and reuse (solved in MX-14).** The `rowid` may be reused when the row with the highest `rowid`
 is deleted (retention or deleting a conversation): the next message receives the same number and, without anything
-else, would fall below the cursor. That is why `matrix_estado` also keeps the **id** of the message at the cursor
+else, would fall below the cursor. That is why `matrix_state` also keeps the **id** of the message at the cursor
 position (`messages_cursor_id`, migration `0007`). Rule adopted by the loop (see §11.3): a row at the cursor
 position with the same id was already mirrored and is skipped; with another id it is a new message and is mirrored.
 
 ### 11.3 Message mirror (MX-14)
 
 The loop (`crates/poph-server/src/matrix_mirror.rs`, `MatrixMirror`) reads `messages` through the read of §11.2 and
-delivers to Synapse through the injected destination (`DestinoMatrix`). Rules that the code and the tests
+delivers to Synapse through the injected destination (`TargetMatrix`). Rules that the code and the tests
 guarantee:
 
-- **Cursor per org, global read.** Each linked org has its row in `matrix_estado`. The loop reads once from the
+- **Cursor per org, global read.** Each linked org has its row in `matrix_state`. The loop reads once from the
   **smallest** cursor among the linked orgs and filters by org after reading: one query serves all of them, and each
   org only processes rows of its own, after its own cursor. Turned-off orgs generate no call at all.
 - **Contiguous watermark.** The cursor of every linked org only moves up to the first unresolved row. Resolved =
-  sent, skipped by rule (human answer, empty text, tool), isolated in `matrix_falhas`, or already mirrored. Nothing
+  sent, skipped by rule (human answer, empty text, tool), isolated in `matrix_failures`, or already mirrored. Nothing
   is skipped: what stayed pending comes back in the next cycle, and the `txnId` (stable per message) prevents a
   duplicate in Synapse.
 - **Backfill cut.** A message with `created_at` before the org's `enabled_at` is not mirrored (P8).
 - **Transient failure** (network, 5xx, 429, deadline): it stays pending, the cycle stops at that point and the next
   one waits for a delay that doubles on each cycle with a failure, up to 60 s.
 - **Definitive failure** (4xx from Synapse): the attempt is counted in memory per message. Up to 3 attempts it stays
-  pending; on the third it writes `matrix_falhas` with the short code of the error (e.g. `M_FORBIDDEN`) and the
+  pending; on the third it writes `matrix_failures` with the short code of the error (e.g. `M_FORBIDDEN`) and the
   queue goes on. Without a code, `envio_rejeitado`; room failure, `sala_rejeitada`.
 - **Delivery in parallel between rooms**, up to `matrix.concurrency`; inside a room, in order.
 - **Limited memory.** It reads in pages of 200 rows and at most 25 pages per cycle. Measured: 50 thousand pending
   messages with Synapse down; the cycle reads only the first page and stops (~0.7 ms in release; test
-  `memoria_com_50_mil_pendentes`, `--ignored`).
+  `memory_with_50_mil_pending`, `--ignored`).
 - **R5 (cursor ahead).** If the cursor of an org goes past the highest `rowid` that exists (restored database or
   deleted rows), the cursor goes back to that last row before reading.
-- **Conversation without `peer_externo`** (e.g. console channel): the room client uses the conversation id as
+- **Conversation without `external_peer`** (e.g. console channel): the room client uses the conversation id as
   identifier. Local decision of MX-14, so as not to generate a failure in every message of that channel.
 - **Log:** only ids, counters and error code. No message text.
 
@@ -769,14 +764,14 @@ Not wired into `poph serve` yet: MX-20 is what wires it.
 
 In Element the attendant sees the work organised by department: each department is a Matrix **space** and the room
 of each conversation sits inside the space of the department that serves it. The service
-(`crates/poph-matrix/src/espacos.rs`, `Espacos`) decides and executes; the database enters through the `PortaEspacos`
-port, and it is `poph-server` that implements it over `store.matrix()` (same boundary as `PortaSalas`, §11.1).
+(`crates/poph-matrix/src/spaces.rs`, `Espacos`) decides and executes; the database enters through the `SpacesPort`
+port, and it is `poph-server` that implements it over `store.matrix()` (same boundary as `RoomsPort`, §11.1).
 
 | Operation of the port | What the implementation does |
 |---|---|
 | `espaco` | reads the row of the department in `matrix_spaces` |
 | `ensure_space` | writes space + alias + origin (`auto`/`linked`) and returns the row that already existed |
-| `espaco_da_sala` | reads `matrix_rooms.space_room_id` |
+| `space_of_room` | reads `matrix_rooms.space_room_id` |
 | `set_space_of_room` | writes (or removes) `matrix_rooms.space_room_id` |
 
 Rules that the service guarantees:
@@ -786,7 +781,7 @@ Rules that the service guarantees:
   Synapse.
 - **Space created by the module (`origin = auto`):** deterministic alias
   `#dep_<department id without hyphen>:<server>`, `creation_content.type = m.space`, name = name of the department,
-  short topic, `com.sofacoding.departamento` with the department id. The alias is the lock: repeating falls into
+  short topic, `with.sofacoding.department` with the department id. The alias is the lock: repeating falls into
   `M_ROOM_IN_USE`, resolves the alias and continues in the **same** space (the same two-step of P6, proven in
   MX-02). The alias `#dep_.*` is shared with the Python Application Service registration (it is not exclusive to
   anyone).
@@ -803,10 +798,10 @@ Rules that the service guarantees:
   the room (`state_key` = space, `via` + `canonical: true`) and `m.room.join_rules = restricted` with `allow`
   pointing at the space.
 - **Invites:** the members of the space that are neither the bot nor ghosts of this instance are invited to the
-  room, in batches (`LimitesConvite`: 20 per batch, 4 simultaneous, 100 ms pause, cap of 200 per pass — all code
+  room, in batches (`LimitsInvitation`: 20 per batch, 4 simultaneous, 100 ms pause, cap of 200 per pass — all code
   parameters, with no new key in `poph.toml`). Whoever is already in the room is not invited again.
 - **Pending invite does not write the link:** `set_space_of_room` is only called when **all** the invites of the
-  pass were delivered. With a failed invite, the pass returns `Posicionada` with `convites_falhos > 0` and does
+  pass were delivered. With a failed invite, the pass returns `Posicionada` with `invitations_faulty > 0` and does
   **not** write `space_room_id` — if it did, the next pass would leave through `JaPosicionada` and the member left
   out would never be invited again (defect found in MX-29). The next pass redoes the path (the writes in Synapse
   are idempotent) and invites only whoever is not in the room yet; the state loop records
@@ -816,7 +811,7 @@ Rules that the service guarantees:
   `m.space.parent`, join rule, invites) and only then takes it out of the old one (`m.space.child` with empty
   content and empty `m.space.parent`). A crash in the middle leaves the room visible in two spaces — easy to fix —
   instead of disappearing from all of them.
-- **No department after having a space:** the room leaves the space (`Removida`).
+- **No department after having a space:** the room leaves the space (`Removed`).
 - **Idempotency:** a room already written into the department space generates **no** request; a space already
   written is neither recreated nor revalidated.
 - **Who calls `posicionar`:** the state loop (MX-15) on every changed conversation **and** the message mirror
@@ -834,7 +829,7 @@ the incremental read of §11.2 and compares the situation of each conversation w
 (`matrix_rooms.last_status`):
 
 - **Conversation cursor per org**, in the pair (`conversations_cursor_at`, `conversations_cursor_id`) of
-  `matrix_estado`: the same pair as the incremental read, which breaks the tie between two conversations changed in
+  `matrix_state`: the same pair as the incremental read, which breaks the tie between two conversations changed in
   the same millisecond. It only moves **after** the pass succeeds for those conversations: a transient failure
   (database or Synapse) leaves the cursor behind the pending conversation and the next pass tries again; a
   definitive failure (4xx other than 429) is recorded with the short code and the conversation is skipped, so the
@@ -855,12 +850,12 @@ When the attendant's answer does not go out through WhatsApp for good, the modul
 
 - **No new queue table.** The failure is read from the `outbox`: an item in `failed` whose message has the same
   `turn_id` and `origin = 'human'`. The notice does not touch `outbox`.
-- **Partial index `ix_messages_turno_humano`** (`org_id, turn_id`, `WHERE origin = 'human'`), in migration `0009`. It
+- **Partial index `ix_messages_human_turn`** (`org_id, turn_id`, `WHERE origin = 'human'`), in migration `0009`. It
   is partial on purpose: only the human answers enter it, and the other messages do not pay extra write cost (see
   §2).
-- **Mark `matrix_avisos_falha`** (key `org_id, outbox_id`): one row per output item that already had an outcome in
-  the room. Columns: `desfecho` (`avisado`, `sem_sala` or `recusado`), `motivo` (short code of up to 64 characters,
-  for example `recusado_pelo_canal` or `tentativas_esgotadas`) and `registrado_em`. It does not keep the raw queue
+- **Mark `matrix_failure_notices`** (key `org_id, outbox_id`): one row per output item that already had an outcome in
+  the room. Columns: `outcome` (`avisado`, `sem_sala` or `recusado`), `reason` (short code of up to 64 characters,
+  for example `recusado_pelo_canal` or `tentativas_esgotadas`) and `registered_at`. It does not keep the raw queue
   error, which may bring channel data.
 - **Idempotency that survives a restart.** The mark is the lock: once written, the failure does not come back in the
   listing, so the next pass does not even reach Synapse. The row is written **after** Synapse accepts the notice, and
@@ -869,7 +864,7 @@ When the attendant's answer does not go out through WhatsApp for good, the modul
 - **Only the org with the module on.** The listing walks the orgs of `matrix_orgs` with `enabled = 1`. The
   repository also checks that the output item belongs to the org (`INSERT … SELECT … FROM outbox WHERE id AND
   org_id`): an org does not write an outcome for another org's item.
-- **Failure reason.** The queue writes `tentativas de envio esgotadas` (constant `RETRY_LIMIT_REASON`, in
+- **Failure reason.** The queue writes `attempts of send exhausted` (constant `RETRY_LIMIT_REASON`, in
   `whatsapp_output.rs`) or the definitive error of the channel. The notice translates it into one of three fixed
   codes (`tentativas_esgotadas`, `recusado_pelo_canal`, `nao_informado`); the channel text enters neither the room
   nor the log.
@@ -878,7 +873,7 @@ Resumption rule: a transient failure (item in `sending`) does not appear in the 
 at the moment of the notice marks nothing either: the next pass tries again. A definitive Synapse error marks
 `recusado` and is not repeated.
 
-The `matrix_*` tables (including `matrix_avisos_falha`) stay outside the org backup (see `BACKUP.md`).
+The `matrix_*` tables (including `matrix_failure_notices`) stay outside the org backup (see `BACKUP.md`).
 
 Proofs: `crates/poph-server/tests/matrix_failure_notice.rs` (definitive failure with a single notice, process restart
 without repeating, transient followed by success without a notice, Synapse down postpones and the next pass notifies,
@@ -890,7 +885,7 @@ of text, phone and token, and the background loop that stops on the request).
 The customer name comes from WhatsApp (`conversations.client_name`, MX-32) and may arrive **after** the room exists —
 the room is born with the identifier. Two pieces keep what has already been done:
 
-- **`matrix_rooms.client_name_espelhado`** (migration `0010`, nullable): last name already sent to Matrix for that
+- **`matrix_rooms.client_name_mirrored`** (migration `0010`, nullable): last name already sent to Matrix for that
   room — the room name, the `client_name` of the metadata and the display name of the customer ghost. `NULL` means
   "this room has not received a name yet": it is the state of the room created before the migration and the one of
   the room whose customer does not have a `pushName` yet. The column is the **only** one of the module tables with
@@ -961,7 +956,7 @@ in the code.
 - **The attempt is written before the external call** (same rule as the output queue): if the process dies between
   the marking and the confirmation, the next pass finds the effect in `sending` and delivers again. It is **at least
   once** delivery; duplicating inside that window is accepted and documented.
-- A repeated effect is not re-enqueued: the unique index `(org_id, execution_id, chave)` protects the engine key
+- A repeated effect is not re-enqueued: the unique index `(org_id, execution_id, key)` protects the engine key
   (`node + index`).
 - **No network here:** whoever delivers is the server loop. The cap and the increasing wait of the attempts belong to
   whoever delivers; this repository only writes what they decide.

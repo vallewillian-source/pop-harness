@@ -1,9 +1,5 @@
 # POP Harness: history retention (HR-51)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 Deletes history that is older than each org's retention period. Default: 30 days (PRD §7.4). `0` = never delete.
 
 ## Commands
@@ -21,7 +17,7 @@ poph --org <slug|id> retention show         # one org only
 - The period comes from `retention.days` in `orgs.config_json`. Without that key, the instance setting `retention.days` applies (default 30).
 - An invalid value (negative, text, decimal, above 36,500) is an error. The whole org is skipped, and the message says "Nothing was deleted in this org". No org is ever deleted "by default".
 - Output: `0` when no org had an error; `1` when any org did; `2` is incorrect usage.
-- `--json` has `versao_relatorio: 1`. In `run`, the field `banco.ids_conversas` lists the affected conversations (what the dry run shows so you can check before deleting).
+- `--json` has `version_report: 1`. In `run`, the field `database.ids_conversations` lists the affected conversations (what the dry run shows so you can check before deleting).
 
 ## What gets removed (only what is expired, in the org being swept)
 
@@ -44,14 +40,14 @@ instructions, integrations, tokens, departments, cart and `audit_log`.
 
 Flows and Cases (FX-34) are not removed either:
 
-- **Cases** (`fichas`): the Case is the record of the attendance and outlives the conversation (PRD L12). If the
+- **Cases** (`cases`): the Case is the record of the attendance and outlives the conversation (PRD L12). If the
   sweep deletes the conversation, the Case stays and loses only its link: `conversation_id` becomes null
   (`ON DELETE SET NULL`). Its `status` does not change; closing the Case is the end of the attendance, not the
   retention.
-- **Executions, steps, events and effects** (`fluxo_execucoes`, `fluxo_execucao_etapas`, `ficha_eventos`,
-  `fluxo_efeitos`): what happened in the attendance. All stay, including those of a Case whose conversation has
+- **Executions, steps, events and effects** (`flow_executions`, `flow_execution_steps`, `case_events`,
+  `flow_effects`): what happened in the attendance. All stay, including those of a Case whose conversation has
   already been removed.
-- **Flows, published revisions and agent permissions** (`fluxos`, `fluxo_revisoes`, `agente_fluxos`): a published
+- **Flows, published revisions and agent permissions** (`flows`, `flow_revisions`, `agent_flows`): a published
   revision is immutable and only leaves with the whole flow (deletion with `force`) or with the org.
 
 There is no retention for Cases: while the product decision does not change, a Case does not expire.
@@ -62,7 +58,7 @@ a turn in `running`.
 ## How it works internally
 
 - The clock is passed in as a parameter (`Options::now_ms`). Tests simulate the future without sleeping.
-- The deletion rule lives in `poph-store` (repository `retencao()`). The `poph-retention` crate decides the
+- The deletion rule lives in `poph-store` (repository `retention()`). The `poph-retention` crate decides the
   cutoff, reads the config and gathers the files.
 - Order per org: read the retention → delete in the database (one transaction per org) → list the blobs with no
   owner → delete the blobs → write the audit entry.
@@ -76,7 +72,7 @@ a turn in `running`.
 - A failure in one org does not stop the others: `run` without `--org` keeps going and reports each org.
 - Audit: one `audit_log` row per org swept, with `action = retention`. The actor kind is `cli` (command line) or
   `system`. It holds the counts (`mensagens`,
-  `anexos`, `turnos`, `inbox`, `outbox`, `conversas`, `arquivos_sem_dono`, `arquivos_apagados`), the cutoff and
+  `attachments`, `turnos`, `inbox`, `outbox`, `conversas`, `arquivos_sem_dono`, `arquivos_apagados`), the cutoff and
   `simulacao` (`true` in a dry run). No row is written for a skipped org.
 
 ## Known limits

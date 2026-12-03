@@ -1,9 +1,5 @@
 # Integration plugin protocol (HR-25)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Contract: PRD §8.3. Code: `crates/poph-types/src/integration.rs` (types) and
 > `crates/poph-plugins/` (supervisor). Fixture plugin: `crates/poph-plugins/tests/fixtures/plugin_fixture.rs`.
 > Tests: `crates/poph-plugins/tests/protocol.rs`.
@@ -47,18 +43,18 @@ version.
 First line the host writes to the plugin's input:
 
 ```json
-{"tipo":"handshake","protocolo":1,
- "integracao":"01a1f6a5-cd9b-7000-8000-000000000000",
+{"kind":"handshake","protocol":1,
+ "integration":"01a1f6a5-cd9b-7000-8000-000000000000",
  "org":"01a1f6a5-cd9b-7000-8000-000000000001",
  "kind":"whatsapp",
- "config":{"instancia":"pop-atende"},
- "segredos":{"apikey":"…"}}
+ "config":{"instance":"pop-atende"},
+ "secrets":{"apikey":"…"}}
 ```
 
-- `integracao` and `org` are UUID v7 (the same ids as in the database).
+- `integration` and `org` are UUID v7 (the same ids as in the database).
 - `config` is what the operator filled in the form (validated against the manifest schema by the API/Console, not by
   the supervisor).
-- `segredos` (secrets) is the **only** place through which a secret reaches the plugin. It never goes in the
+- `secrets` (secrets) is the **only** place through which a secret reaches the plugin. It never goes in the
   environment or on the command line: `argv` shows up in `ps`/`/proc`, and third-party logs copy the environment.
 - The plugin **does not inherit** the Harness environment. The process receives only `PATH`, `HOME`, `LANG`, `LC_ALL`,
   `TZ`, `TMPDIR` and whatever is declared in `PluginOptions::with_env` — the LLM, Jev and encryption keys stay out
@@ -67,20 +63,20 @@ First line the host writes to the plugin's input:
 The first line the plugin sends back is the acceptance, with the manifest:
 
 ```json
-{"tipo":"handshake_ok","protocolo":1,
- "manifesto":{
-   "nome":"WhatsApp","kind":"whatsapp","versao":"1.0.0","protocolo":1,
-   "capacidades":{"text":true,"image_in":true,"file_in":true,"file_out":true,
+{"kind":"handshake_ok","protocol":1,
+ "manifest":{
+   "name":"WhatsApp","kind":"whatsapp","version":"1.0.0","protocol":1,
+   "capabilities":{"text":true,"image_in":true,"file_in":true,"file_out":true,
                   "typing":true,"read_receipt":false},
-   "limites":{"max_anexo_bytes":16777216,"max_texto_bytes":65536,
-              "tipos_aceitos":["image/png","application/pdf"]},
-   "configuracao":{"type":"object","properties":{"instancia":{"type":"string"}}},
-   "segredos":{"type":"object","properties":{"apikey":{"type":"string"}}}
+   "limits":{"max_attachment_bytes":16777216,"max_text_bytes":65536,
+              "accepted_kinds":["image/png","application/pdf"]},
+   "configuration":{"type":"object","properties":{"instance":{"type":"string"}}},
+   "secrets":{"type":"object","properties":{"apikey":{"type":"string"}}}
  }}
 ```
 
-The manifest needs `nome`, `kind`, `versao`, `protocolo` and `configuracao`; `capacidades` and `limites` have defaults.
-`configuracao` and `segredos` are **JSON Schema of an object** (`type: "object"`) — this is the minimum the supervisor
+The manifest needs `name`, `kind`, `version`, `protocol` and `configuration`; `capabilities` and `limits` have defaults.
+`configuration` and `secrets` are **JSON Schema of an object** (`type: "object"`) — this is the minimum the supervisor
 checks; the rest of the schema belongs to the Console.
 
 Nothing else is accepted before `handshake_ok`: a message outside this is counted as garbage.
@@ -91,25 +87,25 @@ One JSON message per line, in both directions. `\n` ends a line; `\r\n` is also 
 
 ### Host → plugin
 
-| `tipo`      | Fields                          | Plugin reply                             |
+| `kind`      | Fields                          | Plugin reply                             |
 |-------------|---------------------------------|------------------------------------------|
-| `handshake` | `protocolo`, `integracao`, `org`, `kind`, `config`, `segredos` | `handshake_ok` |
-| `comando`   | `id`, `comando`                 | `resultado` with the same `id`           |
+| `handshake` | `protocol`, `integration`, `org`, `kind`, `config`, `secrets` | `handshake_ok` |
+| `comando`   | `id`, `comando`                 | `result` with the same `id`           |
 | `saude`     | `id`                            | `saude` with the same `id`               |
 | `encerrar`  | —                               | none: the process must exit              |
 
-`comando` is one of three (`tipo` inside `comando`):
+`comando` is one of three (`kind` inside `comando`):
 
 ```json
-{"tipo":"comando","id":7,"comando":{"tipo":"enviar_texto","idempotencia":"turno:0",
-   "peer":"5511999999999","texto":"hello"}}
+{"kind":"comando","id":7,"comando":{"kind":"enviar_texto","idempotencia":"turn:0",
+   "peer":"5511999999999","text":"hello"}}
 
-{"tipo":"comando","id":8,"comando":{"tipo":"enviar_arquivo","idempotencia":"turno:1",
-   "peer":"5511999999999","nome":"manual.pdf","mime":"application/pdf",
+{"kind":"comando","id":8,"comando":{"kind":"enviar_arquivo","idempotencia":"turn:1",
+   "peer":"5511999999999","name":"manual.pdf","mime":"application/pdf",
    "tamanho_bytes":1234,"sha256":"…","blob_ref":"<org>/<sha256>","legenda":"segue o manual"}}
 
-{"tipo":"comando","id":9,"comando":{"tipo":"definir_presenca","peer":"5511999999999",
-   "estado":"digitando"}}      // digitando | pausado  (typing | paused)
+{"kind":"comando","id":9,"comando":{"kind":"definir_presenca","peer":"5511999999999",
+   "state":"digitando"}}      // digitando | pausado  (typing | paused)
 ```
 
 `idempotencia` comes from the `(turn_id, seq)` of the `outbox` (D11): if the plugin can deduplicate on the channel
@@ -117,45 +113,45 @@ side, use this key. The same file may be resent after a crash — delivery is "a
 
 ### Plugin → host
 
-| `tipo`         | Fields                                  | When |
+| `kind`         | Fields                                  | When |
 |----------------|-----------------------------------------|------|
-| `handshake_ok` | `protocolo`, `manifesto`                | reply to the handshake |
-| `evento`       | `evento` (`InboundEvent`)               | a customer message arrived |
-| `estado`       | `estado` (`conectado`/`desconectado`/`qr`/`erro`) (connected/disconnected/qr/error) | the channel state changed |
-| `resultado`    | `id`, `ok`, `erro` (when `ok=false`)    | reply to a `comando` |
-| `saude`        | `id`, `saude` (`ok`, `detalhe`)         | reply to `saude` |
-| `erro`         | `codigo`, `mensagem`, `transitorio`     | unsolicited problem (becomes an `erro` state event) |
+| `handshake_ok` | `protocol`, `manifest`                | reply to the handshake |
+| `event`       | `event` (`InboundEvent`)               | a customer message arrived |
+| `state`       | `state` (`conectado`/`desconectado`/`qr`/`error`) (connected/disconnected/qr/error) | the channel state changed |
+| `result`    | `id`, `ok`, `error` (when `ok=false`)    | reply to a `comando` |
+| `saude`        | `id`, `saude` (`ok`, `detail`)         | reply to `saude` |
+| `error`         | `code`, `message`, `transitorio`     | unsolicited problem (becomes an `error` state event) |
 
 Normalized incoming event:
 
 ```json
-{"tipo":"evento","evento":{
-  "integracao":"01a1f6a5-…","id_externo":"wamid.ABC","peer":"5511999999999",
-  "remetente":null,"texto":"I want a quote","anexos":[],"ocorrido_em":1795140000000,
-  "metadados":{"reply_to":"wamid.XYZ"}}}
+{"kind":"event","event":{
+  "integration":"01a1f6a5-…","external_id":"wamid.ABC","peer":"5511999999999",
+  "sender":null,"text":"I want a quote","attachments":[],"occurred_at":1795140000000,
+  "metadata":{"reply_to":"wamid.XYZ"}}}
 ```
 
-`id_externo` is the idempotency key of the delivery (the `inbox` uses `(integration_id, external_message_id)`); `peer`
-is the contact/room; `ocorrido_em` is in milliseconds.
+`external_id` is the idempotency key of the delivery (the `inbox` uses `(integration_id, external_message_id)`); `peer`
+is the contact/room; `occurred_at` is in milliseconds.
 
 Attachment, in the two forms from the PRD:
 
 ```json
-{"fonte":"blob","nome":"manual.pdf","mime":"application/pdf",
+{"source":"blob","name":"manual.pdf","mime":"application/pdf",
  "sha256":"<64 hex>","tamanho_bytes":1234}
-{"fonte":"bytes","nome":"foto.jpg","mime":"image/jpeg","dados_base64":"…"}
+{"source":"bytes","name":"foto.jpg","mime":"image/jpeg","dados_base64":"…"}
 ```
 
-(`fonte` means source: `blob` or `bytes`.)
+(`source` means source: `blob` or `bytes`.)
 
-The supervisor refuses an event without `id_externo`/`peer`/`ocorrido_em`, with a sha256 that does not have 64 hex
+The supervisor refuses an event without `external_id`/`peer`/`occurred_at`, with a sha256 that does not have 64 hex
 characters, or with an empty attachment — and counts it in `invalid_events` without delivering it to the engine.
 
 ## 5. Limits, deadlines and restart policy
 
 | Item | Default | What happens when it is exceeded |
 |---|---|---|
-| Message size (both directions) | 1 MiB | the plugin's line is discarded — and everything up to the next `\n` with it — and counted as junk; a host message is refused with `mensagem de N bytes passa do limite de M` ("message of N bytes exceeds the limit of M") (the plugin is **not** brought down) |
+| Message size (both directions) | 1 MiB | the plugin's line is discarded — and everything up to the next `\n` with it — and counted as junk; a host message is refused with `message of N bytes passes do limit of M` ("message of N bytes exceeds the limit of M") (the plugin is **not** brought down) |
 | Handshake | 5 s | process killed, failure counted, restart scheduled |
 | Command | 10 s | process killed, failure counted, restart scheduled; the caller gets "tempo esgotado" (timed out) |
 | Health | 3 s | same |
@@ -193,22 +189,22 @@ use serde_json::json;
 
 fn main() {
     let stdin = std::io::stdin();
-    let mut linhas = stdin.lock().lines();
+    let mut lines = stdin.lock().lines();
     // 1. handshake
-    let _handshake = linhas.next().expect("handshake").expect("linha");
+    let _handshake = lines.next().expect("handshake").expect("linha");
     println!("{}", json!({
-        "tipo":"handshake_ok","protocolo":1,
-        "manifesto":{"nome":"Eco","kind":"eco","versao":"1.0.0","protocolo":1,
-                     "capacidades":{"text":true},
-                     "configuracao":{"type":"object","properties":{}}}
+        "kind":"handshake_ok","protocol":1,
+        "manifest":{"name":"Eco","kind":"eco","version":"1.0.0","protocol":1,
+                     "capabilities":{"text":true},
+                     "configuration":{"type":"object","properties":{}}}
     }));
     std::io::stdout().flush().ok();
     // 2. request loop
-    for linha in linhas {
+    for linha in lines {
         let Ok(pedido) = serde_json::from_str::<serde_json::Value>(&linha.unwrap()) else { continue };
-        match pedido["tipo"].as_str() {
-            Some("comando") => println!("{}", json!({"tipo":"resultado","id":pedido["id"],"ok":true})),
-            Some("saude") => println!("{}", json!({"tipo":"saude","id":pedido["id"],"saude":{"ok":true}})),
+        match pedido["kind"].as_str() {
+            Some("comando") => println!("{}", json!({"kind":"result","id":pedido["id"],"ok":true})),
+            Some("saude") => println!("{}", json!({"kind":"saude","id":pedido["id"],"saude":{"ok":true}})),
             Some("encerrar") => break,
             _ => {}
         }
@@ -224,7 +220,7 @@ command), `cai_em_todo_comando` (crashes on every command), `lixo` (garbage), `p
 `manifesto_invalido` (invalid manifest)). The mode names are identifiers used by the tests, so they stay as they are.
 It exists only for the tests: the distribution package (`scripts/build-dist.sh`) does not include it.
 
-The fixture also honours `config.dump_dir`: it writes there `args.txt`, `env.txt`, `segredos.txt` (secret
+The fixture also honours `config.dump_dir`: it writes there `args.txt`, `env.txt`, `secrets.txt` (secret
 names and lengths only — the value is never written to disk) and `comandos.jsonl`, plus the marker files
 `travado-uma-vez` and `caido-uma-vez` for the "first command only" modes, and `saiu.txt` on `encerrar`.
 That dump is how the tests prove what actually **arrived** in the plugin: that the secret travels only in
@@ -239,23 +235,23 @@ restarting it.
 use poph_plugins::{PluginOptions, Supervisor};
 use poph_types::Integration;              // the trait, the same for native and plugin
 
-let opcoes = PluginOptions::new("/opt/poph/plugins/whatsapp", integracao_id, org_id)
+let options = PluginOptions::new("/opt/poph/plugins/whatsapp", integracao_id, org_id)
     .with_kind("whatsapp")
     .with_config(config_do_operador)
     .with_secret("apikey", segredo);      // only goes in the handshake
 
-let canal = Supervisor::start(opcoes, receptor).await?;     // handshake already done here
-canal.send_text(comando).await?;                             // through `Integration`
-let saude = canal.health().await?;
-canal.shutdown().await;
+let channel = Supervisor::start(options, receptor).await?;     // handshake already done here
+channel.send_text(comando).await?;                             // through `Integration`
+let saude = channel.health().await?;
+channel.shutdown().await;
 ```
 
 For tests and for a consumer that has no destination of its own, `poph_plugins::EventCollector` implements the same
 trait keeping every event in memory (`all`, `inbound`, `states`, `count`, `wait_for`).
 
-The `receptor` (receiver) implements `poph_types::Receptor`: it receives `EventoIntegracao::Entrada(InboundEvent)` and
-`EventoIntegracao::Estado(EventoEstado)`. The ready-made link between the contract and the queues is in
-`poph-agent/src/fila_integracao.rs` (HR-27): `EnvioPeloCanal` (outbox item → `OutboundCommand`) and `InboxDoCanal`
+The `receptor` (receiver) implements `poph_types::Receiver`: it receives `EventIntegration::Entry(InboundEvent)` and
+`EventIntegration::State(EventState)`. The ready-made link between the contract and the queues is in
+`poph-agent/src/queue_integration.rs` (HR-27): `SendByChannel` (outbox item → `OutboundCommand`) and `InboxChannel`
 (`InboundEvent` → `inbox`). The full example is `docs/PLUGIN_EXAMPLE.md`.
 
 ## 8.1 The manifest on the server (HR-44c)
@@ -263,7 +259,7 @@ The `receptor` (receiver) implements `poph_types::Receptor`: it receives `Evento
 The server does not store the manifest: it asks the plugin. `[plugins].integrations` declares `kind` + `program`
 (+ `arguments`); on the first read of the manifest (route `GET /admin/v1/orgs/{org_id}/manifests/{kind}` or the first
 configuration of an integration of that type), the server starts the process through the supervisor, does the
-handshake, reads the `manifesto`, ends the process and keeps the result in memory. A failure is cached for 30 s so it
+handshake, reads the `manifest`, ends the process and keeps the result in memory. A failure is cached for 30 s so it
 does not turn into a loop of processes.
 
 What validates the operator's configuration against the schemas is the API (`docs/API.md`), with the subset of JSON
@@ -282,7 +278,7 @@ system errors stay in the server log.
 - **External plugin as a channel in `poph serve`**: the server starts the plugin only to read the manifest
   (`[plugins].integrations`, `poph-server/src/manifests.rs`). Receiving and sending customer messages through an
   external plugin inside the server is not connected; the link between the contract and the queues exists
-  (`poph-agent/src/fila_integracao.rs`, `docs/PLUGIN_EXAMPLE.md`) and is exercised by a test.
+  (`poph-agent/src/queue_integration.rs`, `docs/PLUGIN_EXAMPLE.md`) and is exercised by a test.
 - **Re-encryption of secrets** (`integrations.secrets_enc`) when `POPH_CIPHER_KEY` changes.
 - **Observer channel for the conversation** (Matrix): see `docs/CHANNEL_CONTRACT.md` §7.
 

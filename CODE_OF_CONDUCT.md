@@ -1,9 +1,5 @@
 # Contributor Covenant Code of Conduct
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 ## Our Pledge
 
 We as members, contributors, and leaders pledge to make participation in our

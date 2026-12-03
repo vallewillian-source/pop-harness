@@ -1,9 +1,5 @@
 # POP Harness admin API (HR-20)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 The Harness HTTP server is the same binary as the CLI (`poph serve`). At this stage it exposes the administration
 of the resources listed below, health, the metrics and the test chat with `text/event-stream` (HR-22). Console,
 routing between instances and retention enter in the following tasks.
@@ -27,12 +23,12 @@ The administrative router and OpenAPI registration live in [`crates/poph-server/
 
 ## Authentication
 
-Everything under `/admin/v1` asks for `Authorization: Bearer <valor>`. There are two types of token:
+Everything under `/admin/v1` asks for `Authorization: Bearer <value>`. There are two types of token:
 
 | Type | Format | Where it lives | Reach |
 | --- | --- | --- | --- |
-| **org** | `poph_<uuid do token>_<segredo>` | `admin_tokens` (argon2 hash of the secret) | its own org only |
-| **global** | `pophg_<segredo>` | configuration `[admin].global_tokens` (hash) | every org |
+| **org** | `poph_<uuid do token>_<secret>` | `admin_tokens` (argon2 hash of the secret) | its own org only |
+| **global** | `pophg_<secret>` | configuration `[admin].global_tokens` (hash) | every org |
 
 - The org token is created by `poph --offline --org <slug> token create --label <label>`. The plain value appears
   **a single time**, in the output of the creation; no command and no route returns it afterwards (the database
@@ -66,33 +62,33 @@ Single format across the API (PRD §8.1):
 | `invalid_request` | 400 | invalid JSON, body that does not match the contract |
 | `version_conflict` | 412 | `If-Match` different from the current version |
 | `conflict` | 409 | repeated slug/name, org with agents without `?force=true`, category with products or linked agents without `?force=true`, product in cart items without `?force=true` |
-| `integracao_nao_e_whatsapp` | 409 | WhatsApp route on an integration of another `kind` |
-| `whatsapp_nao_configurado` | 409 | integration without `evolution_instance_name` in the configuration (and without a declaration in `[evolution].instancias`), or server without `[evolution].url_base`/`EVOLUTION_API_KEY` |
-| `evolution_recusou` | 502 | Evolution answered with an HTTP error (detail in `details.evolution_status`) |
-| `evolution_indisponivel` | 503 | it was not possible to talk to Evolution (network, deadline) or `EVOLUTION_API_KEY` is missing |
-| `evolution_sem_qr` | 502 | Evolution answered the pairing without a QR and without a pairing code |
-| `evolution_falhou` | 502 | another failure when talking to Evolution (unusable response, media, blob) |
+| `integration_not_whatsapp` | 409 | WhatsApp route on an integration of another `kind` |
+| `whatsapp_not_configured` | 409 | integration without `evolution_instance_name` in the configuration (and without a declaration in `[evolution].instances`), or server without `[evolution].url_base`/`EVOLUTION_API_KEY` |
+| `evolution_refused` | 502 | Evolution answered with an HTTP error (detail in `details.evolution_status`) |
+| `evolution_unavailable` | 503 | it was not possible to talk to Evolution (network, deadline) or `EVOLUTION_API_KEY` is missing |
+| `evolution_without_qr` | 502 | Evolution answered the pairing without a QR and without a pairing code |
+| `evolution_failed` | 502 | another failure when talking to Evolution (unusable response, media, blob) |
 | `invalid_backup` | 400 | corrupted backup file, of another format or of an unknown version (detail in `details.version` when it is the version) |
-| `backup_incompleto` | 409 | org export with a library file without content on the disk (the export does not come out halfway) |
-| `importacao_sobrescreve` | 409 | backup import that would update rows that already exist in the org, without `?sobrescrever=true` (detail in `details.tabelas`, `details.linhas`, `details.exemplos`); nothing was written |
+| `backup_incomplete` | 409 | org export with a library file without content on the disk (the export does not come out halfway) |
+| `import_overwrites` | 409 | backup import that would update rows that already exist in the org, without `?overwrite=true` (detail in `details.tables`, `details.lines`, `details.examples`); nothing was written |
 | `payload_too_large` | 413 | body above the cap of the route (backup import 64 MB, test chat message 24 MB, webhook 1 MB) |
-| `cluster_invalido` | 400 | invalid `cluster.toml` on the reload: the previous map stays in use (detail in `details.problemas`) |
-| `assinatura_invalida` | 401 | forwarding between instances with a peer header (including the nonce) missing/unreadable/malformed, wrong signature, timestamp outside the window, unknown instance or repeated nonce |
-| `rota_em_laco` | 421 | a request already forwarded would need to be forwarded again (`x-poph-hop > 1`) or the org does not live on this instance according to the map |
-| `mapa_divergente` | 421 | the cluster map of whoever forwarded is not the one of this instance (detail in `details.fingerprint_recebido` and `details.fingerprint_local`) |
-| `instancia_fora` | 503 | the instance that owns the org did not answer the forwarding (detail in `details.instancia` and `details.url`) |
-| `conversa_encerrada` | 409 | reopening a `closed` conversation: nothing changes, nothing is audited (FX-07) |
-| `ficha_encerrada` | 409 | the Case is already closed: it opens no flow, does not act, does not abandon and does not close again |
-| `execucao_ativa` | 409 | the Case already has an active flow execution; nothing is opened |
-| `fluxo_nao_liberado` | 403 | flow not released to the Case's agent; no execution is opened |
-| `acao_invalida` | 409 | action the engine does not accept in that step, including an action only the agent may make |
-| `campos_invalidos` | 400 | fields sent do not match the current step |
-| `regra_invalida` / `regra_limite` | 400 | flow rule refused by the engine (a defect of the published flow, or cost above the limit) |
-| `fluxo_invalido` | 422 | script does not pass the validation; `details.diagnostics` brings code, severity, message, line and column; nothing is written |
-| `fluxo_nao_publicado` | 409 | the flow only has a draft; `diff` and `preview` ask for a published revision |
-| `teto_de_fluxos_por_org` | 409 | the org reached the maximum of flows (`details.flows` and `details.limit`); nothing is created |
-| `teto_de_fluxos_por_agente` | 409 | more than 20 flows released to one agent; nothing changes |
-| `ir_divergente` | 409 | the stored IR does not match the published text; the read fails closed |
+| `invalid_cluster` | 400 | invalid `cluster.toml` on the reload: the previous map stays in use (detail in `details.problems`) |
+| `invalid_signature` | 401 | forwarding between instances with a peer header (including the nonce) missing/unreadable/malformed, wrong signature, timestamp outside the window, unknown instance or repeated nonce |
+| `forwarding_loop` | 421 | a request already forwarded would need to be forwarded again (`x-poph-hop > 1`) or the org does not live on this instance according to the map |
+| `map_divergent` | 421 | the cluster map of whoever forwarded is not the one of this instance (detail in `details.fingerprint_received` and `details.fingerprint_local`) |
+| `instance_outside` | 503 | the instance that owns the org did not answer the forwarding (detail in `details.instance` and `details.url`) |
+| `conversation_closed` | 409 | reopening a `closed` conversation: nothing changes, nothing is audited (FX-07) |
+| `case_closed` | 409 | the Case is already closed: it opens no flow, does not act, does not abandon and does not close again |
+| `execution_active` | 409 | the Case already has an active flow execution; nothing is opened |
+| `flow_not_allowed` | 403 | flow not released to the Case's agent; no execution is opened |
+| `invalid_action` | 409 | action the engine does not accept in that step, including an action only the agent may make |
+| `invalid_fields` | 400 | fields sent do not match the current step |
+| `invalid_rule` / `rule_limit` | 400 | flow rule refused by the engine (a defect of the published flow, or cost above the limit) |
+| `invalid_flow` | 422 | script does not pass the validation; `details.diagnostics` brings code, severity, message, line and column; nothing is written |
+| `flow_not_published` | 409 | the flow only has a draft; `diff` and `preview` ask for a published revision |
+| `max_flows_per_org` | 409 | the org reached the maximum of flows (`details.flows` and `details.limit`); nothing is created |
+| `max_flows_per_agent` | 409 | more than 20 flows released to one agent; nothing changes |
+| `ir_divergent` | 409 | the stored IR does not match the published text; the read fails closed |
 | `internal` | 500 | unexpected failure (message without SQL nor internal path) |
 
 A route that does not exist answers `404 not_found` and a wrong method on an existing route answers
@@ -111,17 +107,17 @@ The Console and the scripts match by `code`, never by `message`.
 | GET/DELETE | `/admin/v1/orgs/{org_id}/tokens/{token_id}` | global | `DELETE` revokes |
 | GET/POST | `/admin/v1/orgs/{org_id}/categories` | scope of the org | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/categories/{category_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` with products or linked agents asks for `force=true` (without it: 409, nothing deleted; with it: deletes the products and removes the category from the agents) |
-| GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/products/{product_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` of a product that is in cart items asks for `force=true` (without it: 409 with `details.itens_de_carrinho` and `details.carrinhos`, nothing deleted; with it: deletes, and the items stay in the cart with the price recorded, as "product removed from the catalogue"). A product without a cart deletes without `force` |
+| GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/products/{product_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` of a product that is in cart items asks for `force=true` (without it: 409 with `details.cart_items` and `details.carts`, nothing deleted; with it: deletes, and the items stay in the cart with the price recorded, as "product removed from the catalogue"). A product without a cart deletes without `force` |
 | GET/POST | `/admin/v1/orgs/{org_id}/departments` | scope of the org | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/departments/{department_id}` | scope of the org | `PATCH` requires `If-Match` |
 | POST/GET/POST | `…/agents/{agent_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
 | GET | `…/agents/{agent_id}/files/{file_id}/content` | scope of the org | bytes of the library file (`Content-Type` recorded, `Content-Disposition` with the name, sha256 in `x-content-sha256`) |
 | GET | `…/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | scope of the org | bytes of the attachment of a test chat message |
-| GET | `/admin/v1/orgs/{org_id}/backup` | scope of the org | snapshot file of the org (`poph-backup-org` v1) as an attachment; `?com_conversas=true` includes the history (default: no) |
-| POST | `/admin/v1/orgs/{org_id}/backup/import` | scope of the org | raw `application/json` body (cap of 64 MB) with the file from `…/backup`; rebuilds the org of the path and returns the report. Without `?sobrescrever=true`, it refuses (`409 importacao_sobrescreve`) when it would update an existing row |
-| GET | `/admin/v1/orgs/{org_id}/manifests` | scope of the org | plugins declared in `[plugins].integrations`: one item per `kind` with `nome`, `versao` and `situacao` (`ok`/`indisponivel`) |
+| GET | `/admin/v1/orgs/{org_id}/backup` | scope of the org | snapshot file of the org (`poph-backup-org` v1) as an attachment; `?with_conversations=true` includes the history (default: no) |
+| POST | `/admin/v1/orgs/{org_id}/backup/import` | scope of the org | raw `application/json` body (cap of 64 MB) with the file from `…/backup`; rebuilds the org of the path and returns the report. Without `?overwrite=true`, it refuses (`409 import_overwrites`) when it would update an existing row |
+| GET | `/admin/v1/orgs/{org_id}/manifests` | scope of the org | plugins declared in `[plugins].integrations`: one item per `kind` with `name`, `version` and `situation` (`ok`/`unavailable`) |
 | GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | scope of the org | manifest of the plugin declared in `[plugins].integrations`: capabilities, limits and JSON Schema of configuration and secrets |
-| POST | `/admin/v1/cluster/reload` | **global** | rereads the `cluster.toml` in the live process and swaps the map; an invalid file keeps the previous map (`400 cluster_invalido`) |
+| POST | `/admin/v1/cluster/reload` | **global** | rereads the `cluster.toml` in the live process and swaps the map; an invalid file keeps the previous map (`400 invalid_cluster`) |
 | GET | `/healthz` | — | `{status, version, uptime_seconds, databases}` and, in cluster mode, `instance_id` and `cluster_map_fingerprint`; 503 if the database does not answer |
 | GET | `/metrics` | — | Prometheus text |
 | GET | `/admin/v1/openapi.json` and `/openapi.json` | — | OpenAPI 3.1 generated by utoipa |
@@ -159,9 +155,9 @@ whoever fills the latency is the turn, not the HTTP.
 
 These only appear after the Matrix module is prepared in the process: with `[matrix]` off, no
 `poph_matrix_*` enters `/metrics`. Whoever prepares it (the wiring in `poph serve`, MX-20) calls
-`Estado::metricas_matrix()`, which returns `None` when the module is not on in this instance, and passes
-the handle to the loop (`EspelhoMatrix::com_metricas`), to the attendant's delivery
-(`RespostaDoAtendente::com_metricas`) and to the real destination (`DestinoReal::com_metricas`). Calling it twice
+`State::metrics_matrix()`, which returns `None` when the module is not on in this instance, and passes
+the handle to the loop (`MirrorMatrix::with_metrics`), to the attendant's delivery
+(`ResponseDoAttendant::with_metrics`) and to the real destination (`TargetReal::with_metrics`). Calling it twice
 returns the same handle; nothing is duplicated in the output. There are no labels per org: the lag is the worst among
 the linked orgs.
 
@@ -181,7 +177,7 @@ the linked orgs.
   by class. `429` counts as transient.
 - `poph_matrix_responses_429_total` — `429` responses (rate limit) from Synapse.
 - `poph_matrix_attempts_total` — calls to Synapse made by the mirror, including the ones that failed.
-- `poph_matrix_isolated_messages_total` — messages kept in `matrix_falhas` (invalid format or repeated definitive
+- `poph_matrix_isolated_messages_total` — messages kept in `matrix_failures` (invalid format or repeated definitive
   failure). They do not come back on their own.
 - `poph_matrix_latency_synapse_seconds` — duration of each event send and of each room provisioning made by the
   mirror.
@@ -396,7 +392,7 @@ Proofs: `close_conversation_returns_expected_statuses_and_audits_once` (the six 
 and, when `department_id` comes in the body, swaps its target department. It is the route `pop-api` uses to
 transfer a live conversation: before it, only the agent or a flow could transfer, from inside the turn.
 
-Body: `{"department_id": "<uuid do departamento>", "reason": "<motivo>"}`. `department_id` is optional (without it,
+Body: `{"department_id": "<uuid do department>", "reason": "<reason>"}`. `department_id` is optional (without it,
 only the situation changes); `reason` is required and cannot be empty.
 
 | Situation | Response | Effect |
@@ -407,12 +403,12 @@ only the situation changes); `reason` is required and cannot be empty.
 | department does not exist in the org | `404` | nothing changes |
 | body that is not a JSON object | `400` `invalid_request` | nothing changes |
 | `reason` missing or empty, malformed `department_id` | `400` `validation_error` | nothing changes |
-| `closed` conversation | `409` `conversa_encerrada` | nothing changes, nothing is audited |
+| `closed` conversation | `409` `conversation_closed` | nothing changes, nothing is audited |
 | success | `200` | status `transferred`, target department recorded, version +1, audit `transfer` |
 
 The route does not require `If-Match`: the version rises anyway, so a `PATCH` from whoever had the old version
 keeps receiving `412`. The `transfer` audit records the token as the actor and the detail
-`{"motivo": ..., "ator": "administrador", "department_id": ...}`.
+`{"reason": ..., "actor": "administrador", "department_id": ...}`.
 
 Whoever moves the Matrix room is the state loop: in the next cycle, the conversation that changed department
 receives a notice and an `m.space.child` in the space of the new department (the same path as the agent that
@@ -420,7 +416,7 @@ transfers inside the turn — proofs in `crates/poph-server/tests/matrix_state.r
 
 Proofs: `conversations_transfer.rs` (`transfer_marks_conversation_and_audits_reason`,
 `transfer_refuses_closed_conversation_from_other_org_and_invalid_body`) and, in the repository,
-`transferencia_administrativa_*` in `crates/poph-store/tests/transfer.rs`.
+`transfer_administrativa_*` in `crates/poph-store/tests/transfer.rs`.
 
 ## Reopening a conversation (FX-07, PRD L13)
 
@@ -431,7 +427,7 @@ conversation (`200`). What changed: **a `closed` conversation does not reopen**.
 | --- | --- | --- |
 | `If-Match` different from the current version | `412` | nothing changes |
 | `transferred` conversation (current version) | `200` | status `open`, version +1, audit `reopen` |
-| `closed` conversation (current version) | `409` `conversa_encerrada` | nothing changes, nothing is audited |
+| `closed` conversation (current version) | `409` `conversation_closed` | nothing changes, nothing is audited |
 
 The `409` comes before any write and also applies to the `reopen` of the test chat. The path for the customer to be
 served again is their new message, which opens another conversation **and another Case**: the closed conversation
@@ -445,7 +441,7 @@ Proofs: `reopen_closed_conversation_returns_conflict` in `crates/poph-server/tes
 ## Case of the service (FX-07)
 
 Every new conversation gets a **Case** in the same write that creates it, and closing the conversation closes the
-Case with it (tables `fichas` and `ficha_eventos`, `docs/DATA.md`). There is no Case route yet: the read and
+Case with it (tables `cases` and `case_events`, `docs/DATA.md`). There is no Case route yet: the read and
 attendant action routes are FX-29 and FX-30.
 
 ## Conversation data for Element (RP-01)
@@ -458,7 +454,7 @@ No field that already existed changed name or type.
 | --- | --- | --- |
 | `client_name` | text or `null` | Customer name on WhatsApp (the last `pushName` received). `null` when it has not arrived yet or arrived empty. |
 | `agent_name` | text or `null` | Name of the agent that serves the conversation. `null` only if the agent no longer exists. |
-| `matrix_room_id` | text or `null` | Id of the Matrix room of the conversation (`!…:servidor`). It only comes out when the room is `ready` **and** the Matrix module is on in the org. |
+| `matrix_room_id` | text or `null` | Id of the Matrix room of the conversation (`!…:server`). It only comes out when the room is `ready` **and** the Matrix module is on in the org. |
 
 Rules of `matrix_room_id`:
 
@@ -542,7 +538,7 @@ route — before, the history only brought the customer's attachments.
 | `id` | id of the item in the output queue |
 | `turn_id` | turn that generated it |
 | `seq` | sequence of the item inside the turn, derived from the file (it is the idempotency key of the send, not the order `1, 2, 3`) |
-| `arquivo_id` | id in the agent library — it is what the route `/files/{file_id}/content` accepts |
+| `file_id` | id in the agent library — it is what the route `/files/{file_id}/content` accepts |
 | `name`, `mime`, `size_bytes`, `sha256` | presentation metadata, the same ones the customer received |
 | `state` | real state of the item in the queue (`pending`, `sending`, `sent`, `failed`) |
 | `created_at` | creation of the item (ms) |
@@ -565,14 +561,14 @@ a refused one and show what went back to the model.
 
 | Field | Content |
 | --- | --- |
-| `nome` | name the model asked for |
-| `rodada` | round of the tool loop (0 = first answer of the model) |
-| `ordem` | order of the call inside the turn, starting at 1 |
-| `estado` | `executada` or `recusada` |
-| `motivo` | when `recusada`: `nao_habilitada`, `desconhecida`, `argumento_invalido`, `erro_de_execucao`, `limite_de_chamadas` or `fora_do_turno`; `null` when executed |
-| `duracao_ms` | duration of the execution (zero in the refusals before running) |
-| `argumentos` | summary of the arguments: compact JSON in text, cut at 1024 characters with `…[cortado]`; a field value whose name looks like a secret (`token`, `senha`, `secret`, `chave`, `api_key`, `password`, `authorization`, `credencial`) comes out as `[redigido]` |
-| `resultado` | summary of the text returned to the model, cut at 1024 characters with `…[cortado]` |
+| `name` | name the model asked for |
+| `round` | round of the tool loop (0 = first answer of the model) |
+| `order` | order of the call inside the turn, starting at 1 |
+| `state` | `executada` or `recusada` |
+| `reason` | when `recusada`: `nao_habilitada`, `desconhecida`, `argumento_invalido`, `erro_de_execucao`, `limite_de_chamadas` or `fora_do_turno`; `null` when executed |
+| `duration_ms` | duration of the execution (zero in the refusals before running) |
+| `arguments` | summary of the arguments: compact JSON in text, cut at 1024 characters with `…[truncated]`; a field value whose name looks like a secret (`token`, `senha`, `secret`, `key`, `api_key`, `password`, `authorization`, `credencial`) comes out as `[redigido]` |
+| `result` | summary of the text returned to the model, cut at 1024 characters with `…[truncated]` |
 
 Rules:
 
@@ -591,25 +587,25 @@ order is that of the turn:
 
 | Event | Data | When |
 | --- | --- | --- |
-| `mensagem` | `conversation_id`, `message_id`, `text`, `attachments[]` | first, before the turn opens: it confirms what was written |
-| `inicio` | `turn_id`, `agent_id`, `conversation_id` | the turn opened in the database |
-| `texto` | `delta` | each piece of the model answer, in order |
+| `message` | `conversation_id`, `message_id`, `text`, `attachments[]` | first, before the turn opens: it confirms what was written |
+| `start` | `turn_id`, `agent_id`, `conversation_id` | the turn opened in the database |
+| `text` | `delta` | each piece of the model answer, in order |
 | `base` | `sources[]` | excerpts of the base that entered the prompt |
 | `ferramenta` | `name`, `round` | the model asked for a tool |
 | `transferencia` | `department_id`, `risk_type`, `guidance` | the G1 transferred the conversation |
-| `fim` | `turn_id`, `state`, `reason`, `text`, `error`, `model_call_failed`, `messages[]`, `input_tokens`, `output_tokens`, `model`, `timings` | the turn ended (with or without an answer) |
-| `erro` | `code`, `message` | the turn could not even start (storage failure) |
+| `end` | `turn_id`, `state`, `reason`, `text`, `error`, `model_call_failed`, `messages[]`, `input_tokens`, `output_tokens`, `model`, `timings` | the turn ended (with or without an answer) |
+| `error` | `code`, `message` | the turn could not even start (storage failure) |
 
-`fim` is always the last event of a turn that managed to start. `state` uses the vocabulary of the database: `done`,
+`end` is always the last event of a turn that managed to start. `state` uses the vocabulary of the database: `done`,
 `failed` or `skipped`.
 
 ### Rules
 
-- **One turn per conversation.** With another turn in flight, the route answers `409 turno_em_andamento` before
+- **One turn per conversation.** With another turn in flight, the route answers `409 turn_in_progress` before
   writing the message; the second tab does not enter the turn that is already running.
 - **Disconnection cancels.** Closing the connection triggers the cancellation of the turn: it ends `failed`, the
   slot is released and **nothing** is written in the `outbox` — there is no partial answer sent.
-- **Without the model key** the route answers `503 turno_indisponivel` (the turn is not on in this server), instead
+- **Without the model key** the route answers `503 turn_unavailable` (the turn is not on in this server), instead
   of opening a turn that would never answer.
 - **Attachments** go through the intake of HR-23: 16 MB per file, real type by the content, extraction of the
   document in an isolated process. The extracted text enters the prompt as untrusted content; an **image**
@@ -666,7 +662,7 @@ the `{code, message, details}` format — including 404 and 405.
 
 **Does not deliver:**
 
-- **Integration configuration.** `POST`/`PATCH` refuse any key in `config_json` with `422 manifest_indisponivel`,
+- **Integration configuration.** `POST`/`PATCH` refuse any key in `config_json` with `422 manifest_unavailable`,
   except the field `evolution_instance_name` of the `whatsapp` integration (G-13): without the trusted manifest
   coming from the server, a field marked as a secret could be written as public. Integration secret, encryption and
   integration name enter when the manifest registry exists — the Console will need it.
@@ -691,14 +687,14 @@ program = "/opt/poph/plugins/poph-plugin-eco"
 # arguments = []
 ```
 
-**Manifest route:** `GET /admin/v1/orgs/{org_id}/manifests/{kind}` returns the whole manifest (`nome`, `kind`,
-`versao`, `protocolo`, `capacidades`, `limites`, `configuracao`, `segredos`), with the last two in JSON Schema
+**Manifest route:** `GET /admin/v1/orgs/{org_id}/manifests/{kind}` returns the whole manifest (`name`, `kind`,
+`version`, `protocol`, `capabilities`, `limits`, `configuration`, `secrets`), with the last two in JSON Schema
 format. Errors:
 
 | Situation | Response |
 | --- | --- |
 | `kind` without a declared plugin | `404 not_found` (`details.kind`) |
-| declared plugin that does not answer the handshake | `503 manifesto_indisponivel` |
+| declared plugin that does not answer the handshake | `503 manifest_unavailable` |
 | token of another org | `403 forbidden` |
 
 The manifest is resolved **once per process**: the server brings the plugin up through the supervisor, reads the
@@ -711,16 +707,16 @@ that the screen does not need to guess the `kind`:
 
 ```json
 { "items": [
-  { "kind": "eco", "situacao": "ok", "nome": "Eco", "versao": "0.1.0" },
-  { "kind": "whatsapp", "situacao": "indisponivel",
-    "mensagem": "the plugin of this type did not answer the handshake; check the program declared in `[plugins].integrations`" }
+  { "kind": "eco", "situation": "ok", "name": "Eco", "version": "0.1.0" },
+  { "kind": "whatsapp", "situation": "unavailable",
+    "message": "the plugin of this type did not answer the handshake; check the program declared in `[plugins].integrations`" }
 ] }
 ```
 
 - One item per declared `kind`, in the order of the `kind` (deterministic). It does not paginate: it is configuration
   **of the instance**, it does not grow with use — that is why the list has no `next_cursor` nor `?limit`.
-- `situacao` is `ok` (manifest read: `nome` and `versao` filled) or `indisponivel` (declared plugin that did not
-  answer: `nome`/`versao` absent and `mensagem` with the operation phrase). **A broken plugin does not bring the list
+- `situation` is `ok` (manifest read: `name` and `version` filled) or `unavailable` (declared plugin that did not
+  answer: `name`/`version` absent and `message` with the operation phrase). **A broken plugin does not bring the list
   down** — the item comes out marked and the others answer.
 - The resolution is the same as the consultation by type and uses the same cache: the first listing brings each
   plugin up once; the following ones read from memory (including the failure, for 30 s).
@@ -734,28 +730,28 @@ that the screen does not need to guess the `kind`:
 ```json
 {
   "kind": "eco",
-  "config_json": { "remetente": "Loja", "modo": "inverter" },
+  "config_json": { "sender": "Loja", "mode": "inverter" },
   "secrets": { "token": "..." }
 }
 ```
 
-- `config_json` is validated against the `configuracao` of the manifest; `secrets` against the `segredos`. Missing
+- `config_json` is validated against the `configuration` of the manifest; `secrets` against the `secrets`. Missing
   required field, wrong type, value outside the `enum`, number outside the range, text outside
   `minLength`/`maxLength` or a field that is not in the schema → `400 validation_error`, with `details.field` in the
-  path (`config_json.remetente`, `secrets.token`, and nested when there is one).
+  path (`config_json.sender`, `secrets.token`, and nested when there is one).
 - Without a manifest (type not declared, like `whatsapp`), `config_json`/`secrets` remain refused with
-  `422 manifest_indisponivel`, except in the `whatsapp` integration the field `evolution_instance_name` (1–120
+  `422 manifest_unavailable`, except in the `whatsapp` integration the field `evolution_instance_name` (1–120
   characters), which is the only one written; an integration **without** configuration is created as before.
 - With a manifest, the creation is already validated: what the schema requires is charged at once, even if the body
   brings no configuration.
 - `config_json` in the `PATCH` **replaces** the whole configuration; in `secrets`, only the names sent change (`""`
   removes). It is not possible to remove a required secret.
-- **The secret never comes back:** the response brings `tem_segredo` and `segredos_preenchidos` (names). The value is
+- **The secret never comes back:** the response brings `has_secret` and `secrets_filled` (names). The value is
   written encrypted in `integrations.secrets_enc` (AES-256-GCM, key derived by HKDF-SHA256 from `POPH_CIPHER_KEY`)
   and only leaves the process in the plugin handshake.
-- **Without the cipher key** the server writes no secret: `503 cifra_indisponivel`. If the variable changes, the old
-  secrets become unreadable (`tem_segredo: true`, `segredos_preenchidos: null`) — write them again.
-- `config_json` comes back on the read as `configuracao`; every write requires `If-Match` (428/412) and raises the
+- **Without the cipher key** the server writes no secret: `503 cipher_unavailable`. If the variable changes, the old
+  secrets become unreadable (`has_secret: true`, `secrets_filled: null`) — write them again.
+- `config_json` comes back on the read as `configuration`; every write requires `If-Match` (428/412) and raises the
   version.
 
 ## Exporting and importing the organisation (HR-48e-1)
@@ -765,20 +761,20 @@ Two routes for the Console to close the operation part. The **file format is the
 
 ### Export — `GET /admin/v1/orgs/{org_id}/backup`
 
-- **Without `com_conversas`** (default) it carries the configuration of the org, the catalogue (categories,
+- **Without `with_conversations`** (default) it carries the configuration of the org, the catalogue (categories,
   departments, products), the agents with instructions and links, the knowledge base, the file library and the
-  integrations. **With `com_conversas=true`** it also carries conversations, messages, attachments, turns, the two
+  integrations. **With `with_conversations=true`** it also carries conversations, messages, attachments, turns, the two
   queues and the carts.
 - Response: the JSON file (`Content-Type: application/json`,
   `Content-Disposition: attachment; filename="<slug>-backup-<AAAAMMDD-HHMM>.json"`,
   `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`). The timestamp is UTC.
-- **The secret never leaves:** the integration carries `tem_segredo` and the **names** of the filled fields
-  (`segredos_campos`); the value and the encrypted blob (`secrets_enc`) stay in the database. Without the cipher key,
-  `segredos_campos` comes out `null` and only the mark says that there was a secret.
+- **The secret never leaves:** the integration carries `has_secret` and the **names** of the filled fields
+  (`secrets_fields`); the value and the encrypted blob (`secrets_enc`) stay in the database. Without the cipher key,
+  `secrets_fields` comes out `null` and only the mark says that there was a secret.
 - **The blob path never leaves:** the file keeps `sha256` and the content in base64; the path is recalculated on the
   import.
-- `com_conversas` with a value that is not `true`/`false` → `400 validation_error`.
-- A library file without content on the disk → `409 backup_incompleto` (nothing is delivered halfway); the file name
+- `with_conversations` with a value that is not `true`/`false` → `400 validation_error`.
+- A library file without content on the disk → `409 backup_incomplete` (nothing is delivered halfway); the file name
   goes in `details.name` and the path does not appear.
 - **Access:** without a token → `401`; token of another org → `403`. It applies to both routes and is checked before
   reading the body.
@@ -790,35 +786,35 @@ Two routes for the Console to close the operation part. The **file format is the
 - **The org of the path is the destination** and has to exist (`404` if it does not). The ids of the file are
   preserved; importing neither duplicates nor **deletes** what is not in the file.
 - **Overwrite is refused by default (HR-48e-3):** if any row of the file already exists in the org (located by the
-  key of the table), the import **writes nothing** and answers `409 importacao_sobrescreve`, with `details.tabelas`
-  (table → rows), `details.linhas` (total) and `details.exemplos` (up to 5, in the format `tabela: slug` or
-  `tabela: id`). It is the case of reimporting an old file, which would revert what changed after it.
-  `?sobrescrever=true` authorises the update; the report then shows `atualizadas` per table. A clean destination (org
+  key of the table), the import **writes nothing** and answers `409 import_overwrites`, with `details.tables`
+  (table → rows), `details.lines` (total) and `details.examples` (up to 5, in the format `table: slug` or
+  `table: id`). It is the case of reimporting an old file, which would revert what changed after it.
+  `?overwrite=true` authorises the update; the report then shows `updated` per table. A clean destination (org
   without those rows) enters without the parameter; `sobrescrever` with a value that is not `true`/`false` → `400
   validation_error`.
 - **Conflict refuses before writing:** if the destination already has an agent/product/category/department/group with
   the same key and another id — or if an id of the file already exists in the instance in **another** org — the
   response is `409 conflict`, with up to 5 items in `details.conflicts` and the rest in `details.conflicts_more`, and
-  **nothing** is written. A natural key conflict takes precedence over `importacao_sobrescreve` and is refused **even
-  with `?sobrescrever=true`** (there is no "merge").
-- **Invalid file** (truncated JSON, another format, unknown `versao_formato`) → `400 invalid_backup`, without writing
+  **nothing** is written. A natural key conflict takes precedence over `import_overwrites` and is refused **even
+  with `?overwrite=true`** (there is no "merge").
+- **Invalid file** (truncated JSON, another format, unknown `format_version`) → `400 invalid_backup`, without writing
   anything.
-- **Secrets:** the integration enters without the secret value; the report brings `segredos_a_redigitar` and the value
+- **Secrets:** the integration enters without the secret value; the report brings `secrets_to_reenter` and the value
   has to be typed again in the Integrations tab.
 - **Automatic reindexing:** with the embedding model installed, the base and the catalogue of the org become
-  searchable at once (`indice` in the report). Without the model, the material enters, `indice` comes out at zero and
-  `aviso` says what to run (`poph kb reindex`, `poph product reindex`) — never an empty index in silence.
+  searchable at once (`index` in the report). Without the model, the material enters, `index` comes out at zero and
+  `notice` says what to run (`poph kb reindex`, `poph product reindex`) — never an empty index in silence.
 - **Report (`200`):**
 
 ```json
 {
-  "org": { "id": "0192…", "criada": false },
-  "com_conversas": false,
-  "tabelas": { "agents": { "inseridas": 1, "atualizadas": 0 }, "…": {} },
+  "org": { "id": "0192…", "created": false },
+  "with_conversations": false,
+  "tables": { "agents": { "inserted": 1, "updated": 0 }, "…": {} },
   "total": 9,
-  "segredos_a_redigitar": 1,
-  "indice": { "base_conhecimento": { "agentes": 1, "trechos": 2 }, "produtos": { "trechos": 1 } },
-  "aviso": null
+  "secrets_to_reenter": 1,
+  "index": { "knowledge_base": { "agents": 1, "passages": 2 }, "products": { "passages": 1 } },
+  "notice": null
 }
 ```
 
@@ -838,10 +834,10 @@ Three admin routes for the integration of `kind = "whatsapp"`. They talk to the 
 **Where the configuration lives.** The name of the instance comes from the integration itself, in
 `config_json.evolution_instance_name` (1–120 characters); creating the integration with this field provisions the
 instance in Evolution **through the API** (`POST /instance/create`) before writing the record — if Evolution fails,
-the response is `502 evolution_recusou`/`503 evolution_indisponivel` and nothing is written, and creating again with
+the response is `502 evolution_refused`/`503 evolution_unavailable` and nothing is written, and creating again with
 the same name is idempotent (the "already in use" refusal is accepted). The address comes from `[evolution].url_base`
 and the key from `EVOLUTION_API_KEY` in the environment; without them the integration is written without
-provisioning and the three routes answer `409 whatsapp_nao_configurado` until they exist. The declarations in
+provisioning and the three routes answer `409 whatsapp_not_configured` until they exist. The declarations in
 `[[evolution.instances]]` are no longer mandatory for this path: they stay as a fallback for old integrations and as
 the source of the org, the integration and the secret of the **incoming webhook**. The route does not invent an
 instance name.
@@ -854,12 +850,12 @@ code. Response:
   "integration_id": "...", "instance": "loja",
   "state": "connecting", "connection_state": "awaiting_scan",
   "qrcode": { "base64": "data:image/png;base64,...", "code": "2@...", "count": 3 },
-  "expira_em": null,
+  "expires_at": null,
   "pairing_code": null
 }
 ```
 
-`expira_em` is **always `null`**: Evolution v2 does not report the validity of the QR — it rotates on its own every
+`expires_at` is **always `null`**: Evolution v2 does not report the validity of the QR — it rotates on its own every
 ~20 s and `count` is the only sign that it changed. Whoever draws the QR asks for another when the customer takes
 too long. With the device already connected (`state = open`), the route answers `qrcode: null` and does not ask for
 the pairing again.
@@ -900,7 +896,7 @@ come out `inline` (the Console shows them in place); the other formats come out 
 message + attachment id. An id of another org, of another agent of the same org, of another conversation or
 nonexistent answers `404 not_found` — the response does not confirm whether the record exists elsewhere.
 
-**Blob read:** always through `poph_files::blob::ler`, which validates the hash (64 lowercase hex) before touching
+**Blob read:** always through `poph_files::blob::read`, which validates the hash (64 lowercase hex) before touching
 the folder and checks the size; the handler never assembles a path. A blob missing on the disk, an invalid hash or a
 blob above the intake cap (`FileConfig::byte_limit`, 16 MB by default) become `404 not_found` with a generic message
 — the real reason stays only in the log, never the blob path in the response.
@@ -924,31 +920,31 @@ org token → `403 forbidden`; without a token → `401 unauthorized`. It has no
 
 - **Rereads the file in the live process** (the path comes from `POPH_CLUSTER` or from the `cluster.toml` next to
   `poph.toml`) and swaps the map in use at once.
-- **Invalid file → `400 cluster_invalido`**, with `details.problemas` (one entry per problem, each one naming the key)
-  and `details.arquivo`; **the previous map stays in use**.
+- **Invalid file → `400 invalid_cluster`**, with `details.problems` (one entry per problem, each one naming the key)
+  and `details.file`; **the previous map stays in use**.
 - **Missing file** goes back to single-instance mode (it is what the reload reflects).
 - Response `200`:
 
 ```json
 {
-  "mudou": true,
-  "fingerprint_antes": "5b0c…",
-  "fingerprint_depois": "0a91…",
-  "antes": { "modo": "cluster", "instance_id": "a", "default_instance": "b",
-             "segredo_configurado": true,
-             "instancias": [{ "id": "a", "url": "http://127.0.0.1:7480", "local": true }],
+  "changed": true,
+  "fingerprint_before": "5b0c…",
+  "fingerprint_after": "0a91…",
+  "before": { "mode": "cluster", "instance_id": "a", "default_instance": "b",
+             "secret_configured": true,
+             "instances": [{ "id": "a", "url": "http://127.0.0.1:7480", "local": true }],
              "orgs": { "org_01": "a" } },
-  "depois": { "…": "…" },
-  "orgs_que_trocaram": [{ "org": "org_01", "de": "a", "para": "b" }],
-  "instancias_adicionadas": ["b"],
-  "instancias_removidas": []
+  "after": { "…": "…" },
+  "orgs_that_swapped": [{ "org": "org_01", "de": "a", "to": "b" }],
+  "instances_added": ["b"],
+  "instances_removed": []
 }
 ```
 
 - The **fingerprint** is stable: same map, same impression (the order of the file does not matter); an org moved to
   another instance changes the impression. It is what HR-50b compares between instances.
 - The **shared secret** (`POPH_CLUSTER_SECRET`) is read on start-up; the response only says whether it is configured
-  (`segredo_configurado`), never the value. Changing the secret requires restarting the process.
+  (`secret_configured`), never the value. Changing the secret requires restarting the process.
 - The reload is **not** audited: it writes no org or customer data; the record is the start-up log and the response
   with before/after.
 
@@ -958,7 +954,7 @@ With the map of `cluster.toml` in force (HR-50a), a request for an org that live
 to the owner, signed. From HR-50b on the map stopped being only a projection: an org outside `[orgs]` goes to
 `default_instance`, and that is what the forwarding applies.
 
-**What is forwarded:** `POST /webhook/evolution/{org_id}/{instancia}` and every route
+**What is forwarded:** `POST /webhook/evolution/{org_id}/{instance}` and every route
 `/admin/v1/orgs/{org_id}/…`. **What always stays local:** `/healthz`, `/metrics`, `/openapi.json`,
 `/admin/v1/cluster/reload`, `/admin/v1/orgs` (without an org in the path, like creating/listing orgs) and the Console
 — none of them has an org in the path.
@@ -990,15 +986,15 @@ nonce
   always. An org token is never accepted on another instance because of the forwarding.
 - Accepted window for the timestamp: **60 s** back and forward. The **nonce** is what makes each request unique: two
   identical requests in the same second both pass; the same nonce received again within 120 s is refused
-  (`401 assinatura_invalida`) — replay protection, in the process memory (cap of 10,000 nonces; above that the memory
+  (`401 invalid_signature`) — replay protection, in the process memory (cap of 10,000 nonces; above that the memory
   is zeroed with a warning in the log). A nonce missing or outside the 32-hexadecimal format is `401
   assinatura_invalida`.
-- `x-poph-hop > 1` → `421 rota_em_laco`. An org that does not belong to this instance according to the map, in a
-  request that already arrived forwarded → `421 rota_em_laco`.
-- `x-poph-mapa` different from the local map → `421 mapa_divergente`, with the two fingerprints in `details`. It is
+- `x-poph-hop > 1` → `421 forwarding_loop`. An org that does not belong to this instance according to the map, in a
+  request that already arrived forwarded → `421 forwarding_loop`.
+- `x-poph-mapa` different from the local map → `421 map_divergent`, with the two fingerprints in `details`. It is
   what prevents forwarding with outdated maps (loop through an old map).
-- Owner down (connection refused, 5 s deadline to connect or 60 s to start answering) → `503 instancia_fora`, with
-  `details.instancia` and `details.url`, without an internal path nor secret.
+- Owner down (connection refused, 5 s deadline to connect or 60 s to start answering) → `503 instance_outside`, with
+  `details.instance` and `details.url`, without an internal path nor secret.
 - The **response** of the owner comes back in streaming (status, headers and body), including the **SSE of the test
   chat**: the first event arrives without waiting for the end of the turn, and a client that disconnects cancels the
   turn at the owner (the forwarded request is abandoned). The **request body** is read whole before proceeding,
@@ -1006,10 +1002,10 @@ nonce
   24 MB, backup import 64 MB, the others 2 MB).
 - `GET /admin/v1/orgs?cluster=true` (global token): besides the orgs of this instance, it queries the neighbours of
   the map in parallel (`/admin/v1/orgs`, with the `Authorization` of the caller, deadline of **2 s** per instance) and
-  returns all of them in `items`, each with `instancia`; `instancias` brings `id`, `url`, `situacao` (`local`, `ok` or
+  returns all of them in `items`, each with `instance`; `instances` brings `id`, `url`, `situation` (`local`, `ok` or
   `inacessivel`) and how many orgs came from each one. An instance that is down appears marked and does **not** bring
-  the list down. Without the parameter, the response is exactly the previous one (without `instancias` and without
-  `instancia` in the items); with it there is no pagination (`limit`/`cursor` are ignored, `next_cursor` is `null`).
+  the list down. Without the parameter, the response is exactly the previous one (without `instances` and without
+  `instance` in the items); with it there is no pagination (`limit`/`cursor` are ignored, `next_cursor` is `null`).
   An org token ignores the parameter and keeps seeing only its own org.
 - `agents_active_count` (CF-03a): every item of the org listing brings that integer, in both forms (with and without
   `cluster=true`) and also in `GET /admin/v1/orgs/{org_id}` — it is how many agents of the org are with
@@ -1024,7 +1020,7 @@ nonce
 
 ## Public route outside the admin: Evolution webhook (HR-26b)
 
-`POST /webhook/evolution/{org_id}/{instancia}` **is not part of** the administrative API: it uses no administration
+`POST /webhook/evolution/{org_id}/{instance}` **is not part of** the administrative API: it uses no administration
 token, does not appear in the OpenAPI (`/admin/v1/openapi.json`) and stays outside the inventory above and the
 isolation and audit tests generated from it. Whoever authenticates is the webhook secret of each instance, in the
 `X-Evolution-Webhook-Secret` header. Full behaviour in `docs/EVOLUTION.md`, section "Message intake".
@@ -1065,11 +1061,11 @@ Synapse registration does not change**.
 | transaction processed | `200 {}` |
 | transaction already processed (same `txnId`) | `200 {}` without reprocessing |
 | body above 1 MiB, invalid JSON or without `events` | `200 {}` without processing (never `413`/`400`) |
-| our transient error (database unavailable) | `503 matrix_indisponivel` — Synapse resends |
+| our transient error (database unavailable) | `503 matrix_unavailable` — Synapse resends |
 | token missing or wrong | `401`/`403` (configuration error, it goes away when the token is fixed) |
 
 - **Idempotency:** the memory of processed `txnId`s is per process, FIFO and limited to 4096 entries
-  (`TETO_PADRAO_TRANSACOES`). A transaction is marked **only after** it is processed, so one of our failures is never
+  (`CAP_DEFAULT_TRANSACTIONS`). A transaction is marked **only after** it is processed, so one of our failures is never
   "remembered" as done. If the memory forgets an old transaction, the worst case is reprocessing (the write of the
   attendant answer is idempotent by `event_id`).
 - **Body size:** the cap is applied on the read (1 MiB), not by `axum`, precisely so as not to answer `413` to
@@ -1080,7 +1076,7 @@ Synapse registration does not change**.
 ### Wiring in `poph serve` (MX-20)
 
 With `[matrix] enabled = true` and the two tokens in the environment, the server brings the module up on its own
-start-up (`matrix_inicio::iniciar`, called by `servir_em`): message loop (MX-14), state loop (MX-15), Application
+start-up (`matrix_beginning::start`, called by `serve_in`): message loop (MX-14), state loop (MX-15), Application
 Service receiver (MX-16) with the delivery of the attendant answer (MX-18) and the `poph_matrix_*` metrics (MX-26).
 
 | Situation | What happens |
@@ -1091,8 +1087,8 @@ Service receiver (MX-16) with the delivery of the attendant answer (MX-18) and t
 | org turned off in `matrix_orgs` (API of MX-22 or CLI) | the work of that org stops until the next cycle, without restarting the process |
 | `Ctrl-C` | the loops finish what they are doing (10 s deadline) before the process leaves; nothing pending is lost |
 
-The state of the connection with Synapse is not published in `/metrics` in this delivery. It stays in the `Estado`:
-`matrix_conectado()` returns `Some(true)` (connected), `Some(false)` (degraded, the server keeps serving and the loops
+The state of the connection with Synapse is not published in `/metrics` in this delivery. It stays in the `State`:
+`matrix_connected()` returns `Some(true)` (connected), `Some(false)` (degraded, the server keeps serving and the loops
 retry) or `None` (module off in this instance). It is what the administrative API of MX-22 reads as "connected".
 
 ## Matrix module API: org state and spaces per department (MX-22)
@@ -1130,7 +1126,7 @@ State of the module in the org, with `ETag` equal to the `updated_at` of the row
 | `connected` | probe of the instance against Synapse: `true` connected, `false` degraded, `null` module not configured here |
 | `backlog.messages` | messages written after the cursor and not mirrored yet (same filter as the loop: only `user`/`assistant`) |
 | `backlog.oldest_seconds` | age of the oldest of them; `0` when there is none |
-| `pending_failures` | rows of `matrix_falhas` of the org |
+| `pending_failures` | rows of `matrix_failures` of the org |
 | `last_failure` | short reason (≤ 64 characters) of the most recent failure, or `null` |
 
 No phone, customer text or token appears here: they are ids, states, numbers and the short code of the error.
@@ -1160,19 +1156,19 @@ module**; whoever gave the alias in Element was the operator.
 
 ### `PUT /admin/v1/orgs/{org_id}/matrix/spaces`
 
-Body `{"department_id": "…", "space": "!sala:servidor" | "#alias:servidor" | null}`:
+Body `{"department_id": "…", "space": "!room:server" | "#alias:server" | null}`:
 
 - `space` absent or `null` → the module **creates** the space of the department through the alias
-  `#dep_<id do departamento>:<servidor>` and writes name, topic and the event `com.sofacoding.departamento`;
+  `#dep_<id do department>:<server>` and writes name, topic and the event `with.sofacoding.department`;
 - `space` with an id (`!…`) or alias (`#…`) → **links** a space that already exists, checking that the Application
-  Service bot (`@<prefixo>_as_bot`) is a member **and** has power to write `m.space.child` (the `state_default` of the
+  Service bot (`@<prefix>_as_bot`) is a member **and** has power to write `m.space.child` (the `state_default` of the
   space, 50 in the Matrix default). If either is missing, the response is `409 conflict` with the instruction of what
   to do in Element (invite the bot and give it power 50); nothing is written.
 
 Repeating the `PUT` of the same department returns the same space (the alias is the lock; there is no second space).
 Department of another org → `404`. Space that is neither an id nor an alias → `400 validation_error`. Synapse down →
-`503 synapse_indisponivel` (trying again solves it). Storage failure → `503 matrix_indisponivel`. Module not
-configured in this instance → `409 matrix_desligado`.
+`503 synapse_unavailable` (trying again solves it). Storage failure → `503 matrix_unavailable`. Module not
+configured in this instance → `409 matrix_disabled`.
 
 ### `DELETE /admin/v1/orgs/{org_id}/matrix/spaces/{department_id}`
 
@@ -1205,7 +1201,7 @@ Releasing or removing is the whole list at once.
 | --- | --- | --- |
 | without `If-Match` (in the `PUT`) | `428 precondition_required` | nothing changes |
 | `If-Match` different from the current version of the **agent** | `412 version_conflict` | nothing changes |
-| more than 20 flows in the list | `409 teto_de_fluxos_por_agente` | nothing changes |
+| more than 20 flows in the list | `409 max_flows_per_agent` | nothing changes |
 | flow of another org, or id that does not exist | `404 not_found` | nothing changes |
 | agent of another org or nonexistent | `404 not_found` | nothing changes |
 | token of another org | `403 forbidden` | nothing changes |
@@ -1232,7 +1228,7 @@ agent"). The CLI has no commands for this yet: they enter in FX-31.
 | Route | What it does |
 | --- | --- |
 | `POST …/flows/validate` | Compiles the script (`{"source": "…"}`) and returns `valid`, the IR, the `diagnostics` (code, severity, message, line and column) and the department `resolutions`. It writes nothing. A script with an error comes out as `200` with `valid: false`: validating does not refuse |
-| `POST …/flows/format` | Returns the script in canonical form (`{"source"}`). Script that does not compile: `422 fluxo_invalido` |
+| `POST …/flows/format` | Returns the script in canonical form (`{"source"}`). Script that does not compile: `422 invalid_flow` |
 | `GET …/flows` | List of the org, `?status=active\|inactive`, `?limit`, `?cursor` (`items`, `next_cursor`) |
 | `POST …/flows` | Creates the flow from the script, `{"source", "publish"}`. `publish` default `false` (draft only); with `true`, publishes revision 1 in the same call. `201` with `draft_source` and `revision` (`null` without publishing) |
 | `GET …/flows/{flow_id}` | Detail: flow, `draft_source` and `revision` (summary of the revision in force today; `null` if it never published) |
@@ -1241,8 +1237,8 @@ agent"). The CLI has no commands for this yet: they enter in FX-31.
 | `POST …/flows/{flow_id}/publish` | Requires `If-Match` (version of the flow). Optional body `{"source"}`; without a body, publishes the draft. Returns `201` with `revision`, `version` and `warnings` |
 | `GET …/flows/{flow_id}/revisions` | Revisions in number order. `?cursor` is the number of the last revision of the previous page |
 | `GET …/flows/{flow_id}/revisions/{number}` | One revision, with the published text, the IR, the hash and the resolutions |
-| `GET …/flows/{flow_id}/diff?de=&para=` | Sentences of what changed between two revisions and, for each one, `active_runs` (how many services are in it now) |
-| `GET …/flows/{flow_id}/preview?etapa=` | The prompt block the agent would see in that step (default: the start step), with the revision used |
+| `GET …/flows/{flow_id}/diff?of=&to=` | Sentences of what changed between two revisions and, for each one, `active_runs` (how many services are in it now) |
+| `GET …/flows/{flow_id}/preview?step=` | The prompt block the agent would see in that step (default: the start step), with the revision used |
 
 Rules:
 
@@ -1265,52 +1261,52 @@ The Case is the record of a service. It and the flow executions that run in it s
 
 ### Reading
 
-- `GET …/fichas`: filters `status` (`open` or `closed`), `agente` (id), `canal` (for example `whatsapp`), `desde`
+- `GET …/cases`: filters `status` (`open` or `closed`), `agent` (id), `channel` (for example `whatsapp`), `desde`
   (instant in milliseconds since 1970), `limit` (1 to 200, default 50) and `cursor`. The cursor is the id of the last
   Case of the page. Invalid filter: `400 validation_error` with the field.
-- `GET …/fichas/{ficha_id}`: the Case with the executions, the steps of each execution with the fields already
+- `GET …/cases/{case_id}`: the Case with the executions, the steps of each execution with the fields already
   answered (it is what the attendant sees inside the Case) and the flows released to the agent. Abbreviated form:
 
 ```json
 {
-  "id": "…", "conversation_id": null, "agent_id": "…", "canal": "whatsapp", "status": "open",
+  "id": "…", "conversation_id": null, "agent_id": "…", "channel": "whatsapp", "status": "open",
   "version": 3,
-  "execucoes": [{
-    "id": "…", "fluxo_id": "…", "revisao_id": "…", "status": "ativa", "no_atual": "coleta",
-    "etapas": [{ "no_id": "coleta", "status": "parcial", "dados": { "nome": "…" } }]
+  "executions": [{
+    "id": "…", "flow_id": "…", "revision_id": "…", "status": "ativa", "current_node": "collection",
+    "steps": [{ "node_id": "collection", "status": "parcial", "data": { "name": "…" } }]
   }],
-  "permissoes": { "fluxos_liberados_ao_agente": [{ "id": "…", "slug": "…", "name": "…", "status": "active" }] }
+  "permissions": { "flows_released_to_agent": [{ "id": "…", "slug": "…", "name": "…", "status": "active" }] }
 }
 ```
 
   The detail brings neither the text of the customer messages nor the effects sent. It reads up to 500 executions.
-- `GET …/fichas/{ficha_id}/events`: timeline in `seq` order. The cursor is the `seq` of the last event. It brings only
+- `GET …/cases/{case_id}/events`: timeline in `seq` order. The cursor is the `seq` of the last event. It brings only
   the engine metadata (key, type and node).
 
 A Case of another org or nonexistent answers `404` on the three routes. A token of another org answers `403`.
 
 ### Human actions of the attendant
-All of them require `If-Match`. The first three also require `chave_idempotencia`. Repeating the same key creates no
-execution, event or new effect, and returns what the first call did (with `repetida: true` on the opening).
+All of them require `If-Match`. The first three also require `idempotency_key`. Repeating the same key creates no
+execution, event or new effect, and returns what the first call did (with `repeated: true` on the opening).
 
 | Route | Body | `If-Match` is the version of | Situation | Response |
 | --- | --- | --- | --- | --- |
-| `POST …/fichas/{ficha_id}/flow-runs` | `{"fluxo_id", "chave_idempotencia"}` | the Case | opens a flow released to the agent, without the Jev | `201` (opened) or `200` (repeated key) |
-| `POST …/flow-runs/{run_id}/actions` | `{"acao", "campos", "chave_idempotencia"}` | the execution | the attendant executes an action of the current step; the action stays with actor `atendente` and the token id in `ator_ref` | `200` with the execution |
-| `POST …/flow-runs/{run_id}/abandon` | `{"motivo", "chave_idempotencia"}` | the execution | stops the execution where it is; it generates no effect | `200` with the execution |
-| `POST …/fichas/{ficha_id}/close` | without a body | the Case | closes the conversation (when there is one) and the Case; the active execution goes to `abandonada` with reason `atendimento_encerrado` | `200` with the Case |
+| `POST …/cases/{case_id}/flow-runs` | `{"flow_id", "idempotency_key"}` | the Case | opens a flow released to the agent, without the Jev | `201` (opened) or `200` (repeated key) |
+| `POST …/flow-runs/{run_id}/actions` | `{"action", "fields", "idempotency_key"}` | the execution | the attendant executes an action of the current step; the action stays with actor `atendente` and the token id in `actor_ref` | `200` with the execution |
+| `POST …/flow-runs/{run_id}/abandon` | `{"reason", "idempotency_key"}` | the execution | stops the execution where it is; it generates no effect | `200` with the execution |
+| `POST …/cases/{case_id}/close` | without a body | the Case | closes the conversation (when there is one) and the Case; the active execution goes to `abandonada` with reason `atendimento_encerrado` | `200` with the Case |
 
 | Situation | Response |
 | --- | --- |
 | without `If-Match` | `428 precondition_required` |
 | `If-Match` different from the current version (a race with the agent, for example) | `412 version_conflict`; nothing is written |
-| Case closed | `409 ficha_encerrada` |
-| flow not released to the Case's agent | `403 fluxo_nao_liberado`; no execution is opened |
+| Case closed | `409 case_closed` |
+| flow not released to the Case's agent | `403 flow_not_allowed`; no execution is opened |
 | flow without a published revision | `409 conflict` |
-| there is already an active execution in the Case | `409 execucao_ativa` |
-| action that only the agent may make | `409 acao_invalida` |
+| there is already an active execution in the Case | `409 execution_active` |
+| action that only the agent may make | `409 invalid_action` |
 | empty key or fields that do not match the step | `400` |
-| `close` repeated after closing | `409 ficha_encerrada` (it has no key: there is no repetition to return) |
+| `close` repeated after closing | `409 case_closed` (it has no key: there is no repetition to return) |
 
 - `close` without a linked conversation (conversation deleted by retention) closes only the Case, with the same reason
   as the closing through the conversation.
@@ -1322,12 +1318,12 @@ attendant × agent race, restricted action, key repetition, `close` with and wit
 ## Operational summary of the service desk
 
 `GET /admin/v1/orgs/{org_id}/analytics/operational-summary?from=<ms>&to=<ms>` answers with the
-counters the Console home reads, in one round trip and without walking Fichas one by one:
+counters the Console home reads, in one round trip and without walking Cases one by one:
 
 ```json
 {
-  "open_fichas": 2,
-  "closed_fichas": 1,
+  "open_cases": 2,
+  "closed_cases": 1,
   "open_conversations": 2,
   "avg_resolution_ms": 5400000.0,
   "active_flow_nodes": [{ "node_id": "aprovacao_orcamento", "count": 1 }]
@@ -1337,11 +1333,11 @@ counters the Console home reads, in one round trip and without walking Fichas on
 | Field | Rule |
 | --- | --- |
 | `from`, `to` | Window in milliseconds since 1970. Both required. `to` is exclusive. |
-| `open_fichas` | Fichas with `status = 'open'` and `aberta_em < to`. The start of the window does not cut them: an open Ficha is open now, whatever window is asked. |
-| `closed_fichas` | Fichas with `status = 'closed'` and `fechada_em` inside `[from, to)`. |
+| `open_cases` | Cases with `status = 'open'` and `opened_at < to`. The start of the window does not cut them: an open Case is open now, whatever window is asked. |
+| `closed_cases` | Cases with `status = 'closed'` and `closed_at` inside `[from, to)`. |
 | `open_conversations` | Conversations with `status` `open` or `transferred`. A transferred conversation is still being handled. |
-| `avg_resolution_ms` | Mean of `fechada_em - aberta_em` over the Fichas counted by `closed_fichas`, as a float in milliseconds. `null` when the window has no closed Ficha. |
-| `active_flow_nodes` | Flow runs with `status = 'ativa'` on Fichas that are `open` and were created before `to`, grouped by `no_atual`. Always a list, empty when nothing is running, ordered by `count` descending and then by node id. |
+| `avg_resolution_ms` | Mean of `closed_at - opened_at` over the Cases counted by `closed_cases`, as a float in milliseconds. `null` when the window has no closed Case. |
+| `active_flow_nodes` | Flow runs with `status = 'ativa'` on Cases that are `open` and were created before `to`, grouped by `current_node`. Always a list, empty when nothing is running, ordered by `count` descending and then by node id. |
 
 An empty org answers zeros, `avg_resolution_ms` `null` and an empty list — never an error and never a
 partial number. A Harness failure answers an upstream error, not zeros.
@@ -1351,12 +1347,12 @@ Errors: `from` or `to` missing or not an integer, and `from >= to`, answer
 `reason = "from must be before to."`. Org that does not exist answers `404`, a token from another
 org answers `403`, and no token answers `401`.
 
-Two indexes carry the read (migration `0017_analytics_operational_summary`): `fichas (org_id, status,
-fechada_em)`, for the closed window and its average, and `fluxo_execucoes (org_id, status, no_atual)`,
-for the active runs grouped by node. The open count reuses `fichas (org_id, status, aberta_em)` and
+Two indexes carry the read (migration `0017_analytics_operational_summary`): `cases (org_id, status,
+closed_at)`, for the closed window and its average, and `flow_executions (org_id, status, current_node)`,
+for the active runs grouped by node. The open count reuses `cases (org_id, status, opened_at)` and
 the conversation count reuses `conversations (org_id, status, updated_at)`.
 
-Proofs: `crates/poph-server/tests/analytics_summary.rs` (empty org, window with Ficha open before and
+Proofs: `crates/poph-server/tests/analytics_summary.rs` (empty org, window with Case open before and
 after `to`, closed inside and outside the window, mean of two closed, active runs per node with a
 finished run left out, two orgs isolated, the six invalid windows with field and reason, `401`, `403`
 and `404`) and the isolation case of `crates/poph-server/tests/org_isolation.rs`.
@@ -1366,13 +1362,13 @@ CLI parity: it does not exist yet; it enters in FX-31.
 ## Known limits of the API
 
 - **Cluster reload without audit (low):** it is configuration of the instance in memory; the log stays and the
-  response with `fingerprint_antes`/`fingerprint_depois`, not a row in `audit_log`.
+  response with `fingerprint_before`/`fingerprint_after`, not a row in `audit_log`.
 - **Cluster secret only on start-up (low):** changing `POPH_CLUSTER_SECRET` with the process running does not change
   the secret in use; restart it.
 - **Audit outside the transaction (medium):** almost every write records the change and then the audit row, in two
   transactions; a database failure exactly between the two leaves the change without a record. Outside the
   transaction: create/change/delete org, token, category, department, agent, instructions, group, item, link, product,
-  integration and file upload. Inside the same transaction: file deletion (`excluir_auditado`) and conversation
+  integration and file upload. Inside the same transaction: file deletion (`delete_audited`) and conversation
   reopening (`reopen_audited`). The record is always "who did what", never the value of a token or secret.
 - **Agent creation with a transfer department and joint change of fields and categories (medium):** they use more than
   one write; a failure in the middle leaves the operation partial, the same as the CLI.
@@ -1406,7 +1402,7 @@ CLI parity: it does not exist yet; it enters in FX-31.
 - **Case detail cuts at 500 executions without a warning (low).**
 - **Repeated key returns the current state (low):** the repetition returns the execution as it is now, not as it was in
   the first call. It generates no event nor new effect.
-- **`diff` with `de` greater than `para` (low):** it returns the inverted difference, without an error.
+- **`diff` with `de` greater than `to` (low):** it returns the inverted difference, without an error.
 - **`DELETE` of a flow without `If-Match` (low):** the protection against accidental deletion is the `force=true`
   required with an active service, plus the audit.
 - **`preview` without filled data (low):** it shows the step with empty fields; it does not simulate answers.
@@ -1436,7 +1432,7 @@ change message counts and the earliest message available.
 
 `GET /admin/v1/orgs/{org_id}/analytics/sla` returns age buckets and the most idle open Cases. `to` is required in milliseconds; only Cases opened before it are included. `now` defaults to the server clock. `limit` defaults to 20 and accepts 1 through 100. `age_bounds_minutes` defaults to `60,240,1440,2880,4320,10080` and accepts up to 16 strictly increasing positive integers. Buckets are lower-inclusive and upper-exclusive, with negative ages in the first bucket.
 
-Each stale item provides `ficha_id`, `conversation_id`, `channel`, `peer`, `client_name`, `current_step_key`, `age_ms`, and `idle_ms`. The last activity is the latest Case event, falling back to opening time. The active flow supplies the current step. Deleted conversations leave their channel snapshot on the Case. Items are ordered by idle time, age and Case ID, all descending. Both lists use the same database snapshot.
+Each stale item provides `case_id`, `conversation_id`, `channel`, `peer`, `client_name`, `current_step_key`, `age_ms`, and `idle_ms`. The last activity is the latest Case event, falling back to opening time. The active flow supplies the current step. Deleted conversations leave their channel snapshot on the Case. Items are ordered by idle time, age and Case ID, all descending. Both lists use the same database snapshot.
 
 ## Site conversations
 
@@ -1488,10 +1484,10 @@ the agent with the full tool set of the agent and never enqueue outbound channel
 | Method and path | Contract |
 | --- | --- |
 | `POST /agents/{agent_id}/adapter-conversations` | Takes `{"channel":"…","external_ref":"…","create_case":true}`. `create_case` defaults to `false` for `popbot` and to `true` for every other accepted channel. An explicit value overrides the default when creating a conversation. `true` opens a Case with the conversation. `false` leaves it without a Case, including at close. Returns the conversation object. A new active `(org, agent, channel, external_ref)` answers 201; the existing one answers 200. A conversation in `open` or `transferred` is resumed; after `closed`, the next call creates another conversation and, with `create_case`, another Case. |
-| `GET /adapter-conversations/{id}` | Returns `{id, org_id, agent_id, channel, external_ref, create_case, status, version, created_at, updated_at, last_message_at, ficha_id}`. `ficha_id` is null when the conversation has no Case. |
-| `POST /adapter-conversations/{id}/messages` | Takes `{"text":"…","origin":"…","idempotency_key":"…","author_name":"…","external_message_id":"…"}`. `origin` is `customer` (inbound user message, stored with origin `agent`), `human` (outbound assistant message, origin `human`) or `agent` (outbound assistant message, origin `agent`). Text has 1 to `adapter_chat.max_text_bytes` UTF-8 bytes. `idempotency_key` has 1–128 characters; `author_name` and `external_message_id` accept up to 128 characters and are optional. Returns the message with 201. The same key and payload returns 200 with the same message; the same key with another payload returns 409 `idempotency_conflict`; a closed conversation returns 409 `conversa_encerrada`. |
+| `GET /adapter-conversations/{id}` | Returns `{id, org_id, agent_id, channel, external_ref, create_case, status, version, created_at, updated_at, last_message_at, case_id}`. `case_id` is null when the conversation has no Case. |
+| `POST /adapter-conversations/{id}/messages` | Takes `{"text":"…","origin":"…","idempotency_key":"…","author_name":"…","external_message_id":"…"}`. `origin` is `customer` (inbound user message, stored with origin `agent`), `human` (outbound assistant message, origin `human`) or `agent` (outbound assistant message, origin `agent`). Text has 1 to `adapter_chat.max_text_bytes` UTF-8 bytes. `idempotency_key` has 1–128 characters; `author_name` and `external_message_id` accept up to 128 characters and are optional. Returns the message with 201. The same key and payload returns 200 with the same message; the same key with another payload returns 409 `idempotency_conflict`; a closed conversation returns 409 `conversation_closed`. |
 | `GET /adapter-conversations/{id}/messages?before=<id>&limit=<n>` | Returns `{"messages":[...]}` in descending message ID order. Each row has `id`, `role` (`user` or `assistant`), `origin`, `author_name`, `text`, `external_message_id` and `created_at`. The cursor is exclusive and omitted on the first page. The limit defaults to 50 and accepts 1–100. |
-| `POST /adapter-conversations/{id}/turns` | Takes `{"text":"…","idempotency_key":"…","author_name":"…","external_message_id":"…"}`. Text has 1 to `adapter_chat.max_text_bytes` UTF-8 bytes; `idempotency_key` has 1–128 characters. Stores the customer message and answers 202 `{"turn_id","message_id","status":"queued"}`. The same key and payload returns 200 with the same turn and its current status; the same key with another payload returns 409 `idempotency_conflict`. A second turn while one is `queued` or `running` returns 409 `turn_in_progress` with `details.turn_id`. A conversation that is not `open` returns 409 `conversa_encerrada`. |
+| `POST /adapter-conversations/{id}/turns` | Takes `{"text":"…","idempotency_key":"…","author_name":"…","external_message_id":"…"}`. Text has 1 to `adapter_chat.max_text_bytes` UTF-8 bytes; `idempotency_key` has 1–128 characters. Stores the customer message and answers 202 `{"turn_id","message_id","status":"queued"}`. The same key and payload returns 200 with the same turn and its current status; the same key with another payload returns 409 `idempotency_conflict`. A second turn while one is `queued` or `running` returns 409 `turn_in_progress` with `details.turn_id`. A conversation that is not `open` returns 409 `conversation_closed`. |
 | `GET /adapter-conversations/{id}/turns/{turn_id}` | Returns `{id, conversation_id, status, reply_text, error_code, input_tokens, output_tokens, created_at, started_at, finished_at}`. `status` is `queued`, `running`, `succeeded`, `failed` or `cancelled`. `reply_text` is the stored agent message and is null until the turn succeeds. |
 | `POST /adapter-conversations/{id}/turns/{turn_id}/cancel` | Marks a `queued` or `running` turn as `cancelled` and signals the running turn. It is idempotent: a terminal turn answers 200 with its current state. |
 | `GET /adapter-conversations/{id}/events?after=<seq>&limit=<n>` | Returns `{"events":[...]}` in ascending sequence order. `after` is exclusive and defaults to 0. `limit` defaults to 100 and accepts 1–200. An invalid cursor or limit returns 422 `validation_error`. |
@@ -1550,10 +1546,10 @@ with `server_restarted` for a running turn without a stored reply, or `turn_end`
 stored. The sequence is unique per conversation and remains monotonic when retention removes older turns.
 Completed turns from before event recording started have no event history.
 
-Flow effects triggered during an adapter turn follow the normal queue. A `notificar_whatsapp` effect cannot
+Flow effects triggered during an adapter turn follow the normal queue. A `notify_whatsapp` effect cannot
 be delivered from an adapter conversation because it has no WhatsApp integration: `FlowEffects::plan`
-returns `Plan::Wait`, the effect keeps `state = pending` with `proxima_tentativa` set and consumes no
-attempt, instead of failing. A `mensagem_ao_cliente` effect is deferred the same way, because adapter
+returns `Plan::Wait`, the effect keeps `state = pending` with `next_attempt_at` set and consumes no
+attempt, instead of failing. A `message_to_customer` effect is deferred the same way, because adapter
 conversations never write `outbox` rows and delivery belongs to the adapter; the turn reply is the message
 the adapter reads from the history.
 
@@ -1565,7 +1561,7 @@ These rules used to live as comments in `crates/poph-server/src`. They still hol
 - **Console delivery** (`console.rs`): an exact file in the bundle is served first; then `index.html` for client routes; then `404` when the path looks like a file (a missing asset must not come back as HTML). Server routes (`/admin/v1`, `/healthz`, `/metrics`, `/webhook`) are never shadowed. The comparison is by prefix with a `/` boundary, so `/metricsx` stays a missing route. `/_matrix` answers only on fixed paths; with the Matrix module off, an unknown Matrix path returns `404`, not the Console page. Vite file names carry a hash, so they may be cached forever. The server builds without a bundle: it serves a warning page at `/`.
 - **Token checks** (`auth.rs`): a token of an org passes only in its own org; a wrong org gives `403`, not `404`, because the client knows which org it asked for. Creating or deleting orgs and creating or revoking tokens require the global token. The Bearer value is never logged; the audit trail records the token id or label. The argon2 check is deliberately slow and runs in `spawn_blocking` so it does not hold a Tokio worker.
 - **Cipher** (`cipher.rs`): the cipher key is derived once at start-up and kept in memory; the key value itself is not stored or logged. An invalid key value does not stop the server: it becomes "not configured", and writing a secret then returns `503` with the orientation. Decryption failure never shows the secret content.
-- **Domain errors** (`error.rs`): a domain error with no dedicated mapping takes its status and its stable `code` from the domain error itself (the domain declares both). Before FX-07 every new case fell into `400 invalid_request`, which hid, for example, the `409 conversa_encerrada` of reopen. The message to the client is the domain error text; the internal failure detail goes to the log, not to the body.
+- **Domain errors** (`error.rs`): a domain error with no dedicated mapping takes its status and its stable `code` from the domain error itself (the domain declares both). Before FX-07 every new case fell into `400 invalid_request`, which hid, for example, the `409 conversation_closed` of reopen. The message to the client is the domain error text; the internal failure detail goes to the log, not to the body.
 - **Error body** (`error.rs`): the body is `{code, message, details}` (PRD §8.1). The `WWW-Authenticate: Bearer` header appears only on `401`. The `code` is what the Console and scripts match on, never the `message`.
 
 ## Organization isolation coverage (HR-54)

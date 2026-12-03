@@ -1,9 +1,5 @@
 # Isolated development Synapse with two Application Services (MX-01)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 Environment for **MX-01** of the POP Harness Matrix module: a development Synapse that loads, at the same time,
 **two Application Service registrations** — the one from POP Atende (Python), with fictitious tokens, and the
 **new** one from the Harness (prefixes `ph_`). It serves as the base for MX-02 (spike of the Synapse contracts)
@@ -36,13 +32,13 @@ looks the same before and after. No container from another project is touched.
 | Part | Where | Port |
 |---|---|---|
 | Dev Synapse | container `poph-matrix-synapse`, network `poph-matrix-net` | `127.0.0.1:18008` |
-| Python registration (test) | `~/.cache/poph-matrix/data/registro-python.yaml` | default url `http://<IP-LAN>:18009` |
-| Harness registration (new) | `~/.cache/poph-matrix/data/registro-harness.yaml` | default url `http://<IP-LAN>:18010/matrix` |
+| Python registration (test) | `~/.cache/poph-matrix/data/record-python.yaml` | default url `http://<IP-LAN>:18009` |
+| Harness registration (new) | `~/.cache/poph-matrix/data/record-harness.yaml` | default url `http://<IP-LAN>:18010/matrix` |
 | `homeserver.yaml`, signing key, SQLite database | `~/.cache/poph-matrix/data/` | — |
 | Fictitious tokens (for MX-02) | `~/.cache/poph-matrix/credenciais.env` (0600) | — |
 | Registration templates (versioned, no token) | `apps/pop-harness/tests/matrix/*.template` | — |
 
-Environment `server_name`: `matrix-dev.local`.
+Environment `server_name`: `matrix-dev.location`.
 
 ## The two registrations
 
@@ -56,7 +52,7 @@ Environment `server_name`: `matrix-dev.local`.
 | `rate_limited` | `false` | `false` |
 
 The namespaces are disjoint (PRD §12): the Synapse starts without conflict, and the log shows the two
-`Loaded application service` lines (`id=poph-matrix-dev` and `id=popatende-python-teste`).
+`Loaded application service` lines (`id=poph-matrix-dev` and `id=popatende-python-test`).
 
 ## Credentials stay out of git
 
@@ -124,10 +120,10 @@ POPH_MATRIX_DEV_REGISTRATION_H="$HOME/.cache/poph-matrix/registro-gerado.yaml" \
   Synapse): here, the LAN IP with port 18010 and the `/matrix` path. Without `--url`, the variable `POPH_MATRIX_URL_AS`
   applies.
 - The roadmap configuration is a `poph.toml` with only `[matrix]` (`enabled = true`,
-  `homeserver_url = "http://127.0.0.1:18008"`, `server_name = "matrix-dev.local"`), outside git.
+  `homeserver_url = "http://127.0.0.1:18008"`, `server_name = "matrix-dev.location"`), outside git.
 
 Proof that the Synapse accepted the generated registration (MX-21): the log shows `Loaded application service` with
-`id=poph-matrix`, `url=http://<IP-LAN>:18010/matrix`, `sender=@ph_as_bot:matrix-dev.local`, `rate_limited: False`,
+`id=poph-matrix`, `url=http://<IP-LAN>:18010/matrix`, `sender=@ph_as_bot:matrix-dev.location`, `rate_limited: False`,
 and an authenticated `createRoom` call with the `as_token` from the file returns `200` with a `room_id` (a wrong token
 returns `401 M_UNKNOWN_TOKEN`).
 
@@ -158,8 +154,8 @@ node scripts/acceptance-matrix-element.mjs final <output> <room> <space> <direct
 - `final` captures the state after the agent's reply, the transfer, the reopening and the closing, the home and, when
   given, the room whose name arrived later (MX-32/MX-33).
 - Files written to `<output>`: `a1-sala.png`, `a1-espaco.png` (for `a1`); `sala.png`, `espaco.png`,
-  `sala-nome-depois.png` (when given) and `home.png` (for `final`); and `capturas.txt` listing them. On failure it writes
-  `falha.png` and exits 1.
+  `room-name-after.png` (when given) and `home.png` (for `final`); and `capturas.txt` listing them. On failure it writes
+  `failure.png` and exits 1.
 - Each mode has its own Chrome profile (`<directory>/chrome-profile-<mode>`), so the two passes do not share a profile.
   A session left in that profile is reused by the next run of the same mode.
 - Before starting, leftovers from a Chrome killed by force are removed from the profile (`DevToolsActivePort` and the
@@ -170,7 +166,7 @@ node scripts/acceptance-matrix-element.mjs final <output> <room> <space> <direct
   None of them changes the app; they only get in the way of the capture.
 - The Element texts above are matched literally. If Element changes its wording or language, these strings must change too.
 - Environment: `CHROME_BIN` (default `google-chrome`), `ACCEPTANCE_ELEMENT` (default `http://127.0.0.1:18403`),
-  `ACCEPTANCE_USER` and `ACCEPTANCE_PASSWORD` (default: read from `<directory>/atendente.usuario` and `atendente.senha`).
+  `ACCEPTANCE_USER` and `ACCEPTANCE_PASSWORD` (default: read from `<directory>/attendant.user` and `atendente.senha`).
 
 ## Limits of this environment
 
@@ -225,7 +221,7 @@ Rules the run depends on:
   one. That is intentional: a crash in between leaves the room in two spaces, never in none.
   The assertion requires both conditions together, with an explicit limit
   (`ACCEPTANCE_SPACE_WAIT`), and fails when the limit runs out. There is no fixed sleep.
-- **Space check after transfer.** `fora_do_espaco` returns 0 when the space has no
+- **Space check after transfer.** `outside_do_space` returns 0 when the space has no
   `m.space.child` for the room (Synapse answers 404 for a missing state event and 200 with `{}`
   for a removed child), 1 when the room is still there, and 2 when the state could not be read
   (transient error, 403). The 2 exists so a read failure is never taken for "the room left the

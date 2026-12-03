@@ -1,9 +1,5 @@
 # External contract baseline
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 This directory holds the external contracts of the harness captured on `main` before the
 English/no-comments refactor. Every task of the refactor is compared against it: the contracts
 below must stay identical byte for byte, even when the internal code is renamed or cleaned.
@@ -48,15 +44,15 @@ POPH_CONTRACT_SNAPSHOT_DIR=/tmp/contratos \
 | `cli/*.txt` | Every `--help`, byte for byte, one file per command and subcommand; `poph__version.txt` is `poph --version` | the whole command tree is walked from the root help output |
 | `db/harness-schema.txt` | Schema of a database migrated from zero | `sqlite_master` rows (`type`, `name`, `tbl_name`, `sql`) sorted by type and name |
 | `db/harness-migrations.txt` | Applied migration versions and names | `schema_migrations`, without the timestamp column |
-| `db/harness-schema-upgraded.txt` | Schema of an old database after upgrading | a version 1 database is built with the runner bootstrap plus the `0001` migration file embedded in the binary, then the remaining migrations are applied by the real runner in `Store::abrir_em`; the test asserts it equals the from-zero schema |
+| `db/harness-schema-upgraded.txt` | Schema of an old database after upgrading | a version 1 database is built with the runner bootstrap plus the `0001` migration file embedded in the binary, then the remaining migrations are applied by the real runner in `Store::open_at`; the test asserts it equals the from-zero schema |
 | `db/harness-migrations-upgraded.txt` | Applied migration versions of the upgraded database | same database, same query |
 | `db/rag-schema.txt` | Schema of `rag.db` | same query on `rag.db` |
 | `db/migrate-empty.json` | `poph migrate --json` on an empty directory (versions before and after, migrations applied) | fixed environment, relative data directory |
 | `db/migrate-again.json` | the same command on an already migrated directory (`0` migrations applied) | same |
 | `api/*.json` | JSON of every read route, with the status code | real server on an ephemeral port over a fixed test database, authenticated with a global token; one file per route |
 | `metrics/types.txt` | Names and types of the `poph_*` series | `# TYPE` lines of `/metrics`, sorted and deduplicated; values are not part of the contract |
-| `flows/*.star` | The three example flow scripts | copied from `tests/fluxos/exemplos/` |
-| `flows/*.ir.json` | The IR compiled from each example | `poph_flows::compilar` with the default limits; the capture fails if a script produces any diagnostic |
+| `flows/*.star` | The three example flow scripts | copied from `tests/flows/examples/` |
+| `flows/*.ir.json` | The IR compiled from each example | `poph_flows::compile` with the default limits; the capture fails if a script produces any diagnostic |
 | `config/default.toml` | Keys and default values of `poph.toml` | `HarnessConfig::default()` serialized to TOML |
 | `config/doctor-empty.json` | `poph doctor --json` on a directory without databases | fixed environment |
 | `config/doctor-migrated.json` | `poph doctor --json` after `poph migrate` | same |

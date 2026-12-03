@@ -2,10 +2,6 @@
 
 # POP Harness
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 **An AI customer-service engine that runs many companies' agents on one instance.**
 One Rust binary, backed by SQLite. No Redis, no Postgres, no agent framework.
 
@@ -23,11 +19,10 @@ One Rust binary, backed by SQLite. No Redis, no Postgres, no agent framework.
 
 </div>
 
-> **Language note.** Project files (README, contributing guide, security policy, templates, roadmap) are in
-> English, and so is the code: identifiers are in English and comments are being removed. Product text — the Console
-> interface, the example agents' conversations, error messages and log text — is in Brazilian Portuguese, and so are
-> the technical documents under `docs/` that are still being translated. Issues and pull requests are welcome in
-> English or Portuguese, and translations of `docs/` are welcome.
+> **Language.** Everything here is in English: the code, the documentation, the error messages and log text, the
+> agent prompts and the examples. The Console keeps a Brazilian Portuguese translation catalogue
+> (`console/src/i18n/pt-BR/`); it is the only Portuguese in the repository. Issues and pull requests are welcome
+> in English or Portuguese.
 
 ---
 
@@ -141,7 +136,7 @@ possible failure. Full contract: [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTR
 | **Backup** | A whole org in a single file, with restore. Importing over existing data is refused by default. Secrets are never stored in clear text in the file. |
 | **Retention** | History expires per org (default 30 days; `0` keeps everything). The sweep has `--dry-run`. |
 | **Observability** | `/healthz`, Prometheus metrics at `/metrics`, human-readable or JSON logs, `poph doctor`. Secrets never reach the logs; the Matrix and Flows modules also keep customer text and phone numbers out of them. |
-| **Secrets** | Environment only. Integration secrets are encrypted at rest. The `Sensitive` type prints `[oculto]` in logs and errors. Admin tokens are stored as Argon2id hashes. |
+| **Secrets** | Environment only. Integration secrets are encrypted at rest. The `Sensitive` type prints `[hidden]` in logs and errors. Admin tokens are stored as Argon2id hashes. |
 
 ## How it works
 
@@ -200,7 +195,7 @@ cd pop-harness
 cargo build --release --workspace
 ```
 
-This produces `target/release/poph` and `target/release/poph-extrator`. Keep both in the same folder: the
+This produces `target/release/poph` and `target/release/poph-extractor`. Keep both in the same folder: the
 second one reads PDF and Office files in an isolated process. In the commands below `poph` means
 `target/release/poph`: copy both into a folder on your `PATH` or use the full path.
 
@@ -262,7 +257,7 @@ off. The model is about 118 MB and its checksum is verified on download.
 cat > prompt.md <<'EOF'
 # Bia, assistant at Example Clinic
 
-Answer questions about appointments, exams and prices, in Portuguese, briefly and politely.
+Answer questions about appointments, exams and prices in the customer's language, briefly and politely.
 Use the knowledge base and the catalog before answering. If you do not know, say you will
 ask the team to confirm.
 EOF
@@ -325,7 +320,7 @@ cases, `--offline` (they operate directly on the database). `poph <command> --he
 | `agent`, `instructions` | agents and instructions |
 | `department`, `category`, `product` | departments, categories and catalog |
 | `kb`, `rag`, `file` | knowledge base, search index and the agent's file library |
-| `flow`, `ficha` | flows (validate, publish, diff, format) and Cases |
+| `flow`, `case` | flows (validate, publish, diff, format) and Cases |
 | `chat <agent>` | chat from the terminal |
 | `matrix` | Application Service registration and, per org, enable, disable and spaces |
 | `cluster show`, `cluster check` | show and check the map between instances |
@@ -344,9 +339,8 @@ conversation, and it closes only when the conversation closes: by whoever is ser
 (`atendimento_encerrar`), through the API, or by a flow that ends the conversation. After that, a new
 customer message opens **another conversation and another Case**. A closed Case never changes.
 
-> **Naming:** *Case* is the English name for what the Portuguese documentation, the database tables
-> (`fichas`, `ficha_eventos`) and the CLI (`poph case`) call a **Ficha**. Published names are not renamed.
-> See the [glossary](docs/GLOSSARY.md).
+> **Naming:** the record is a **Case** in prose and the tables and the CLI spell it `cases`, `case_events` and
+> `poph case`. See the [glossary](docs/GLOSSARY.md).
 
 ### Flow: a plain-text script
 
@@ -356,41 +350,41 @@ in the database. That is why a customer can disappear and come back days later, 
 not lose the flow.
 
 ```python
-fluxo(
-    id = "triagem_suporte",
-    nome = "Triagem de suporte",
-    descricao = "Finds out the problem, classifies the urgency and forwards the service.",
-    inicio = "relato",
-    gatilho = gatilho(
-        quando = "The customer reports a technical problem and needs help to solve it.",
-        nao_quando = "The customer wants to buy, book a visit or talk about billing.",
-        exemplos = ["my system does not open", "it failed when issuing the invoice"],
+flow(
+    id = "support_triage",
+    name = "Support triage",
+    description = "Finds out the problem, classifies the urgency and forwards the service.",
+    start = "report",
+    trigger = trigger(
+        when = "The customer reports a technical problem and needs help to solve it.",
+        not_when = "The customer wants to buy, book a visit or talk about billing.",
+        examples = ["my system does not open", "it failed when issuing the invoice"],
     ),
 )
 
-etapa(
-    id = "relato",
-    nome = "Ouvir o relato",
-    instrucao = "Ask what happened and whether the work is stopped right now. One question at a time.",
-    campos = [
-        campo("resumo", "What happened", tipo = "texto", obrigatorio = True),
-        campo("afeta_agora", "Is it stopped right now?", tipo = "opcao", opcoes = ["sim", "nao"], obrigatorio = True),
+step(
+    id = "report",
+    name = "Hear the report",
+    instruction = "Ask what happened and whether the work is stopped right now. One question at a time.",
+    fields = [
+        field("summary", "What happened", kind = "texto", required = True),
+        field("affects_now", "Is it stopped right now?", kind = "opcao", options = ["yes", "no"], required = True),
     ],
-    acoes = [
-        acao("registrado", "Report recorded", exige = ["resumo", "afeta_agora"], vai_para = "classify"),
-        acao("nao_e_suporte", "Not support", vai_para = fim("fora_de_escopo", resultado = "Outside support")),
+    actions = [
+        action("recorded", "Report recorded", requires = ["summary", "affects_now"], goes_to = "classify"),
+        action("not_support", "Not support", goes_to = end("out_of_scope", result = "Outside support")),
     ],
 )
 
-decisao(
-    id = "classificar",
-    se = igual("relato.afeta_agora", "sim"),
-    entao = "urgente",
-    senao = "normal",
+decision(
+    id = "classify",
+    condition = equal("report.affects_now", "yes"),
+    then = "urgent",
+    otherwise = "normal",
 )
 ```
 
-The three complete examples, validated on every round, are in [`tests/flows/exemplos`](tests/flows/exemplos).
+The three complete examples, validated on every round, are in [`tests/flows/examples`](tests/flows/examples).
 
 What this gives you in practice:
 
@@ -402,8 +396,8 @@ What this gives you in practice:
 - **Immutable revisions.** Publishing creates revision `n+1`. Each execution stays pinned to the revision it
   started with. `flow diff` shows, in plain language, what changed and how many in-progress conversations
   remain on the old revision.
-- **Errors that tell you what to do**, with line and column: "action `confirmar` requires field `cep`, which
-  does not exist in step `coleta`". Warnings (a step with no exit, a field never required, an undefined
+- **Errors that tell you what to do**, with line and column: "action `confirm` requires field `zip`, which
+  does not exist in step `collection`". Warnings (a step with no exit, a field never required, an undefined
   variable in a message) do not block publishing.
 - **The agent cannot advance on its own.** If the requested action does not exist in the current step, the
   answer is the error and the list of valid actions. There are no hidden transitions.
@@ -555,7 +549,7 @@ Full map, working rules and where each business rule lives: [`AGENTS.md`](AGENTS
 | Jev | [`docs/JEV.md`](docs/JEV.md) |
 | Channels and plugins | [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTRACT.md), [`docs/PLUGIN_PROTOCOL.md`](docs/PLUGIN_PROTOCOL.md), [`docs/PLUGIN_EXAMPLE.md`](docs/PLUGIN_EXAMPLE.md), [`docs/EVOLUTION.md`](docs/EVOLUTION.md) |
 | Flows and Cases | [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md) |
-| Terms in English (Case = Ficha, Flow = Fluxo, ...) | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
+| Terms in English (Case = Case, Flow = Fluxo, ...) | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
 | Matrix and Element | [`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md), [`docs/DATA.md`](docs/DATA.md) §11 |
 | Data and schema | [`docs/DATA.md`](docs/DATA.md) |
 | Console | [`docs/CONSOLE.md`](docs/CONSOLE.md), [`console/UX_SPEC.md`](console/UX_SPEC.md) |

@@ -1,9 +1,5 @@
 # Roadmap
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 This file says what the project prioritises and what is out of scope. It changes with the maintainers'
 decisions and is not a promise of dates. To propose something, open a proposal issue.
 

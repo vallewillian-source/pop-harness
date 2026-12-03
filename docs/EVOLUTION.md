@@ -1,9 +1,5 @@
 # EvolutionAPI client (`poph-evolution`)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 First piece of native WhatsApp (HR-26a). It talks to EvolutionAPI through the same routes and bodies
 that POP Atende uses (`core/integrations/evolution_api.py`, `core/integrations/evolution.py`).
 
@@ -37,13 +33,13 @@ that Evolution refuses **does not fail the turn**: the error is logged at `debug
 
 The response to a send (`sendText` and `sendMedia`) carries the ID that WhatsApp gave the message. The client reads
 the formats Evolution has already used, in this order: `key.id`, `message.key.id`, `id` and `data.key.id` — the first
-one that is a non-empty string. There is no synthetic ID: if none comes back, the result is "sem id" (no id).
+one that is a non-empty string. There is no synthetic ID: if none comes back, the result is "no id".
 
 - **`EvolutionClient::send_text` and `send_attachment`** return `Option<String>` with that ID.
 - **`WhatsAppEvolution::send_with_receipt(OutboundCommand)`** is the receipt path: it delivers text or a file and returns
   the ID; presence returns `None` (Evolution does not return an ID for "typing").
 - **The generic channel contract does not change:** `Integration::send_text`/`send_file` still return
-  `Result<(), ErroIntegracao>` and discard the ID, because the same contract serves a plugin in an external process,
+  `Result<(), ErrorIntegration>` and discard the ID, because the same contract serves a plugin in an external process,
   which may not return any.
 - **What Harness stores:** the WhatsApp output (`crates/poph-server/src/whatsapp_output.rs`) records the ID in
   `outbox.external_message_id` when it confirms the send (migration `0011`). A send that fails, or a channel that
@@ -68,7 +64,7 @@ production instance is only confirmed with a real number.
 A WhatsApp integration carries the Evolution instance name in its own configuration
 (`config_json.evolution_instance_name`, 1–120 characters after trimming). Creating a `whatsapp`
 integration with that field makes the server call `POST /instance/create` **before** the row is stored:
-an unreachable Evolution answers `503 evolution_indisponivel`, a refusal answers `502 evolution_recusou`
+an unreachable Evolution answers `503 evolution_unavailable`, a refusal answers `502 evolution_refused`
 and no integration is written. Creating again with the same name is idempotent — Evolution's
 "already in use" refusal is accepted.
 
@@ -76,10 +72,10 @@ The pairing (`qrcode`), state and disconnect routes resolve the instance from th
 configuration; `[[evolution.instances]]` remains only as the fallback for integrations created before
 this path, so no declaration is needed for the new one. `[evolution].url_base` and `EVOLUTION_API_KEY`
 are still required. Without them the integration is stored without provisioning and the WhatsApp routes
-answer `409 whatsapp_nao_configurado` until the environment exists.
+answer `409 whatsapp_not_configured` until the environment exists.
 
 Receiving messages is the one path that still uses `[[evolution.instances]]`: the public webhook
-(`POST /webhook/evolution/{org_id}/{instancia}`) reads the org, the integration and the webhook secret
+(`POST /webhook/evolution/{org_id}/{instance}`) reads the org, the integration and the webhook secret
 from the declaration. Provisioning does not create that declaration.
 
 ## Limits
@@ -104,7 +100,7 @@ from the declaration. Provisioning does not create that declaration.
 Public server route, outside `/admin/v1`:
 
 ```
-POST /webhook/evolution/{org_id}/{instancia}
+POST /webhook/evolution/{org_id}/{instance}
 Header: X-Evolution-Webhook-Secret: <instance secret>
 ```
 
@@ -131,18 +127,18 @@ The secret comes only from the environment (`POPH_EVO_SECRET_STORE=...`), read a
 
 | Situation | Response | Effect |
 |---|---|---|
-| New message recorded | 200, `situacao: nova` | inbox, conversation, message and attachments recorded in one transaction |
-| Same message again (redelivery) | 200, `situacao: duplicada` | returns the same IDs; does not record or download media |
-| Connection state (`open`, `close`, QR) | 200, `efeito: estado` | updates the integration's `connection_state`; the integration's `version` does not change |
-| `connecting` state or transient error | 200, `efeito: nenhum` | changes nothing |
-| Event with no effect (e.g. `send.message`) | 200, `efeito: nenhum` | does not record |
-| State for an integration that does not exist | 200, `efeito: integracao_inexistente` | does not create a row |
-| Message typed on the device (org with the Matrix module on) | 200, `efeito: aparelho` | records the message once as `out`/`device`, with no inbox and no outbox row; the conversation goes to `transferred` and the audit gets `device_takeover`; a redelivery does not duplicate |
-| Missing or wrong secret | 401, `webhook_nao_autorizado` | does not read the body nor record |
+| New message recorded | 200, `situation: new` | inbox, conversation, message and attachments recorded in one transaction |
+| Same message again (redelivery) | 200, `situation: duplicate` | returns the same IDs; does not record or download media |
+| Connection state (`open`, `close`, QR) | 200, `effect: state` | updates the integration's `connection_state`; the integration's `version` does not change |
+| `connecting` state or transient error | 200, `effect: none` | changes nothing |
+| Event with no effect (e.g. `send.message`) | 200, `effect: none` | does not record |
+| State for an integration that does not exist | 200, `effect: integration_missing` | does not create a row |
+| Message typed on the device (org with the Matrix module on) | 200, `effect: device` | records the message once as `out`/`device`, with no inbox and no outbox row; the conversation goes to `transferred` and the audit gets `device_takeover`; a redelivery does not duplicate |
+| Missing or wrong secret | 401, `webhook_not_authorized` | does not read the body nor record |
 | Instance or org not configured | 404 | — |
 | Message for an integration that does not exist or is archived | 404 | does not record (without an owner agent there is no conversation) |
 | Body that is not a JSON object | 400 | — |
-| Our failure to record (database or blob) | 503, `indisponivel` | nothing is left half-done; Evolution resends |
+| Our failure to record (database or blob) | 503, `unavailable` | nothing is left half-done; Evolution resends |
 
 **Messages.** Text and captions become the message text. Images are downloaded by Evolution, stored in the blob store
 (by hash, in the org's folder) and become attachments. PDF and Office go through the same intake of library files
@@ -161,11 +157,11 @@ reply from the agent either: the person on the device is the one answering.
 
 **Unsupported content (MX-45).** Audio, video, sticker, contact, location and poll enter as **history text**, with the
 fixed notice from `poph_types::UnsupportedContent` (for audio, `[The customer sent an audio, which the system cannot open]`), so the agent knows what happened and can answer; the file itself is not downloaded. The Matrix room shows a
-notice in place of that text (`poph_types::MidiaForaDoEscopo`). The `fromMe` echo of those types stays discarded: it was
+notice in place of that text (`poph_types::MediaOutsideDoScope`). The `fromMe` echo of those types stays discarded: it was
 not the customer who sent it.
 
 **Group versus person.** In a one-to-one conversation the `peer` is the number, digits only (what Evolution accepts on
-send). In a group the `peer` is the full JID (`…@g.us`) and whoever wrote goes in `remetente`, so the reply reaches the
+send). In a group the `peer` is the full JID (`…@g.us`) and whoever wrote goes in `sender`, so the reply reaches the
 group and the turn knows the person.
 
 **Customer name (MX-32).** The name WhatsApp shows is the `pushName` field of the body. It is copied to the event
@@ -196,12 +192,12 @@ channel refuses the delivery before reading the body.
   left for the turn.
 - A message for an **inactive** integration is recorded normally (nothing the customer sent is lost); the turn decides
   not to answer.
-- The recorded time is the time of receipt, not WhatsApp's `messageTimestamp` (which stays in `evento_json` of the inbox).
+- The recorded time is the time of receipt, not WhatsApp's `messageTimestamp` (which stays in `event_json` of the inbox).
 - Text extracted from PDF/Office is stored already wrapped as untrusted content. The turn must use it as it is, without
   wrapping it again.
 - Blob written before the transaction: if the database fails afterwards, a file is left without an attachment row (same
   content, same hash; it is reused on a later delivery).
-- PDF and Office through the webhook **were not tested end to end**: text reading uses the `poph-extrator` program,
+- PDF and Office through the webhook **were not tested end to end**: text reading uses the `poph-extractor` program,
   which must sit next to the executable. The image was tested.
 - Not tested with a real number: the real-conversation scenario depends on the WhatsApp test account. Covered by tests
   with a fake Evolution and with the body formats captured from Evolution 2.3.7 in the isolated environment.
@@ -251,17 +247,17 @@ delivery may be attempted again on restart. The Evolution client sends only once
 
 The message that comes in through the webhook becomes a turn, and the reply goes out through the output queue above.
 The loop that reads the input queue, and what happens when the turn does not reply (transferred, integration inactive,
-no model key), are in [`TURNO.md`](TURN.md), section 11.
+no model key), are in [`TURN.md`](TURN.md), section 11.
 
 A defect in the input (HR-26b) was fixed in this delivery: the input queue stored the channel event, without the
 conversation and the message the turn reads. Now the item stores both ids, and the channel event is kept alongside, in
-`canal`.
+`channel`.
 
 Interval setting: `[turn] dispatch_interval_ms` (default 1000).
 
 When the model fails in the middle of a turn, the customer's message is tried again up to 3 times
 (`[turn] model_failure_attempts`), with a wait of 30 s and then 120 s (`model_failure_delay_ms`). If all of them fail,
-the message is completed with no reply and nothing goes out on WhatsApp. Details in [`TURNO.md`](TURN.md), section 11.
+the message is completed with no reply and nothing goes out on WhatsApp. Details in [`TURN.md`](TURN.md), section 11.
 
 ## What it does not do yet
 

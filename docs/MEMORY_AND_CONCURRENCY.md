@@ -1,9 +1,5 @@
 # Hot memory and concurrency (HR-11)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Design of the `poph-agent` crate (D-08): what stays in memory in the process, how the turn enters the
 > queue, how much memory is allowed, and how the other tasks use this. Numbers measured on this machine
 > (x86_64), not estimated.
@@ -12,10 +8,10 @@
 
 | Part | Module | What it holds |
 |---|---|---|
-| Hot configuration | `config_quente` | agent + instructions + enabled tools + RAG top-k/cut, per `(org, agent)` |
-| Actors per conversation | `atores` | one tokio task and one queue per `(org, conversation)` |
+| Hot configuration | `config_hot` | agent + instructions + enabled tools + RAG top-k/cut, per `(org, agent)` |
+| Actors per conversation | `actors` | one tokio task and one queue per `(org, conversation)` |
 | Context window | `contexto` | latest messages that fit in the agent's token budget |
-| Limits | `limites` | concurrency per org, per agent and per provider; per-minute quota of the org |
+| Limits | `limits` | concurrency per org, per agent and per provider; per-minute quota of the org |
 | Metrics | `metricas` | live actors, evictions, cache hits, cache memory, wait for a slot |
 | Compositor | `compositor` | the text of the prompt's stable prefix (moved out of `poph-core` in this task) |
 
@@ -27,17 +23,17 @@ Everything here is disposable: restarting the process only costs re-reading from
 The hot configuration cache uses Moka to enforce entry expiration and the weighted memory cap.
 
 - **Key**: `(org_id, agent_id)`. There is no agent read without an org.
-- **Content**: `Agente` (model, tool limits, RAG top-k/cut, Jev), saved instructions, the structured JSON already
+- **Content**: `Agent` (model, tool limits, RAG top-k/cut, Jev), saved instructions, the structured JSON already
   parsed, the markdown of the stable prefix and the list of enabled tools.
-- **D-04 applied**: `AgenteQuente::ferramentas` is the closed list; `ferramenta_habilitada(nome)` is the filter that
+- **D-04 applied**: `AgentHot::tools` is the closed list; `tool_enabled(name)` is the filter that
   HR-13 uses in the tool loop. A disabled tool does not get in.
-- **D-05 applied**: only `active` enters the cache — `Agentes::obter_para_turno` refuses an inactive or archived agent
-  with `DomainError::AgenteInativo`, so there is never an agent in the cache that cannot answer.
-- **Invalidation**: `carregar_verificando` reads **two** cheap versions (agent and instructions) and reloads when either
+- **D-05 applied**: only `active` enters the cache — `Agents::get_for_turn` refuses an inactive or archived agent
+  with `DomainError::AgentInactive`, so there is never an agent in the cache that cannot answer.
+- **Invalidation**: `load_verify` reads **two** cheap versions (agent and instructions) and reloads when either
   one changed. Editing only the prompt text counts: the agent version does not change, but the instructions version
-  does. There is also `invalidar(org, agente)` and `esquecer_org(org)` for whoever edits in bulk, and `carregar`
+  does. There is also `invalidar(org, agent)` and `forget_org(org)` for whoever edits in bulk, and `carregar`
   (without verification) for when the caller already knows nothing changed.
-- **Validity**: 60 s by default (`OpcoesConfigQuente::validade`). After that, the next `carregar` reads again.
+- **Validity**: 60 s by default (`OptionsConfigHot::validity`). After that, the next `carregar` reads again.
 - **Cap**: 64 MB of estimated memory by default, with a weight per entry (`bytes`). The cache does not grow past the
   cap; with 10 thousand agents it evicts the least used ones (group 5 test).
 - **Markdown**: uses the **saved** text — including text edited by hand. The cache does not rebuild the prompt: whoever
@@ -50,14 +46,14 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 - **Eviction for idleness**: after `ociosidade` (90 s by default) without an event, the actor leaves memory. The exit
   only happens with the queue empty and under the same lock the send uses — there is no window in which an event is
   left orphaned or in which two actors serve the same conversation.
-- **Reload**: when the conversation comes back, the processor receives `ao_acordar(org, conversa)` before the first
+- **Reload**: when the conversation comes back, the processor receives `to_acordar(org, conversation)` before the first
   event and reloads whatever it needs from the database. Nothing from durable state lives in the actor.
-- **Full queue**: `enviar` returns `ErroAgente::FilaCheia` (default: 64 events per conversation) instead of growing
+- **Full queue**: `enviar` returns `ErrorAgent::QueueCheia` (default: 64 events per conversation) instead of growing
   without limit. Holding and resending is the job of the `inbox` (HR-12).
 - **Actor cap**: 4096 by default. When the cap is passed, only an **idle** actor is evicted; if all are busy, the cap
   is exceeded (and counted in `poph_actors_above_cap_total`), because evicting a busy actor would break "one turn
   per conversation".
-- **No tokio runtime**: `enviar` returns `ErroAgente::Interno` instead of panicking.
+- **No tokio runtime**: `enviar` returns `ErrorAgent::Internal` instead of panicking.
 
 ## 4. Context window
 
@@ -67,7 +63,7 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
   provider; HR-13 subtracts the reported usage and HR-14 spends part of the budget on the summary.
 - A message that alone does not fit is **cut** (with `…`) when it is the most recent one: a turn without the customer's
   words does not exist. The others that do not fit are left out (`descartadas`), to become a summary in HR-14.
-- `Janela::folga()` says how much room is left — it is the number HR-14 uses to decide the size of the summary.
+- `Window::folga()` says how much room is left — it is the number HR-14 uses to decide the size of the summary.
 
 ## 5. Limits
 
@@ -75,15 +71,15 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 |---|---|---|
 | Instance | `limits.simultaneous_turns` | 200 (D-07) |
 | Org | `limits.simultaneous_turns_per_org` | 50 |
-| Agent | `OpcoesLimites::com_agente` (0 = no own cap) | no cap |
-| Provider | `OpcoesLimites::com_provedor` (`llm.simultaneous`) | 32 |
+| Agent | `OptionsLimits::with_agent` (0 = no own cap) | no cap |
+| Provider | `OptionsLimits::with_provider` (`llm.simultaneous`) | 32 |
 | Org quota | `limits.rate_per_org_per_minute` | 600 |
 
 - Separate semaphores per org: **a saturated org does not delay another org** (there is no queue or global lock shared
   between orgs beyond the instance cap, which is the design).
-- `adquirir_turno` returns a `Vaga` (slot); releasing it is leaving scope. A wait with a time cap →
-  `ErroAgente::SemVaga`, which is transient (`eh_transitorio()`), so the caller can requeue.
-- `consumir_cota(org)` is a per-minute token bucket; when it runs out, it returns `CotaEsgotada` with the suggested wait
+- `acquire_turn` returns a `Slot` (slot); releasing it is leaving scope. A wait with a time cap →
+  `ErrorAgent::WithoutSlot`, which is transient (`eh_transient()`), so the caller can requeue.
+- `consumir_cota(org)` is a per-minute token bucket; when it runs out, it returns `CotaExhausted` with the suggested wait
   time.
 
 ## 6. Metrics (`/metrics` from HR-20)
@@ -97,16 +93,16 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 ## 7. How HR-12 and HR-13 use it
 
 HR-12 (inbox/outbox):
-1. saves the input and calls `atores.enviar(Tarefa { org, conversa, mensagem })`;
-2. if `FilaCheia` comes back, the message stays `pending` in the `inbox` and is resent later (the webhook ACK was
+1. saves the input and calls `actors.send(Task { org, conversation, message })`;
+2. if `QueueCheia` comes back, the message stays `pending` in the `inbox` and is resent later (the webhook ACK was
    already given; the guarantee is the unique key of the `inbox`);
 3. on startup, whatever is `pending` goes back to the actor's queue.
 
 HR-13 (turn):
-1. `config.carregar_verificando(org, agente)` → `AgenteQuente`;
-2. `limitador.adquirir_turno(org, agente, espera)` and `limitar_ao_provedor` before calling the LLM;
-3. `contexto::do_banco(store, org, conversa, agente)` for the window;
-4. `agente_quente.markdown` is the stable prefix; `agente_quente.ferramentas` filters the toolset;
+1. `config.load_verify(org, agent)` → `AgentHot`;
+2. `limiter.acquire_turn(org, agent, wait)` and `limitar_to_provider` before calling the LLM;
+3. `context::do_database(store, org, conversation, agent)` for the window;
+4. `agent_hot.markdown` is the stable prefix; `agent_hot.tools` filters the toolset;
 5. the processor runs inside the actor, so "one turn at a time" is already guaranteed.
 
 ## 8. Measured numbers (x86_64, 12 cores, debug build)

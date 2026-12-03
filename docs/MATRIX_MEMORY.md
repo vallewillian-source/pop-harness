@@ -1,9 +1,5 @@
 # Memory and throughput of the Matrix module (MX-30)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 This document answers criterion **A13**: how much memory the Matrix module costs `poph serve` and how many messages
 it mirrors per second. All the numbers here were measured in the development environment, with the release binary and
 the real server; none is estimated. What could not be measured is marked as such, with the reason.
@@ -181,9 +177,9 @@ status and `errcode` — no token):
 
 ```
 POST /_matrix/client/v3/createRoom user=@ph_ag_… status=403 errcode=M_FORBIDDEN
-  erro=You don't have permission to post that to the room. user_level (50) < send_level (100)
+  error=You don't have permission to post that to the room. user_level (50) < send_level (100)
 POST /_matrix/client/v3/createRoom user=@ph_ag_… status=400 errcode=M_ROOM_IN_USE
-  erro=Room alias already taken
+  error=Room alias already taken
 ```
 
 State of the room created in that round, read through the Matrix API as the agent's ghost (who is the creator):
@@ -196,7 +192,7 @@ Control test, with the same body and only the power level changed:
 | `power_level_content_override` of the creator | `createRoom` | `m.room.name` afterwards |
 |---|---|---|
 | 50 | **403** `M_FORBIDDEN` (`user_level (50) < send_level (100)`) | `404 M_NOT_FOUND` |
-| 100 | **200** | `{"name":"Nome Visivel"}` |
+| 100 | **200** | `{"name":"Name Visible"}` |
 
 Product impact: this is criterion **A1** ("correct customer and agent names" in the room) failing on the real Synapse —
 the room shows up in Element with the technical identifier, not the customer's name. Also, each conversation pays one
@@ -215,17 +211,17 @@ With the `$TOKEN` of the Harness's Application Service and `$BASE` of the Synaps
 1. `POST /_matrix/client/v3/register?kind=user` with
    `{"type":"m.login.application_service","username":"ph_ag_pl50","inhibit_login":true}`.
 2. Create the room **with the power level the module sends today**, as the newly registered ghost:
-   `POST /_matrix/client/v3/createRoom?user_id=@ph_ag_pl50:matrix-dev.local` with
+   `POST /_matrix/client/v3/createRoom?user_id=@ph_ag_pl50:matrix-dev.location` with
    `{"room_alias_name":"ph_c_pl50","name":"Nome Visivel","topic":"Atendimento",
    "creation_content":{"type":"com.sofacoding.atendimento"},
    "power_level_content_override":{"users":{"@ph_ag_pl50:matrix-dev.local":50}},
    "preset":"private_chat"}` → **403** `M_FORBIDDEN` (`user_level (50) < send_level (100)`).
 3. Repeat with `100` instead of `50` → **200**, and
-   `GET /_matrix/client/v3/rooms/{room_id}/state/m.room.name?user_id=@ph_ag_pl50:matrix-dev.local`
-   returns `{"name":"Nome Visivel"}`. With 50, the same read returns `404 M_NOT_FOUND` — the room exists and has no name.
+   `GET /_matrix/client/v3/rooms/{room_id}/state/m.room.name?user_id=@ph_ag_pl50:matrix-dev.location`
+   returns `{"name":"Name Visible"}`. With 50, the same read returns `404 M_NOT_FOUND` — the room exists and has no name.
 
 The same happens through the Harness path: start `poph serve` with `[matrix]` pointing to the development Synapse and the
-database of a real round; the log shows the `motivo=sala_rejeitada` (reason=room_rejected) failures on the first pass and
+database of a real round; the log shows the `reason=room_rejeitada` (reason=room_rejected) failures on the first pass and
 mirroring completes on the next one, with the rooms lacking `m.room.name`.
 
 ## What was NOT measured
@@ -272,7 +268,7 @@ bash scripts/measure-memory-runbook.sh           # the full matrix (7–8 min)
 bash scripts/measure-memory-runbook.sh quick    # 100 rooms, quick check
 ```
 
-Each round writes one line to `target/mx30/memoria.csv` (outside git), with startup RSS, steady state, peak, drain time,
+Each round writes one line to `target/mx30/memory.csv` (outside git), with startup RSS, steady state, peak, drain time,
 throughput, CPU of both processes, rooms created, unique sends, invites, requests and seeding time. The logs of each
 round are in `target/mx30/logs/`.
 

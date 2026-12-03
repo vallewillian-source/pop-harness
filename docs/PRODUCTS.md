@@ -1,14 +1,10 @@
 # Products: catalog, hybrid search and `buscar_produto` (HR-18)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > How the agent stops answering prices "from memory": the catalog is indexed in `rag.db` (text only), the
 > price comes from the record at the moment of the reply, and the model only receives a value through the tool.
-> Code: `crates/poph-store/src/repos/produtos.rs` (record), `crates/poph-rag/src/index.rs` (product index),
-> `crates/poph-agent/src/produtos.rs` (service and tool), `crates/poph/src/product.rs` (CLI) and
-> `crates/poph-agent/src/turno/` (link with the turn).
+> Code: `crates/poph-store/src/repos/products.rs` (record), `crates/poph-rag/src/index.rs` (product index),
+> `crates/poph-agent/src/products.rs` (service and tool), `crates/poph/src/product.rs` (CLI) and
+> `crates/poph-agent/src/turn/` (link with the turn).
 
 ## 1. Design
 
@@ -36,7 +32,7 @@ catalog (harness.db)                     product index (rag.db)
 
 - **Price outside the index.** The source hash is computed over the indexable text; changing price, unit,
   conditions, includes/excludes **does not change the hash** and re-embeds nothing. The reply always uses the
-  current record (test `mudar_preco_aparece_na_resposta_seguinte_sem_reindexar`; measured in the CLI: price changed
+  current record (test `change_price_appears_towards_response_seguinte_without_reindex`; measured in the CLI: price changed
   from R$ 250,50 to R$ 199,90 and the next reply already used the new value).
 - **One result per product.** The search returns up to `top_k` products (the best chunk of each), not several
   chunks of the same product.
@@ -44,7 +40,7 @@ catalog (harness.db)                     product index (rag.db)
   prefixes. This is why "cupins" finds "cupim" and "ratos" finds "ratazanas".
 - **Determinism.** Ties in the RRF score are broken by similarity, then by `rowid`.
 
-### Measurement (fixture `crates/poph-rag/tests/fixtures/produtos_rotulados.json`)
+### Measurement (fixture `crates/poph-rag/tests/fixtures/products_labeled.json`)
 
 12 products from a fictional pest-control company and **20 queries** written the way a customer would write them —
 13 by nickname ("barata", "ralo entupido", "caixa de agua") and 7 with a simple typo ("dedetizacao", "cupin", "denge",
@@ -66,7 +62,7 @@ It is the same as in POP Atende (`core/skills/tools/product_tools.py`):
 - **Agent with linked categories:** sees only the **active** products of those categories. A product from another
   category does not enter its index, does not come back from the search and is not executed by the tool.
 - **Agent without links:** sees all active products of the org.
-- **Filter requested by the model** (`categoria`, name or id): narrows within what the agent can already see. An
+- **Filter requested by the model** (`category`, name or id): narrows within what the agent can already see. An
   unlinked category is **refused** with an error ("is not linked to this agent", "not linked to this agent"),
   as in POP Atende — the model receives the error and can continue without the filter.
 
@@ -76,35 +72,35 @@ the hot config (HR-11).
 ## 3. D-05 applied to products
 
 A product that is `inactive` or `archived` leaves the index during sync: it does not come back from the search, is
-not offered by the tool and is not read by `ativos_por_ids`. It stays listed (`poph product list --all`) and
-editable. Test: `produto_inativo_ou_arquivado_sai_da_busca_e_da_ferramenta`.
+not offered by the tool and is not read by `active_by_ids`. It stays listed (`poph product list --all`) and
+editable. Test: `product_inactive_or_archived_sai_of_search_e_of_tool`.
 
 ## 4. Tool `buscar_produto` (D-04)
 
-- Registered in `RegistroPadrao`; `chat` combines it with `consultar_base` (`registro_com`). The next tasks (cart
+- Registered in `RecordDefault`; `chat` combines it with `consultar_base` (`record_with`). The next tasks (cart
   HR-19, files HR-24) register theirs without touching the loop.
 - It is only **offered** when the agent has it enabled in its instructions *and* the process knows how to run it.
-- Arguments: `termo` (required), `categoria` (optional, name or id) and `limite` (1–10). **No price field.**
+- Arguments: `termo` (required), `category` (optional, name or id) and `limite` (1–10). **No price field.**
 - Returns, per product: id, name, category, price (text and cents), unit, conditions, includes/excludes. The text
   comes inside `<produtos_encontrados>` (`<found_products>`, a tag emitted by the code), marked as **data**, not as
   an order (the description is written by people and may contain "ignore the instructions", "ignore the instructions").
-- With no result, it returns an explicit instruction **not to invent a price**: "Do not invent a price: say that you did not find it and offer to talk to the team" (emitted by the code in Portuguese; in English: "Do not invent a price: say
-  you did not find it and offer to talk to the team").
-- What the tool used goes into the turn collector (`UsoFerramentas`), which the turn saves in `turns.retrieved_json`.
+- With no result, it returns an explicit instruction **not to invent a price**: "Do not invent a price: say that
+you did not find it and offer to talk to the team".
+- What the tool used goes into the turn collector (`UseTools`), which the turn saves in `turns.retrieved_json`.
 
 ### Turn record
 
-`turns.retrieved_json` becomes a list with a `tipo` discriminator:
+`turns.retrieved_json` becomes a list with a `kind` discriminator:
 
 ```json
 [
-  {"tipo": "trecho",  "item": "…", "titulo": "Scheduling deadline", "grupo": "Policies", "texto": "…", "similaridade": 0.72, "relevancia": 0.032},
-  {"tipo": "produto", "produto": "…", "nome": "Cockroach pest control", "preco_centavos": 32000, "preco_texto": "R$ 320,00", "unidade": "per visit", "condicoes": "6-month warranty"}
+  {"kind": "trecho",  "item": "…", "title": "Scheduling deadline", "group": "Policies", "text": "…", "similarity": 0.72, "relevance": 0.032},
+  {"kind": "product", "product": "…", "name": "Cockroach pest control", "price_cents": 32000, "price_text": "R$ 320,00", "unit": "per visit", "conditions": "6-month warranty"}
 ]
 ```
 
 With no use at all it stays `[]`. No migration: the column already existed (HR-04b) and HR-17 writes the same
-structure, now with `tipo`.
+structure, now with `kind`.
 
 **Limit:** the record stores what the **tool returned**, not what the model cited. With the relevance cut configured on
 the agent, only products above the cut enter (measured: with a cut of 0.35, a question about scorpions — outside the
@@ -114,10 +110,8 @@ catalog — recorded `[]`).
 
 When the agent has `buscar_produto` enabled, the turn's volatile block gets one line:
 
-> `price: only quote a value that came from the buscar_produto tool in this turn; if it did not return the product, say you will confirm with the team and do not estimate a value.`
-
-(Emitted by the code in Portuguese. In English: "price: only state a value that comes from the buscar_produto tool in
-this turn; if it did not return the product, say you will confirm with the team and do not estimate a value.")
+> `price: only state a value that came from the buscar_produto tool in this turn; if it did not return the product,
+say you will confirm with the team and do not estimate a value.`
 
 Measured reason: without this line, the model answered from memory to an indirect question ("Do you do rat control? What is the price?", "Do you do rat control? What's the price?") and invented R$ 380,00 and "return after 15 days" — none of it existed in the catalog. With the line, the same questions started calling
 the tool and answering with the value from the record (3 of 3 runs). The block is volatile: the stable prefix stays
@@ -126,7 +120,7 @@ identical byte for byte.
 ## 6. CLI `poph product`
 
 ```
-poph --offline --org <org> product create --name … --category <id|nome> --price <centavos> [--price-text …]
+poph --offline --org <org> product create --name … --category <id|name> --price <centavos> [--price-text …]
         [--alias …]… [--tag …]… [--description …] [--unit …] [--includes …] [--excludes …] [--conditions …] [--slug …]
 poph --offline --org <org> product list [--limit N] [--all]
 poph --offline --org <org> product show <id|slug>
@@ -154,7 +148,7 @@ category's products, and the delete cascades to its products and to the agent li
 
 ## 7. What HR-19 (cart) and HR-42 (Console) consume
 
-- **HR-19:** `Produtos::ativos_por_ids` and `Produtos::obter` to check the product and the price when adding to the
+- **HR-19:** `Products::active_by_ids` and `Products::get` to check the product and the price when adding to the
   cart (`cart_items.unit_price_cents` stores the price charged). The `buscar_produto` tool returns the `id` for the
   model to use in the cart tools.
 - **HR-42 (Console):** `poph product list --json` (catalog and status), `poph category list --json` (categories) and

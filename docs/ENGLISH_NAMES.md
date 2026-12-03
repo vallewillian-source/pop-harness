@@ -241,7 +241,7 @@ Names whose English was genuinely a choice, and the reason:
   one the `where` column justifies.
 - **`in` for the word `em`**, while the allowlist keeps the CSS unit `em`: the row is about the
   preposition inside a name, and a CSS length is not an identifier term.
-- **`poph-extrator`→`poph-extractor` and `plugin-fixtura`→`plugin-fixture`, `LEIAME.md`→`README.md`, `docs/MATRIX_*` for `MATRIZ_*`**: the
+- **`poph-extrator`→`poph-extractor` and `plugin-fixtura`→`plugin-fixture`, `README.md`→`README.md`, `docs/MATRIX_*` for `MATRIZ_*`**: the
   file paths follow the term dictionary and the one spelling the project already uses.
 
 ## Maintenance

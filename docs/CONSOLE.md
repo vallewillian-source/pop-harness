@@ -1,9 +1,5 @@
 # POP Harness web Console
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 Administrative Console of POP Harness: an SPA in React + TypeScript, served **by the `poph serve` binary itself**
 at the root `/`. Unlike POP Atende, there is no customer screen here: it is an internal tool for management and
 operation (PRD §10, UX_SPEC in `console/UX_SPEC.md`).
@@ -37,7 +33,7 @@ cd apps/pop-harness && cargo build -p poph         # build.rs embeds dist in the
 1. `pnpm build` runs `tsc --noEmit` and `vite build`, producing `console/dist` with HTML, JS, CSS
    and the fonts copied from `public/res`.
 2. `crates/poph-server/build.rs` reads the existing bundle without running Node or pnpm. It generates
-   `OUT_DIR/console_embutido.rs` with `HAS_BUNDLE = true` and a `FILES` table containing each asset's
+   `OUT_DIR/console_embedded.rs` with `HAS_BUNDLE = true` and a `FILES` table containing each asset's
    relative path, MIME type and bytes. The script sorts entries by relative path for reproducible
    output and uses `include_bytes!` to embed the assets in the binary.
 3. `poph serve` serves the embedded Console at `/`.
@@ -85,7 +81,7 @@ Rules that the server guarantees (proven in `crates/poph-server/tests/console.rs
 ## Screens of this round (HR-38)
 
 - `/login` — token, with a storage notice and a clear error.
-- `/orgs` — organisation list with a loading state (table skeleton), empty and error with "tentar de novo" ("try
+- `/orgs` — organisation list with a loading state (table skeleton), empty and error with "try again" ("try
   again").
 - `/orgs/:org_id` — organisation summary (slug, situation, version, retention, creation).
 - Global shell: navigation rail with an organisation selector, top bar with a trail, environment, instance health
@@ -111,7 +107,7 @@ to the database. What changes is only the way of operating:
   without `force` first; if the API refuses because of content (`409 conflict`), the reason returned appears as it
   came, with the code, and the extra confirmation ("also delete agents, categories, departments and tokens") stays
   highlighted. Once the confirmation is ticked, the deletion repeats with `?force=true`.
-- **States** — loading (skeleton), empty (with CTA), error with "tentar de novo" and error per field. The form does
+- **States** — loading (skeleton), empty (with CTA), error with "try again" and error per field. The form does
   not close on an error: what was typed stays.
 - **Accessibility** — every field has a label (`SofaField`), the focus goes back to the button that opened the
   modal/dialogue when it closes, and the `Tab`/`Enter`/`Esc` path was exercised in the component tests.
@@ -162,8 +158,8 @@ novo"; a failure in one does not bring the other down.
 Before, the API deleted the products of the category without a warning (measured: `DELETE` without a parameter
 answered `204` and the products disappeared). The API started following the rule of the CLI and of the organisation:
 
-- **Without `force`, with products or linked agents**: `409` with `code: conflict` and the message "the category has N product(s) and M agent(s) linked; … To confirm, repeat with force=true". The `details` brings `produtos` and
-  `agentes`. **Nothing is deleted.**
+- **Without `force`, with products or linked agents**: `409` with `code: conflict` and the message "the category has N product(s) and M agent(s) linked; … To confirm, repeat with force=true". The `details` brings `products` and
+  `agents`. **Nothing is deleted.**
 - **Without `force`, without a link**: `204`, as before.
 - **With `force=true`**: deletes the category, its products (the foreign key is `ON DELETE CASCADE`) and removes the
   category from the agents. `204`.
@@ -177,7 +173,7 @@ On the screen, the dialogue "Delete category?":
 3. The first attempt goes **without** `force`. If the API refuses, the real reason appears in the dialogue with the
    code (`conflict`) and the extra confirmation "Also delete the N products of this category" ("Also delete the N
    products of this category") is enabled.
-4. With the confirmation ticked, the deletion repeats with `force=true`. The focus goes back to the "Excluir" button
+4. With the confirmation ticked, the deletion repeats with `force=true`. The focus goes back to the "Delete" button
    of the row; `Esc` closes.
 
 The count uses the product listing with `all=true` and pages only with `cursor`. **The product listing refuses `limit`
@@ -189,7 +185,7 @@ without checking `force`" fails the test. Component tests in `DialogDeleteCatego
 in two pages and the refusal of `limit`.
 
 The agent count in the departments column comes from one read of the agent list; if it fails, the column shows
-`agentes: —` and the department list goes on normally.
+`agents: —` and the department list goes on normally.
 
 ## Agents and the Instructions tab (HR-40)
 
@@ -238,9 +234,9 @@ temporary database):
 The screen handles both conflicts without losing the draft; the component test `on 412 it rereads the instructions, adopts the new version and keeps what was typed` covers that path (the test case does not talk to the server: it uses a fake
 `fetch`).
 
-**Tests** — 7 component tests of the tab (`AgenteInstrucoes.test.tsx`: loading, saving with `If-Match`, `412` without
+**Tests** — 7 component tests of the tab (`AgentInstructions.test.tsx`: loading, saving with `If-Match`, `412` without
 losing the form, local validation, creation, API validation error and the unsaved-changes notice) and 3 of the list
-(`Agentes.test.tsx`: list with department, empty and error with "tentar de novo"). The `preparo.ts` of the tests
+(`Agents.test.tsx`: list with department, empty and error with "try again"). The `preparation.ts` of the tests
 gained a no-op for `scrollIntoView`, which jsdom does not have and `SofaTabSwitcher` uses.
 
 ## Knowledge base of the agent (HR-41)
@@ -256,7 +252,7 @@ Two columns:
   as the CLI (`poph kb group`).
 - **Excerpts** of the open group (`GET/POST …/knowledge/{group_id}/items` and `…/items/{item_id}`): title (up to 200),
   content (**up to 1000 characters**, live counter), tags and order. The limit is the server's
-  (`LIMITE_CONTEUDO_ITEM`), not a choice of the screen.
+  (`LIMIT_CONTENT_ITEM`), not a choice of the screen.
 
 **Concurrency:** the `PATCH` of a group and of an item sends the `If-Match` of the version read. Without the header the
 API answers `428`; with an old version, `412 version_conflict`. On the `412` the screen rereads the record, starts
@@ -277,7 +273,7 @@ indexed excerpts, dimension or chunker version). The panel does not invent state
 |---|---|
 | Still without a write nor reindexing in this load | "Index not verified" ("index not verified"), with the path `poph kb status --offline` to consult the real state |
 | After writing group/excerpt/link | "Index up to date" ("index up to date") if the server did not return `index_warning`; "Reindex needed" ("reindex needed") with the notice when it did |
-| After "Reindexar agente" ("Reindex agent") | "Index up to date" with the report (new, changed, unchanged, removed, embeddings, excerpts) |
+| After "Reindex agent" ("Reindex agent") | "Index up to date" with the report (new, changed, unchanged, removed, embeddings, excerpts) |
 
 **Reindexing is synchronous.** `POST …/agents/{id}/knowledge/reindex` only answers when the synchronisation ends; the
 screen warns that it may take a while (the first one loads the embedding model) and does not close the tab. Without
@@ -289,9 +285,9 @@ that the model needs to be installed — nothing is masked as success.
 | direction | command | result |
 |---|---|---|
 | screen → CLI (group) | `POST …/knowledge` with the body the form sends | `201`; `poph kb group list --offline` shows "Store policies", same description and version 1 |
-| CLI → screen (group) | `poph kb group create --name "Perguntas frequentes"` | `GET …/knowledge` returns both groups, with the same ids |
+| CLI → screen (group) | `poph kb group create --name "Questions frequentes"` | `GET …/knowledge` returns both groups, with the same ids |
 | screen → CLI (excerpt) | `POST …/knowledge/{g}/items` | `201`; `poph kb item list --offline` shows the excerpt with tags and position |
-| CLI → screen (excerpt) | `poph kb item create --group … --title "Formas de pagamento"` | `GET …/knowledge/{g2}/items` returns the excerpt created by the CLI |
+| CLI → screen (excerpt) | `poph kb item create --group … --title "Forms of pagamento"` | `GET …/knowledge/{g2}/items` returns the excerpt created by the CLI |
 | CLI → screen (edit) | `poph kb item update … --if-match 1 --title "… (edited by the CLI)"` | the `GET` of the item returns version 2 and the new position — it is what the screen displays |
 | `428` | `PATCH` of group and of item without `If-Match` | `{"code":"precondition_required"}` on both |
 | `412` | `PATCH` with the `If-Match` of an old version (7 on the group, 9 on the item) | `{"code":"version_conflict","details":{"current_version":1,"expected_version":…}}`, record intact |
@@ -303,11 +299,11 @@ confirmation by name enabled the button, and the deletion took the group with th
 listed only the group that was left — the same result as the command line. Nothing else in the base changed (the other
 group and its excerpt stayed intact).
 
-**Tests** — 15 component tests in `AgenteConhecimento.test.tsx`: loading with the linked group open, group creation,
+**Tests** — 15 component tests in `AgentKnowledge.test.tsx`: loading with the linked group open, group creation,
 excerpt creation (body, counter and tags), local validation without calling the API, repeated name on the field, `412`
 on the group and on the excerpt without losing the draft, group deletion with the count and `force=true`, unlinking,
 reindexing with a report, the `503` of a missing model, the two empty states (group without excerpts and org without
-groups) and the loading error with "tentar de novo". Console total: 49 tests.
+groups) and the loading error with "try again". Console total: 49 tests.
 
 The `testing/modal.ts` helper started waiting for the **state** (dialogue open and focus inside it) instead of a fixed
 30 ms: under load, the initial focus of `FloatingFocusManager` lagged and the typing was lost in a field not focused
@@ -319,7 +315,7 @@ folder and one brought the other down with "database is locked".
 The wait ceiling of the asynchronous searches (`findBy*`/`waitFor`) went from 1 s to 5 s in `testing/setup.ts`: the
 screens chain searches (agent → organisation → groups → group detail → excerpts) and, with the whole suite in parallel
 and the machine busy, 1 s timed out sometimes — it was what the CI of another agent saw once in
-`AgenteConhecimento.test.tsx`. I could not reproduce it: 15 consecutive runs of the suite passed (3 idle, 5 with 12
+`AgentKnowledge.test.tsx`. I could not reproduce it: 15 consecutive runs of the suite passed (3 idle, 5 with 12
 cores busy, 6 with 24 processes), before and after the change. The bigger ceiling only costs time when something
 really does not appear.
 
@@ -331,13 +327,13 @@ organisation, and not inside the agent (see Deviations).
 **What the screen does**
 
 - **Table** with every product (of any situation): product and identifier, other names, category, price as the
-  customer sees it and unit, situation and the column **"Agentes que oferecem"** ("agents that offer it").
+  customer sees it and unit, situation and the column **"Agents that offer it"**.
 - **Filters** by name (including another name and the identifier, ignoring accents and case), situation (all, active,
   inactive, archived) and category. The filters run in the browser over the whole list already loaded.
-- **Create and edit** through the same form (`ModalProduto`). Creating does not send the situation, because the API
+- **Create and edit** through the same form (`ModalProduct`). Creating does not send the situation, because the API
   refuses `status` on creation. The price is typed in reais (`450` or `450,00`) and goes in cents. "Price as the customer sees it" ("price as the customer sees it") is optional and starts empty; the sending rule is in "Price as the
   customer sees it" just below.
-- **Delete** through the confirmation dialogue (`DialogoExcluirProduto`), which only enables the button with the exact
+- **Delete** through the confirmation dialogue (`DialogueDeleteProduct`), which only enables the button with the exact
   name typed. Before confirming, it says how many agents stop offering the product and that cart items that cite it
   lose the reference to it. The deletion is in two steps (HR-42g), described below.
 
@@ -348,7 +344,7 @@ administration API has no cart read), so the first attempt goes **without `force
    it comes. No extra confirmation appears.
 2. With a cart: the API refuses with `409 conflict` and **deletes nothing**. The screen keeps the dialogue open, shows
    the reason as the API returned it and, in plain language, the count that came in the `409`: "This product is in N items of M carts. Deleting leaves those items as 'product removed from the catalogue', with the price already recorded." Only then does the extra confirmation appear **"Delete anyway: N cart items stay as 'product removed from the catalogue'"** ("Delete anyway: N cart items stay as 'product removed from the catalogue'").
-   Ticked and with the name typed, the button "Excluir produto" sends `?force=true` and concludes.
+   Ticked and with the name typed, the button "Delete product" sends `?force=true` and concludes.
 
 The design follows the one of the category (HR-39b): the extra confirmation stays in the dialogue itself, with the name
 still typed, and there is no second button. Deviation recorded in the Deviations below. An error that is not `409` (for
@@ -367,7 +363,7 @@ say whether someone typed a text of their own. That is why the screen does not f
   there is a text of its own and sends empty.
 
 Deviation from the request: rule (b) was not in the request, which foresaw sending nothing when only the price changes.
-Without it, a product with a stored text of its own (for example, "R$ 320,00 por visita") would keep showing the old
+Without it, a product with a stored text of its own (for example, "R$ 320.00 per visit") would keep showing the old
 value to the customer after the price change. The cost is that the price change deletes the text of its own; the screen
 warns about that on the field before saving.
 
@@ -391,7 +387,7 @@ old version, `412 version_conflict`. On the `412` the screen rereads the product
 example, without the embedding model installed). In that case the screen shows a notice at the top with the text of
 the API; the write is saved, only the agent search is left for after the reindexing.
 
-**Column "Agentes que oferecem":** it follows the rule of the server (`visiveis_do_agente`). An agent without any
+**Column "Agents that offer it":** it follows the rule of the server (`visible_do_agent`). An agent without any
 linked category sees the whole catalogue; with categories, it only sees products of them. That is why an agent without
 a link enters the count of every product. If the agent read fails, the column shows "—" and the catalogue goes on
 normally.
@@ -421,7 +417,7 @@ serve (also seen in HR-39b).
 `slug`, validation without calling the API, API field error on the field, `412` preserving the form and saving with the
 new version), `DialogDeleteProduct.test.tsx` (button only with the exact name, agent count, `DELETE` without `force`
 without a cart, real reason of the refusal, `409` with the count without deleting and the extra confirmation that sends
-`force=true`, `Esc` on the second step) and `Produtos.test.tsx` (listing without `limit`, agent count, filters, empty,
+`force=true`, `Esc` on the second step) and `Products.test.tsx` (listing without `limit`, agent count, filters, empty,
 no-result and error states).
 
 ## Agent files and Routing (HR-43)
@@ -446,18 +442,18 @@ The two tabs stay inside the agent, with the routes `/orgs/:org_id/agents/:agent
 **Routing (where the conversation goes and when it goes to a human)**
 
 - **Default department**: where the conversation starts. It lists the departments of the organisation (`Estrutura`);
-  an inactive department appears with "(inativo)" ("inactive").
+  an inactive department appears with "(inactive)" ("inactive").
 - **Transfer to a human attendant** (on/off) and **destination human department** (required with the transfer on,
   validated before the call).
 - **Transfer reasons**: up to 15, with up to 300 characters each. Empty reasons are not written. They stay in
-  `jev_json.situacoes_de_handoff` of the agent, which is what the engine reads today (see Deviations).
+  `jev_json.handoff_situations` of the agent, which is what the engine reads today (see Deviations).
 - **Write with `If-Match`** of the agent version. The screen sends only what changed; when the reasons change, it sends
   the whole `jev_json`, with the other keys of the agent (farewell, gates) as they were read.
 - **412**: the screen rereads the agent, starts using the current version and **keeps what was typed**. Because the send
   is only of what the operator changed, a change made by someone else in another field is not undone. Same message as
   the other tabs.
 - **428 and other errors**: shown with the real code and reason of the API.
-- Buttons "Discard changes" and "Salvar roteamento" ("Save routing"); `Ctrl+S` saves. Leaving with a pending change
+- Buttons "Discard changes" and "Save routing" ("Save routing"); `Ctrl+S` saves. Leaving with a pending change
   goes through the unsaved-changes guard.
 
 **Routes used (`docs/API.md`, without a contract change)**
@@ -478,7 +474,7 @@ The two tabs stay inside the agent, with the routes `/orgs/:org_id/agents/:agent
   and the one removed through the CLI (`poph file delete`) disappears from the API. The CLI refuses above 16 MB and
   writes nothing.
 - Routing: the `PATCH` with the body of the screen appears in `poph agent show --json` (default department, transfer,
-  human department and `jev.situacoes_de_handoff`, with the farewell preserved); `poph agent update --if-match <v>
+  human department and `jev.handoff_situations`, with the farewell preserved); `poph agent update --if-match <v>
   --department … --handoff false --jev-json '…'` appears in the API that the screen reads. With an old version, the CLI
   refuses with the same conflict (expected 1, current 8).
 
@@ -488,27 +484,27 @@ transfer written by the screen, a `412` caused by a change made through the API 
 department and reason typed kept) and the following save in the current version. The farewell configured in the agent
 stays in the `jev_json` after writing the reasons.
 
-**Component tests:** `AgenteArquivos.test.tsx` (list and `limit=200`, empty state, upload with name and description in
+**Component tests:** `AgentFiles.test.tsx` (list and `limit=200`, empty state, upload with name and description in
 the query and the `File` itself in the body, refusal of 16 MB before the API with the size, server reason on the file
-field, removal with the exact name). `AgenteRoteamento.test.tsx` (loading of the routing, `PATCH` only with what
+field, removal with the exact name). `AgentRouting.test.tsx` (loading of the routing, `PATCH` only with what
 changed and `If-Match`, `jev_json` with the other keys, `412` with reread and draft preserved, human department
 required without calling the API, 300 characters and 15 reasons, real code and reason of the API, button disabled
 without a change, empty state of departments). The 67 previous tests remain green.
 
 ## Decisions of this delivery (HR-43)
 
-- **Transfer reasons in `jev_json.situacoes_de_handoff`**, not in `scope.handoff.reasons` of the instructions (see
+- **Transfer reasons in `jev_json.handoff_situations`**, not in `scope.handoff.reasons` of the instructions (see
   Deviations).
 - Limit of 15 reasons and 300 characters applied **on the screen**; the API accepts more (measured: 16 reasons and one
   of 301 characters were written).
 - Default department and human department **do not go back to "none"** after being defined: the API treats `null` as
-  "do not touch" (measured: "nada a alterar") and accepts `""` only as an error.
+  "do not touch" (measured: "nothing to change") and accepts `""` only as an error.
 
 ## Deviations of this delivery
 
 | Spec | What was done | Why |
 |---|---|---|
-| Transfer reasons in `scope.handoff.reasons` of the instructions (UX_SPEC §3.x, Routing tab) | Written in `jev_json.situacoes_de_handoff` of the agent | The engine reads `situacoes_de_handoff` (`poph_jev::situacoes_do_agente`, called in the turn of `poph-agent`). `scope.handoff.reasons` exists in the contract, but the engine does not read it; writing there would change nothing in the service. |
+| Transfer reasons in `scope.handoff.reasons` of the instructions (UX_SPEC §3.x, Routing tab) | Written in `jev_json.handoff_situations` of the agent | The engine reads `handoff_situations` (`poph_jev::situations_do_agent`, called in the turn of `poph-agent`). `scope.handoff.reasons` exists in the contract, but the engine does not read it; writing there would change nothing in the service. |
 | Files tab with text extraction and a full SHA-256 column (UX_SPEC) | Type, size and the beginning of the SHA-256 | The API does not return text extraction; the full SHA-256 stays in the detail. |
 | Delete file with a generic confirmation | Confirmation by the file name, like the rest of the Console | Same lock as the other deletions; the library has no `force`. |
 
@@ -546,15 +542,15 @@ others. Trail: `Organisations / <org> / Agents / Integrations`.
   version read. The type is read-only after creation (the API refuses a `kind` swap).
 - **Deletes** with confirmation by typing the type. The API does not ask for `force` here, and the screen does not send
   it.
-- **Secrets**: the response brings only `tem_segredo` and the **names** of the filled fields (`segredos_preenchidos`).
-  The value never leaves the server; the screen shows "stored (not shown)" ("stored, not shown") or "sem segredo"
+- **Secrets**: the response brings only `has_secret` and the **names** of the filled fields (`secrets_filled`).
+  The value never leaves the server; the screen shows "stored (not shown)" ("stored, not shown") or "no secret"
   ("no secret") and has no field to read it.
 
 ### Plugin form (HR-44e)
 
 **The form comes from the plugin, not from the Console.** When choosing (or opening) a type, the screen reads
-`GET /admin/v1/orgs/{org}/manifests/{kind}` (HR-44c) and draws `FormularioEsquema` with the `configuracao` and the
-`segredos` that the manifest declares — no integration has a hand-written form. The same component already drew the
+`GET /admin/v1/orgs/{org}/manifests/{kind}` (HR-44c) and draws `FormularioEsquema` with the `configuration` and the
+`secrets` that the manifest declares — no integration has a hand-written form. The same component already drew the
 real schema of `poph-plugin-eco`; now it receives the real source from the server.
 
 - **Type enumeration:** while the operator types, the read waits 400 ms (it does not bring the plugin up on every key);
@@ -565,16 +561,16 @@ real schema of `poph-plugin-eco`; now it receives the real source from the serve
 - **`404`:** this type declares no plugin in the server. The screen warns ("This type has no form" — "this type
   has no form") and creates with type and situation only — it **never** writes configuration without a schema (the API
   would answer `422`).
-- **`503 manifesto_indisponivel`:** the plugin is declared and did not answer the handshake. The screen explains, shows
+- **`503 manifest_unavailable`:** the plugin is declared and did not answer the handshake. The screen explains, shows
   the code and **does not allow saving**, because the server would refuse the creation in the same way. A transport
   failure and a manifest without an object schema fall into the same block.
 - **Secret:** field `password`, starts **always empty**, only goes in the body when the operator types. Left blank it
   keeps what is stored; typing swaps it; the field warns "already stored: leave blank to keep it, type to change it". A non-required secret may be removed
-  through a box ("Remove this secret on saving"), which sends `""`. `segredos_preenchidos: null` (cipher key swapped) becomes "stored, but the current key cannot read it" — never "empty".
-- **Configuration already stored:** the form starts from the `configuracao` returned by the integration, overlaid on the
+  through a box ("Remove this secret on saving"), which sends `""`. `secrets_filled: null` (cipher key swapped) becomes "stored, but the current key cannot read it" — never "empty".
+- **Configuration already stored:** the form starts from the `configuration` returned by the integration, overlaid on the
   `default`s of the schema. On saving, keys the form does not draw (nested object, `additionalProperties`) are
   preserved; the ones drawn blank leave.
-- **Field error:** `400 validation_error` with `details.field` (`config_json.remetente`, `secrets.token`, nested with a
+- **Field error:** `400 validation_error` with `details.field` (`config_json.sender`, `secrets.token`, nested with a
   dot) falls on the right field, with the reason of the API; the rest goes to the general notice, with the real
   `code`/`message`.
 - **`412`:** rereads the integration, adopts the current version and **keeps the configuration and the secrets typed in
@@ -587,7 +583,7 @@ round the tab declared that the API did not have them; now it operates for real.
 
 - **Connect / generate QR** (`POST …/whatsapp/qrcode`, `If-Match` of the version read): it draws the QR from
   `qrcode.base64` (data URL) and shows the round (`qrcode.count`) and the `pairing_code` when it comes. Device already
-  connected (`state: open`, `qrcode: null`) → notice "Aparelho conectado" ("device connected"), without a QR.
+  connected (`state: open`, `qrcode: null`) → notice "Device connected" ("device connected"), without a QR.
 - **Optional number**: field "WhatsApp number (optional)", only digits with a country code (10 to 15). Blank, the
   pairing is by QR (no body in the call); with the number, the body is `{"number": …}` and WhatsApp also returns the
   8-character code. A number outside the format is refused on the screen, without calling the API.
@@ -597,7 +593,7 @@ round the tab declared that the API did not have them; now it operates for real.
 - **Disconnect device** (`POST …/whatsapp/disconnect`, `If-Match`): opens a confirmation saying that the device stops
   receiving and sending and that **the integration stays registered**. The button is disabled when the state is already
   `disconnected`.
-- **No countdown**: `expira_em` is always `null` (Evolution v2 does not report validity). The screen says that the QR
+- **No countdown**: `expires_at` is always `null` (Evolution v2 does not report validity). The screen says that the QR
   changes on its own every ~20 s and offers "Generate another QR" when the QR is on the screen.
 - **Secret and QR do not leak**: the screen never reads nor displays a secret, and the `base64` of the QR does not go to
   the browser console (checked in the automated capture).
@@ -622,9 +618,9 @@ rereads the integration, starts using the current version and keeps what the ope
 the same message as the other tabs. The two WhatsApp routes **do not raise the version**: `connection_state` is an
 execution state, not an edit.
 
-**Panel errors** appear with the real message, operation hint and code, among them: `409 whatsapp_nao_configurado`
-(integration without an Evolution instance declared in the server configuration), `503 evolution_indisponivel`
-(without a key or service down), `409 integracao_nao_e_whatsapp`, `502 evolution_recusou` and `502 evolution_sem_qr`.
+**Panel errors** appear with the real message, operation hint and code, among them: `409 whatsapp_not_configured`
+(integration without an Evolution instance declared in the server configuration), `503 evolution_unavailable`
+(without a key or service down), `409 integration_not_whatsapp`, `502 evolution_refused` and `502 evolution_without_qr`.
 
 **What the API still does NOT offer:** nothing that this tab consumes. The configuration through a form generated from
 the manifest left the drawing board in HR-44c (manifest route and `config_json`/`secrets` accepted) and has been on the
@@ -636,27 +632,26 @@ operates through Evolution and is created with type and situation only.
 ones the screen sends:
 
 ```
-GET  …/manifests/eco                            → 200 {nome:"Eco (exemplo)", versao:"0.1.0",
-                                                    configuracao:{required:["remetente"],enum:"inverter"},
-                                                    segredos:{required:["token"]}}
-GET  …/manifests/whatsapp                       → 404 not_found (tipo sem plugin declarado)
-POST integration without sender                 → 400 {field:"config_json.remetente",reason:"required"}
+GET  …/manifests/eco                            → 200 {name:"Eco (exemplo)", version:"0.1.0",
+                                                    configuration:{required:["sender"],enum:"inverter"},
+                                                    secrets:{required:["token"]}}
+GET  …/manifests/whatsapp                       → 404 not_found (kind with no plugin declared)
+POST integration without sender                 → 400 {field:"config_json.sender",reason:"required"}
 POST integration with field "cor"               → 400 {field:"config_json.cor",reason:"is not in the schema"}
-POST valid integration                         → 201 v1 {tem_segredo:true, segredos_preenchidos:["token"],
-                                                    configuracao:{modo,remetente}}
-GET  of the integration                         → 200 with configuracao and secret names; 0 occurrences of the value
-PATCH sem If-Match                              → 428 precondition_required
+POST valid integration                         → 201 v1 {has_secret:true, secrets_filled:["token"],
+                                                    configuration:{mode,sender}}
+GET  of the integration                         → 200 with configuration and secret names; 0 occurrences of the value
+PATCH without If-Match                          → 428 precondition_required
 PATCH If-Match: 9                               → 412 {current_version:1, expected_version:9}
-PATCH If-Match: 1 (config + segredo novos)      → 200 v2
+PATCH If-Match: 1 (new config and secret)       → 200 v2
 PATCH removing a required secret                → 400 {field:"secrets.token",reason:"required"}
-POST whatsapp with config_json                  → 422 manifest_indisponivel (still without a form)
-GET  /orgs/{org}/agents/{agente}/integrations   → 200 text/html (SPA)
-segredo no log do servidor / na base            → 0 e 0; coluna secrets_enc com 58 bytes de ciphertext
+POST whatsapp with config_json                  → 422 manifest_unavailable (still without a form)
+GET  /orgs/{org}/agents/{agent}/integrations   → 200 text/html (SPA)
+secret in the server log / in the database     → 0 and 0; column secrets_enc with 58 bytes of ciphertext
 ```
 
 **On the screen (real browser, server above):** login with the token, Integrations tab, "New integration", type
-`eco` → the form appears with "Plugin configuration “Eco (example)” (version 0.1.0)", the `inverter` mode, "Nome do
-remetente *" (required) and "Token do canal *" as an **empty** password field (capture shown in the delivery chat; the
+`eco` → the form appears with "Plugin configuration “Eco (example)” (version 0.1.0)", the `inverter` mode, "Sender name *" (required) and "Channel token *" as an **empty** password field (capture shown in the delivery chat; the
 browser script is manual, outside the CI).
 
 **Parity with the CLI: does not apply.** `docs/API.md` records integrations as an **exception**: the CLI has no
@@ -665,17 +660,17 @@ integration command. The proof is by HTTP, with the same body the screen sends.
 **HTTP proofs (test server at 127.0.0.1:18331, database `/tmp/hr44d`, fake Evolution at 18198)**
 
 ```
-POST …/whatsapp/qrcode sem If-Match              → 428 precondition_required
+POST …/whatsapp/qrcode without If-Match              → 428 precondition_required
 POST …/whatsapp/qrcode If-Match: 1               → 200 {state:"connecting", connection_state:"awaiting_scan",
                                                        qrcode:{base64:"data:image/png;base64,…",code,count:1},
-                                                       expira_em:null}
+                                                       expires_at:null}
 GET  …/whatsapp/state                            → 200 {state:"close", connection_state:"disconnected"}
 (celular escaneou: controle da Evolution falsa)  → aberto
 GET  …/whatsapp/state                            → 200 {state:"open", connection_state:"connected"}
 POST …/whatsapp/disconnect If-Match: 0           → 412 version_conflict {current_version:1, expected_version:0}
 POST …/whatsapp/disconnect If-Match: 1           → 200 {connection_state:"disconnected", disconnected:true}
 GET  …/whatsapp/state                            → 200 {state:"close", connection_state:"disconnected"}
-POST …/whatsapp/qrcode (integration not declared) → 409 whatsapp_nao_configurado
+POST …/whatsapp/qrcode (integration not declared) → 409 whatsapp_not_configured
 GET  …/whatsapp/state (integration that does not exist) → 404 not_found
 grep of the Evolution key and of the number in the server log → 0 occurrences
 ```
@@ -685,24 +680,24 @@ Evolution at 18198; token read from a file, never printed)**
 
 - Opens on the deep link with the panel; no QR countdown.
 - Pairing by number: QR drawn from `base64` (`naturalWidth` 210), code `ABCD-1234` and round.
-- The phone "scans" (control of the fake one) → "Verificar estado" shows "Aparelho conectado" and the QR leaves the
+- The phone "scans" (control of the fake one) → "Check status" shows "Device connected" and the QR leaves the
   screen.
-- "Desconectar aparelho" opens the confirmation; confirming shows the notice, the list goes to "Desconectado" and the
+- "Disconnect device" opens the confirmation; confirming shows the notice, the list goes to "Desconectado" and the
   integration stays registered. The fake Evolution recorded the logout.
 - Live 409: the integration without a declared instance shows the reason and the hint, without breaking the tab.
 - No message in the browser console contains the `base64` of the QR.
 
-Captures: `/tmp/hr44d/shots/{qr,conectado,desconectar,desconectado,409}.png`.
+Captures: `/tmp/hr44d/shots/{qr,connected,disconnect,disconnected,409}.png`.
 
 **Component tests (8 new; 101 before, 109 after)**
 
 `screens/AgentIntegrations.test.tsx` started covering, besides the 6 of HR-44: QR drawn from `base64` with `If-Match`
 and without a body; pairing by number with refusal of an invalid format; "apparatus connected" without a QR; `409
-whatsapp_nao_configurado` and `503 evolution_indisponivel` explained without breaking the tab; "Verificar estado"
+whatsapp_nao_configurado` and `503 evolution_indisponivel` explained without breaking the tab; "Check status"
 updating the screen; disconnection with confirmation, `If-Match` and focus returned to the trigger; `412` of the
 disconnect rereading the version and keeping the panel usable.
 
-**Component tests of HR-44e (8 new).** Still in `AgenteIntegracoes.test.tsx`: the manifest form drawn with a required
+**Component tests of HR-44e (8 new).** Still in `AgentIntegrations.test.tsx`: the manifest form drawn with a required
 field and a masked secret; a type without a manifest warning and creating with type and situation only; `config_json`
 with the types of the schema and a blank secret **outside** the body; a typed secret sent and a required one charged
 before the API; `400` from the API on the field it points at; `412` rereading the version and keeping the configuration
@@ -725,7 +720,7 @@ closed at **147 green tests** (including the 28 of the Model and Jev tab, HR-45,
 - **No countdown.** Evolution does not report the validity of the QR; a countdown would be an invention. In its place:
   "Generate another QR" and the notice that the code rotates on its own.
 - **Short loop only during `awaiting_scan`** (4 s, up to 45 queries), with an explicit stop. Outside that, the state is
-  read when the operator asks ("Verificar estado") or when the tab loads.
+  read when the operator asks ("Check status") or when the tab loads.
 - **Disconnecting asks for a simple confirmation, not the typing of the name**: stopping the pairing is reversible
   (generate another QR) and deletes no data; the high friction stays for deletion.
 - **Deletion confirmation by the type** (not by the id): the standard dialogue asks for a short, readable text; when
@@ -739,8 +734,8 @@ closed at **147 green tests** (including the 28 of the Model and Jev tab, HR-45,
 
 | Spec | What was done | Why |
 |---|---|---|
-| Status panel with the number in E.164, webhook latency and "Ver Logs" | Connection state, instance, integration id and the optional number field for pairing | The API does not keep the number of the connected device, webhook latency nor exposes logs; inventing the fields would be worse than saying what is missing. |
-| Buttons "Pausar Atendimento" and "Disconnect Instance" | "Pausar" ("pause") is the situation (`active`/`inactive`/`archived`); "Desconectar aparelho" is the new route | Both actions now exist, with names that say the effect. |
+| Status panel with the number in E.164, webhook latency and "See logs" | Connection state, instance, integration id and the optional number field for pairing | The API does not keep the number of the connected device, webhook latency nor exposes logs; inventing the fields would be worse than saying what is missing. |
+| Buttons "Pausar Service" and "Disconnect Instance" | "Pausar" ("pause") is the situation (`active`/`inactive`/`archived`); "Disconnect device" is the new route | Both actions now exist, with names that say the effect. |
 | QR modal with a 30 s counter and a digit code | QR with the round, pairing code (when there is a number) and the button "Generate another QR", without a counter | Evolution does not report validity; a 30 s counter would be an invented number. |
 | Dynamic manifest form on the screen | Form generated from the plugin manifest, delivered in HR-44e | The form is the plugin's (JSON Schema), without code per integration; a type without a declared plugin remains without a form, and the screen says that instead of inventing fields. |
 
@@ -774,7 +769,7 @@ closed at **147 green tests** (including the 28 of the Model and Jev tab, HR-45,
   the server.
 - **Swapped cipher key** (high, when rotating `POPH_CIPHER_KEY`): the old secrets become unreadable; the screen shows
   "stored, but the current key cannot read it" and they have to be typed again. Without `POPH_CIPHER_KEY`, writing
-  a secret answers `503 cifra_indisponivel` and nothing is written in the clear.
+  a secret answers `503 cipher_unavailable` and nothing is written in the clear.
 - **One panel per integration of type `whatsapp`** (low): with many integrations of the same type the page becomes
   long; the list of HR-43 also does not paginate above 200.
 - **List without pagination above 200** (medium): it asks for `limit=200` and ignores the cursor, like the others.
@@ -790,17 +785,17 @@ closed at **147 green tests** (including the 28 of the Model and Jev tab, HR-45,
 
 ## Model and Jev of the agent (HR-45)
 
-**What the screen does.** The "Modelo e Jev" tab (`/orgs/:org/agents/:agent/model-jev`) stopped being "coming soon". It
+**What the screen does.** The "Model and Jev" tab (`/orgs/:org/agents/:agent/model-jev`) stopped being "coming soon". It
 reads and writes, in the same agent as the other tabs:
 
 - **Model:** provider, model, temperature (0 to 2), maximum output tokens and maximum context tokens. Empty temperature
   and maximum output show "inherits the server default" while the agent has no value.
 - **Service and tools:** grouping window (0 to 8000 ms), tool rounds per turn and tools per message.
 - **Base search (RAG):** top-k (1 to 50) and minimum relevance cut (0 to 1).
-- **Jev:** the switch "Desligar o Jev neste agente" ("turn the Jev off in this agent", `ativo: false`) and the eight
+- **Jev:** the switch "Turn the Jev off in this agent" ("turn the Jev off in this agent", `ativo: false`) and the eight
   gates (G1 to G8). Each gate has three states: **inherit** (no key in the agent, the factory default applies), **on**
   and **off**. Each row says in one sentence what the gate decides and how it is today in the agent.
-- **Preserved keys:** `situacoes_de_handoff`, `despedida`, `resposta_segura`, `g7_acao` and `g7_resposta` appear as
+- **Preserved keys:** `handoff_situations`, `farewell`, `response_safe`, `g7_action` and `g7_response` appear as
   "definida" ("defined") or "not defined" and come back intact on saving. Any unknown key also comes
   back intact.
 
@@ -823,19 +818,19 @@ the agent version. The contract (`docs/API.md`, OpenAPI, `schema.d.ts`) did not 
 difference. It does not undo the change of whoever saved before in other fields.
 
 **Effect on the turn.** The change applies on the **next turn**, without a restart. The turn checks the agent version
-before each message (`carregar_verificando`); when the version changed, it rereads the agent and uses the new values.
-Proven: test `mudanca_de_versao_invalida_o_cache` (`poph-agent`) and the version changing on every write in the
+before each message (`load_verify`); when the version changed, it rereads the agent and uses the new values.
+Proven: test `change_of_version_invalid_o_cache` (`poph-agent`) and the version changing on every write in the
 end-to-end proof. **Not proven:** a real turn with the text model.
 
 **Factory default.** The text "inherits the factory default" uses the default of the code: G3, G5 and G8 on; G1, G2, G4,
-G6 and G7 off (`GatesJev::padrao()`). The server configuration (`poph.toml`) may have changed that, and the screen
+G6 and G7 off (`GatesJev::default()`). The server configuration (`poph.toml`) may have changed that, and the screen
 cannot read that configuration.
 
 **Parity with the CLI (proven in both directions).**
 
-- Screen → CLI: after writing model `gemini-412-teste`, temperature 0.4, top-k 5 and the gates G2 and G8, the CLI
-  `poph agent show <agente> --json` showed the same values, version 8, and the `jev_json` with the preserved keys.
-- CLI → screen: `poph agent update <agente> --if-match 8 --rag-top-k 4 --max-tool-calls 6 --jev-json '…'` (version 9).
+- Screen → CLI: after writing model `gemini-412-test`, temperature 0.4, top-k 5 and the gates G2 and G8, the CLI
+  `poph agent show <agent> --json` showed the same values, version 8, and the `jev_json` with the preserved keys.
+- CLI → screen: `poph agent update <agent> --if-match 8 --rag-top-k 4 --max-tool-calls 6 --jev-json '…'` (version 9).
   The API and the reloaded screen showed top-k 4, tools 6, temperature 0.4, G6 on and the switch off. With an old
   version, the CLI refused with a conflict (expected 7, current 9).
 
@@ -867,38 +862,38 @@ cannot read that configuration.
   the same design as the default department, already accepted by the maintainer on 20/11.
 - **Medium, configuration:** "inherits the factory default" uses the default of the code. If the server's `poph.toml`
   changed the gates, the screen does not notice.
-- **Medium, configuration:** the global switch `[jev].ativo` and the global configuration of the gates do not appear on
+- **Medium, configuration:** the global switch `[jev].active` and the global configuration of the gates do not appear on
   the screen. An agent with a gate on does not run if the global Jev is off, and the screen does not say that.
 - **Low, after 412:** the fields the other person changed keep showing the old value until the page is reloaded. The
   next save does not undo them.
-- **Low:** `despedida`, `resposta_segura`, `g7_acao` and `g7_resposta` only appear as defined or not defined. Editing
+- **Low:** `farewell`, `response_safe`, `g7_action` and `g7_response` only appear as defined or not defined. Editing
   requires a short task.
 - **Low:** the effect of each gate on the real turn (with the text model) was not measured here; the proof is of the
   write and the reread, not of the attendant's answer.
 
 ## Test chat of the agent (HR-46)
 
-**What the screen does.** The "Chat de teste" tab (`/orgs/:org/agents/:agent/test-chat`) stopped being "coming soon"
+**What the screen does.** The "Test chat" tab (`/orgs/:org/agents/:agent/test-chat`) stopped being "coming soon"
 (menu and tab bar). It talks to the agent through the same turn as WhatsApp, in a test conversation with memory reset
 (`channel = "test"`, without integration):
 
 - **List and new conversation.** List on the left, most recent first, with a short id, situation (Ativa or
-  Transferida), date and message count. "Nova conversa" ("new conversation") creates a conversation with memory reset
+  Transferida), date and message count. "New conversation" creates a conversation with memory reset
   and opens at once. "Load more conversations" appears when there is a next page.
 - **History.** Customer balloons (on the right) and agent balloons (on the left), with the attachments of each message
   (name, size and whether there is extracted text).
 - **Sending.** Text, files or both. Enter sends; Shift+Enter breaks the line. Accepted attachments: image (JPG, PNG,
   GIF, WebP), PDF and Office (DOC, DOCX, XLS, XLSX, PPT, PPTX), up to 16 MB per file. A file above that is refused on
   the screen, without calling the API. Empty (without text and without a file) also does not send.
-- **Streaming.** The agent text appears as it arrives (each `texto` adds a piece, in order). Tools used appear as
-  "Usando a ferramenta …" ("using the tool"), the base consulted as "Base consultada: N trecho(s)" and the transfer as
-  a notice in the balloon. On `fim`, the screen rereads the history and shows "Turn concluded" with input and output
+- **Streaming.** The agent text appears as it arrives (each `text` adds a piece, in order). Tools used appear as
+  "Using the tool …", the base consulted as "Knowledge base consulted: {N} passage(s)" and the transfer as
+  a notice in the balloon. On `end`, the screen rereads the history and shows "Turn concluded" with input and output
   tokens and the total time. `failed` shows the reason; `skipped` warns that the AI did not answer.
-- **Cancel.** While the turn runs, the button "Cancelar turno em andamento" aborts the connection. The server cancels
-  through the connection drop (there is no route of its own). The screen warns "Turno cancelado", says that the message
+- **Cancel.** While the turn runs, the button "Cancel the turn in progress" aborts the connection. The server cancels
+  through the connection drop (there is no route of its own). The screen warns "Turn cancelled", says that the message
   stayed recorded and that the answer was not generated, and accepts a message again.
 - **Transferred.** A conversation with status `transferred` shows the notice "Service transferred to a person"
-  ("service transferred to a person"), blocks the sending and offers "Reabrir atendimento da IA nesta conversa"
+  ("service transferred to a person"), blocks the sending and offers "Reopen the AI service in this conversation"
   ("reopen the AI service in this conversation").
 - **Changing conversation.** Clicking another conversation in the middle of a turn aborts the turn of the previous one
   (the server cancels) and clears the draft and the attachments. Nothing of the old turn enters the new conversation:
@@ -914,49 +909,49 @@ pieces waits for the blank line that closes it. `ping` and comments are ignored.
 
 | Event | What the screen does |
 | --- | --- |
-| `mensagem` | confirms what was written (nothing more on the screen) |
-| `inicio` | opens the turn (nothing more on the screen) |
-| `texto` | adds `delta` to the agent balloon |
+| `message` | confirms what was written (nothing more on the screen) |
+| `start` | opens the turn (nothing more on the screen) |
+| `text` | adds `delta` to the agent balloon |
 | `base` | shows the number of excerpts of the base |
-| `ferramenta` | shows "Usando a ferramenta <nome>" |
-| `transferencia` | warns in the balloon and, after `fim`, the conversation appears as transferred |
-| `fim` | keeps state, tokens and time; `failed` and `skipped` become a notice |
-| `erro` | shows the message in the agent balloon |
+| `ferramenta` | shows "Using the tool <name>" |
+| `transferencia` | warns in the balloon and, after `end`, the conversation appears as transferred |
+| `end` | keeps state, tokens and time; `failed` and `skipped` become a notice |
+| `error` | shows the message in the agent balloon |
 
 **Errors and what the screen shows.**
 
-- `409 turno_em_andamento`: "This conversation already has an answer in progress" ("this conversation already has an answer
+- `409 turn_in_progress`: "This conversation already has an answer in progress" ("this conversation already has an answer
   in progress"). The text and the files go back to the field, because nothing was written.
-- `503 turno_indisponivel`: "The turn is not enabled on this server" (the model key is missing). Nothing is written; the
+- `503 turn_unavailable`: "The turn is not enabled on this server" (the model key is missing). Nothing is written; the
   text goes back to the field.
 - `400 validation_error` with `details.field` = `file` or `text`: the message of the API appears on the right field; the
   text and the files go back to the field, because nothing was written.
 - Network failure or another error before the turn: notice with the real message, and the text goes back to the field.
 - `412` on reopening: "The conversation changed elsewhere" ("the conversation changed elsewhere"). The screen rereads the
-  conversation (with the new version), and the next "Reabrir" sends that version in the `If-Match`. What was typed stays
+  conversation (with the new version), and the next "Reopen" sends that version in the `If-Match`. What was typed stays
   on the screen.
 - `401` in any call: back to the login, like the other tabs.
 
-**How it reopens.** "Reabrir atendimento da IA nesta conversa" sends `POST …/reopen` with the `If-Match` of the
+**How it reopens.** "Reopen the AI service in this conversation" sends `POST …/reopen` with the `If-Match` of the
 conversation version read in the history. Without the header the API answers `428`; the screen always sends it.
 
 **Files the customer sent (HR-46c).** Each customer attachment in the history has buttons with the file name in the
-label (for example "Ver laudo.png" and "Baixar laudo.png"):
+label (for example "View report.png" and "Download report.png"):
 
 - **Ver** ("see", image only: JPG, PNG, GIF, WebP) opens a preview in a window centred over the conversation, without
   leaving it (HR-49b: it used to be a side drawer). The image fits in the modal, up to 80% of the width and of the
-  height of the window. It shows "Carregando…" ("loading…"), the image or the error with "Tentar de novo". `Esc` closes
+  height of the window. It shows "Loading…" ("loading…"), the image or the error with "Try again". `Esc` closes
   and the focus goes back to the button.
 - **Baixar** ("download", image, PDF and Office) downloads the file with the name of the `Content-Disposition` header
   (`filename*` in UTF-8; without it, the name of the history).
-- **Where it comes from.** `GET …/test-chat/{conversa}/messages/{mensagem}/attachments/{anexo}/content` (HR-46b),
+- **Where it comes from.** `GET …/test-chat/{conversation}/messages/{message}/attachments/{attachment}/content` (HR-46b),
   called by the same HTTP client as the other screens, with `Authorization: Bearer`. Neither `<img src>` nor `<a href>`
   is used, because those tags do not send the header. The bytes arrive as a `Blob`.
 - **Errors.** 401, 403 and 404 appear on the attachment line (or in the preview) with the message of the API and "Tentar
   de novo". The conversation continues on the screen. No content of the file enters a console, log or error message.
 - **Release.** The `blob:` URL of a download is revoked when changing conversation, when leaving the screen and one
   minute later. The preview uses `data:` (see limits), so there is no URL to revoke.
-- **Decisions.** PDF and Office only have "Baixar": opening in another tab depends on a pop-up blocker and on the
+- **Decisions.** PDF and Office only have "Download": opening in another tab depends on a pop-up blocker and on the
   browser viewer. Changing conversation closes the open preview and does not let an old download response appear in the
   new conversation.
 
@@ -967,11 +962,11 @@ label (for example "Ver laudo.png" and "Baixar laudo.png"):
 **Proofs of HR-46c.**
 
 - Console tests: `api/testFile.test.ts` (9) and 8 new cases in `screens/AgentChatTest.test.tsx` (see, download with the
-  header name, 403 and 404 with "Tentar de novo", `Esc` and focus, a response that arrives after closing the preview,
+  header name, 403 and 404 with "Try again", `Esc` and focus, a response that arrives after closing the preview,
   changing conversation releasing the URL, leaving the screen releasing the URL).
 - Browser (system Chrome, Playwright, real `poph serve`, test database): 19 of 19 checks. Entry through the token;
   "Ver" only on the image; preview with the 240 px image; `Esc` closes and returns the focus; an intercepted 404 shows
-  the reason and "Tentar de novo" without bringing the conversation down; download of the image and of the PDF with
+  the reason and "Try again" without bringing the conversation down; download of the image and of the PDF with
   sha256 equal to the original; two `blob:` URLs created and revoked when changing conversation; console without image
   base64, PDF text or token.
 - HTTP (curl, same server): the `/content` returned the same bytes as the upload (sha256 checked on both sides), with
@@ -995,20 +990,20 @@ the state of the send:
 
 - **Where it appears.** In the agent's answer, right below the text, in the list "Files sent by the agent"
   ("files sent by the agent"). When the turn left no text (failed, or ended without an answer), the list appears on the
-  "Turno #N" line of the record.
-- **State of the send.** "enviado" ("sent", it left), "in the queue for sending" ("in the queue for sending", `pending` or
+  "Turn #N" line of the record.
+- **State of the send.** "sent" ("sent", it left), "in the queue for sending" ("in the queue for sending", `pending` or
   `sending`) and "failed to send" (`failed`, in red). The state does not block the download: a file
   that failed can still be downloaded.
-- **See and Download.** Same buttons as the customer file (HR-46c): "Ver <nome>" for image (preview over the
-  conversation, with `Esc` and focus returned) and "Baixar <nome>" for image, PDF and Office, with the name of the
+- **See and Download.** Same buttons as the customer file (HR-46c): "View <name>" for image (preview over the
+  conversation, with `Esc` and focus returned) and "Download <name>" for image, PDF and Office, with the name of the
   `Content-Disposition` header.
-- **Where it comes from.** Each item of `files_out` of the turn (HR-46d) brings the `arquivo_id`. The download goes out
-  through `GET …/agents/{agent}/files/{arquivo_id}/content` (HR-46b), with `Authorization: Bearer` through the same
+- **Where it comes from.** Each item of `files_out` of the turn (HR-46d) brings the `file_id`. The download goes out
+  through `GET …/agents/{agent}/files/{file_id}/content` (HR-46b), with `Authorization: Bearer` through the same
   HTTP client, and not through `<img src>` nor `<a href>`.
-- **When it appears.** The list comes from the read of the history. When the turn ends (`fim`), the screen rereads the
+- **When it appears.** The list comes from the read of the history. When the turn ends (`end`), the screen rereads the
   conversation, so the files of the turn that just ended appear soon after. While the turn runs, the answer shows only
   the text.
-- **Errors.** The same as HR-46c: 401, 403 and 404 appear on the file line with "Tentar de novo". A 404 happens when
+- **Errors.** The same as HR-46c: 401, 403 and 404 appear on the file line with "Try again". A 404 happens when
   the file left the library or the content disappeared from the disk; the conversation continues on the screen and
   nothing of the content or the path appears in a console or message.
 
@@ -1021,9 +1016,9 @@ the state of the send:
 - Console tests: `api/testFile.test.ts` gained cases of path, origin and state label; and
   `screens/AgentChatTest.test.tsx` gained 6 cases of the agent file (download with the token and the header name; image
   in preview labelled "sent by the agent"; a send that failed labelled in a turn without text; turn without files without
-  a list; 404 with "Tentar de novo" without bringing the conversation down; changing conversation releasing the
+  a list; 404 with "Try again" without bringing the conversation down; changing conversation releasing the
   download URL).
-- Mutation: swapping the `arquivo_id` for the id of the queue item fails 6 tests; file restored and checked with `cmp`.
+- Mutation: swapping the `file_id` for the id of the queue item fails 6 tests; file restored and checked with `cmp`.
 
 **Limits of HR-46e.**
 
@@ -1036,7 +1031,7 @@ the state of the send:
 **What the screen does not do (and why).**
 - **Preview of the last message in the list.** The listing does not return the text of the last message; the list shows
   the short id, the situation, the date and the count.
-- **Why panel, "See why" per turn and the "Chat de teste ↗" shortcut in the agent header.** Delivered in HR-47 (own
+- **Why panel, "See why" per turn and the "Test chat ↗" shortcut in the agent header.** Delivered in HR-47 (own
   section, further below).
 - **Keyboard shortcuts beyond Enter and the focus on the buttons** (for example Alt+N) did not enter.
 
@@ -1056,18 +1051,18 @@ the state of the send:
 `console/src/api/client.ts` (`requestFlow` and the error translation shared with `request`), `console/src/App.tsx`
 (route), `console/src/components/TabsAgent.tsx` (tab), `navigation.ts` (menu item), `Trail.tsx` (crumb). Tests:
 `api/testChat.test.ts` (6) and `screens/AgentChatTest.test.tsx` (14); the navigation and tab ones (`navigation.test.tsx`,
-`Agentes.test.tsx`) were adjusted for the new tab and item.
+`Agents.test.tsx`) were adjusted for the new tab and item.
 
 **Proofs.**
 
 - Console tests: 252 in total, all green (`pnpm run testar`, 24 files); 20 are new (14 of the screen and 6 of the stream
   reader).
 - HTTP against a real `poph serve` (database `/tmp/hr46`, fake OpenAI-compatible provider with SSE): create (201), text
-  with PDF in streaming (`mensagem`, `inicio`, `texto` ×3, `fim` with `done`; the PDF text reaches the prompt marked as
+  with PDF in streaming (`message`, `start`, `text` ×3, `end` with `done`; the PDF text reaches the prompt marked as
   untrusted), history with the attachment `procedimento.pdf` (`extraction_status` ok), second tab in flight (409
-  `turno_em_andamento`), connection drop (turn `failed`, no answer in the queue), reopen (old `If-Match` = 412, current
+  `turn_in_progress`), connection drop (turn `failed`, no answer in the queue), reopen (old `If-Match` = 412, current
   = 200, without = 428), the next message answers, token of another org (403 on history, send and reopen).
-- Browser: entry through the login screen, "Chat de teste" tab, list with the conversations, "Nova conversa"
+- Browser: entry through the login screen, "Test chat" tab, list with the conversations, "New conversation"
   (conversation created and opened with the empty message) and the screen rendered. The send through the screen was
   left pending on the operator's approval (the browser tool asks for approval to send), so the streaming through the
   screen was not seen in the browser; the same path was proven by HTTP above.
@@ -1081,7 +1076,7 @@ the state of the send:
   simulated stream in the component tests; in the browser, only up to the creation of the conversation (see "Proofs").
 - **Low, list:** without a preview of the last message and without search; first page of 50.
 - **Low, file field:** the native browser selector shows the text in English or Portuguese according to the system
-  language ("Escolher arquivos", "Nenhum arquivo escolhido").
+  language ("Choose files", "No file chosen").
 - **Low, cancellation message:** the screen says that the answer was not generated; the server does not say the reason
   to the customer (it is the connection drop), so the notice does not include the technical reason.
 
@@ -1102,8 +1097,8 @@ The panel shows, in this order:
 - **Base and catalogue used:** excerpts with title, group, similarity and relevance (the text stays in "Ver o texto do
   trecho" — "see the excerpt text"); products with the price the customer saw.
 - **Tools called:** one line per call, in the order in which they happened. Each call shows the name, the round and the
-  position (`rodada 1, chamada 2` — "round 1, call 2"), and a state label: **Executada** (green, "executed") or
-  **Refused, did not run** (orange). The refusal brings the reason in Portuguese (not enabled in
+  position (`round 1, call 2` — "round 1, call 2"), and a state label: **Executada** (green, "executed") or
+  **Refused, did not run** (orange). The refusal brings the reason (not enabled in
   this agent; unknown tool; invalid argument; failure to execute; went past the call limit in this message; outside the
   scope of this turn). Then duration, arguments and the result that went back to the model; in a refusal, that result
   is the error the model received, with the label "error returned to the model".
@@ -1113,7 +1108,7 @@ The panel shows, in this order:
 **Where it comes from.** Only from the read of the conversation that the tab already makes (`turns[]` of `GET
 …/test-chat/{conversa}`). No new route. The tool calls come from `tool_calls` (record of HR-47b, in `docs/API.md`);
 the list of names in `tools` remains the same and only serves as a reserve for a turn recorded before HR-47b. On opening
-the panel, the conversation is reread; if the read fails, the panel shows the error with "Tentar de novo" and keeps what
+the panel, the conversation is reread; if the read fails, the panel shows the error with "Try again" and keeps what
 was already on the screen.
 
 **Not recorded today, and the screen says that instead of inventing.** The text of the question sent to the Jev and the
@@ -1135,10 +1130,10 @@ comes out 0).
   progress does not stop: the text keeps arriving and appears when the panel closes.
 - A turn without an answer enters the record by the start time, among the messages. The customer message does not keep
   the turn number, so the fit is by the time.
-- "Turno N" is the position in the read, which brings at most 50 turns (the oldest first). A conversation with more than
+- "Turn N" is the position in the read, which brings at most 50 turns (the oldest first). A conversation with more than
   50 turns does not show the following ones; it is the already existing limit of the history.
-- The round appears from 1 ("rodada 1" is the first answer of the model), because the API counts from 0. Duration zero
-  appears as "menos de 1 ms" ("less than 1 ms"): the turn measured and rounded down, it is not "not measured".
+- The round appears from 1 ("round 1" is the first answer of the model), because the API counts from 0. Duration zero
+  appears as "less than 1 ms" ("less than 1 ms"): the turn measured and rounded down, it is not "not measured".
 - A turn recorded before HR-47b (it has `tools` and does not have `tool_calls`) shows only the names, with the note that
   state, reason, duration, arguments and result were not recorded. A turn without a call and without `tools` shows
   "No tool was called in this turn".
@@ -1151,7 +1146,7 @@ comes out 0).
   of the page with the "why" (`screens/AgentChatTestWhy.test.tsx`, 5). Console suite: 322 tests in 28 files, all green
   (`console/scripts/test.sh`).
 - Mutations, with the file restored and checked with `cmp`: making "0 ms" appear when the time was not recorded fails 1
-  test; failing to show the turn without an answer fails 1 test. In HR-47c, showing a refused call as "Executada" fails
+  test; failing to show the turn without an answer fails 1 test. In HR-47c, showing a refused call as "Executed" fails
   1 component test; swapping the translation of `nao_habilitada` fails 2 component tests and 1 read test.
 - End to end in HR-47c, with a real `poph serve` (own database, token reused from a previous round, fake
   OpenAI-compatible provider asking for `enviar_arquivo`, which was enabled, and `cart_add_item`, which was not): the
@@ -1161,7 +1156,7 @@ comes out 0).
   chat.
 - End to end with a real `poph serve`, knowledge base indexed by the installed embedding model, product and category
   linked to the agent, fake LLM and Jev with fixed choices. The concluded turn showed Jev (G3 answered by the Jev; G5
-  by the default, because the answer did not match the candidates), excerpt "Prazo de entrega" (group Atendimento,
+  by the default, because the answer did not match the candidates), excerpt "Delivery deadline" (group Atendimento,
   similarity 56%), product "Cockroach pest control" (R$ 450,00), the two tools and the times. The cancelled turn showed
   the error and the line of its own in the record.
 - Browser (system Chrome, Playwright): 14 checks on screen, including `Esc` with the focus back to the button and no
@@ -1171,7 +1166,7 @@ comes out 0).
 
 - **Medium, data not recorded:** probabilities, text of the Jev question, complete structure of the return of each tool,
   search time separated, cut per excerpt, official source and cost. The screen declares each one.
-- **Low, cut text:** arguments and result arrive cut at 1,024 characters; a long JSON appears with `…[cortado]` at the
+- **Low, cut text:** arguments and result arrive cut at 1,024 characters; a long JSON appears with `…[truncated]` at the
   end.
 - **Low, redaction by field name:** a secret inside a field value with a common name (e.g. a sentence with "my token is…") is not redacted on the write; the panel shows the text as it came. It applies to arguments, which come from the
   model.
@@ -1186,7 +1181,7 @@ comes out 0).
 ## Instance health (HR-48a, HR-48c)
 
 **What the screen does.** Entry "Instance health" ("instance health") in the menu (SISTEMA group), with the
-organisation open in the URL (`/orgs/:org/operacao`). The screen answers, in operator language, whether the server is up,
+organisation open in the URL (`/orgs/:org/operation`). The screen answers, in operator language, whether the server is up,
 in which version, for how long, how the queues are and how much resource it uses, and which plugins the instance
 declares. They are four independent sections: a failure in one does not bring the others down.
 
@@ -1201,7 +1196,7 @@ declares. They are four independent sections: a failure in one does not bring th
   restarts.
 - **Declared plugins (HR-48c):** it lists the plugins the instance declares in `[plugins].integrations`, with the
   situation, the name and the version of each one.
-  - **Up:** seal "No ar" ("up"), name, type and version, and the button "Ver detalhes do plugin <tipo>" ("see plugin
+  - **Up:** seal "No ar" ("up"), name, type and version, and the button "See the plugin details <kind>" ("see plugin
     details"). The detail shows name, type, version and the number of configuration and secret fields. It opens through
     the row of the list (click or Enter) and stays below it.
   - **Unavailable:** seal "Unavailable" in text (not only colour), the type and the message of the server. It has no
@@ -1222,7 +1217,7 @@ declares. They are four independent sections: a failure in one does not bring th
 the database warning. `/metrics` brings no histograms to the screen: the latency per turn step does not appear here. The
 list does not read a secret, program path, arguments nor configuration: only name, version and situation.
 
-**States.** Each section has loading (skeleton), error with the phrase of what happened and "Tentar de novo", and empty
+**States.** Each section has loading (skeleton), error with the phrase of what happened and "Try again", and empty
 (a metric the instance did not publish appears as "not informed" — "not informed" —, never as zero). An error in an
 update after already having data keeps the last data and shows the notice "The last update failed" ("the last update
 failed"). In the plugin list, the first query shows "Consultando plugins…" ("querying plugins…"), because the server
@@ -1231,11 +1226,11 @@ brings each plugin up on the first request. Messages:
 - **401:** the session is no longer valid; sign in again.
 - **403:** the token does not reach this organisation.
 - **404** (on the server): not found. In the plugin detail, the `404` means "this type has no declared plugin".
-- **500 or no connection:** the instance did not answer; "Tentar de novo".
+- **500 or no connection:** the instance did not answer; "Try again".
 - **503 in the plugin detail:** the plugin is declared, but did not answer the connection test.
 
 **Refresh.** It refreshes on its own every 15 s, only with the tab visible (no request loop). The plugin list enters that
-cycle: after the first query, it is a memory read. The "Atualizar" button does the same at once and disables while a query
+cycle: after the first query, it is a memory read. The "Refresh" button does the same at once and disables while a query
 is in progress. The text "Updated at HH:MM" ("updated at") warns when the last successful update was.
 
 **What the API still does NOT offer:**
@@ -1247,29 +1242,29 @@ is in progress. The text "Updated at HH:MM" ("updated at") warns when the last s
 **Component tests.** `console/src/api/operation.test.ts` (reading of `/metrics` in text, `200` and `503` of `/healthz`,
 connection error, `500`; and the plugin list: order, unavailable plugin with and without a message, item without a type
 discarded, empty list, `403`) and `console/src/screens/Operation.test.tsx` (health OK and degraded, error in one section
-without bringing the other down, "Tentar de novo" redoing the query, empty metrics without an invented zero, Atualizar
+without bringing the other down, "Try again" redoing the query, empty metrics without an invented zero, Atualizar
 button, automatic refresh every 15 s only with the tab visible, list with one up and one unavailable without a detail
-button, empty list, loading, `403` in the list with "Tentar de novo" that recovers, detail opened through the row, detail
+button, empty list, loading, `403` in the list with "Try again" that recovers, detail opened through the row, detail
 with `503`). The fake fetch (`FakeServer`) gained a plain text response for `/metrics`.
 
 **Proofs (HR-48a).**
 
 - `npx vitest run` in the Console: 349 green tests in 30 files (they were 322).
 - `tsc --noEmit` clean; `console/scripts/build.sh` generated the bundle and `cargo build -p poph` embedded it.
-- Real server (`poph serve`, port 18811, database in `/tmp/hr48a-run/dados`, token reused from `/tmp/hr46b` in a 0600
+- Real server (`poph serve`, port 18811, database in `/tmp/hr48a-run/data`, token reused from `/tmp/hr46b` in a 0600
   file, without generating a new credential). Through `curl`:
   - `GET /healthz` → `200`, `{"status":"ok","version":"0.1.0",…,"databases":{"harness":2,"rag":0}}`;
   - `GET …/manifests/eco` → `200` (real plugin-eco, declared in `[plugins].integrations`);
   - `GET …/manifests/whatsapp` → `404 not_found`;
-  - `GET …/manifests/quebrado` → `503 manifesto_indisponivel` (program `/bin/false` declared on purpose);
+  - `GET …/manifests/quebrado` → `503 manifest_unavailable` (program `/bin/false` declared on purpose);
   - `GET …/manifests/eco` without a token → `401`.
 - Browser (system Chrome, Playwright, script `/tmp/hr48a-run/e2e.mjs`): **20 of 20** checks. The menu leads to the screen;
   health "Up, with the databases answering"; version `0.1.0`; search base "no version recorded yet" (`rag.db` was not
-  migrated in this installation); metrics without "not informed"; "Atualizar" redoes the query; plugin `eco` with name
-  and version; `whatsapp` with the `404` explained; `quebrado` with the `503` explained and "Tentar de novo"; a blank
+  migrated in this installation); metrics without "not informed"; "Refresh" redoes the query; plugin `eco` with name
+  and version; `whatsapp` with the `404` explained; `quebrado` with the `503` explained and "Try again"; a blank
   field warns without calling the API. No response outside what was expected: the only non-200 ones were the `404` of
   `whatsapp` and the `503` of `quebrado`. The token does not appear in the browser console. Captures:
-  `/tmp/hr48a-run/shots/01-operacao-saude-metricas.png`, `02-operacao-plugin-eco.png`, `03-operacao-plugin-quebrado.png`.
+  `/tmp/hr48a-run/shots/01-operation-health-metrics.png`, `02-operation-plugin-eco.png`, `03-operation-plugin-quebrado.png`.
 
 **Proofs (HR-48c).**
 
@@ -1278,20 +1273,20 @@ with `503`). The fake fetch (`FakeServer`) gained a plain text response for `/me
   now; the query by type continues, triggered by the row.
 - `tsc --noEmit` clean; `console/scripts/build.sh` generated the bundle (15 files) and `cargo build -p poph` embedded
   it.
-- Mutation: treating the `indisponivel` situation as `ok` in the API layer fails 3 tests (2 API and 1 screen). File
+- Mutation: treating the `unavailable` situation as `ok` in the API layer fails 3 tests (2 API and 1 screen). File
   restored and checked with `cmp`.
-- Real server (`poph serve`, port 18830, database in `/tmp/hr48c-run/dados`, with `eco` and `quebrado` declared). Token:
+- Real server (`poph serve`, port 18830, database in `/tmp/hr48c-run/data`, with `eco` and `quebrado` declared). Token:
   pair reused from the HR-48a round, without `poph token global`. Through `curl`:
-  - `GET …/manifests` (with token) → `200`, `{"items":[{"kind":"eco","nome":"Eco (exemplo)","situacao":"ok","versao":"0.1.0"},{"kind":"quebrado","mensagem":"the plugin of this type did not answer the handshake; …","situacao":"indisponivel"}]}`;
+  - `GET …/manifests` (with token) → `200`, `{"items":[{"kind":"eco","name":"Eco (example)","situation":"ok","version":"0.1.0"},{"kind":"quebrado","message":"the plugin of this type did not answer the handshake; …","situation":"unavailable"}]}`;
   - `GET …/manifests` without a token → `401`;
-  - `GET …/manifests/quebrado` → `503 manifesto_indisponivel`.
-  - In the response of the list: no occurrence of program path, `secrets`, `config_json`, `argumentos` or blob. In the
+  - `GET …/manifests/quebrado` → `503 manifest_unavailable`.
+  - In the response of the list: no occurrence of program path, `secrets`, `config_json`, `arguments` or blob. In the
     server records: no occurrence of the token nor of the hash.
 - Browser (system Chrome, Playwright, script `/tmp/hr48c-run/e2e.mjs`): **24 of 24** checks. List with the two items;
   seal "No ar" and "Unavailable" in text; detail button only on the plugin that is up; detail opened through the row and
-  through the keyboard (Enter), with the button marked; "Atualizar" redoes the list; an intercepted `403` shows the
-  explanation and "Tentar de novo" recovers the list; no token and no program path in the browser console; no 5xx.
-  Captures: `/tmp/hr48c-run/shots/01-lista-plugins.png`, `02-detalhe-eco.png`, `03-apos-tentar-de-novo.png`.
+  through the keyboard (Enter), with the button marked; "Refresh" redoes the list; an intercepted `403` shows the
+  explanation and "Try again" recovers the list; no token and no program path in the browser console; no 5xx.
+  Captures: `/tmp/hr48c-run/shots/01-list-plugins.png`, `02-detail-eco.png`, `03-after-try-of-new.png`.
 
 **Known limits.**
 
@@ -1314,7 +1309,7 @@ with `503`). The fake fetch (`FakeServer`) gained a plain text response for `/me
 - **Low, refresh:** only with the tab visible; on going back to the tab, the next refresh waits the interval of 15 s,
   without updating at once.
 - **Low, browser console:** 404s of a resource the browser itself asks for appear (the site icon, `/favicon.ico`, already
-  listed in "Favicon ausente").
+  listed in "Missing favicon").
 ## Design adjustments of revision HR-49 (HR-49b)
 
 The design review with a real render (1280 and 1024 px) produced five corrections. All of them are in the current
@@ -1322,14 +1317,14 @@ Console; none changes a contract nor a route.
 
 - **Agent name in the trail.** `Organisations / <org> / Agents / <agent name> / <tab>`. The name is not a link. The
   agent tab already loads the agent and publishes the name; the trail only uses the name if the id matches the one in
-  the URL. Without a published name, it shows "Agente".
+  the URL. Without a published name, it shows "Agent".
 - **24 px click target.** Links of the trail and shortcuts of the organisation panel gained a click area of 24 px in
   height, without changing the text.
 - **Image preview in a window.** `SofaModal` of size `lg` (760 px) instead of the 520 px drawer. Focus trapped, `Esc`
-  closes and returns the focus to the button "Ver <arquivo>". It applies to the customer attachment and to the agent
+  closes and returns the focus to the button "View <file>". It applies to the customer attachment and to the agent
   file.
 - **Indented arguments and result.** When the text is valid object or list JSON, it comes out with 2 spaces. Each value
-  comes out as it was written (`10.50` stays `10.50`). Text cut with `…[cortado]`, free text, broken JSON and a number
+  comes out as it was written (`10.50` stays `10.50`). Text cut with `…[truncated]`, free text, broken JSON and a number
   with 16 or more digits come out as they came.
 - **Test chat at 1024 px.** Up to 1100 px the conversation column goes to `minmax(180px, 220px)` (it was a fixed 280
   px), and the messages gain width. Up to 1320 px the trail shows only the agent and the tab, and, up to 1100 px, the
@@ -1351,23 +1346,23 @@ the name, panel formatting (valid, cut, non-JSON) and preview as a dialogue.
 
 ## Exporting and importing the organisation (HR-48e-2)
 
-**What the screen does.** In the operation screen (`/orgs/:org/operacao`), the section "Exporting and importing the organisation" downloads the organisation file and rebuilds an organisation from a file. It is the same rule as the
+**What the screen does.** In the operation screen (`/orgs/:org/operation`), the section "Exporting and importing the organisation" downloads the organisation file and rebuilds an organisation from a file. It is the same rule as the
 command line (`poph backup`): same format (`poph-backup-org`, version 1) and the same refusals.
 
-- **Export.** Button "Download the organisation file" ("download the organisation file"). The box "Incluir conversas"
+- **Export.** Button "Download the organisation file" ("download the organisation file"). The box "Include conversations"
   ("include conversations") comes unticked: without it, the file brings configuration, catalogue, knowledge base and
   library; with it, it also carries messages, turns, attachments and the input and output queues. The download uses the
   name the server sends in the header (`<slug>-backup-AAAAMMDD-HHMM.json`).
 - **Import.** Choose a `.json` file (up to 64 MB). The screen shows the name and the size. A file above 64 MB is refused
   on the screen itself and nothing leaves the browser. The button "Import file into this organisation…" ("import file
   into this organisation") opens a confirmation: the import does not delete what already exists in the organisation.
-  Only after "Import now" is the text of the file sent. `Esc` or "Cancelar" close the confirmation
+  Only after "Import now" is the text of the file sent. `Esc` or "Cancel" close the confirmation
   without sending anything.
 - **Refusal by overwrite (HR-48e-4).** If the import would update rows that already exist in the organisation, the
-  server refuses before writing (`409 importacao_sobrescreve`) and the screen shows "This import will overwrite what already exists" ("this import will overwrite what exists"): the total of rows, the count per table (operator name) and
-  up to 5 examples ("Agentes: bia"), with the sentence that **nothing was written**. The button "Sobrescrever e
-  importar" ("overwrite and import") is the explicit authorisation: only it resends the file with `?sobrescrever=true`,
-  and the refusal disappears when the import passes. "Cancelar" removes the refusal from the screen without sending
+  server refuses before writing (`409 import_overwrites`) and the screen shows "This import will overwrite what already exists" ("this import will overwrite what exists"): the total of rows, the count per table (operator name) and
+  up to 5 examples ("Agents: bia"), with the sentence that **nothing was written**. The button "Sobrescrever e
+  importar" ("overwrite and import") is the explicit authorisation: only it resends the file with `?overwrite=true`,
+  and the refusal disappears when the import passes. "Cancel" removes the refusal from the screen without sending
   anything. No call is made on its own: the refusal only appears after the confirmation of the import, and the resend
   only after the click on the button. A name conflict (`409 conflict`) does **not** show that button: there is no way to
   authorise it.
@@ -1383,7 +1378,7 @@ command line (`poph backup`): same format (`poph-backup-org`, version 1) and the
 
 | What the screen does | Route | Observation |
 | --- | --- | --- |
-| Download the file | `GET /admin/v1/orgs/{org}/backup` (without query) or `?com_conversas=true` | attachment; name from `Content-Disposition` |
+| Download the file | `GET /admin/v1/orgs/{org}/backup` (without query) or `?with_conversations=true` | attachment; name from `Content-Disposition` |
 | Send the file | `POST /admin/v1/orgs/{org}/backup/import` | raw `application/json` body with the text of the file; the org of the path is the destination |
 
 Every call carries the session token. The send is a JSON text, not multipart.
@@ -1394,16 +1389,16 @@ Every call carries the session token. The send is a JSON text, not multipart.
 | --- | --- | --- |
 | `400 invalid_backup` | "Invalid file" ("invalid file"): it is not a valid backup of this installation; with different versions, it says both | no |
 | `409 conflict` (import) | "Import refused", with up to 5 conflicts and "and N more", and "Nothing was written" | no |
-| `409 importacao_sobrescreve` (import) | "This import will overwrite what already exists": tables, total and examples; button "Sobrescrever e importar" | through the authorise button |
-| `409 backup_incompleto` (export) | a library file is not on the disk; the export does not come out halfway | no |
-| `413 payload_too_large` | "Arquivo grande demais" ("file too large"): it passes 64 MB; nothing was written | no |
+| `409 import_overwrites` (import) | "This import will overwrite what already exists": tables, total and examples; button "Overwrite and import" | through the authorise button |
+| `409 backup_incomplete` (export) | a library file is not on the disk; the export does not come out halfway | no |
+| `413 payload_too_large` | "File too large" ("file too large"): it passes 64 MB; nothing was written | no |
 | `403` | the token does not reach this organisation | yes |
 | `404` | the organisation no longer exists | no |
 | `401` | session ended (back to the login) | no |
 | `5xx` or no connection | server error or server down | yes |
 
 The conflicts are what the server lists: the server text has Markdown backticks, which the screen removes, and the
-technical name of the table comes out with the operator name ("`product_categories`" becomes "Categorias de produto").
+technical name of the table comes out with the operator name ("`product_categories`" becomes "Product categories").
 When there is no conflict, the message does not repeat itself.
 
 **States and refresh.** The section does nothing on its own: exporting and importing are explicit actions. The 15 s
@@ -1419,18 +1414,18 @@ depend on colour.
 
 - Component tests (fake fetch, `console/src/components/ExportImportOrganization.test.tsx`, 21 tests; the overwrite
   refusal (HR-48e-4) enters in those 21): export without and with conversations (query and header name); download of
-  `backup_incompleto` without "Tentar de novo"; server error on the export with "Tentar de novo" that redoes it; nothing
+  `backup_incomplete` without "Try again"; server error on the export with "Try again" that redoes it; nothing
   triggered on mounting; import with success (file text in the body, `content-type: application/json`, report, table,
   secret and index ready); pending index without treating it as an error; `409` with the list and "nothing was written";
-  `400` with the versions; `400` without the raw text of the API; `413`; `403` with "Tentar de novo" that sends again; a
-  file above 64 MB refused before the send; `Esc` and "Cancelar" without a send; the confirmation explains that it does
+  `400` with the versions; `400` without the raw text of the API; `413`; `403` with "Try again" that sends again; a
+  file above 64 MB refused before the send; `Esc` and "Cancel" without a send; the confirmation explains that it does
   not delete.
 - Tests of pure functions (`console/src/api/backup.test.ts`, 17 tests): paths (query only with conversations), 64 MB
   cap, table names, conflict texts and the translation of each error code.
 - `console/src/screens/Operation.test.tsx`: the section appears in the operation screen and the automatic refresh
   neither downloads nor sends anything.
 - Real server (`poph serve`, ports 18860 and 18861/18862, databases in `/tmp/hr48e2-run`, with the token of the pair
-  reused from `/tmp/hr48c-run`; `poph token global` was not run). Browser script `/tmp/hr48e2-run/roteiro/e2e.mjs`: **28
+  reused from `/tmp/hr48c-run`; `poph token global` was not run). Browser script `/tmp/hr48e2-run/script/e2e.mjs`: **28
   of 28** checks. It covers:
   - export without conversations (format, version, origin; without history tables) and with conversations
     (conversations, messages, turns and queues);
@@ -1441,13 +1436,13 @@ depend on colour.
   - file cut in the middle → "Invalid file", without raw text, destination without anything;
   - 1024 px: no horizontal scroll;
   - clean instance: import with success (16 new rows, agents, products and departments in the destination), pending
-    index with a notice (model missing in this instance) and the repetition with "0 novas" and equal counts;
-  - file with an integration of a stored secret → notice "digite de novo" with the Integrations tab;
+    index with a notice (model missing in this instance) and the repetition with "0 new" and equal counts;
+  - file with an integration of a stored secret → notice "type again" with the Integrations tab;
   - origin unchanged; no 5xx response; token outside the browser console.
-  - Captures in `/tmp/hr48e2-run/shots/`: `01-exportar-1280.png`, `02-conflito-1280.png`, `03-invalido-1280.png`,
-    `04-conflito-1024.png`, `sonda-segredo-1024-viewport.png` (the two notices at 1024 px).
+  - Captures in `/tmp/hr48e2-run/shots/`: `01-export-1280.png`, `02-conflict-1280.png`, `03-invalid-1280.png`,
+    `04-conflict-1024.png`, `probe-secret-1024-viewport.png` (the two notices at 1024 px).
 - Data set of the proof: the origin was created in instance A importing the proof file of the CLI
-  (`/tmp/poph-cli-backup-origem-1115409/backup.json`, with conversations and an integration of a secret). That import is
+  (`/tmp/poph-cli-backup-origin-1115409/backup.json`, with conversations and an integration of a secret). That import is
   the import route itself; no data was written straight into the database.
 
 **Limits.**
@@ -1468,16 +1463,16 @@ depend on colour.
   the confirmation; what the file says appears only after the send (in the report or in the error).
 - **Low, download:** the temporary URL of the file is revoked 1 s after the click. In a browser too slow to start the
   download, that may fail; it was not seen in the proof.
-- **Low, proof with the model:** in this round the proof server did not have the embedding model, so the "Busca pronta"
+- **Low, proof with the model:** in this round the proof server did not have the embedding model, so the "Search ready"
   state was proven only by the component test, not on a real server.
 - **Low, clicks:** all of them were by automation, not by a person.
 - **Proof of the overwrite refusal (HR-48e-4):** real server on port 18903, database in `/tmp/hr48e4-run`, with the token
-  pair of `/tmp/hr46b`. Script `/tmp/hr48e4-run/roteiro/prova.mjs`: **28 of 28** checks, at 1280 and 1024 px. Export
+  pair of `/tmp/hr46b`. Script `/tmp/hr48e4-run/script/prova.mjs`: **28 of 28** checks, at 1280 and 1024 px. Export
   without and with conversations through the button; the old file resent after changing the name of an agent → refusal
-  with the table (4 rows), examples and "Nothing was written", and the name stayed changed; "Sobrescrever e importar" →
+  with the table (4 rows), examples and "Nothing was written", and the name stayed changed; "Overwrite and import" →
   report and the name went back to the one of the file. No 5xx response. Captures in `/tmp/hr48e4-run/shots/`
-  (`01-exportar-1280.png`, `02-recusa-1280.png`, `02-recusa-1024.png`, `03-relatorio-1280.png`,
-  `03-relatorio-1024.png`).
+  (`01-export-1280.png`, `02-refusal-1280.png`, `02-refusal-1024.png`, `03-report-1280.png`,
+  `03-report-1024.png`).
 
 ## Rules of the API layer, session and tests
 
@@ -1522,7 +1517,7 @@ Rules that used to be in the comments of `console/src/api`, `console/src/session
 - At entry, the order of the CSS matters: the styles of SofaUI come first and the app CSS after.
 
 **Rules per screen**
-- Backup: `409 importacao_sobrescreve` writes nothing; the screen shows what would be updated and offers to authorise.
+- Backup: `409 import_overwrites` writes nothing; the screen shows what would be updated and offers to authorise.
   Technical table names gain an operator name only for the known tables.
 - Integrations: the secret never leaves the API (only whether it exists and which names were filled is known). The
   connection states of Evolution (`open`, `connecting`, `close`) become `connected`, `awaiting_scan` and `disconnected`.
@@ -1533,7 +1528,7 @@ Rules that used to be in the comments of `console/src/api`, `console/src/session
   the screen does not edit. The factory gates G3, G5 and G8 stay on; the server configuration may change that and the
   screen does not read it. A switch off (`ativo: false`) leaves every gate without effect. Empty temperature and maximum
   output inherit the server default when the agent does not have a value yet.
-- Routing: `motivo-N` points at the row of the list (N starts at 0). Keys of `jev_json` outside `situacoes_de_handoff`
+- Routing: `reason-N` points at the row of the list (N starts at 0). Keys of `jev_json` outside `handoff_situations`
   come back as they were read.
 - Why of the turn: it reads only what the turn recorded; a missing field becomes `null` or an empty list, never an
   invented number. Zero cost is not a measured cost: the turn does not calculate cost yet.
@@ -1611,20 +1606,20 @@ declares itself skipped so that the CI of a clean clone does not depend on the n
 | Product deletion with cart items: "Delete anyway" as a button (request of HR-42g) | Extra confirmation (tick box) in the same dialogue, which appears after the `409` with the count | It follows the design of the category deletion (HR-39b). A second delete button would create another destructive path; here the typed name keeps applying. |
 | "Real-time" prompt preview | The preview is the markdown of the last saved version, with "Refresh preview" | The server only composes the markdown when it writes (`POST`/`PATCH`); there is no preview route. Reassembling the text on the screen would contradict the rule that the preview comes from the server. |
 | `VersionConflictModal` with side-by-side diff, "copy draft" and "forced overwrite" | Banner in the form with the reread and the current version; the draft stays and the operator saves again | The contract has no forced overwrite (`PATCH` requires `If-Match`; `POST` with an existing record is `412`), and there is no diff to show: the stored structured data is not displayed side by side. |
-| Agent tabs all functional, with `Alt+1`…`Alt+7` | "Instructions" (HR-40), "Base de conhecimento" (HR-41), "Arquivos" and "Roteamento" (HR-43) and "Integrations" (HR-44) enabled; Model/Jev appears disabled | The others are the HR-45 onwards deliveries; a shortcut to a tab that does not exist would promise what there is not. |
-| "Produtos" tab inside the agent (`#products`) | Products screen in the context of the organisation (`/orgs/:id/products`), with the "Agentes que oferecem" column in read mode | The catalogue belongs to the organisation: a product has no link with an agent (the agent links categories). In the agent tab, the same list would appear repeated for each agent. The maintainer's decision applies, and it asked for the organisation context. |
+| Agent tabs all functional, with `Alt+1`…`Alt+7` | "Instructions" (HR-40), "Knowledge base" (HR-41), "Files" and "Routing" (HR-43) and "Integrations" (HR-44) enabled; Model/Jev appears disabled | The others are the HR-45 onwards deliveries; a shortcut to a tab that does not exist would promise what there is not. |
+| "Products" tab inside the agent (`#products`) | Products screen in the context of the organisation (`/orgs/:id/products`), with the "Agents that offer it" column in read mode | The catalogue belongs to the organisation: a product has no link with an agent (the agent links categories). In the agent tab, the same list would appear repeated for each agent. The maintainer's decision applies, and it asked for the organisation context. |
 | Agent header with "Test chat ↗" | Without the button | Test chat is HR-47. |
 | `PATCH /v1/orgs/:org/agents/:id/instructions` | `PATCH /admin/v1/orgs/:org/agents/:id/instructions/current` | Real contract (`docs/API.md`). |
 | Base: index metrics (indexed chunks, 384d int8, chunker version) | Panel with the state the API allows knowing: "not verified", `index_warning` notice, reindex report | The administrative API exposes no state route nor index count; `poph kb status` reads that **offline**. Showing invented numbers would be worse than saying what is missing. |
 | Reindex returns `202` with polling every 2s | Synchronous `POST` with a wait notice and spinner; the report appears on completion | The real contract answers only when the synchronisation ends (`docs/API.md`). |
 | Routes `/v1/orgs/:id/knowledge-bases` and `…/items` | `/admin/v1/orgs/:id/knowledge` and `…/knowledge/{group}/items` | Real contract of the server. |
-| "1000ch" counter in the editor | Live `N / 1000 caracteres` counter, validated before and after | The limit exists in the server (`LIMITE_CONTEUDO_ITEM`), so the number is real. |
+| "1000ch" counter in the editor | Live `N / 1000 characters` counter, validated before and after | The limit exists in the server (`LIMIT_CONTENT_ITEM`), so the number is real. |
 
 ## Known limits
 
 - **Deletion of a product in a cart is refused without `force`** (solved in HR-42f and HR-42g): the API refuses with
   `409` when there are cart items and only deletes with `?force=true`; the screen sends `force` after the extra
-  confirmation. Measured by HTTP: `409` with `itens_de_carrinho: 2` and `carrinhos: 1`, `GET` afterwards with `200`;
+  confirmation. Measured by HTTP: `409` with `cart_items: 2` and `carts: 1`, `GET` afterwards with `200`;
   with `force=true`, `200` and `GET` with `404`. A product without a cart leaves without `force`, as before. The CLI keeps
   requiring `--force` always (conscious divergence, recorded in HR-42f).
 - **A text of its own for the price is not distinguished from the calculated one on the read** (medium, contract): the
@@ -1649,11 +1644,11 @@ declares itself skipped so that the CI of a clean clone does not depend on the n
 - **Departments and categories: list without pagination** (medium, above 200 records): the screen asks for `limit=200`
   and ignores the cursor, as in the organisation list. The agent count also reads only the first 200.
 - **Product listing refuses `limit`** (medium, server defect, outside this delivery): `GET /products` with `limit`
-  answers `400 invalid_request` (the reading of `limit` together with `all` in the `ConsultaProdutos` of
-  `crates/poph-server/src/api/produtos.rs` fails). The screen works around it by paginating only with `cursor`. The API
+  answers `400 invalid_request` (the reading of `limit` together with `all` in the `QueryProducts` of
+  `crates/poph-server/src/api/products.rs` fails). The screen works around it by paginating only with `cursor`. The API
   consumer and the CLI were not checked against that; the right thing is to fix the route and cover it with a test.
 - **Category deletion does not update the agent version** (low): whoever loses the category keeps the same version; an
-  agent form opened before does not receive `412`. Same effect as the department, measured in round 2 (`versao` 2 before
+  agent form opened before does not receive `412`. Same effect as the department, measured in round 2 (`version` 2 before
   and after).
 - **The deletion count reads one agent at a time** (low): the screen reads the detail of each agent of the org to know
   whether it uses the category. With many agents, the dialogue takes longer to open.
@@ -1664,7 +1659,7 @@ declares itself skipped so that the CI of a clean clone does not depend on the n
   version; an agent form opened before does not receive 412.
 - **Missing favicon** (low): the server does not serve `/favicon.ico`; the browser records 404 in the console. It does
   not affect the screen.
-- **No i18n**: texts in Brazilian Portuguese, fixed in the code.
+- **Copy:** every interface string comes from the i18n catalogue (`console/src/i18n/`); a new screen adds its keys to both locales.
 - **Partial operation** (HR-48a, HR-48c, HR-48e-2): the health screen, the plugin list and exporting/importing the
   organisation exist; cluster, migration and installing or removing a plugin remain outside. What is missing is in the
   sections "Instance health (HR-48a, HR-48c)" and "Exporting and importing the organisation (HR-48e-2)".
@@ -1715,13 +1710,13 @@ declares itself skipped so that the CI of a clean clone does not depend on the n
 - **No "source" field** (low): the item created by the screen is always `source_type = manual`; there is no editor for
   content imported from a file.
 - **Local index without the embedding model** (medium, in the current environment): without the model installed, every
-  write that tries to synchronise returns `index_warning` and `reindexar` answers `503 embedding_unavailable`. The screen
+  write that tries to synchronise returns `index_warning` and `reindex` answers `503 embedding_unavailable`. The screen
   explains, but search and reindexing do not work until the model is installed.
 
 ## Internationalization of the Console (i18n)
 
 The Console ships two interface languages: `en-US` (default) and `pt-BR`. Only the Console is
-translated — the Rust server, the CLI, log lines and free-form server messages stay in Portuguese.
+translated — the Rust server, the CLI, log lines and free-form server messages are English already.
 
 ### Where it lives
 
@@ -1757,9 +1752,8 @@ nothing is reloaded and the route does not change.
 ### Adding or changing a key
 
 1. Add the key to `console/src/i18n/pt-BR/<domain>.ts`.
-2. Add the same key to `console/src/i18n/en-US/<domain>.ts`. The English module is typed from the
-   Portuguese one, so a missing or extra key fails `tsc`, and `{placeholder}` names must match in
-   both locales.
+2. Add the same key to `console/src/i18n/en-US/<domain>.ts`. Both modules follow the same contract,
+   so a missing or extra key fails `tsc`, and `{placeholder}` names must match in both locales.
 3. Render it with `t("<domain>.<key>")` from `useI18n()`; parameters go in the second argument
    (`t("shell.agentFooter", { name })`).
 

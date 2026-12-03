@@ -1,15 +1,11 @@
 # Agents, instructions and composer (HR-09)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 The administrative endpoints are implemented in [`api/agents.rs`](../crates/poph-server/src/api/agents.rs) and [`api/instructions.rs`](../crates/poph-server/src/api/instructions.rs). Agent flow assignments are handled in [`api/agent_flows.rs`](../crates/poph-server/src/api/agent_flows.rs).
 
 > HR-09 deliverable. Covers the agent entity with the `V1` fields, the structured instructions, the
 > composer (ported from POP Atende, the product the project originated from) and the `poph agent` /
 > `poph instructions` CLI.
-> Database and repositories: [`DADOS.md`](DATA.md). Decisions: [`DECISOES.md`](DECISIONS.md).
+> Database and repositories: [`DATA.md`](DATA.md). Decisions: [`DECISIONS.md`](DECISIONS.md).
 
 ## 1. What exists now
 
@@ -17,7 +13,7 @@ The administrative endpoints are implemented in [`api/agents.rs`](../crates/poph
 |---|---|---|
 | Instruction types | `crates/poph-types/src/instructions.rs` | `StructuredInstructions` with the same names, defaults and tolerances as POP Atende (HR-03 §9.1). Tool names are validated on write against the standard list and the organization's HTTP declarations. |
 | Composer | `crates/poph-core/src/composer.rs` | Faithful port of `core/agent/instructions_composer.py`: same output, byte for byte. |
-| Repositories | `crates/poph-store/src/repos/agentes.rs` and `instrucoes.rs` | Agent (`V1` fields), agent↔category link, instructions with `If-Match`. |
+| Repositories | `crates/poph-store/src/repos/agents.rs` and `instructions.rs` | Agent (`V1` fields), agent↔category link, instructions with `If-Match`. |
 | CLI | `crates/poph/src/agent.rs` | `poph agent ...` and `poph instructions ...` (text and `--json`). |
 
 The crate `poph-agent` (D-08) does not exist yet. The composer lives in `poph-core` because it is pure code
@@ -43,8 +39,8 @@ HR-04b schema. What this task adds is the rule and the entry point:
 
 ### D-05 — inactive means inactive
 
-`Agente::pode_abrir_turno()` and `Agentes::obter_para_turno()` apply the decision: only `status = active`
-opens a turn. An agent that is `inactive`/`archived` returns `DomainError::AgenteInativo` (with id and
+`Agent::can_open_turn()` and `Agents::get_for_turn()` apply the decision: only `status = active`
+opens a turn. An agent that is `inactive`/`archived` returns `DomainError::AgentInactive` (with id and
 status), not a ready agent. The inactive agent **stays listed** and editable (the Console needs to show
 it); it only leaves the turn path.
 
@@ -73,13 +69,13 @@ composer (can be recomposed), `0` = prompt edited by hand (not overwritten witho
 Port of `compose_instructions`. Fixed order of blocks:
 
 1. **Identity** — only if `identity.name` **or** `identity.company` is set; heading
-   `# {nome}, {papel} da {empresa}` (`# {name}, {role} of {company}`, emitted as-is), followed by the company
+   `# {name}, {role} of {empresa}` (`# {name}, {role} of {company}`, emitted as-is), followed by the company
    description.
 2. **Principles** — numbered, each with the fallback sentence when the action is known.
 3. **Scope** — `What you do` / `What you do NOT do`. These headings
-   are emitted by the code in Portuguese and are kept as they are. The section **does not** emit handoff.
+   are emitted by the code as they are. The section **does not** emit handoff.
 4. **Tone** — always emitted (language, tone, emojis, format, additional restrictions).
-5. **Tools** — only the enabled ones, with `— quando usar` (“when to use”) when present.
+5. **Tools** — only the enabled ones, with `— when usar` (“when to use”) when present.
 6. **Additional instructions**.
 
 What it does **not** do (on purpose): `flow_steps` (no effect in POP Atende), handoff, fixed system style,
@@ -88,8 +84,8 @@ stable prefix, never inside it.
 
 ### Proven parity and how to regenerate
 
-Fixtures in `crates/poph-core/tests/fixtures/composer/`: `<nome>.json` (input) and
-`<nome>.esperado.txt` (real output of the POP Atende composer). The test
+Fixtures in `crates/poph-core/tests/fixtures/composer/`: `<name>.json` (input) and
+`<name>.expected.txt` (real output of the POP Atende composer). The test
 `crates/poph-core/tests/compositor_paridade.rs` compares byte for byte across 9 inputs and covers the edge
 cases in §9.3 (identity without name, company without name, disabled tool, `flow_steps`).
 
@@ -108,7 +104,7 @@ The script only imports `core.agent.instructions_composer` and calls the same fu
 `--org` (UUID v7 or slug) is global and required for data commands. Agent references accept a UUID v7
 or slug within that org. Updates require `--if-match` with the version that was read. Instruction
 creation requires that the agent have no instructions yet. Output from `--json` uses the stable
-`versao_relatorio: 1` format and omits secrets.
+`version_report: 1` format and omits secrets.
 
 Slug derivation lowercases the name, folds supported accented characters to ASCII, collapses runs of
 separators to a hyphen, and caps the slug at 64 characters. When instructions are saved from a manual
@@ -148,11 +144,11 @@ The example uses the default `data/` directory unless `POPH_DATA_DIRECTORY` is s
 
 ## 6. What is left for HR-13
 
-- Read the agent through `obter_para_turno` (D-05), load the instructions and use the markdown as the stable
+- Read the agent through `get_for_turn` (D-05), load the instructions and use the markdown as the stable
   prefix — with the volatile block (RAG, Jev, time context, human handoff) after it.
 - Rule for a conversation in progress with an agent that became inactive in the middle (D-05).
 - Record the discarded message from an inactive agent in `audit_log`/`turns`.
-- Connect `ferramentas_habilitadas()` to the tool loop, rejecting a name invented by the model.
+- Connect `tools_enableds()` to the tool loop, rejecting a name invented by the model.
 
 ## 7. Turn engine
 

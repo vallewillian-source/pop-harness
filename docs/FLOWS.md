@@ -1,9 +1,5 @@
 # Flows and Cases (POP Harness)
 
-> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
-> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
-> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
-
 > Module reference: what exists, how it behaves and what has been tested. The language of the scripts (declarations, rules, diagnostics) is in [`FLOW_LANGUAGE.md`](FLOW_LANGUAGE.md); the differences in relation to POP Atende, in [`FLOW_PARITY.md`](FLOW_PARITY.md). Every statement points at the test or the report that sustains it. The performance numbers are in the section [Measurements](#measurements).
 
 **Status (23/11/2026):** implemented from FX-01 to FX-36, with local commits in the submodule, without push and without production. Pending: the measurement of G9 with the real Jev (FX-37), which depends on Willian's authorisation to spend the Jev key. Backend only: the Console interface did not change.
@@ -26,7 +22,7 @@ Rules that apply today (Willian's decisions of 21/11/2026, and the ones I took b
 - One Case per service, created at the start of each conversation. After the service closes, the customer's next
   message opens another Case.
 - One active execution per Case at a time. Flows may follow one another in the same Case.
-- Concluding a flow does not close the Case. Only a `fim` that asks for the closing, or the explicit closing of
+- Concluding a flow does not close the Case. Only a `end` that asks for the closing, or the explicit closing of
   the service, closes it.
 - A new flow is used by no agent until it is granted (denied by default).
 - Publishing creates a numbered, immutable revision. Each execution stays tied to the revision in which it
@@ -54,8 +50,8 @@ attendant. It closes when the conversation closes.
 execution, if there is one (reason `atendimento_encerrado`). The paths are:
 
 - the agent calls `atendimento_encerrar` (tool of the turn);
-- a flow reaches `fim(encerra_atendimento=True)`;
-- the attendant or the admin closes through the API (`POST .../fichas/{ficha_id}/close`), which also applies when
+- a flow reaches `end(ends_service=True)`;
+- the attendant or the admin closes through the API (`POST .../cases/{case_id}/close`), which also applies when
   the conversation has already been deleted by retention;
 - the closing of the conversation by the repository (`close_audited` and `change_status`).
 
@@ -65,20 +61,20 @@ Tests: `cases_invariant.rs` (`closing_conversation_closes_case_and_records_event
 without a conversation) and `flows_e2e.rs` (closing by the agent). The list of paths is maintained by hand; there
 is no test that enumerates it on its own.
 
-**After closing.** A closed conversation does not reopen: reopening returns `409 conversa_encerrada` (PRD L13). A
+**After closing.** A closed conversation does not reopen: reopening returns `409 conversation_closed` (PRD L13). A
 transferred conversation reopens normally. The customer's next message, after the closing, opens a new conversation
 and a new Case (`message_after_closing_opens_new_conversation_and_case`,
 `reopening_closed_conversation_is_refused_and_transferred_keeps_reopening`, in `cases_invariant.rs`; and the closing
-with the following Case in `flows_e2e.rs`, `encerramento_do_agente_e_proxima_mensagem_abrem_nova_ficha`).
+with the following Case in `flows_e2e.rs`, `agent_closing_and_next_message_open_new_case`).
 
-**History.** Each Case has a timeline in `ficha_eventos`, numbered by `seq` and with idempotency by key. The types
+**History.** Each Case has a timeline in `case_events`, numbered by `seq` and with idempotency by key. The types
 are `ficha_aberta`, `fluxo_iniciado`, `etapa_entrou`, `campos_preenchidos`, `acao_executada`, `decisao_resolvida`,
 `etapa_concluida`, `efeito_criado`, `efeito_enviado`, `efeito_falhou`, `execucao_concluida`, `execucao_abandonada`,
 `execucao_falhou`, `atendimento_transferido` and `ficha_fechada`. The API reads the Case with the executions, the
 steps, the answered fields and the events (`cases_invariant.rs`, `events_leave_in_order_and_paginate_by_seq`). The
 full history of each Case is checked in the end-to-end proof (`flows_e2e.rs`).
 
-**Who closed it.** The column `fechada_por` accepts `cliente`, `agente`, `atendente`, `admin`, `fluxo`, `sistema`
+**Who closed it.** The column `closed_by` accepts `cliente`, `agente`, `atendente`, `admin`, `fluxo`, `sistema`
 and `migracao`. Each path above writes its own value; there is no test covering each value separately.
 
 **Retention.** The existing retention deletes no Cases, executions, steps, events, effects, flows or revisions. When
@@ -95,7 +91,7 @@ its own for Cases does not exist (see Limits).
 2. A choice above the thresholds (confidence 0.7 and margin 0.1 over the second option) → the **code** validates
    and opens the execution. The validation checks: flow of the organisation, active, granted to the agent of the
    Case, with a published revision, Case open and no other active execution.
-3. `nenhum`, low confidence or a narrow margin → nothing starts, and the catalogue does not go to the model.
+3. `none`, low confidence or a narrow margin → nothing starts, and the catalogue does not go to the model.
 4. Jev down, gate off or unusable answer → **reserve**: the model receives the list of flows and may call
    `fluxo_iniciar`, which goes through the same validation.
 
@@ -121,28 +117,28 @@ cross up to 10 jumps in the same pass (`[flows] max_decision_jumps`); a cycle or
 failure (`engine_outcome.rs`: `ten_jumps_pass_and_eleven_crash_execution`,
 `decision_cycle_puts_execution_in_failure`).
 
-**End.** `fim(...)` concludes the execution. With `encerra_atendimento=True`, it also closes the conversation and
+**End.** `end(...)` concludes the execution. With `ends_service=True`, it also closes the conversation and
 the Case (see §2). A concluded, abandoned or failed execution accepts no more action
 (`closed_execution_accepts_no_transition`, in `poph-store/tests/flow_executions.rs`).
 
-**Abandonment.** The agent abandons with `fluxo_abandonar(motivo)`; the attendant, with
+**Abandonment.** The agent abandons with `fluxo_abandonar(reason)`; the attendant, with
 `POST .../flow-runs/{run_id}/abandon`. An abandonment without a reason is refused.
 
 **Rule error.** A rule that does not evaluate (missing field, steps or memory exhausted, deadline exceeded) takes
-the execution to `falha`, with a code `FLXR…`, and the service continues. The limits of one evaluation:
+the execution to `failure`, with a code `FLXR…`, and the service continues. The limits of one evaluation:
 `max_rule_ticks` (10,000 by default), `max_rule_heap` (1 MiB) and a 200 ms deadline (`rules.rs`, `limits.rs`).
 
-**Execution data.** `dados_json` has a cap of 64 KB (`max_data_bytes`). A script above 32 KB is refused before
+**Execution data.** `data_json` has a cap of 64 KB (`max_data_bytes`). A script above 32 KB is refused before
 compiling (`max_source_bytes`), and a script with more nodes than `max_nodes` is also refused (`limits.rs`:
 `script_of_40_kib_refused_with_default`, `node_cap_from_configuration_refuses_what_exceeds_it`).
 
 **Agent and attendant acting at the same time.** Only one wins; the other receives `412` (old version) and nothing
-is written (`cases_actions.rs`: `corrida_atendente_com_agente_da_412_e_nao_grava_nada`; `flow_executions.rs`:
+is written (`cases_actions.rs`: `attendant_agent_race_returns_412_and_writes_nothing`; `flow_executions.rs`:
 `two_threads_agent_and_attendant_only_one_wins`).
 
 **Human actions in the API.** The attendant opens a flow granted to the Case's agent, without going through the
 Jev (`POST .../flow-runs`), acts (`.../actions`), abandons and closes the Case. All of them require `If-Match` and
-`chave_idempotencia`; repeating the key returns the result of the first call, without duplicating the event
+`idempotency_key`; repeating the key returns the result of the first call, without duplicating the event
 (`cases_actions.rs`).
 
 **Revision cache.** Compiled revisions stay in memory, with a cap (`revision_cache_mb`, default 16 MB), and the
@@ -156,18 +152,18 @@ delivery is done by a loop of the server. There are four types:
 
 | Effect | What it does | Where it goes out |
 |---|---|---|
-| `mensagem_ao_cliente(texto)` | Fixed text to the customer | Output queue of the conversation. It waits for the conversation's turn to end, so as not to arrive before the agent's answer. |
-| `notificar_whatsapp(para, mensagem)` | Notice to another number (team) | WhatsApp integration of the Case's agent. It does not use the conversation queue. |
-| `encaminhar(departamento)` | Transfers the conversation to the department by name | Transfer through the turn operation. The Case stays open and the agent stops answering. |
-| `sincronizar_agenda(operacao, ...)` | Creates, updates or removes the Case's event in the calendar | Effect queue of the flow (`fluxo_efeitos`), delivered by HTTP to the calendar service of A-04. The engine only resolves the variables and enqueues; it does not call CalDAV. |
+| `message_to_customer(text)` | Fixed text to the customer | Output queue of the conversation. It waits for the conversation's turn to end, so as not to arrive before the agent's answer. |
+| `notify_whatsapp(to, message)` | Notice to another number (team) | WhatsApp integration of the Case's agent. It does not use the conversation queue. |
+| `forward(department)` | Transfers the conversation to the department by name | Transfer through the turn operation. The Case stays open and the agent stops answering. |
+| `sync_calendar(operation, ...)` | Creates, updates or removes the Case's event in the calendar | Effect queue of the flow (`flow_effects`), delivered by HTTP to the calendar service of A-04. The engine only resolves the variables and enqueues; it does not call CalDAV. |
 
-**Calendar.** `sincronizar_agenda` stores `operacao` (`create`, `update`, `remove`), `inicio`, `fim`, `titulo`,
-`local` and `executor` in the effect payload, with the optional ones as `null` when absent (schema version 1, an
-additive change). The deduplication key remains `<nó>/<índice>`, so one declaration produces one effect per
-execution. **Calendar delivery.** The loop sends each `sincronizar_agenda` effect by `POST` to the address of the
+**Calendar.** `sync_calendar` stores `operation` (`create`, `update`, `remove`), `start`, `end`, `title`,
+`location` and `executor` in the effect payload, with the optional ones as `null` when absent (schema version 1, an
+additive change). The deduplication key remains `<node>/<index>`, so one declaration produces one effect per
+execution. **Calendar delivery.** The loop sends each `sync_calendar` effect by `POST` to the address of the
 organisation's `[http_effects]` (see [CONFIGURATION.md](CONFIGURATION.md#flow-effect-http-delivery)), with
 `Idempotency-Key` equal to the effect id and a JSON body of up to 16 KiB: `context` (organisation, Case, execution,
-effect id, key `<nó>/<índice>` and flow), `operation` and, in `create` and `update`, `event` with `start`, and the
+effect id, key `<node>/<index>` and flow), `operation` and, in `create` and `update`, `event` with `start`, and the
 optional `end`, `title`, `location` and `executor_id` when filled. In `remove` there is no `event`. The response
 status maps like this: `200`, `201` and `202` become `enviado`; `408`, `425`, `429`, `5xx`, timeout and connection
 drop go back to `pendente` with the same wait and the same attempt limit; any other `4xx` (and any status outside
@@ -183,7 +179,7 @@ runs once per second, and only with the engine on.
 **States.** `pendente` → `enviando` → `enviado` or `falhou`. The attempt is written before the external call. A
 transient failure (network, 429, 5xx, timeout) goes back to `pendente` with an increasing wait. A definitive failure
 (4xx, department that does not exist, conversation closed, Case without a conversation) goes to `falhou`, with the
-reason. After 8 attempts (`max_tentativas`), too. Without a WhatsApp integration, the effect stays `pendente` and
+reason. After 8 attempts (`max_attempts`), too. Without a WhatsApp integration, the effect stays `pendente` and
 does not consume an attempt.
 
 **Failure does not undo the transition.** The step transition keeps applying. The failure becomes the event
@@ -194,7 +190,7 @@ come out again. That is accepted and documented. An effect already sent does not
 continues: the end-to-end proof runs an extra cycle of effects and output and checks that nothing is resent
 (`flows_e2e.rs`, `example_single_notification_and_transfer_with_open_case`).
 
-**Tests.** Delivery loop in `poph-server/tests/flows_efeitos.rs` (`customer_message_reaches_customer_once`,
+**Tests.** Delivery loop in `poph-server/tests/flows_effects.rs` (`customer_message_reaches_customer_once`,
 `notify_whatsapp_goes_to_team_not_customer`,
 `without_integration_effect_stays_pending_and_does_not_block_loop`,
 `crash_between_enqueue_and_confirm_resends_and_accepts_duplicate`,
@@ -206,10 +202,10 @@ the three examples with effects in `flows_e2e.rs`.
 **Delivery rules that the tests prove** (`flows_effects.rs`):
 
 - Text above 4,000 characters is cut at the channel cap and ends in `…`, so the customer sees that there was a cut.
-- The customer's phone and the team's do not appear in a log nor in the reason stored in the effect (`ultimo_erro`).
+- The customer's phone and the team's do not appear in a log nor in the reason stored in the effect (`last_error`).
 - Department that does not exist: the effect goes to `falhou` and the reason says which department was missing.
   Conversation, execution and Case stay open.
-- `mensagem_ao_cliente` with the conversation already closed goes to `falhou` (definitive failure), without a
+- `message_to_customer` with the conversation already closed goes to `falhou` (definitive failure), without a
   resend.
 - A transient error (503) goes back to `pendente` with one attempt counted and a wait marked. Before the wait
   expires, the loop does not try again.
@@ -218,8 +214,8 @@ the three examples with effects in `flows_e2e.rs`.
 ### Server delivery and representations
 
 The server and the turn use the same adapter in `poph-agent` to turn engine output into atomic store transitions.
-The delivery worker reads the corresponding effect payloads: customer text has `texto`, a WhatsApp notice has
-`para` and `mensagem`, and a transfer has `departamento`. A busy turn or unavailable Evolution credentials
+The delivery worker reads the corresponding effect payloads: customer text has `text`, a WhatsApp notice has
+`to` and `message`, and a transfer has `department`. A busy turn or unavailable Evolution credentials
 delays the effect without consuming an attempt. The worker uses internal IDs in logs and leaves phone numbers out
 of logs, metrics, and errors.
 
@@ -245,7 +241,7 @@ or per-case labels.
 | `max_flows_per_org` | 100 | 1 to 10,000 | Cap of published flows per organisation. |
 | `max_source_bytes` | 32,768 | 1,024 to 1,048,576 | Maximum size of the script. |
 | `max_nodes` | 60 | 1 to 60 | Steps, decisions and ends per flow. |
-| `max_data_bytes` | 65,536 | 1,024 to 10,485,760 | Size of the `dados_json` of an execution. |
+| `max_data_bytes` | 65,536 | 1,024 to 10,485,760 | Size of the `data_json` of an execution. |
 | `max_rule_ticks` | 10,000 | 100 to 1,000,000 | Steps of a rule evaluation. |
 | `max_rule_heap` | 1,048,576 | 65,536 to 67,108,864 | Memory of a rule evaluation. |
 | `max_decision_jumps` | 10 | 1 to 100 | Chained decisions in one pass. |
@@ -272,7 +268,7 @@ only with `--write`.
 Publishing compiles the script first to get the slug from its `id`. An invalid script causes no flow
 write. The publication operation records the draft, revision and publication audit together, once.
 The CLI exits with `0` on success, `1` on command failure, and `2` on incorrect usage. JSON output
-uses the API representations and includes `versao_relatorio: 1`.
+uses the API representations and includes `version_report: 1`.
 
 ### 5.3 API
 
@@ -291,7 +287,7 @@ They only exist with `[flows] active = true`. State of each one, checked in the 
   `poph_flows_effects_sent_total` and `poph_flows_effects_failures_total` (effect loop);
   `poph_flows_executions_started_total`, `poph_flows_executions_completed_total`,
   `poph_flows_executions_abandoned_total`, `poph_flows_executions_failures_total` and
-  `poph_flows_rule_errors_total` (the `poph-store`, the only place that writes `fluxo_execucoes` — FX-40).
+  `poph_flows_rule_errors_total` (the `poph-store`, the only place that writes `flow_executions` — FX-40).
 - **How the execution counters count:** at the opening (turn, reserve and API), at the outcome of the transition
   (concluded, abandoned or failed), at the closing of the Case (`atendimento_encerrado`), at the deletion of the
   flow with `force` (`fluxo_excluido`) and, in the case of a rule error, when the rule does not evaluate.
@@ -333,7 +329,7 @@ The step by step to discover the reason is in [RUNBOOKS.md](RUNBOOKS.md), in the
 - **No retention policy of its own for Cases.** Willian's decision of 23/11/2026: Cases are not deleted, there is no
   retention of their own (D-31 in [DECISIONS.md](DECISIONS.md)).
 - **PRD §15 decisions confirmed by Willian on 23/11/2026** (D-31 in [DECISIONS.md](DECISIONS.md)): the G8 does not
-  close the service, Cases are not deleted and the `notificar_whatsapp` effect without an integration stays
+  close the service, Cases are not deleted and the `notify_whatsapp` effect without an integration stays
   `pendente` (it does not go to `falhou` after the attempt limit). They remain in force without his decision:
   there is no "for all agents" grant (only the per-agent permission) and the cap of 20 flows per agent is
   implemented.
@@ -356,7 +352,7 @@ The step by step to discover the reason is in [RUNBOOKS.md](RUNBOOKS.md), in the
 | Backup | backup tests in `poph-store` (19), `poph-server/tests/backup_http.rs` (9) and `poph/tests/cli_backup.rs` (6) |
 | Retention and cluster | `poph-retention/tests/database.rs`, `poph/tests/cli_retention.rs`, `poph-server/tests/cluster_forwarding.rs` |
 | End-to-end proof | `poph-server/tests/flows_e2e.rs` (7 tests) |
-| Execution counters | `poph-server/tests/flows_contadores.rs` (7 tests) and the counters case in `flows_e2e.rs` |
+| Execution counters | `poph-server/tests/flows_counters.rs` (7 tests) and the counters case in `flows_e2e.rs` |
 | Performance | section [Measurements](#measurements) below |
 
 
@@ -370,10 +366,10 @@ Dependencies, with the reason each one is there:
 - `starlark` 0.14.3 is the script language (FX-01).
 - `blake3` comes from the workspace with its `pure` feature. That keeps this crate in the
   station's aarch64 `cargo check`.
-- `sha2` 0.11 builds the cache key (FX-19). It is the same SHA-256 as `fonte_sha256` in
-  `fluxo_revisoes`. That version is already built by `poph-files`, `poph-rag` and `poph-store`,
+- `sha2` 0.11 builds the cache key (FX-19). It is the same SHA-256 as `source_sha256` in
+  `flow_revisions`. That version is already built by `poph-files`, `poph-rag` and `poph-store`,
   so no new package enters the build.
-- `serde` comes from the workspace. The IR is stored in `fluxo_revisoes.definicao_json` and
+- `serde` comes from the workspace. The IR is stored in `flow_revisions.definition_json` and
   compared byte by byte, and serde gives it a stable form.
 
 | Module | Responsibility |
@@ -389,7 +385,7 @@ Dependencies, with the reason each one is there:
 | `ir`, `language`, `diagnostics` | the compiled structure, the dialect and the closed diagnostic list. |
 
 The IR schema rules (every field always present, declaration order, additive changes only) are in
-[FLUXOS_LINGUAGEM.md](FLOW_LANGUAGE.md) §8; the closed diagnostic list, the two directions
+[FLOW_LANGUAGE.md](FLOW_LANGUAGE.md) §8; the closed diagnostic list, the two directions
 (line/column over the text, node path over the IR) and the rule that only an error blocks a
 publication are in §10.
 
@@ -402,7 +398,7 @@ the compiler builds the IR from the syntax tree (that is what gives line and col
 diagnostic) and the engine only needs the frozen module to evaluate the `def`s.
 
 **Why `blake3` is a dependency.** It comes with Starlark and has no direct use in this crate: the
-cache key uses `sha2`, the same `sha256` as `fluxo_revisoes.fonte_sha256`. `use blake3 as _;` only
+cache key uses `sha2`, the same `sha256` as `flow_revisions.source_sha256`. `use blake3 as _;` only
 marks the dependency as used, because the Rust `unused_dependencies` lint breaks clippy with
 `-D warnings`.
 
@@ -410,17 +406,17 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
 
 - A published revision is immutable, so the cache key is the flow id, the revision number and the
   sha256 of the script text. The hash is what closes the key: the publisher stores it in
-  `fluxo_revisoes.fonte_sha256`, and the cache computes the same value from the text
+  `flow_revisions.source_sha256`, and the cache computes the same value from the text
   (`sha256_of_source`). `RevisionKey::with_hash` takes the value already stored in the database.
 - Loads are single-flight: concurrent calls for the same key load once and the others wait for that
   result. A waiter stops waiting after 30 s (`MAX_BATCH_WAIT`) and loads by itself, so a loader
   that vanished (panic) cannot block the key.
-- A failed load (`ir_divergente`, `fluxo_invalido`) is returned as a typed error and is not cached.
+- A failed load (`ir_divergent`, `invalid_flow`) is returned as a typed error and is not cached.
   The cache keeps working; the execution ends in failure (FLXR06) and the rest of the module is
   unaffected.
 - The cap is in bytes. `RevisionCache::new` takes megabytes, the unit of
   `flows.revision_cache_mb`; the default is 16 MB. Each entry weighs twice the length of the
-  canonical JSON of the IR plus 256 bytes. The RAM measurement (`ram_por_revisao_medida`) found
+  canonical JSON of the IR plus 256 bytes. The RAM measurement (`ram_per_revision_measured`) found
   5,857 to 6,389 bytes per revision for 3,666 bytes of JSON, a factor of 1.60 to 1.74; the factor 2
   errs on the safe side, so the cache sits a little below the cap in real RAM.
 - Eviction removes the least recently used entry that no caller holds (the `Arc` count is 1).
@@ -437,10 +433,10 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
 ### 8.2 Prompt block (`prompt`)
 
 - It is the volatile part of the agent prompt: what the agent sees about the flow in progress in
-  this turn. The stable prefix is not built here. The same function feeds the Fichas screen
+  this turn. The stable prefix is not built here. The same function feeds the Cases screen
   (`stage_block`, the `preview` of PRD §6.6-5): it shows what the agent would see on entering a
   step, with no values filled. A step the IR does not have is "not found" (HTTP 404).
-- Text is Portuguese, one piece of information per line, always ending with a newline. Order: the
+- The text is plain English, one piece of information per line, always ending with a newline. Order: the
   flow in progress; the current step with its instruction; who is still missing (only when the
   step is `parcial`); the step fields (type, required, value already filled); the actions (what
   each requires, who runs it and where it leads, in words); and the step map last.
@@ -461,32 +457,32 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
 
 - A rule is evaluated over a snapshot of the execution data, `{"step": {"field": value}}`, sorted
   (`BTreeMap`), so evaluation is deterministic. The data enters as a value and never as code.
-- Combinators (`igual`, `diferente`, `maior`, `menor`, `contem`, `vazio`, `e`, `ou`, `nao`) run in
-  native Rust, outside Starlark. `funcao("name")` runs the `def` in the Starlark module loaded once
-  per pass (`RuleEvaluator::new`) and must return `True` or `False`. A rule without `funcao` uses
+- Combinators (`equal`, `different`, `greater`, `less`, `contains`, `empty`, `all_of`, `any_of`, `not_`) run in
+  native Rust, outside Starlark. `function("name")` runs the `def` in the Starlark module loaded once
+  per pass (`RuleEvaluator::new`) and must return `True` or `False`. A rule without `function` uses
   `RuleEvaluator::without_functions`, which loads no module.
 - Missing field (not filled or `null`), by combinator:
 
   | Combinator | Missing field | Why |
   |---|---|---|
-  | `igual` | false | there is no value to compare |
-  | `diferente` | true | what does not exist differs from the literal |
-  | `maior` / `menor` | false | there is no number |
-  | `contem` | false | there is no text |
-  | `vazio` | **true** | not filled counts as empty |
-  | `e` / `ou` / `nao` | combine the results above | — |
-  | `funcao` | the `def` gets the data as it is and decides | — |
+  | `equal` | false | there is no value to compare |
+  | `different` | true | what does not exist differs from the literal |
+  | `greater` / `less` | false | there is no number |
+  | `contains` | false | there is no text |
+  | `empty` | **true** | not filled counts as empty |
+  | `all_of` / `any_of` / `not_` | combine the results above | — |
+  | `function` | the `def` gets the data as it is and decides | — |
 
-- Canonical text (`canonical_text`): `igual` compares canonical text without the outer spaces.
+- Canonical text (`canonical_text`): `equal` compares canonical text without the outer spaces.
   Booleans accept `sim`/`nao` and `true`/`false`/`1`/`0`. A field without a single text (a list)
-  is false, so `diferente` is true. An attachment object's text is its name. Numbers are written
+  is false, so `different` is true. An attachment object's text is its name. Numbers are written
   without trailing zeros (`123`, `12.5`).
-- `maior` / `menor` compare numbers. Text that is a number compares by its number (`"12"` is greater
+- `greater` / `less` compare numbers. Text that is a number compares by its number (`"12"` is greater
   than `"9"`). Text that is not a number, a list, an object or a boolean gives false (the publish
-  warning FLX60). A literal that is not a number is `regra_invalida`: the rule could never be true.
-- `contem` ignores case and accents. On a list, it is true when any item contains the text.
+  warning FLX60). A literal that is not a number is `invalid_rule`: the rule could never be true.
+- `contains` ignores case and accents. On a list, it is true when any item contains the text.
 - `preenchido` (null, text of only spaces and an empty list do not count as filled) is the same
-  rule as `vazio`. The engine uses it for an action's `exige` and a field's `obrigatorio`, so the
+  rule as `empty`. The engine uses it for an action's `requires` and a field's `required`, so the
   two cannot diverge.
 - Time and size limits, all in the source as constants: 10,000 ticks (§3.4), 1 MiB of heap, call
   depth 128, nesting depth 32 (an IR written by hand that is deeper gives a typed error, not a
@@ -494,19 +490,19 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   constant computed inside a `def` (`"x" * 1000000000`) is done when the script compiles, and
   Starlark notices the deadline only seconds later (about 4 s for 10⁸, 35 s for 10⁹). So the `def`
   runs in its own thread, the caller waits at most the deadline plus the tolerance, and a rule that
-  passes the limit answers `regra_limite` at once. The abandoned thread ends by itself.
+  passes the limit answers `rule_limit` at once. The abandoned thread ends by itself.
 - Loading the script follows the same rule: its own thread and a 1 s deadline
   (`LOAD_DEADLINE`) plus the margin. Without it, a published revision like that would stall the
   attendance turn.
 - Starlark has no error type for ticks, heap or deadline, so a load or call error counts as a
-  limit when its message says so (covered by a test). Any other error is `regra_invalida`.
-- Two kinds of error, and both say who is at fault. `regra_invalida` is a defect of the flow's
-  author: `funcao` without a `def`, a `def` that returned text, a `def` that failed (missing key,
-  division by zero), a literal that is not a number, a field written outside `etapa.campo`.
-  `regra_limite` means the rule passed a tick, heap, call-depth or deadline limit. Neither stops the
-  process or the turn: the engine (FX-13) marks the execution as `falha` (FLXR01–FLXR03) and the
-  Ficha stays open.
-- A malformed `etapa.campo` (no dot, empty step or field) is `regra_invalida`, not a missing field.
+  limit when its message says so (covered by a test). Any other error is `invalid_rule`.
+- Two kinds of error, and both say who is at fault. `invalid_rule` is a defect of the flow's
+  author: `function` without a `def`, a `def` that returned text, a `def` that failed (missing key,
+  division by zero), a literal that is not a number, a field written outside `step.field`.
+  `rule_limit` means the rule passed a tick, heap, call-depth or deadline limit. Neither stops the
+  process or the turn: the engine (FX-13) marks the execution as `failure` (FLXR01–FLXR03) and the
+  Case stays open.
+- A malformed `step.field` (no dot, empty step or field) is `invalid_rule`, not a missing field.
   The compiler (FLX12) already refuses this shape, but the IR can come from outside.
 - `snapshot_from_json`: unreadable text or JSON that is not an object is a rule error (FLXR05 in the
   engine). Nothing is evaluated on half the data.
@@ -514,17 +510,17 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
 ### 8.4 Script compilation (`compilador/form`)
 
 - The script is read as a syntax tree and is never executed: there is no interpreter call and no allocation guided by script data. The only Starlark evaluation is loading the module (`language::load_module`), which runs after the shape is valid and the limits are set.
-- Two passes, on purpose. **Collection** turns each declaration into a raw structure that keeps the position of each piece, and checks the local shape (unknown argument, wrong type, invalid id, combinator arity). **Closure** runs with every declaration known: it resolves destinations (`inicio`, `vai_para`, `entao`, `senao`), checks each rule against its step and field, detects decision cycles and emits the reach and use warnings. A decision may point to a step declared later, and a `def` may be used before it is defined; only the closure pass can know that.
+- Two passes, on purpose. **Collection** turns each declaration into a raw structure that keeps the position of each piece, and checks the local shape (unknown argument, wrong type, invalid id, combinator arity). **Closure** runs with every declaration known: it resolves destinations (`start`, `goes_to`, `then`, `otherwise`), checks each rule against its step and field, detects decision cycles and emits the reach and use warnings. A decision may point to a step declared later, and a `def` may be used before it is defined; only the closure pass can know that.
 - The IR is produced only when there is no error. Warnings do not block it.
-- `FLX62` (step with an actor and no action for that actor) is reported only when every action in the step is restricted to an actor. An action without `ator` is run by any actor, so the warning would be false.
+- `FLX62` (step with an actor and no action for that actor) is reported only when every action in the step is restricted to an actor. An action without `actor` is run by any actor, so the warning would be false.
 - The body of a `def` loses its trailing blank lines. The text of a `def` runs up to the next declaration and would otherwise carry the spacing after it. The IR must not depend on the file's formatting, so the canonical formatter can print the `def` again without that spacing.
 
 ### 8.5 Script compiler (`compilador`)
 
 - `compile` is the entry point: it takes the `.star` text and returns the `Compiled` result
-  (`schema_versao = 1`, `ir`) plus the shape diagnostics with line and column. `load` is the other
+  (`schema_version = 1`, `ir`) plus the shape diagnostics with line and column. `load` is the other
   side: it takes the IR stored in a revision and the text, recompiles and checks that both are the
-  same — when they are not, it fails closed with `ir_divergente` instead of guessing which of the
+  same — when they are not, it fails closed with `ir_divergent` instead of guessing which of the
   two versions is right (FLXR06).
 - The path is: source size → parse in the dialect (§3) → tree read, which builds the IR and the
   shape diagnostics (`form`) → module load in Starlark with limits, only to prove that the script
@@ -532,20 +528,20 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   no clock, no file. Two compilations of the same text produce the same IR, byte by byte. The tree
   read executes nothing from the script; the module load, which runs after it, evaluates the
   top-level declarations and is where the load limits apply.
-- The limits of one compilation are fixed in this version (`FLUXOS_LINGUAGEM.md` §3.4) and exist
-  as a parameter so a test can tighten them and prove they are enforced. `Limites::from_config` is
+- The limits of one compilation are fixed in this version (`FLOW_LANGUAGE.md` §3.4) and exist
+  as a parameter so a test can tighten them and prove they are enforced. `Limits::from_config` is
   the only point that turns the process `[flows]` configuration into compiler limits; fields
   without a key in `[flows]` (module load ticks and heap, callstack, deadline) stay at the default.
   Rule evaluation limits come from `RuleLimits::from_config`.
-- Default source cap: 32 KB (`FLUXOS_LINGUAGEM.md` §3.4 and decision D1), the default of
+- Default source cap: 32 KB (`FLOW_LANGUAGE.md` §3.4 and decision D1), the default of
   `flows.max_source_bytes`; it is checked before the parse, so an oversized script is refused
   without being read.
 - The IR exists only when there is **no error**: a warning does not block publishing, an error
   does. Diagnostics come in the order in which they were found (errors and warnings together).
   The node cap of the configuration (`flows.max_nodes`) is checked after the shape cap already
   enforced by the tree read; the process cap may be lower.
-- `LoadFailure::code` returns the stable code used in log and API: `fluxo_invalido` when the text
-  does not compile, `ir_divergente` when it compiles to something else.
+- `LoadFailure::code` returns the stable code used in log and API: `invalid_flow` when the text
+  does not compile, `ir_divergent` when it compiles to something else.
 - Parse errors: only the first line of the parser message goes into the API message, because the
   rest is the source snippet. Lines and columns are 1-based. Constructions outside the dialect
   (`load`, `lambda`, f-string, `for`, `if`, `while`, `class`, `try`) get their own code and a
@@ -562,9 +558,9 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
 - A new or removed stage, decision, end or `def` is one change; its children are not repeated as
   individual changes. Effects of a new or removed stage or action are reported separately only when
   the node is reachable through an action or decision.
-- `nenhum` means text-only change, `atendimentos_novos` affects only new attendances,
-  `pede_dado_novo` means that a new value becomes necessary, `muda_rota` changes the execution path,
-  and `dispara_efeito` adds or removes a customer message, team notice or transfer.
+- `none` means text-only change, `new_services` affects only new attendances,
+  `new_data_requested` means that a new value becomes necessary, `route_changed` changes the execution path,
+  and `effect_triggered` adds or removes a customer message, team notice or transfer.
 - For new or removed nodes, impact depends on reachability. Existing nodes use the impact of their
   own change. The module is pure; counts of attendances attached to a revision are added by the API.
 
@@ -576,7 +572,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   node limits in a deterministic order. It is pure: no database, network, clock or file access.
 - `resolve_departments` preserves the first-reference order, trims department names and compares
   case-insensitively while keeping accents significant. Unknown or ambiguous names produce `FLX65`
-  and a resolution with `departamento_id = None`; publication stores the resolution and the runtime
+  and a resolution with `department_id = None`; publication stores the resolution and the runtime
   effect fails closed at execution time.
 
 ### 8.8 Flow engine (`engine`)
@@ -587,20 +583,20 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   input gives the same output, as many times as it runs.
 - It describes, it does not persist: transaction, `version`, isolation between the case and the
   flow, event write, closing the conversation and closing the case are not its job. Reaching a
-  `fim(encerra_atendimento=True)` only **asks** for the close (`Resultado::encerra_atendimento`);
+  `end(ends_service=True)` only **asks** for the close (`Result::ends_service`);
   the caller closes in the same transaction. Delivering an effect is also not its job: it returns
   `ProducedEffect` with the idempotency key, and the queue does the rest.
 - `execute_action` checks in this order: execution active → idempotency key already applied →
   execution halted on a decision (resolved first) → current node is a step → the action exists in
   the step (otherwise the error carries the list of valid ones) → the actor acts in this step →
   the action is not restricted to another actor → every informed field exists with the right
-  type/option → every field of `exige` is filled → store the fields, decide the advance, produce
+  type/option → every field of `requires` is filled → store the fields, decide the advance, produce
   the effects and follow the destination. Any refusal leaves the state untouched; the exception is
   a **defective** flow (decision cycle, jump cap, rule that does not evaluate), which returns `Ok`
-  with the execution marked `falha`, because the caller must persist that outcome.
+  with the execution marked `failure`, because the caller must persist that outcome.
 - The automatic advance is derived from the **actions**, never from the step's actor list: an
   action restricted to an actor that leads forward (step or decision) requires that actor; an
-  unrestricted action requires nobody; an action that goes to `fim(...)` requires nobody and is
+  unrestricted action requires nobody; an action that goes to `end(...)` requires nobody and is
   decisive (it reaches the outcome even with another actor pending); an actor that only appears in
   the step list does not block the step; the client is never an action actor. While someone is
   missing, the step stays `parcial` and `waiting` names who.
@@ -608,28 +604,28 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   key returns `repeated = true` with the same outcome and **no** new event; in the database the
   guarantee is the unique index on the idempotency key.
 - Effects come out in the declared order, with the text resolved and the key `node + index`
-  (`etapa:<id>/0`, `acao:<step>.<action>/0`), without the execution id. Two visits to the **same**
-  step (a flow that loops back) reuse the key, so its `ao_entrar` is not enqueued twice: one
-  message per effect, and a loop with `mensagem_ao_cliente` in `ao_entrar` reaches the customer
+  (`step:<id>/0`, `action:<step>.<action>/0`), without the execution id. Two visits to the **same**
+  step (a flow that loops back) reuse the key, so its `on_enter` is not enqueued twice: one
+  message per effect, and a loop with `message_to_customer` in `on_enter` reaches the customer
   once.
-- Interpolation applies to text only: `{step.field}`, `{ficha.id}` and `{client.peer}`. The `sincronizar_agenda` arguments `inicio`, `fim`, `titulo`, `local` and `executor` interpolate; the operation is a literal `create`, `update` or `remove`. A variable
+- Interpolation applies to text only: `{step.field}`, `{case.id}` and `{client.peer}`. The `sync_calendar` arguments `start`, `end`, `title`, `location` and `executor` interpolate; the operation is a literal `create`, `update` or `remove`. A variable
   that does not exist becomes empty text (the publish warning FLX59 says so), and an unmatched `{`
-  stays as it is. The `para` of `notificar_whatsapp` and the department of `encaminhar` are
+  stays as it is. The `to` of `notify_whatsapp` and the department of `forward` are
   identifiers and are not interpolated.
 - Field values are validated strictly against the declared type (JSON number, JSON boolean, one of
   the declared option ids) and text is stored without the outer spaces. `null` means "not filled":
-  accepted in an optional field, refused in a required one. `exige` is checked **after** storing
+  accepted in an optional field, refused in a required one. `requires` is checked **after** storing
   this call's fields and together with what the step already had, so the agent may inform the data
   in one call and ask for the action that requires it in the next.
 - Field errors come out in alphabetical order **on purpose**, not in map order: in the workspace
   build `serde_json` is compiled with `preserve_order` (because of the server's `utoipa`), while
   standalone it sorts by key. The message the agent reads cannot depend on which build ran.
 - Failure causes are classified. Cycle of decisions, jump cap and a rule that does not evaluate all
-  leave the execution `falha` with the reason in the state; only the failed rule sets
+  leave the execution `failure` with the reason in the state; only the failed rule sets
   `rule_error`, which feeds the `poph_flows_rule_errors_total` metric (FX-40), because the database
   mirror cannot tell the cause from the reason text.
 - Known limits: the ISO date check validates shape and ranges (month 1–12, day 1–31, hour/minute/
-  second), not the calendar (`2026-02-30` passes); `dados[step]` that is not an object is treated as
+  second), not the calendar (`2026-02-30` passes); `data[step]` that is not an object is treated as
   a step without fields (the engine neither fixes nor accuses data that is not its own); who may
   abandon an execution (agent or attendant) is the caller's rule, and the engine only records who
   did it.
@@ -642,29 +638,29 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   diagnostics and **never partial text** ("it formatted as far as it could" does not exist); a
   warning does not block formatting. The same IR gives the same text byte for byte.
 - One declaration per block, separated by one blank line and with one trailing newline, in the order
-  **`fluxo`, `def`, `etapa`, `decisao`**. Every `def` goes before its users — the `funcao("name")`
+  **`flow`, `def`, `step`, `decision`**. Every `def` goes before its users — the `function("name")`
   of a decision and the calls between `def`s only resolve upward — so a `def` written at the end of
   the source moves up, and this is the one rule that supersedes the older "def at the end" line in
-  [FLUXOS_LINGUAGEM.md](FLOW_LANGUAGE.md) §9. Stage and decision order follows the IR.
+  [FLOW_LANGUAGE.md](FLOW_LANGUAGE.md) §9. Stage and decision order follows the IR.
 - Inside a top-level declaration, one argument per line with a 4-space indent. A nested call fits on
   one line when it fits in `WIDTH` (112 columns) and opens otherwise. Three deliberate exceptions:
-  `campos`, `acoes` and `ao_entrar` of a stage are **always** open (they are the stage structure,
-  one item per line, and that is what makes a review diff readable; `efeitos` of an action does not
-  follow it and fits on the line when short); the composed combinators `e`, `ou` and `nao` are
+  `fields`, `actions` and `on_enter` of a stage are **always** open (they are the stage structure,
+  one item per line, and that is what makes a review diff readable; `effects` of an action does not
+  follow it and fits on the line when short); the composed combinators `all_of`, `any_of` and `not_` are
   always open (a composed rule reads as a list); and text is never split, because breaking a literal
   would change the value.
-- Optional arguments at their default are not written: without `atores` the stage is `["agente"]`,
-  without `obrigatorio` the field is optional, without `opcoes` the field is not `opcao`, and an
-  empty list is not written. The three examples under `tests/flows/exemplos/` fit in `WIDTH` and
+- Optional arguments at their default are not written: without `actors` the stage is `["agente"]`,
+  without `required` the field is optional, without `options` the field is not `opcao`, and an
+  empty list is not written. The three examples under `tests/flows/examples/` fit in `WIDTH` and
   come back identical once their `def`s are not out of place.
 - Comments: one **attached** to a declaration — the block of `#` lines whose last line is
   immediately above the declaration — is preserved and reprinted left-aligned above it. A **loose**
   comment (inside a declaration, at the end of a line, at the end of the file, or separated from the
   declaration by a blank line) is discarded, so the canonical text is a fixed point after the first
   pass. A comment inside a `def` comes for free: the IR stores the `def` text literally.
-- Known limit: the `fim(...)` order in the IR follows the first appearance. Grouping `etapa` before
-  `decisao` reorders two `fins` when a decision declares a `fim(...)` before a stage declares
-  another. The flow content is the same (same `inicio`, stages, decisions and ends); only the `fins`
+- Known limit: the `end(...)` order in the IR follows the first appearance. Grouping `step` before
+  `decision` reorders two `ends` when a decision declares a `end(...)` before a stage declares
+  another. The flow content is the same (same `start`, stages, decisions and ends); only the `ends`
   list order changes, and it is the single case where `load` (FX-10) would report divergence after
   formatting. Avoiding it needs an IR that keeps the position of each declaration, which is a
   contract change.
@@ -727,7 +723,7 @@ cargo test --release -p poph-store --test throughput -- --ignored --nocapture
 ```
 
 "Before" is an isolated copy of the tree (its own worktree in `/tmp`, its own build target) with **a
-single** difference: the creation of the Case removed from `Conversas::criar`. It is the write path of
+single** difference: the creation of the Case removed from `Conversations::create`. It is the write path of
 before FX-07, assembled by hand because that state is not in the history of this repository. The
 runs were interleaved (before, after, before, after…), three on each side.
 
@@ -747,7 +743,7 @@ What the Case really costs is in the **conversation creation**, which is the rar
 service, not per message). Isolated measurement, 200 samples per run, three runs on each side,
 in the same pair of trees:
 
-| `Conversas::criar` | Runs (p50 / p95) | Throughput |
+| `Conversations::create` | Runs (p50 / p95) | Throughput |
 |---|---|---|
 | Before, without Case | 84 / 156 µs · 81 / 125 µs · 79 / 126 µs | 10,160 to 11,465 conversations/s |
 | After, with Case | 281 / 402 µs · 292 / 432 µs · 281 / 410 µs | 3,262 to 3,382 conversations/s |
@@ -755,7 +751,7 @@ in the same pair of trees:
 That is: **+~200 µs per conversation** (p50 ~80 → ~285 µs, about 3.5×), paid once per
 service. A message neither reads nor writes a Case, and that is what the table above shows.
 
-### 3. Latency of the atomic transition (`aplicar_transicao`)
+### 3. Latency of the atomic transition (`apply_transition`)
 
 Command:
 
@@ -770,7 +766,7 @@ write in the `poph-store` writer.
 |---|---|---|---|---|
 | in the step (state + 2 events + 1 effect) | 211 · 219 µs | 248 · 344 µs | 346 · 428 µs | 4,244 to 4,614/s |
 | advancing from a step (state + 3 events + row of the new step) | 297 · 301 µs | 454 · 491 µs | 486 · 537 µs | 2,933 to 3,027/s |
-| `fim` that closes the service (closes conversation **and** Case) | 406 · 427 µs | 503 · 684 µs | 567 · 800 µs | 2,312 to 2,543/s |
+| `end` that closes the service (closes conversation **and** Case) | 406 · 427 µs | 503 · 684 µs | 567 · 800 µs | 2,312 to 2,543/s |
 
 Reading: the most expensive transition (the one that closes the service and closes conversation and Case in the
 same write) stays at **~0.4 ms p50 and ~0.7 ms p95** — within the p95 of 5 ms that D-07 fixes for writing, and far
@@ -830,7 +826,7 @@ remains suspended and **was not** reopened.
   FX-36 measures only what the Harness spends before calling.
 - **Full turn**: end-to-end time of a customer message until the answer with a flow
   step, and the cost of the step block in the prompt (FX-18/FX-23 already measure the block in characters).
-- **Effect delivery** (FX-21): queue throughput and time of `mensagem_ao_cliente` on the real WhatsApp.
+- **Effect delivery** (FX-21): queue throughput and time of `message_to_customer` on the real WhatsApp.
 - **ARM64 and load at scale**: they require VM3 and HR-55, with authorisation.
 - **Flow of 40 nodes**: the RAM measurement used a flow of 8 steps; the comparison with the FX-01 target
   for 40 nodes is a linear extrapolation, not a measurement.
