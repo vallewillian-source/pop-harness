@@ -75,7 +75,7 @@ fn query_filter(q: &ConversationsQuery) -> Result<FilterConversations, ApiError>
         Some("closed") => Some(ConversationStatus::Closed),
         Some(_) => {
             return Err(ApiError::invalid(
-                "status inválido: use open, transferred ou closed",
+                "invalid status: use open, transferred or closed",
             ));
         }
     };
@@ -85,7 +85,7 @@ fn query_filter(q: &ConversationsQuery) -> Result<FilterConversations, ApiError>
             let clean = peer.trim();
             if clean.is_empty() {
                 return Err(ApiError::invalid(
-                    "external_peer não pode ser vazio: informe o identificador do cliente",
+                    "external_peer cannot be empty: provide the customer identifier",
                 ));
             }
             Some(clean.to_owned())
@@ -95,7 +95,7 @@ fn query_filter(q: &ConversationsQuery) -> Result<FilterConversations, ApiError>
         None => None,
         Some(text) => Some(text.trim().parse::<i64>().map_err(|_| {
             ApiError::invalid(
-                "last_activity_before inválido: informe o instante em milissegundos desde 1970",
+                "invalid last_activity_before: provide the instant in milliseconds since 1970",
             )
         })?),
     };
@@ -111,12 +111,12 @@ fn query_order(q: &ConversationsQuery) -> Result<OrderConversations, ApiError> {
         None => Ok(OrderConversations::Id),
         Some("recent") => Ok(OrderConversations::Recent),
         Some(_) => Err(ApiError::invalid(
-            "sort inválido: use recent ou não envie sort",
+            "invalid sort: use recent or do not send sort",
         )),
     }
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query), ("last_activity_before"=Option<i64>, Query)), responses((status=200, description="Conversas", body=ListJson<Value>), (status=400, description="Parâmetro inválido", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query), ("last_activity_before"=Option<i64>, Query)), responses((status=200, description="Conversations", body=ListJson<Value>), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -140,12 +140,12 @@ pub async fn list(
         OrderConversations::Recent => {
             if q.cursor.as_deref().is_some_and(|cursor| !cursor.is_empty()) {
                 return Err(ApiError::invalid(
-                    "sort=recent não usa cursor: peça só limit",
+                    "sort=recent does not use a cursor: ask only with limit",
                 ));
             }
             let limit = q.limit.unwrap_or(50);
             if !(1..=200).contains(&limit) {
-                return Err(ApiError::invalid("limit deve ficar entre 1 e 200"));
+                return Err(ApiError::invalid("limit must be between 1 and 200"));
             }
             let conversations = e.store.conversations().list_recents(org, &filter, limit)?;
             (conversations, None)
@@ -164,7 +164,7 @@ pub async fn list(
     };
     Ok(Json(ListJson { items, next_cursor }))
 }
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}", tag="conversations", operation_id="conversations_show", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversa", body=Value)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}", tag="conversations", operation_id="conversations_show", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversation", body=Value)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -177,7 +177,7 @@ pub async fn show(
     let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_messages_list", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Mensagens", body=ListJson<Value>)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_messages_list", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Messages", body=ListJson<Value>)))]
 pub async fn messages(
     State(e): State<ServerState>,
     ident: Identity,
@@ -195,7 +195,7 @@ pub async fn messages(
     });
     Ok(Json(ListJson { items, next_cursor }))
 }
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns", tag="conversations", operation_id="conversations_turns_list", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Turnos", body=ListJson<Value>)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns", tag="conversations", operation_id="conversations_turns_list", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Turns", body=ListJson<Value>)))]
 pub async fn turns(
     State(e): State<ServerState>,
     ident: Identity,
@@ -238,7 +238,7 @@ pub async fn turns(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen", tag="conversations", operation_id="conversations_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversa reaberta", body=Value), (status=409, description="Conversa encerrada (`conversation_closed`): não reabre; nada muda", body=crate::error::ErrorResponse), (status=412, description="Versão desatualizada", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen", tag="conversations", operation_id="conversations_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversation reopened", body=Value), (status=409, description="Conversation closed (`conversation_closed`): it does not reopen; nothing changes", body=crate::error::ErrorResponse), (status=412, description="Outdated version", body=crate::error::ErrorResponse)))]
 pub async fn reopen(
     State(e): State<ServerState>,
     ident: Identity,
@@ -248,7 +248,7 @@ pub async fn reopen(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
-    let version = super::if_match_version(&headers, "conversa")?;
+    let version = super::if_match_version(&headers, "conversation")?;
     let conversation =
         e.store
             .conversations()
@@ -257,7 +257,7 @@ pub async fn reopen(
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/close", tag="conversations", operation_id="conversations_close", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversa fechada", body=Value), (status=404, description="Conversa não encontrada na org", body=crate::error::ErrorResponse), (status=409, description="Conversa já fechada", body=crate::error::ErrorResponse), (status=412, description="Versão desatualizada", body=crate::error::ErrorResponse), (status=428, description="Faltou If-Match", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/close", tag="conversations", operation_id="conversations_close", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversation closed", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation already closed", body=crate::error::ErrorResponse), (status=412, description="Outdated version", body=crate::error::ErrorResponse), (status=428, description="Faltou If-Match", body=crate::error::ErrorResponse)))]
 pub async fn close(
     State(e): State<ServerState>,
     ident: Identity,
@@ -267,7 +267,7 @@ pub async fn close(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
-    let version = super::if_match_version(&headers, "conversa")?;
+    let version = super::if_match_version(&headers, "conversation")?;
     let conversation = e
         .store
         .conversations()
@@ -283,7 +283,7 @@ pub struct BodyTransfer {
     reason: Option<String>,
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/transfer", tag="conversations", operation_id="conversations_transfer", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyTransfer, responses((status=200, description="Conversa transferida para o departamento", body=Value), (status=400, description="Corpo inválido, motivo vazio ou departamento malformado", body=crate::error::ErrorResponse), (status=404, description="Conversa ou departamento fora da org", body=crate::error::ErrorResponse), (status=409, description="Conversa encerrada (`conversation_closed`): não transfere; nada muda", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/transfer", tag="conversations", operation_id="conversations_transfer", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyTransfer, responses((status=200, description="Conversation transferred to the department", body=Value), (status=400, description="Invalid body, empty reason or malformed department", body=crate::error::ErrorResponse), (status=404, description="Conversation or department outside the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`): it does not transfer; nothing changes", body=crate::error::ErrorResponse)))]
 pub async fn transfer(
     State(e): State<ServerState>,
     ident: Identity,
@@ -294,27 +294,27 @@ pub async fn transfer(
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
     let Json(data) = body.map_err(|_| {
-        ApiError::invalid("corpo JSON inválido: use {\"department_id\": ..., \"reason\": ...}")
+        ApiError::invalid("invalid JSON body: use {\"department_id\": ..., \"reason\": ...}")
     })?;
     let reason = data
         .reason
         .as_deref()
         .map(str::trim)
         .filter(|reason| !reason.is_empty())
-        .ok_or_else(|| ApiError::validation("reason", "informe o motivo da transferência"))?
+        .ok_or_else(|| ApiError::validation("reason", "provide the transfer reason"))?
         .to_owned();
-    let department =
-        match data
-            .department_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-        {
-            Some(text) => Some(text.parse::<DepartmentId>().map_err(|_| {
-                ApiError::validation("department_id", "informe um id de departamento")
-            })?),
-            None => None,
-        };
+    let department = match data
+        .department_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
+        Some(text) => Some(
+            text.parse::<DepartmentId>()
+                .map_err(|_| ApiError::validation("department_id", "provide a department id"))?,
+        ),
+        None => None,
+    };
     let detail = json!({
         "reason": reason,
         "actor": "administrador",

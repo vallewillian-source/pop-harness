@@ -133,7 +133,7 @@ fn validation(field: &str, reason: &str) -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation_error",
-        format!("campo `{field}` inválido"),
+        format!("field `{field}` is invalid"),
     )
     .with_details(json!({ "field": field, "reason": reason }))
 }
@@ -141,13 +141,13 @@ fn validation(field: &str, reason: &str) -> ApiError {
 fn body<T>(value: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
     value
         .map(|Json(data)| data)
-        .map_err(|_| validation("body", "envie um objeto JSON com os campos da rota"))
+        .map_err(|_| validation("body", "send a JSON object with the route fields"))
 }
 
 fn query<T>(value: Result<Query<T>, QueryRejection>) -> Result<T, ApiError> {
     value
         .map(|Query(data)| data)
-        .map_err(|_| validation("query", "parâmetros de consulta inválidos"))
+        .map_err(|_| validation("query", "invalid query parameters"))
 }
 
 fn scoped_org(identity: &Identity, raw: &str) -> Result<OrgId, ApiError> {
@@ -165,13 +165,13 @@ fn channel(raw: &str) -> Result<String, ApiError> {
     if !valid {
         return Err(validation(
             "channel",
-            "informe de 1 a 32 caracteres entre a-z, 0-9, _ e -",
+            "provide 1 to 32 characters among a-z, 0-9, _ and -",
         ));
     }
     if RESERVED_CHANNELS.contains(&value) {
         return Err(validation(
             "channel",
-            "este canal tem regra própria e não aceita conversa de adaptador",
+            "this channel has its own rule and does not accept adapter conversations",
         ));
     }
     Ok(value.to_owned())
@@ -180,7 +180,7 @@ fn channel(raw: &str) -> Result<String, ApiError> {
 fn reference(raw: &str) -> Result<String, ApiError> {
     let value = raw.trim();
     if !(1..=LIMIT_EXTERNAL_REF).contains(&value.chars().count()) {
-        return Err(validation("external_ref", "informe de 1 a 128 caracteres"));
+        return Err(validation("external_ref", "provide 1 to 128 characters"));
     }
     Ok(value.to_owned())
 }
@@ -189,7 +189,10 @@ fn optional_name(raw: Option<String>, field: &str, max: usize) -> Result<Option<
     raw.map(|value| {
         let value = value.trim().to_owned();
         if value.chars().count() > max {
-            return Err(validation(field, &format!("informe até {max} caracteres")));
+            return Err(validation(
+                field,
+                &format!("provide up to {max} characters"),
+            ));
         }
         Ok((!value.is_empty()).then_some(value))
     })
@@ -202,7 +205,7 @@ fn origin(raw: &str) -> Result<(Origin, Direction, Role), ApiError> {
         "customer" => Ok((Origin::Agente, Direction::Inbound, Role::User)),
         "human" => Ok((Origin::Human, Direction::Outbound, Role::Assistant)),
         "agent" => Ok((Origin::Agente, Direction::Outbound, Role::Assistant)),
-        _ => Err(validation("origin", "use customer, human ou agent")),
+        _ => Err(validation("origin", "use customer, human or agent")),
     }
 }
 
@@ -227,7 +230,7 @@ fn scoped_turn(
     let turn = path
         .turn_id
         .parse::<TurnId>()
-        .map_err(|_| validation("turn_id", "informe um id de turno"))?;
+        .map_err(|_| validation("turn_id", "provide a turn id"))?;
     let key = AdapterTurnKey {
         org,
         conversation,
@@ -242,11 +245,11 @@ fn limit(raw: Option<&str>, max: u32, default: u32) -> Result<u32, ApiError> {
         raw.parse::<u32>()
             .ok()
             .filter(|value| (1..=max).contains(value))
-            .ok_or_else(|| validation("limit", &format!("informe um inteiro de 1 a {max}")))
+            .ok_or_else(|| validation("limit", &format!("provide an integer from 1 to {max}")))
     })
 }
 
-#[utoipa::path(operation_id = "adapter_conversation_create", post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), request_body=CreateBody, responses((status=201, description="Conversa criada", body=Value), (status=200, description="Conversa existente", body=Value), (status=404, description="Agente fora da organização", body=crate::ErrorResponse), (status=422, description="Canal ou dados recusados", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_conversation_create", post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), request_body=CreateBody, responses((status=201, description="Conversation created", body=Value), (status=200, description="Existing conversation", body=Value), (status=404, description="Agent outside the organization", body=crate::ErrorResponse), (status=422, description="Channel or data refused", body=crate::ErrorResponse)))]
 pub async fn create(
     State(state): State<ServerState>,
     identity: Identity,
@@ -283,7 +286,7 @@ pub async fn create(
     Ok((status, Json(json!(detail))).into_response())
 }
 
-#[utoipa::path(operation_id = "adapter_conversation_show", get, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), responses((status=200, description="Conversa de adaptador", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_conversation_show", get, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), responses((status=200, description="Adapter conversation", body=Value), (status=404, description="Conversation not found", body=crate::ErrorResponse)))]
 pub async fn show(
     State(state): State<ServerState>,
     identity: Identity,
@@ -293,7 +296,7 @@ pub async fn show(
     Ok(Json(json!(conversation)))
 }
 
-#[utoipa::path(operation_id = "adapter_message_create", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=MessageBody, responses((status=201, description="Mensagem gravada", body=Value), (status=200, description="Repetição idêntica", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse), (status=409, description="Chave repetida com outro conteúdo ou conversa encerrada", body=crate::ErrorResponse), (status=422, description="Data recusados", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_message_create", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=MessageBody, responses((status=201, description="Message recorded", body=Value), (status=200, description="Identical repetition", body=Value), (status=404, description="Conversation not found", body=crate::ErrorResponse), (status=409, description="Repeated key with another content or closed conversation", body=crate::ErrorResponse), (status=422, description="Data refused", body=crate::ErrorResponse)))]
 pub async fn write_message(
     State(state): State<ServerState>,
     identity: Identity,
@@ -304,13 +307,10 @@ pub async fn write_message(
     let data = body(json)?;
     let max = state.config.adapter_chat.max_text_bytes;
     if !(1..=max).contains(&data.text.len()) {
-        return Err(validation("text", &format!("informe de 1 a {max} bytes")));
+        return Err(validation("text", &format!("provide 1 to {max} bytes")));
     }
     if !(1..=LIMIT_IDEMPOTENCY_KEY).contains(&data.idempotency_key.chars().count()) {
-        return Err(validation(
-            "idempotency_key",
-            "informe de 1 a 128 caracteres",
-        ));
+        return Err(validation("idempotency_key", "provide 1 to 128 characters"));
     }
     let author_name = optional_name(data.author_name, "author_name", LIMIT_AUTHOR_NAME)?;
     let external_message_id = optional_name(
@@ -348,14 +348,14 @@ pub async fn write_message(
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "idempotency_conflict",
-                "a chave já foi usada para outro conteúdo",
+                "the key was already used for another content",
             ));
         }
     };
     Ok((status, Json(json!(message))).into_response())
 }
 
-#[utoipa::path(operation_id = "adapter_message_history", get, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("before"=Option<String>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Histórico da conversa, da mais nova para a mais antiga", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_message_history", get, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("before"=Option<String>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Conversation history, from the newest to the oldest", body=Value), (status=404, description="Conversation not found", body=crate::ErrorResponse)))]
 pub async fn history(
     State(state): State<ServerState>,
     identity: Identity,
@@ -368,7 +368,7 @@ pub async fn history(
         .before
         .map(|raw| {
             raw.parse::<MessageId>()
-                .map_err(|_| validation("before", "informe um id de mensagem"))
+                .map_err(|_| validation("before", "provide a message id"))
         })
         .transpose()?;
     let limit = limit(options.limit.as_deref(), 100, 50)?;
@@ -377,7 +377,7 @@ pub async fn history(
     ))
 }
 
-#[utoipa::path(operation_id = "adapter_turn_create", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=TurnBody, responses((status=202, description="Turno aceito", body=Value), (status=200, description="Repetição da chave", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse), (status=409, description="Turno em andamento, chave repetida com outro conteúdo ou conversa encerrada", body=crate::ErrorResponse), (status=422, description="Data recusados", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_turn_create", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=TurnBody, responses((status=202, description="Turn accepted", body=Value), (status=200, description="Repetition of the key", body=Value), (status=404, description="Conversation not found", body=crate::ErrorResponse), (status=409, description="Turn in progress, repeated key with another content or closed conversation", body=crate::ErrorResponse), (status=422, description="Data refused", body=crate::ErrorResponse)))]
 pub async fn submit_turn(
     State(state): State<ServerState>,
     identity: Identity,
@@ -388,13 +388,10 @@ pub async fn submit_turn(
     let data = body(json)?;
     let max = state.config.adapter_chat.max_text_bytes;
     if !(1..=max).contains(&data.text.len()) {
-        return Err(validation("text", &format!("informe de 1 a {max} bytes")));
+        return Err(validation("text", &format!("provide 1 to {max} bytes")));
     }
     if !(1..=LIMIT_IDEMPOTENCY_KEY).contains(&data.idempotency_key.chars().count()) {
-        return Err(validation(
-            "idempotency_key",
-            "informe de 1 a 128 caracteres",
-        ));
+        return Err(validation("idempotency_key", "provide 1 to 128 characters"));
     }
     let author_name = optional_name(data.author_name, "author_name", LIMIT_AUTHOR_NAME)?;
     let external_message_id = optional_name(
@@ -440,14 +437,14 @@ pub async fn submit_turn(
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "idempotency_conflict",
-                "a chave já foi usada para outro conteúdo",
+                "the key was already used for another content",
             ));
         }
         AdapterTurnSubmission::Busy(turn) => {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "turn_in_progress",
-                "esta conversa já tem um turno em andamento",
+                "this conversation already has a turn in progress",
             )
             .with_details(json!({"turn_id": turn})));
         }
@@ -459,7 +456,7 @@ pub async fn submit_turn(
         .into_response())
 }
 
-#[utoipa::path(operation_id = "adapter_turn_show", get, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("turn_id"=String, Path)), responses((status=200, description="Estado do turno", body=Value), (status=404, description="Turno não encontrado", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_turn_show", get, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("turn_id"=String, Path)), responses((status=200, description="Turn state", body=Value), (status=404, description="Turn not found", body=crate::ErrorResponse)))]
 pub async fn show_turn(
     State(state): State<ServerState>,
     identity: Identity,
@@ -469,7 +466,7 @@ pub async fn show_turn(
     Ok(Json(json!(state.store.adapter_chat().turn(key)?)))
 }
 
-#[utoipa::path(operation_id = "adapter_turn_cancel", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}/cancel", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("turn_id"=String, Path)), responses((status=200, description="Estado final do turno", body=Value), (status=404, description="Turno não encontrado", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_turn_cancel", post, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}/cancel", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("turn_id"=String, Path)), responses((status=200, description="Final turn state", body=Value), (status=404, description="Turn not found", body=crate::ErrorResponse)))]
 pub async fn cancel_turn(
     State(state): State<ServerState>,
     identity: Identity,
@@ -495,7 +492,7 @@ pub async fn cancel_turn(
     Ok(Json(json!(result)))
 }
 
-#[utoipa::path(operation_id = "adapter_conversation_events", get, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/events", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("after"=Option<i64>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Eventos ordenados após o cursor", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse), (status=422, description="Cursor ou limite inválido", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_conversation_events", get, path="/admin/v1/orgs/{org_id}/adapter-conversations/{id}/events", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("after"=Option<i64>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Events ordered after the cursor", body=Value), (status=404, description="Conversation not found", body=crate::ErrorResponse), (status=422, description="Invalid cursor or limit", body=crate::ErrorResponse)))]
 pub async fn events(
     State(state): State<ServerState>,
     identity: Identity,
@@ -506,7 +503,7 @@ pub async fn events(
     read_events(&state, org, id, query(parsed)?)
 }
 
-#[utoipa::path(operation_id = "adapter_agent_conversation_events", get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("id"=String, Path), ("after"=Option<i64>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Eventos ordenados após o cursor", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse), (status=422, description="Cursor ou limite inválido", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "adapter_agent_conversation_events", get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events", tag="adapter-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("id"=String, Path), ("after"=Option<i64>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Events ordered after the cursor", body=Value), (status=404, description="Conversation not found", body=crate::ErrorResponse), (status=422, description="Invalid cursor or limit", body=crate::ErrorResponse)))]
 pub async fn agent_events(
     State(state): State<ServerState>,
     identity: Identity,
@@ -515,7 +512,7 @@ pub async fn agent_events(
 ) -> Result<Json<Value>, ApiError> {
     let (org, id, conversation) = scoped_conversation(&state, &identity, &path.org_id, &path.id)?;
     if parse_path_id::<AgentId>(&path.agent_id)? != conversation.agent_id {
-        return Err(ApiError::not_found("conversa", &path.id));
+        return Err(ApiError::not_found("conversation", &path.id));
     }
     read_events(&state, org, id, query(parsed)?)
 }
@@ -530,7 +527,7 @@ fn read_events(
         raw.parse::<i64>()
             .ok()
             .filter(|value| *value >= 0)
-            .ok_or_else(|| validation("after", "informe um inteiro não negativo"))
+            .ok_or_else(|| validation("after", "provide a non-negative integer"))
     })?;
     let limit = limit(options.limit.as_deref(), 200, 100)?;
     let events = state.store.adapter_chat().events(org, id, after, limit)?;

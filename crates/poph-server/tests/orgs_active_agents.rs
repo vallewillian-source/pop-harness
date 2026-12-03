@@ -42,7 +42,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
@@ -51,16 +51,15 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = std::sync::Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado =
-            ServerState::new(std::sync::Arc::clone(&store), config).expect("estado do servidor");
+        let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
+        let estado = ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -74,7 +73,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             store,
             disable: Some(disable),
@@ -96,7 +95,7 @@ impl Scenario {
                 _ if started.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -115,7 +114,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let texto = response.text().await.unwrap_or_default();
         let json = if texto.trim().is_empty() {
@@ -135,11 +134,11 @@ impl Scenario {
                 Some(json!({ "name": nome, "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         assert_eq!(
             body["agents_active_count"],
             json!(0),
-            "org recém-criada não tem agente: {body}"
+            "a newly created org has no agent: {body}"
         );
         body["id"].as_str().expect("id da org").to_owned()
     }
@@ -153,8 +152,8 @@ impl Scenario {
                 Some(json!({ "name": format!("Agente {slug}"), "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar agente: {body}");
-        body["id"].as_str().expect("id do agente").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
+        body["id"].as_str().expect("agent id").to_owned()
     }
 
     async fn create_token(&self, org_id: &str) -> String {
@@ -166,8 +165,8 @@ impl Scenario {
                 Some(json!({ "label": "org" })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
-        body["value"].as_str().expect("valor do token").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token value").to_owned()
     }
 
     async fn listar(&self, token: &str, query: &str) -> Value {
@@ -189,13 +188,13 @@ impl Drop for Scenario {
 }
 
 fn active(item: &Value, org_id: &str) -> u32 {
-    assert_eq!(item["id"], json!(org_id), "item de outra org: {item}");
+    assert_eq!(item["id"], json!(org_id), "item from another org: {item}");
     let value = item
         .get("agents_active_count")
         .unwrap_or_else(|| panic!("o item tem de trazer `agents_active_count` sempre: {item}"));
     assert!(
         value.is_u64(),
-        "`agents_active_count` tem de ser número inteiro, não `null`: {item}"
+        "`agents_active_count` must be an integer, not `null`: {item}"
     );
     u32::try_from(value.as_u64().unwrap_or(0)).expect("cabe em u32")
 }
@@ -211,8 +210,10 @@ fn item(items: &[Value], org_id: &str) -> Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn listing_shows_active_agents_per_org() {
     let scenario = Scenario::new("contagem").await;
-    let with_agents = scenario.create_org("Com agentes", "com-agentes").await;
-    let without_agents = scenario.create_org("Sem agentes", "sem-agentes").await;
+    let with_agents = scenario.create_org("With agents", "with-agents").await;
+    let without_agents = scenario
+        .create_org("Without agents", "without-agents")
+        .await;
 
     for slug in ["agente-um", "agente-dois", "agente-tres"] {
         scenario.create_agent(&with_agents, slug).await;
@@ -224,7 +225,7 @@ async fn listing_shows_active_agents_per_org() {
         .store
         .agents()
         .get(org, agente)
-        .expect("lê o agente");
+        .expect("reads the agent");
     scenario
         .store
         .agents()
@@ -244,12 +245,12 @@ async fn listing_shows_active_agents_per_org() {
     assert_eq!(
         active(&item(items, &with_agents), &with_agents),
         3,
-        "só os três ativos entram na conta: {body}"
+        "only the three active ones enter the count: {body}"
     );
     assert_eq!(
         active(&item(items, &without_agents), &without_agents),
         0,
-        "org sem agente ativo devolve 0, e não some da lista: {body}"
+        "an org without an active agent returns 0, and does not disappear from the list: {body}"
     );
 
     let (status, one) = scenario
@@ -289,13 +290,13 @@ async fn cursor_pagination_stays_the_same() {
     assert_eq!(items.len(), 2, "{first}");
     let cursor = first["next_cursor"]
         .as_str()
-        .unwrap_or_else(|| panic!("a primeira página tem próxima: {first}"))
+        .unwrap_or_else(|| panic!("the first page has a next one: {first}"))
         .to_owned();
     for item in items {
         let id = item["id"].as_str().unwrap_or_default();
         assert!(item.get("agents_active_count").is_some(), "{item}");
         let expected = if id == created[2] { 0 } else { 1 };
-        assert_eq!(active(item, id), expected, "página 1: {first}");
+        assert_eq!(active(item, id), expected, "page 1: {first}");
     }
 
     let second = scenario
@@ -309,7 +310,7 @@ async fn cursor_pagination_stays_the_same() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn page_makes_no_per_row_query() {
-    let scenario = Scenario::new("sem-n-mais-um").await;
+    let scenario = Scenario::new("without-n-plus-one").await;
     for index in 0..12 {
         let org = scenario
             .create_org(&format!("Org {index}"), &format!("org-{index}"))
@@ -329,6 +330,6 @@ async fn page_makes_no_per_row_query() {
     assert_eq!(large["items"].as_array().map(Vec::len), Some(12), "{large}");
     assert!(
         reads_large < 12,
-        "a página de 12 orgs custou {reads_large} leituras: isso é uma consulta por linha          (a de 1 org custou {reads_small})"
+        "the page of 12 orgs cost {reads_large} reads: that is a query per row          (the one of 1 org cost {reads_small})"
     );
 }

@@ -9,13 +9,13 @@ use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = ErrorResponse)]
-#[doc = "Corpo de erro de qualquer rota."]
+#[doc = "Error body of any route."]
 pub struct ErrorResponse {
-    #[doc = "Código estável (`unauthorized`, `not_found`, `version_conflict`, ...)."]
+    #[doc = "Stable code (`unauthorized`, `not_found`, `version_conflict`, ...)."]
     pub code: &'static str,
-    #[doc = "Mensagem legível, em português."]
+    #[doc = "Readable message, in English."]
     pub message: String,
-    #[doc = "Contexto adicional (campo, versão esperada e atual, org). Pode ser `null`."]
+    #[doc = "Additional context (field, expected and current version, org). It may be `null`."]
     pub details: Value,
 }
 
@@ -50,7 +50,7 @@ impl ApiError {
         Self::new(
             StatusCode::BAD_REQUEST,
             "invalid_id",
-            format!("`{value}` não é um id válido de {campo}"),
+            format!("`{value}` is not a valid {campo} id"),
         )
         .with_details(json!({ "field": campo, "reason": motivo.into() }))
     }
@@ -60,7 +60,7 @@ impl ApiError {
         Self::new(
             StatusCode::BAD_REQUEST,
             "validation_error",
-            format!("campo `{campo}` inválido"),
+            format!("field `{campo}` is invalid"),
         )
         .with_details(json!({ "field": campo, "reason": motivo.into() }))
     }
@@ -69,7 +69,7 @@ impl ApiError {
         Self::new(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
-            "informe um token válido em `Authorization: Bearer <token>`",
+            "provide a valid token in `Authorization: Bearer <token>`",
         )
     }
 
@@ -81,7 +81,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             "not_found",
-            format!("{entity} `{id}` não encontrado"),
+            format!("{entity} `{id}` not found"),
         )
     }
 
@@ -93,7 +93,7 @@ impl ApiError {
         Self::new(
             StatusCode::PRECONDITION_FAILED,
             "version_conflict",
-            format!("{entity} `{id}` mudou desde a leitura"),
+            format!("{entity} `{id}` changed since the read"),
         )
         .with_details(json!({ "expected_version": expected, "current_version": current }))
     }
@@ -102,7 +102,7 @@ impl ApiError {
         Self::new(
             StatusCode::PRECONDITION_REQUIRED,
             "precondition_required",
-            format!("envie o cabeçalho `If-Match` com a versão de {descricao}"),
+            format!("send the `If-Match` header with the version of {descricao}"),
         )
     }
 
@@ -110,7 +110,7 @@ impl ApiError {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
-            "erro interno do servidor",
+            "server internal error",
         )
     }
 
@@ -146,7 +146,7 @@ impl From<StoreError> for ApiError {
         match &error {
             StoreError::Domain(domain) => Self::from_domain(domain),
             other => {
-                tracing::error!("error" = %other, "falha no armazenamento ao atender a API");
+                tracing::error!("error" = %other, "storage failure while serving the API");
                 Self::internal()
             }
         }
@@ -170,9 +170,9 @@ impl ApiError {
             } => Self::version_conflict(entity, id, *expected, *current),
             DomainError::Validation { field, reason } => Self::validation(*field, reason.clone()),
             DomainError::Conflict { reason, .. } => Self::conflict(reason.clone()),
-            DomainError::AgentInactive { id, status } => {
-                Self::conflict(format!("agente `{id}` está {status}: não abre turno novo"))
-            }
+            DomainError::AgentInactive { id, status } => Self::conflict(format!(
+                "agent `{id}` is {status}: it does not open a new turn"
+            )),
             other => Self::from_domain_code(other),
         }
     }
@@ -207,16 +207,16 @@ macro_rules! named_id {
 
 named_id!(poph_types::OrgId, "org");
 named_id!(poph_types::AdminTokenId, "token");
-named_id!(poph_types::ProductCategoryId, "categoria de produto");
-named_id!(poph_types::DepartmentId, "departamento");
-named_id!(poph_types::AgentId, "agente");
-named_id!(poph_types::FlowId, "fluxo");
-named_id!(poph_types::FileId, "arquivo");
+named_id!(poph_types::ProductCategoryId, "product category");
+named_id!(poph_types::DepartmentId, "department");
+named_id!(poph_types::AgentId, "agent");
+named_id!(poph_types::FlowId, "flow");
+named_id!(poph_types::FileId, "file");
 
-named_id!(poph_types::ConversationId, "conversa");
-named_id!(poph_types::RecordId, "ficha");
-named_id!(poph_types::MessageId, "mensagem");
-named_id!(poph_types::AttachmentId, "anexo");
-named_id!(poph_types::ProductId, "produto");
+named_id!(poph_types::ConversationId, "conversation");
+named_id!(poph_types::RecordId, "case");
+named_id!(poph_types::MessageId, "message");
+named_id!(poph_types::AttachmentId, "attachment");
+named_id!(poph_types::ProductId, "product");
 
-named_id!(poph_types::IntegrationId, "integração");
+named_id!(poph_types::IntegrationId, "integration");

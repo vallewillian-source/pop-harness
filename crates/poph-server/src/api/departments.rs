@@ -13,25 +13,25 @@ use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
 use crate::state::ServerState;
 
-#[doc = " Departamento na resposta da API."]
+#[doc = " Department in the API response."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = DepartmentJson)]
 pub struct DepartmentJson {
     #[doc = " Id (UUID v7)."]
     pub id: String,
-    #[doc = " Org dona."]
+    #[doc = " Owning org."]
     pub org_id: String,
-    #[doc = " Nome."]
+    #[doc = " Name."]
     pub name: String,
-    #[doc = " Descrição."]
+    #[doc = " Description."]
     pub description: String,
-    #[doc = " `active`, `inactive` ou `archived`."]
+    #[doc = " `active`, `inactive` or `archived`."]
     pub status: String,
-    #[doc = " Versão para `If-Match`."]
+    #[doc = " Version for `If-Match`."]
     pub version: u64,
-    #[doc = " Criação (ms)."]
+    #[doc = " Creation (ms)."]
     pub created_at: i64,
-    #[doc = " Última alteração (ms)."]
+    #[doc = " Last change (ms)."]
     pub updated_at: i64,
 }
 
@@ -50,25 +50,25 @@ impl DepartmentJson {
     }
 }
 
-#[doc = " Corpo de criação de departamento."]
+#[doc = " Department creation body."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[schema(as = CreateDepartment)]
 pub struct CreateDepartment {
-    #[doc = " Nome (único na org, sem diferenciar maiúsculas)."]
+    #[doc = " Name (unique in the org, case-insensitive)."]
     pub name: String,
-    #[doc = " Descrição."]
+    #[doc = " Description."]
     pub description: Option<String>,
 }
 
-#[doc = " Corpo de alteração de departamento."]
+#[doc = " Department change body."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[schema(as = UpdateDepartment)]
 pub struct UpdateDepartment {
-    #[doc = " Novo nome."]
+    #[doc = " New name."]
     pub name: Option<String>,
-    #[doc = " Nova descrição."]
+    #[doc = " New description."]
     pub description: Option<String>,
-    #[doc = " Nova situação."]
+    #[doc = " New status."]
     pub status: Option<String>,
 }
 
@@ -86,13 +86,13 @@ pub struct DepartmentPath {
     operation_id = "departments_list",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("limit" = Option<u32>, Query, description = "Registros por página (1 a 200)"),
-        ("cursor" = Option<String>, Query, description = "Último id da página anterior")
+        ("org_id" = String, Path, description = "Org id"),
+        ("limit" = Option<u32>, Query, description = "Records per page (1 to 200)"),
+        ("cursor" = Option<String>, Query, description = "Last id of the previous page")
     ),
     responses(
-        (status = 200, description = "Página de departamentos", body = ListJson<DepartmentJson>),
-        (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse)
+        (status = 200, description = "Page of departments", body = ListJson<DepartmentJson>),
+        (status = 403, description = "Org of another token", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn list(
@@ -120,11 +120,11 @@ pub async fn list(
     tag = "departments",
     operation_id = "departments_create",
     security(("bearer" = [])),
-    params(("org_id" = String, Path, description = "Id da org")),
+    params(("org_id" = String, Path, description = "Org id")),
     request_body = CreateDepartment,
     responses(
-        (status = 201, description = "Departamento criado", body = DepartmentJson),
-        (status = 400, description = "Campo inválido", body = crate::error::ErrorResponse)
+        (status = 201, description = "Department created", body = DepartmentJson),
+        (status = 400, description = "Invalid field", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn create(
@@ -165,12 +165,12 @@ pub async fn create(
     operation_id = "departments_show",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("department_id" = String, Path, description = "Id do departamento")
+        ("org_id" = String, Path, description = "Org id"),
+        ("department_id" = String, Path, description = "Department id")
     ),
     responses(
-        (status = 200, description = "Departamento", body = DepartmentJson),
-        (status = 404, description = "Departamento não encontrado", body = crate::error::ErrorResponse)
+        (status = 200, description = "Department", body = DepartmentJson),
+        (status = 404, description = "Department not found", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn show(
@@ -185,7 +185,7 @@ pub async fn show(
     Ok(Json(DepartmentJson::from_department(&department)))
 }
 
-#[doc = " `PATCH /admin/v1/orgs/{org_id}/departments/{department_id}` (exige `If-Match`)."]
+#[doc = " `PATCH /admin/v1/orgs/{org_id}/departments/{department_id}` (requires `If-Match`)."]
 #[utoipa::path(
     patch,
     path = "/admin/v1/orgs/{org_id}/departments/{department_id}",
@@ -193,14 +193,14 @@ pub async fn show(
     operation_id = "departments_update",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("department_id" = String, Path, description = "Id do departamento"),
-        ("If-Match" = String, Header, description = "Versão lida antes")
+        ("org_id" = String, Path, description = "Org id"),
+        ("department_id" = String, Path, description = "Department id"),
+        ("If-Match" = String, Header, description = "Version read before")
     ),
     request_body = UpdateDepartment,
     responses(
-        (status = 200, description = "Departamento alterado", body = DepartmentJson),
-        (status = 412, description = "Versão desatualizada", body = crate::error::ErrorResponse)
+        (status = 200, description = "Department changed", body = DepartmentJson),
+        (status = 412, description = "Outdated version", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn update(
@@ -213,7 +213,7 @@ pub async fn update(
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     let id = parse_path_id::<DepartmentId>(&path.department_id)?;
     identity.require_org(org)?;
-    let expected = if_match_version(&headers, "departamento")?;
+    let expected = if_match_version(&headers, "department")?;
     let status = match &body.status {
         Some(text) => Some(request_status(text)?),
         None => None,
@@ -246,12 +246,12 @@ pub async fn update(
     operation_id = "departments_delete",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("department_id" = String, Path, description = "Id do departamento")
+        ("org_id" = String, Path, description = "Org id"),
+        ("department_id" = String, Path, description = "Department id")
     ),
     responses(
-        (status = 204, description = "Departamento excluído"),
-        (status = 404, description = "Departamento não encontrado", body = crate::error::ErrorResponse)
+        (status = 204, description = "Department deleted"),
+        (status = 404, description = "Department not found", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn delete(
@@ -277,10 +277,7 @@ pub async fn delete(
 fn validate_name(text: &str) -> Result<String, ApiError> {
     let clean = text.trim();
     if clean.is_empty() || clean.chars().count() > 120 {
-        return Err(ApiError::validation(
-            "name",
-            "deve ter de 1 a 120 caracteres",
-        ));
+        return Err(ApiError::validation("name", "must be 1 to 120 characters"));
     }
     Ok(clean.to_owned())
 }

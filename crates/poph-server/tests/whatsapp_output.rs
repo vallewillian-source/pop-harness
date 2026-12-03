@@ -96,7 +96,7 @@ async fn send_fake(
         .pop_front()
         .unwrap_or((200, json!({"key": {"id": "MSG-SAIDA-1"}})));
     (
-        StatusCode::from_u16(status).expect("status do roteiro"),
+        StatusCode::from_u16(status).expect("script status"),
         Json(response),
     )
 }
@@ -115,8 +115,10 @@ async fn start_fake_evolution(
         .with_state(evo.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da Evolution falsa");
-    let address = listener.local_addr().expect("endereço da Evolution falsa");
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the fake Evolution");
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -155,48 +157,48 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7481;
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
         let blobs = config.blobs();
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
         let org = store
             .orgs()
             .create(NewOrg {
-                name: "Loja Saída".to_owned(),
+                name: "Output Store".to_owned(),
                 slug: "loja-saida".to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agente = store
             .agents()
             .create(
                 org,
                 NewAgent {
-                    name: "Atendente Saída".to_owned(),
+                    name: "Output Attendant".to_owned(),
                     slug: "atendente-saida".to_owned(),
                     ..Default::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let integracao: IntegrationId = store
             .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
         let outside_config: IntegrationId = store
             .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração fora da configuração")
+            .expect("creates the integration outside the configuration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
 
         let wa_conversation = store
             .conversations()
@@ -238,7 +240,7 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa fora da configuração")
+            .expect("creates the conversation outside the configuration")
             .id;
 
         let (url, evo, evo_task) = start_fake_evolution(script).await;
@@ -253,9 +255,9 @@ impl Scenario {
         };
         let client = chave.map(|chave| {
             EvolutionClient::new(
-                ConfigEvolution::new(address, "loja", chave).expect("config da Evolution falsa"),
+                ConfigEvolution::new(address, "loja", chave).expect("fake Evolution configuration"),
             )
-            .expect("cliente da Evolution falsa")
+            .expect("fake Evolution client")
         });
         let channels = vec![EvolutionChannel {
             org,
@@ -309,7 +311,7 @@ impl Scenario {
                     content_json: content.to_string(),
                 },
             )
-            .expect("enfileira a saída");
+            .expect("queues the output");
         item
     }
 
@@ -321,7 +323,7 @@ impl Scenario {
         self.store
             .outbox()
             .get(self.org, item.id)
-            .expect("lê o item de saída")
+            .expect("reads the outbox item")
     }
 
     fn records(&self) -> Vec<Registro> {
@@ -353,21 +355,21 @@ impl Drop for Scenario {
 #[tokio::test]
 async fn text_goes_out_once_in_channel_format_with_key_only_in_header() {
     let scenario = Scenario::new("feliz", Instancia::Normal, vec![]).await;
-    let item = scenario.texto("olá, tudo bem?");
+    let item = scenario.texto("hello, how are you?");
 
     let report = scenario.saida.cycle().await.expect("ciclo");
 
     assert_eq!(report.sent, 1, "{report:?}");
     assert_eq!(scenario.estado(&item).state, OutboxState::Sent);
     let records = scenario.records();
-    assert_eq!(records.len(), 1, "uma requisição, sem repetição");
+    assert_eq!(records.len(), 1, "one request, without repetition");
     assert_eq!(records[0].path, "instancia=loja");
     assert_eq!(records[0].apikey.as_deref(), Some(CHAVE));
     assert_eq!(records[0].body["number"], PHONE);
-    assert_eq!(records[0].body["text"], "olá, tudo bem?");
+    assert_eq!(records[0].body["text"], "hello, how are you?");
     assert!(
         !records[0].body.to_string().contains(CHAVE),
-        "a chave não vai no corpo"
+        "the key does not go in the body"
     );
 }
 
@@ -382,10 +384,10 @@ async fn text_over_4000_is_cut_into_one_message() {
     assert_eq!(report.sent, 1, "{report:?}");
     assert_eq!(scenario.estado(&item).state, OutboxState::Sent);
     let records = scenario.records();
-    assert_eq!(records.len(), 1, "uma mensagem só, nunca dividida");
+    assert_eq!(records.len(), 1, "a single message, never split");
     let sent = records[0].body["text"].as_str().expect("texto");
     assert_eq!(sent.chars().count(), 4000, "corta no limite do canal");
-    assert!(sent.ends_with('…'), "termina em reticências");
+    assert!(sent.ends_with('…'), "it ends with an ellipsis");
 }
 
 #[tokio::test]
@@ -417,11 +419,11 @@ async fn library_file_goes_out_as_media_with_blob() {
     assert_eq!(records[0].body["fileName"], "manual.pdf");
     let media = records[0].body["media"]
         .as_str()
-        .expect("conteúdo em base64");
+        .expect("content in base64");
     assert_eq!(
         media.len(),
         content.len().div_ceil(3) * 4,
-        "o tamanho em base64 bate com o blob"
+        "the base64 size matches the blob"
     );
 }
 
@@ -453,7 +455,7 @@ async fn file_over_16mb_is_not_sent_and_turn_text_continues() {
     assert_eq!(report.sent, 1, "o texto sai: {report:?}");
     assert_eq!(
         report.permanent_failures, 1,
-        "o arquivo não sai: {report:?}"
+        "the file does not go out: {report:?}"
     );
     assert_eq!(scenario.estado(&texto).state, OutboxState::Sent);
     let file = scenario.estado(&large);
@@ -462,7 +464,7 @@ async fn file_over_16mb_is_not_sent_and_turn_text_continues() {
     assert_eq!(
         scenario.calls(),
         1,
-        "só o texto chegou à Evolution; o arquivo foi recusado antes da chamada"
+        "only the text arrived at Evolution; the file was refused before the call"
     );
 }
 
@@ -474,37 +476,37 @@ async fn error_5xx_returns_to_queue_and_retries_only_on_next_attempt() {
         vec![(500, json!({"message": "erro interno da Evolution"}))],
     )
     .await;
-    let item = scenario.texto("tentativa que falha");
+    let item = scenario.texto("attempt that fails");
 
-    let first = scenario.saida.cycle().await.expect("primeiro ciclo");
+    let first = scenario.saida.cycle().await.expect("first cycle");
 
     assert_eq!(first.transient_failures, 1, "{first:?}");
     assert_eq!(
         scenario.calls(),
         1,
-        "um 5xx não dispara uma segunda requisição dentro da mesma tentativa"
+        "a 5xx does not fire a second request within the same attempt"
     );
     let after = scenario.estado(&item);
-    assert_eq!(after.state, OutboxState::Sending, "volta para a fila");
+    assert_eq!(after.state, OutboxState::Sending, "goes back to the queue");
     assert_eq!(after.attempts, 1);
     assert!(after.ultimo_erro.is_some());
 
     tokio::time::sleep(Duration::from_millis(30)).await;
-    let second = scenario.saida.cycle().await.expect("segundo ciclo");
+    let second = scenario.saida.cycle().await.expect("second cycle");
 
     assert_eq!(second.sent, 1, "{second:?}");
     assert_eq!(scenario.estado(&item).state, OutboxState::Sent);
     assert_eq!(
         scenario.calls(),
         2,
-        "a repetição veio só na tentativa seguinte"
+        "the repetition came only on the next attempt"
     );
 }
 
 #[tokio::test]
 async fn transient_failure_that_never_clears_exhausts_attempts_and_fails() {
     let script = (0..8)
-        .map(|_| (500, json!({"message": "indisponível"})))
+        .map(|_| (500, json!({"message": "unavailable"})))
         .collect();
     let scenario = Scenario::new("esgota", Instancia::Normal, script).await;
     let item = scenario.texto("nunca passa");
@@ -513,7 +515,7 @@ async fn transient_failure_that_never_clears_exhausts_attempts_and_fails() {
         scenario.saida.cycle().await.expect("ciclo");
         tokio::time::sleep(Duration::from_millis(8)).await;
     }
-    assert_eq!(scenario.calls(), 8, "uma requisição por tentativa");
+    assert_eq!(scenario.calls(), 8, "one request per attempt");
     assert_eq!(scenario.estado(&item).attempts, 8);
 
     let report = scenario.saida.cycle().await.expect("ciclo final");
@@ -524,7 +526,7 @@ async fn transient_failure_that_never_clears_exhausts_attempts_and_fails() {
     assert_eq!(after.state, OutboxState::Failed);
     assert_eq!(
         after.ultimo_erro.as_deref(),
-        Some("tentativas de envio esgotadas")
+        Some("sending attempts exhausted")
     );
 }
 
@@ -535,13 +537,13 @@ async fn error_4xx_is_final_no_retry_and_no_phone_leak() {
         Instancia::Normal,
         vec![(
             400,
-            json!({"message": format!("o número {PHONE}@s.whatsapp.net não existe no WhatsApp")}),
+            json!({"message": format!("the number {PHONE}@s.whatsapp.net does not exist in WhatsApp")}),
         )],
     )
     .await;
-    let item = scenario.texto("para um número inválido");
+    let item = scenario.texto("for an invalid number");
 
-    let first = scenario.saida.cycle().await.expect("primeiro ciclo");
+    let first = scenario.saida.cycle().await.expect("first cycle");
 
     assert_eq!(first.permanent_failures, 1, "{first:?}");
     let after = scenario.estado(&item);
@@ -549,24 +551,24 @@ async fn error_4xx_is_final_no_retry_and_no_phone_leak() {
     let error = after.ultimo_erro.clone().unwrap_or_default();
     assert!(
         !error.contains(PHONE),
-        "o telefone não vai para o banco: {error}"
+        "the phone does not go to the database: {error}"
     );
     assert!(
         !error.contains("s.whatsapp"),
-        "o JID não vai para o banco: {error}"
+        "the JID does not go to the database: {error}"
     );
 
     tokio::time::sleep(Duration::from_millis(30)).await;
-    scenario.saida.cycle().await.expect("segundo ciclo");
+    scenario.saida.cycle().await.expect("second cycle");
 
-    assert_eq!(scenario.calls(), 1, "4xx nunca é repetido");
+    assert_eq!(scenario.calls(), 1, "4xx is never retried");
     assert_eq!(scenario.estado(&item).state, OutboxState::Failed);
 }
 
 #[tokio::test]
 async fn network_down_is_transient() {
     let scenario = Scenario::new("rede", Instancia::ClosedPort, vec![]).await;
-    let item = scenario.texto("sem rede");
+    let item = scenario.texto("without network");
 
     let report = scenario.saida.cycle().await.expect("ciclo");
 
@@ -587,7 +589,7 @@ async fn console_and_unconfigured_integration_conversations_are_untouched() {
         scenario.unconfigured_conversation,
         0,
         "text",
-        json!({"texto": "de outra integração"}),
+        json!({"texto": "from another integration"}),
     );
 
     let report = scenario.saida.cycle().await.expect("ciclo");
@@ -595,7 +597,7 @@ async fn console_and_unconfigured_integration_conversations_are_untouched() {
     assert_eq!(
         report,
         Default::default(),
-        "nada foi contado como deste consumidor"
+        "nothing was counted as from this consumer"
     );
     assert_eq!(scenario.calls(), 0);
     assert_eq!(scenario.estado(&console).state, OutboxState::Pending);
@@ -606,14 +608,18 @@ async fn console_and_unconfigured_integration_conversations_are_untouched() {
 
 #[tokio::test]
 async fn without_evolution_key_message_stays_pending_and_does_not_fail() {
-    let scenario = Scenario::new("sem-chave", Instancia::MissingKey, vec![]).await;
+    let scenario = Scenario::new("without-key", Instancia::MissingKey, vec![]).await;
     let item = scenario.texto("espera a chave");
 
     let report = scenario.saida.cycle().await.expect("ciclo");
 
     assert_eq!(report.deferred, 1, "{report:?}");
     let after = scenario.estado(&item);
-    assert_eq!(after.state, OutboxState::Pending, "não vira falha");
+    assert_eq!(
+        after.state,
+        OutboxState::Pending,
+        "it does not become a failure"
+    );
     assert_eq!(after.attempts, 0, "nenhuma tentativa gasta");
     assert_eq!(scenario.calls(), 0);
 }
@@ -625,33 +631,36 @@ async fn key_and_phone_do_not_appear_in_log() {
         Instancia::Normal,
         vec![(
             400,
-            json!({"message": format!("número {PHONE}@s.whatsapp.net inválido")}),
+            json!({"message": format!("invalid number {PHONE}@s.whatsapp.net")}),
         )],
     )
     .await;
-    scenario.texto("mensagem para o número inválido");
+    scenario.texto("message to the invalid number");
     scenario.saida.cycle().await.expect("ciclo");
     let transient = Scenario::new(
         "logs-5xx",
         Instancia::Normal,
-        vec![(503, json!({"message": "indisponível"}))],
+        vec![(503, json!({"message": "unavailable"}))],
     )
     .await;
-    transient.texto("mensagem com falha transitória");
+    transient.texto("message with a transient failure");
     transient.saida.cycle().await.expect("ciclo");
-    tracing::warn!(
-        mark = "marca-de-teste-saida-26c",
-        "linha de controle do teste"
-    );
+    tracing::warn!(mark = "marca-de-teste-saida-26c", "test control line");
 
     let logs = String::from_utf8_lossy(&captured_logs().lock().unwrap()).to_string();
     assert!(
         logs.contains("marca-de-teste-saida-26c"),
-        "a captura de logs precisa estar ativa para o teste valer"
+        "the log capture must be active for the test to count"
     );
-    assert!(!logs.contains(CHAVE), "a chave não aparece em log");
-    assert!(!logs.contains(PHONE), "o telefone não aparece em log");
-    assert!(!logs.contains("s.whatsapp"), "o JID não aparece em log");
+    assert!(!logs.contains(CHAVE), "the key does not appear in the log");
+    assert!(
+        !logs.contains(PHONE),
+        "the phone does not appear in the log"
+    );
+    assert!(
+        !logs.contains("s.whatsapp"),
+        "the JID does not appear in the log"
+    );
 }
 
 fn line_with(registration: &str, phrase: &str, chunk: &str) -> String {
@@ -664,8 +673,8 @@ fn line_with(registration: &str, phrase: &str, chunk: &str) -> String {
 
 #[tokio::test]
 async fn sent_and_deferred_send_leave_one_line_each_without_sensitive_data() {
-    const TEXT_SENT: &str = "mensagem que vai sair";
-    const TEXT_DEFERRED: &str = "mensagem que vai ser adiada";
+    const TEXT_SENT: &str = "message that will go out";
+    const TEXT_DEFERRED: &str = "message that will be deferred";
 
     let sent = Scenario::new("log-enviado", Instancia::Normal, vec![]).await;
     let item_ok = sent.texto(TEXT_SENT);
@@ -675,7 +684,7 @@ async fn sent_and_deferred_send_leave_one_line_each_without_sensitive_data() {
     let deferred = Scenario::new(
         "log-adiado",
         Instancia::Normal,
-        vec![(503, json!({"message": "indisponível"}))],
+        vec![(503, json!({"message": "unavailable"}))],
     )
     .await;
     let deferred_item = deferred.texto(TEXT_DEFERRED);
@@ -685,37 +694,34 @@ async fn sent_and_deferred_send_leave_one_line_each_without_sensitive_data() {
     let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
     let ok_line = line_with(
         &registration,
-        "item de saída do WhatsApp enviado",
+        "WhatsApp outbox item sent",
         &sent.wa_conversation.to_string(),
     );
     assert!(
         !ok_line.is_empty(),
-        "o envio não deixou linha de log (ou a captura está vazia)"
+        "the sending left no log line (or the capture is empty)"
     );
     assert!(ok_line.contains("texto"), "tipo ausente: {ok_line}");
 
     let deferred_line = line_with(
         &registration,
-        "envio do WhatsApp adiado",
+        "WhatsApp sending deferred",
         &deferred.wa_conversation.to_string(),
     );
+    assert!(!deferred_line.is_empty(), "the deferral left no log line");
     assert!(
-        !deferred_line.is_empty(),
-        "o adiamento não deixou linha de log"
+        deferred_line.contains("attempt=1"),
+        "the line does not say the attempt number: {deferred_line}"
     );
     assert!(
-        deferred_line.contains("tentativa=1"),
-        "a linha não diz o número da tentativa: {deferred_line}"
-    );
-    assert!(
-        deferred_line.contains("indisponível"),
-        "a linha não diz o motivo: {deferred_line}"
+        deferred_line.contains("unavailable"),
+        "the line does not say the reason: {deferred_line}"
     );
 
     for forbidden in [CHAVE, PHONE, "s.whatsapp", TEXT_SENT, TEXT_DEFERRED] {
         assert!(
             !registration.contains(forbidden),
-            "o log de saída vazou `{forbidden}`"
+            "the outbox log leaked `{forbidden}`"
         );
     }
 }
@@ -725,7 +731,7 @@ const EVO_ID: &str = "MSG-SAIDA-1";
 #[tokio::test]
 async fn sent_text_stores_id_returned_by_evolution() {
     let scenario = Scenario::new("id-texto", Instancia::Normal, vec![]).await;
-    let item = scenario.texto("olá com id");
+    let item = scenario.texto("hello with id");
 
     let report = scenario.saida.cycle().await.expect("ciclo");
 
@@ -734,11 +740,11 @@ async fn sent_text_stores_id_returned_by_evolution() {
         .store
         .outbox()
         .external_id(scenario.org, item.id)
-        .expect("lê o id externo");
+        .expect("reads the external id");
     assert_eq!(
         stored.as_deref(),
         Some(EVO_ID),
-        "o id da resposta do envio tem de ficar na outbox"
+        "the id of the sending reply must stay in the outbox"
     );
     assert_eq!(scenario.estado(&item).state, OutboxState::Sent);
 }
@@ -751,7 +757,7 @@ async fn sent_file_stores_id_returned_by_evolution() {
         vec![(201, json!({"key": {"id": "MSG-ARQUIVO-7"}}))],
     )
     .await;
-    let content = b"%PDF-1.4 com id".to_vec();
+    let content = b"%PDF-1.4 with id".to_vec();
     let blob = scenario.write_blob(&"d".repeat(64), &content);
     let item = scenario.enqueue(
         scenario.wa_conversation,
@@ -775,10 +781,10 @@ async fn sent_file_stores_id_returned_by_evolution() {
             .store
             .outbox()
             .external_id(scenario.org, item.id)
-            .expect("lê o id externo")
+            .expect("reads the external id")
             .as_deref(),
         Some("MSG-ARQUIVO-7"),
-        "o envio de arquivo também guarda o id"
+        "the file sending also keeps the id"
     );
 }
 
@@ -787,10 +793,10 @@ async fn failed_send_stores_no_id() {
     let refused = Scenario::new(
         "id-recusado",
         Instancia::Normal,
-        vec![(400, json!({"message": "número inválido"}))],
+        vec![(400, json!({"message": "invalid number"}))],
     )
     .await;
-    let refused_item = refused.texto("não vai sair");
+    let refused_item = refused.texto("will not go out");
     let report = refused.saida.cycle().await.expect("ciclo");
     assert_eq!(report.permanent_failures, 1, "{report:?}");
     assert_eq!(
@@ -798,15 +804,15 @@ async fn failed_send_stores_no_id() {
             .store
             .outbox()
             .external_id(refused.org, refused_item.id)
-            .expect("lê o id externo"),
+            .expect("reads the external id"),
         None,
-        "envio recusado não pode ficar com id"
+        "a refused sending may not keep the id"
     );
 
     let deferred = Scenario::new(
         "id-adiado",
         Instancia::Normal,
-        vec![(503, json!({"message": "indisponível"}))],
+        vec![(503, json!({"message": "unavailable"}))],
     )
     .await;
     let deferred_item = deferred.texto("tenta depois");
@@ -817,9 +823,9 @@ async fn failed_send_stores_no_id() {
             .store
             .outbox()
             .external_id(deferred.org, deferred_item.id)
-            .expect("lê o id externo"),
+            .expect("reads the external id"),
         None,
-        "envio adiado não pode ficar com id"
+        "a deferred sending may not keep the id"
     );
 }
 
@@ -831,7 +837,7 @@ async fn channel_without_id_in_response_sends_and_stays_without_id() {
         vec![(200, json!({"status": "ok"}))],
     )
     .await;
-    let item = scenario.texto("sem id na resposta");
+    let item = scenario.texto("without an id in the response");
 
     let report = scenario.saida.cycle().await.expect("ciclo");
 
@@ -842,7 +848,7 @@ async fn channel_without_id_in_response_sends_and_stays_without_id() {
             .store
             .outbox()
             .external_id(scenario.org, item.id)
-            .expect("lê o id externo"),
+            .expect("reads the external id"),
         None
     );
 }

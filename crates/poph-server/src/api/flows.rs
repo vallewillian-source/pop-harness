@@ -42,48 +42,48 @@ pub struct RevisionPath {
     number: String,
 }
 
-#[doc = " Corpo com um script: `validate` e `format`."]
+#[doc = " Body with a script: `validate` and `format`."]
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ScriptData)]
 pub struct ScriptData {
-    #[doc = " Texto do script de fluxo."]
+    #[doc = " Flow script text."]
     source: String,
 }
 
-#[doc = " Corpo do `POST /flows`: o script e se a revisão 1 sai junto."]
+#[doc = " Body of `POST /flows`: the script and whether revision 1 goes out with it."]
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CreationData)]
 pub struct CreationData {
-    #[doc = " Texto do script. O `id`, o `nome` e a `descricao` do fluxo vêm dele."]
+    #[doc = " Script text. The flow `id`, `nome` and `descricao` come from it."]
     source: String,
-    #[doc = " Publicar a revisão 1 na mesma chamada. Padrão: `false` (só o rascunho)."]
+    #[doc = " Publish revision 1 in the same call. Default: `false` (only the draft)."]
     #[serde(default)]
     publish: bool,
 }
 
-#[doc = " Corpo do `POST /flows/{flow_id}/publish`. Ausente, publica o rascunho."]
+#[doc = " Body of `POST /flows/{flow_id}/publish`. Absent, it publishes the draft."]
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PublicationData)]
 pub struct PublicationData {
-    #[doc = " Texto a publicar em vez do rascunho gravado."]
+    #[doc = " Text to publish instead of the stored draft."]
     source: Option<String>,
 }
 
-#[doc = " Corpo do `PATCH /flows/{flow_id}`: só o que veio muda."]
+#[doc = " Body of `PATCH /flows/{flow_id}`: only what came changes."]
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PatchData)]
 pub struct PatchData {
-    #[doc = " Novo nome (não muda o `id` do script)."]
+    #[doc = " New name (it does not change the script `id`)."]
     name: Option<String>,
-    #[doc = " Nova descrição."]
+    #[doc = " New description."]
     description: Option<String>,
-    #[doc = " Nova situação: `active` ou `inactive`."]
+    #[doc = " New status: `active` or `inactive`."]
     status: Option<String>,
-    #[doc = " Novo texto do rascunho (pode estar inválido; publicar é que exige script bom)."]
+    #[doc = " New draft text (it may be invalid; publishing is what requires a good script)."]
     source: Option<String>,
 }
 
@@ -124,7 +124,9 @@ fn flow_refusal(diagnostic: &[Diagnostic]) -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "invalid_flow",
-        format!("o script não passa na validação: {errors} erro(s) a corrigir; nada foi gravado"),
+        format!(
+            "the script does not pass validation: {errors} error(s) to fix; nothing was written"
+        ),
     )
     .with_details(json!({ "diagnostics": diagnostic }))
 }
@@ -136,20 +138,20 @@ impl From<FlowError> for ApiError {
                 id,
                 expected: expected_version,
                 current: current_version,
-            } => ApiError::version_conflict("fluxo", &id, expected_version, current_version),
+            } => ApiError::version_conflict("flow", &id, expected_version, current_version),
             FlowError::EmptyScript => {
-                ApiError::validation("source", "o script está vazio: não há o que publicar")
+                ApiError::validation("source", "the script is empty: there is nothing to publish")
             }
             FlowError::InvalidScript(diagnostic) => flow_refusal(&diagnostic),
             FlowError::MissingRevision => ApiError::new(
                 StatusCode::CONFLICT,
                 "flow_not_published",
-                "o fluxo ainda não tem revisão publicada: publique o rascunho antes",
+                "the flow has no published revision yet: publish the draft first",
             ),
             FlowError::DivergentIr(code) => ApiError::new(
                 StatusCode::CONFLICT,
                 code,
-                "a revisão publicada não confere com o texto guardado: a leitura falha fechada",
+                "the published revision does not match the stored text: the read fails closed",
             ),
             FlowError::Internal => ApiError::internal(),
             FlowError::FlowLimit {
@@ -158,7 +160,7 @@ impl From<FlowError> for ApiError {
             } => ApiError::new(
                 StatusCode::CONFLICT,
                 "max_flows_per_org",
-                format!("a organização já tem {count} fluxos e o teto é {limit}"),
+                format!("the organization already has {count} flows and the cap is {limit}"),
             )
             .with_details(json!({ "flows": count, "limit": limit })),
             FlowError::Database(error) => ApiError::from(error),
@@ -166,7 +168,7 @@ impl From<FlowError> for ApiError {
     }
 }
 
-#[doc = " `POST /flows/validate`: compila o script e devolve IR, diagnósticos e resoluções. Não grava."]
+#[doc = " `POST /flows/validate`: compiles the script and returns the IR, the diagnostics and the resolutions. It writes nothing."]
 #[utoipa::path(
     post,
     path = "/admin/v1/orgs/{org_id}/flows/validate",
@@ -178,8 +180,8 @@ impl From<FlowError> for ApiError {
     ),
     request_body = ScriptData,
     responses(
-        (status = 200, description = "Compila o script e devolve `valid`, a IR, os diagnósticos (com linha e coluna) e as resoluções de departamento; não grava nada", body = Value),
-        (status = 400, description = "Corpo sem `source`", body = crate::error::ErrorResponse),
+        (status = 200, description = "Compiles the script and returns `valid`, the IR, the diagnostics (with line and column) and the department resolutions; it writes nothing", body = Value),
+        (status = 400, description = "Body without `source`", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn validate_script(
@@ -190,13 +192,12 @@ pub async fn validate_script(
 ) -> Result<Json<Value>, ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
-    let Json(d) = body.map_err(|_| {
-        ApiError::invalid("corpo JSON inválido: use {\"source\": \"<script do fluxo>\"}")
-    })?;
+    let Json(d) = body
+        .map_err(|_| ApiError::invalid("invalid JSON body: use {\"source\": \"<flow script>\"}"))?;
     if d.source.trim().is_empty() {
         return Err(ApiError::validation(
             "source",
-            "envie o texto do script em `source`",
+            "send the script text in `source`",
         ));
     }
     let ops = FlowOperations::new(&e.store, &e.flow_cache, &e.config);
@@ -204,7 +205,7 @@ pub async fn validate_script(
     Ok(Json(validation_json(&validation)))
 }
 
-#[doc = " `GET /flows`: lista da org, com filtro de situação e cursor."]
+#[doc = " `GET /flows`: org list, with status filter and cursor."]
 #[utoipa::path(
     get,
     path = "/admin/v1/orgs/{org_id}/flows",
@@ -213,13 +214,13 @@ pub async fn validate_script(
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("status" = Option<String>, Query, description = "`active` ou `inactive`"),
-        ("limit" = Option<u32>, Query, description = "De 1 a 200; padrão 50"),
-        ("cursor" = Option<String>, Query, description = "`next_cursor` da página anterior"),
+        ("status" = Option<String>, Query, description = "`active` or `inactive`"),
+        ("limit" = Option<u32>, Query, description = "From 1 to 200; default 50"),
+        ("cursor" = Option<String>, Query, description = "`next_cursor` of the previous page"),
     ),
     responses(
-        (status = 200, description = "Fluxos da org: `items` e `next_cursor`", body = ListJson<Value>),
-        (status = 400, description = "`status` ou `cursor` inválido", body = crate::error::ErrorResponse),
+        (status = 200, description = "Org flows: `items` and `next_cursor`", body = ListJson<Value>),
+        (status = 400, description = "invalid `status` or `cursor`", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn list(
@@ -246,7 +247,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[doc = " `POST /flows`: cria o fluxo a partir do script; `publish: true` publica a revisão 1 junto."]
+#[doc = " `POST /flows`: creates the flow from the script; `publish: true` publishes revision 1 with it."]
 #[utoipa::path(
     post,
     path = "/admin/v1/orgs/{org_id}/flows",
@@ -258,9 +259,9 @@ pub async fn list(
     ),
     request_body = CreationData,
     responses(
-        (status = 201, description = "Fluxo criado com o rascunho; com `publish: true`, a revisão 1 sai junto", body = Value),
-        (status = 409, description = "Teto de fluxos da org atingido (`max_flows_per_org`), com `details.flows` e `details.limit`", body = crate::error::ErrorResponse),
-        (status = 422, description = "Script não passa na validação (`invalid_flow`), com a lista de diagnósticos; nada é gravado", body = crate::error::ErrorResponse),
+        (status = 201, description = "Flow created with the draft; with `publish: true`, revision 1 goes out with it", body = Value),
+        (status = 409, description = "Org flow cap reached (`max_flows_per_org`), with `details.flows` and `details.limit`", body = crate::error::ErrorResponse),
+        (status = 422, description = "Script does not pass validation (`invalid_flow`), with the list of diagnostics; nothing is written", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn create(
@@ -273,13 +274,13 @@ pub async fn create(
     ident.require_org(org)?;
     let Json(d) = body.map_err(|_| {
         ApiError::invalid(
-            "corpo JSON inválido: use {\"source\": \"<script do fluxo>\", \"publish\": false}",
+            "invalid JSON body: use {\"source\": \"<flow script>\", \"publish\": false}",
         )
     })?;
     if d.source.trim().is_empty() {
         return Err(ApiError::validation(
             "source",
-            "envie o texto do script em `source`",
+            "send the script text in `source`",
         ));
     }
     let ops = FlowOperations::new(&e.store, &e.flow_cache, &e.config);
@@ -297,7 +298,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(body)))
 }
 
-#[doc = " `GET /flows/{flow_id}`: detalhe com a revisão que vale hoje."]
+#[doc = " `GET /flows/{flow_id}`: detail with the revision that applies today."]
 #[utoipa::path(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}",
@@ -309,8 +310,8 @@ pub async fn create(
         ("flow_id" = String, Path),
     ),
     responses(
-        (status = 200, description = "Fluxo com o rascunho e a revisão que vale hoje (`null` se nunca publicou)", body = Value),
-        (status = 404, description = "Fluxo inexistente ou de outra org", body = crate::error::ErrorResponse),
+        (status = 200, description = "Flow with the draft and the revision that applies today (`null` if it never published)", body = Value),
+        (status = 404, description = "Flow does not exist or belongs to another org", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn show(
@@ -330,7 +331,7 @@ pub async fn show(
     Ok(Json(body))
 }
 
-#[doc = " `PATCH /flows/{flow_id}`: nome, descrição, situação e rascunho, com `If-Match`."]
+#[doc = " `PATCH /flows/{flow_id}`: name, description, status and draft, with `If-Match`."]
 #[utoipa::path(
     patch,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}",
@@ -340,15 +341,15 @@ pub async fn show(
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
+        ("If-Match" = String, Header, description = "Current version of the Case or of the execution, as read before"),
     ),
     request_body = PatchData,
     responses(
-        (status = 200, description = "Fluxo alterado (só os campos enviados mudam)", body = Value),
-        (status = 400, description = "Corpo ou `status` inválido", body = crate::error::ErrorResponse),
-        (status = 404, description = "Fluxo inexistente ou de outra org", body = crate::error::ErrorResponse),
-        (status = 412, description = "Versão do fluxo diferente da atual", body = crate::error::ErrorResponse),
-        (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
+        (status = 200, description = "Flow changed (only the sent fields change)", body = Value),
+        (status = 400, description = "Invalid body or `status`", body = crate::error::ErrorResponse),
+        (status = 404, description = "Flow does not exist or belongs to another org", body = crate::error::ErrorResponse),
+        (status = 412, description = "Flow version differs from the current one", body = crate::error::ErrorResponse),
+        (status = 428, description = "Missing `If-Match`", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn update(
@@ -361,10 +362,10 @@ pub async fn update(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<FlowId>(&c.flow_id)?;
-    let version = if_match_version(&h, "fluxo")?;
+    let version = if_match_version(&h, "flow")?;
     let Json(d) = body.map_err(|_| {
         ApiError::invalid(
-            "corpo JSON inválido: use {\"name\", \"description\", \"status\", \"source\"}",
+            "invalid JSON body: use {\"name\", \"description\", \"status\", \"source\"}",
         )
     })?;
     let status = match d.status.as_deref() {
@@ -386,7 +387,7 @@ pub async fn update(
     Ok(Json(flow_with_draft_json(&flow)))
 }
 
-#[doc = " `DELETE /flows/{flow_id}?force=`: exclui o fluxo; com execução ativa, só com `force=true`."]
+#[doc = " `DELETE /flows/{flow_id}?force=`: deletes the flow; with an active execution, only with `force=true`."]
 #[utoipa::path(
     delete,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}",
@@ -396,13 +397,13 @@ pub async fn update(
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("force" = Option<String>, Query, description = "`true` abandona as execuções ativas e exclui; padrão `false`"),
+        ("force" = Option<String>, Query, description = "`true` abandons the active executions and deletes; default `false`"),
     ),
     responses(
-        (status = 200, description = "Fluxo excluído: `id`, `deleted` e `abandoned_runs`", body = Value),
-        (status = 400, description = "`force` que não é `true` nem `false`", body = crate::error::ErrorResponse),
-        (status = 404, description = "Fluxo inexistente ou de outra org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Há execução ativa e `force` não veio; `details.active_runs` traz a contagem, nada é apagado", body = crate::error::ErrorResponse),
+        (status = 200, description = "Flow deleted: `id`, `deleted` and `abandoned_runs`", body = Value),
+        (status = 400, description = "`force` that is neither `true` nor `false`", body = crate::error::ErrorResponse),
+        (status = 404, description = "Flow does not exist or belongs to another org", body = crate::error::ErrorResponse),
+        (status = 409, description = "There is an active execution and `force` did not come; `details.active_runs` carries the count, nothing is deleted", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn delete(
@@ -419,7 +420,7 @@ pub async fn delete(
         Some("true") => true,
         Some(other) => {
             return Err(
-                ApiError::invalid(format!("`force` é true ou false, e veio `{other}`"))
+                ApiError::invalid(format!("`force` is true or false, and `{other}` came"))
                     .with_details(json!({ "field": "force", "value": other })),
             );
         }
@@ -437,8 +438,7 @@ pub async fn delete(
             StatusCode::CONFLICT,
             "conflict",
             format!(
-                "o fluxo tem {active} execução(ões) ativa(s) de atendimento; envie `force=true` \
-                 para abandoná-las e excluir"
+                "the flow has {active} active interaction execution(s); send `force=true` to abandon them and delete"
             ),
         )
         .with_details(json!({ "active_runs": active })));
@@ -452,7 +452,7 @@ pub async fn delete(
     })))
 }
 
-#[doc = " `POST /flows/{flow_id}/publish`: publica o rascunho (ou o texto do corpo) como revisão nova."]
+#[doc = " `POST /flows/{flow_id}/publish`: publishes the draft (or the body text) as a new revision."]
 #[utoipa::path(
     post,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/publish",
@@ -462,16 +462,16 @@ pub async fn delete(
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
+        ("If-Match" = String, Header, description = "Current version of the Case or of the execution, as read before"),
     ),
     request_body = Option<PublicationData>,
     responses(
-        (status = 201, description = "Revisão nova publicada: `revision`, `version` do fluxo e `warnings`", body = Value),
-        (status = 400, description = "`source` em branco", body = crate::error::ErrorResponse),
-        (status = 404, description = "Fluxo inexistente ou de outra org", body = crate::error::ErrorResponse),
-        (status = 412, description = "Versão do fluxo diferente da atual; nada é gravado", body = crate::error::ErrorResponse),
-        (status = 422, description = "Script não passa na validação (`invalid_flow`), com a lista de diagnósticos; nada é gravado", body = crate::error::ErrorResponse),
-        (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
+        (status = 201, description = "New revision published: `revision`, flow `version` and `warnings`", body = Value),
+        (status = 400, description = "`source` is blank", body = crate::error::ErrorResponse),
+        (status = 404, description = "Flow does not exist or belongs to another org", body = crate::error::ErrorResponse),
+        (status = 412, description = "Flow version differs from the current one; nothing is written", body = crate::error::ErrorResponse),
+        (status = 422, description = "Script does not pass validation (`invalid_flow`), with the list of diagnostics; nothing is written", body = crate::error::ErrorResponse),
+        (status = 428, description = "Missing `If-Match`", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn publish(
@@ -484,7 +484,7 @@ pub async fn publish(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<FlowId>(&c.flow_id)?;
-    let version = if_match_version(&h, "fluxo")?;
+    let version = if_match_version(&h, "flow")?;
     let data = match body {
         Ok(Json(d)) => d,
         Err(_) => PublicationData::default(),
@@ -509,7 +509,7 @@ pub async fn publish(
     ))
 }
 
-#[doc = " `GET /flows/{flow_id}/revisions`: revisões em ordem de número, com cursor por número."]
+#[doc = " `GET /flows/{flow_id}/revisions`: revisions in number order, with a cursor by number."]
 #[utoipa::path(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions",
@@ -519,13 +519,13 @@ pub async fn publish(
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("limit" = Option<u32>, Query, description = "De 1 a 200; padrão 50"),
-        ("cursor" = Option<String>, Query, description = "Número da última revisão da página anterior"),
+        ("limit" = Option<u32>, Query, description = "From 1 to 200; default 50"),
+        ("cursor" = Option<String>, Query, description = "Number of the last revision of the previous page"),
     ),
     responses(
-        (status = 200, description = "Revisões em ordem de número: `items` e `next_cursor`", body = ListJson<Value>),
-        (status = 400, description = "`cursor` inválido", body = crate::error::ErrorResponse),
-        (status = 404, description = "Fluxo inexistente ou de outra org", body = crate::error::ErrorResponse),
+        (status = 200, description = "Revisions in number order: `items` and `next_cursor`", body = ListJson<Value>),
+        (status = 400, description = "invalid `cursor`", body = crate::error::ErrorResponse),
+        (status = 404, description = "Flow does not exist or belongs to another org", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn list_revisions(
@@ -544,7 +544,7 @@ pub async fn list_revisions(
     let after = match q.cursor.as_deref() {
         None | Some("") => None,
         Some(text) => Some(text.parse::<u64>().map_err(|_| {
-            ApiError::invalid("cursor inválido: use o `next_cursor` da página anterior")
+            ApiError::invalid("invalid cursor: use the `next_cursor` of the previous page")
                 .with_details(json!({ "field": "cursor", "value": text }))
         })?),
     };
@@ -558,7 +558,7 @@ pub async fn list_revisions(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[doc = " `GET /flows/{flow_id}/revisions/{number}`: uma revisão, com o texto e a IR."]
+#[doc = " `GET /flows/{flow_id}/revisions/{number}`: one revision, with the text and the IR."]
 #[utoipa::path(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions/{number}",
@@ -568,12 +568,12 @@ pub async fn list_revisions(
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("number" = String, Path, description = "Número da revisão"),
+        ("number" = String, Path, description = "Revision number"),
     ),
     responses(
-        (status = 200, description = "Revisão com o texto publicado, a IR, o hash e as resoluções", body = Value),
-        (status = 400, description = "Número que não é de revisão", body = crate::error::ErrorResponse),
-        (status = 404, description = "Revisão inexistente ou fluxo de outra org", body = crate::error::ErrorResponse),
+        (status = 200, description = "Revision with the published text, the IR, the hash and the resolutions", body = Value),
+        (status = 400, description = "Number that is not a revision number", body = crate::error::ErrorResponse),
+        (status = 404, description = "Revision does not exist or flow belongs to another org", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn show_revision(
@@ -585,18 +585,18 @@ pub async fn show_revision(
     ident.require_org(org)?;
     let id = parse_path_id::<FlowId>(&c.flow_id)?;
     let number = c.number.parse::<u64>().map_err(|_| {
-        ApiError::invalid(format!("`{}` não é um número de revisão", c.number))
+        ApiError::invalid(format!("`{}` is not a revision number", c.number))
             .with_details(json!({ "field": "revision", "value": c.number }))
     })?;
     let revision = e.store.revisions().get(org, id, number)?;
     Ok(Json(full_revision_json(&revision)))
 }
 
-#[doc = " `GET /flows/{flow_id}/diff?de=&para=`: o que mudou, em português, e os atendimentos em cada"]
-#[doc = " revisão."]
+#[doc = " `GET /flows/{flow_id}/diff?de=&para=`: what changed, and the interactions in each"]
+#[doc = " revision."]
 #[doc = ""]
-#[doc = " A contagem é de execuções **ativas** por revisão (FX-20): é o que diz se publicar agora deixa"]
-#[doc = " alguém no meio de um atendimento na versão antiga."]
+#[doc = " The count is of **active** executions per revision (FX-20): it tells whether publishing now leaves"]
+#[doc = " someone in the middle of an interaction on the old version."]
 #[utoipa::path(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/diff",
@@ -606,14 +606,14 @@ pub async fn show_revision(
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("from" = Option<String>, Query, description = "Número da revisão antiga (padrão: a atual menos 1)"),
-        ("to" = Option<String>, Query, description = "Número da revisão nova (padrão: a atual)"),
+        ("from" = Option<String>, Query, description = "Old revision number (default: the current one minus 1)"),
+        ("to" = Option<String>, Query, description = "New revision number (default: the current one)"),
     ),
     responses(
-        (status = 200, description = "Frases do que mudou e, para cada revisão, quantas execuções ativas estão nela", body = Value),
-        (status = 400, description = "`de` ou `para` que não são números de revisão", body = crate::error::ErrorResponse),
-        (status = 404, description = "Revisão inexistente ou fluxo de outra org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Fluxo sem revisão publicada (`flow_not_published`) ou IR que não confere com o texto (`ir_divergent`)", body = crate::error::ErrorResponse),
+        (status = 200, description = "Sentences of what changed and, for each revision, how many active executions are in it", body = Value),
+        (status = 400, description = "`de` or `para` that are not revision numbers", body = crate::error::ErrorResponse),
+        (status = 404, description = "Revision does not exist or flow belongs to another org", body = crate::error::ErrorResponse),
+        (status = 409, description = "Flow without a published revision (`flow_not_published`) or IR that does not match the text (`ir_divergent`)", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn diff(
@@ -628,7 +628,7 @@ pub async fn diff(
     let flow = e.store.flows().get(org, id)?;
     let number = |text: &str, field: &'static str| -> Result<u64, ApiError> {
         text.parse::<u64>().map_err(|_| {
-            ApiError::invalid(format!("`{text}` não é um número de revisão"))
+            ApiError::invalid(format!("`{text}` is not a revision number"))
                 .with_details(json!({ "field": field, "value": text }))
         })
     };
@@ -645,7 +645,7 @@ pub async fn diff(
     Ok(Json(comparison_json(id, &comparison)))
 }
 
-#[doc = " `GET /flows/{flow_id}/preview?etapa=`: bloco de prompt que o agente veria naquela etapa."]
+#[doc = " `GET /flows/{flow_id}/preview?etapa=`: prompt block the agent would see at that step."]
 #[utoipa::path(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/preview",
@@ -655,12 +655,12 @@ pub async fn diff(
     params(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
-        ("step" = Option<String>, Query, description = "Id da etapa; padrão: a etapa de início"),
+        ("step" = Option<String>, Query, description = "Step id; default: the start step"),
     ),
     responses(
-        (status = 200, description = "Bloco do prompt que o agente veria naquela etapa, com a revisão usada", body = Value),
-        (status = 404, description = "Etapa inexistente no fluxo, ou fluxo de outra org", body = crate::error::ErrorResponse),
-        (status = 409, description = "IR que não confere com o texto publicado (`ir_divergent`)", body = crate::error::ErrorResponse),
+        (status = 200, description = "Prompt block the agent would see at that step, with the revision used", body = Value),
+        (status = 404, description = "Step does not exist in the flow, or flow belongs to another org", body = crate::error::ErrorResponse),
+        (status = 409, description = "IR that does not match the published text (`ir_divergent`)", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn preview(
@@ -678,7 +678,7 @@ pub async fn preview(
     Ok(Json(preview_json(&preview)))
 }
 
-#[doc = " `POST /flows/format`: devolve o script na forma canônica (ou os erros, se não compilar)."]
+#[doc = " `POST /flows/format`: returns the script in canonical form (or the errors, if it does not compile)."]
 #[utoipa::path(
     post,
     path = "/admin/v1/orgs/{org_id}/flows/format",
@@ -690,9 +690,9 @@ pub async fn preview(
     ),
     request_body = ScriptData,
     responses(
-        (status = 200, description = "Script na forma canônica (`source`)", body = Value),
-        (status = 400, description = "Corpo sem `source`", body = crate::error::ErrorResponse),
-        (status = 422, description = "Script não compila (`invalid_flow`), com a lista de diagnósticos", body = crate::error::ErrorResponse),
+        (status = 200, description = "Script in canonical form (`source`)", body = Value),
+        (status = 400, description = "Body without `source`", body = crate::error::ErrorResponse),
+        (status = 422, description = "Script does not compile (`invalid_flow`), with the list of diagnostics", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn format(
@@ -703,13 +703,12 @@ pub async fn format(
 ) -> Result<Json<Value>, ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
-    let Json(d) = body.map_err(|_| {
-        ApiError::invalid("corpo JSON inválido: use {\"source\": \"<script do fluxo>\"}")
-    })?;
+    let Json(d) = body
+        .map_err(|_| ApiError::invalid("invalid JSON body: use {\"source\": \"<flow script>\"}"))?;
     if d.source.trim().is_empty() {
         return Err(ApiError::validation(
             "source",
-            "envie o texto do script em `source`",
+            "send the script text in `source`",
         ));
     }
     let ops = FlowOperations::new(&e.store, &e.flow_cache, &e.config);

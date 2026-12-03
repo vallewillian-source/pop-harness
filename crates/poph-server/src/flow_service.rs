@@ -69,31 +69,33 @@ impl fmt::Display for FlowError {
                 expected, current, ..
             } => write!(
                 f,
-                "a versão não confere: você informou a versão {expected}, mas o fluxo está na \
-                 versão {current}. Leia de novo e repita com a versão atual"
+                "the version does not match: you provided version {expected}, but the flow is at version {current}. Read again and repeat with the current version"
             ),
-            Self::EmptyScript => write!(f, "o script está vazio: não há o que publicar"),
+            Self::EmptyScript => write!(f, "the script is empty: there is nothing to publish"),
             Self::InvalidScript(diagnostics) => {
                 let errors = diagnostics.iter().filter(|d| d.is_error()).count();
                 write!(
                     f,
-                    "o script não passa na validação: {errors} erro(s) a corrigir; nada foi gravado"
+                    "the script does not pass validation: {errors} error(s) to fix; nothing was written"
                 )
             }
             Self::MissingRevision => write!(
                 f,
-                "o fluxo ainda não tem revisão publicada: publique o rascunho antes"
+                "the flow has no published revision yet: publish the draft first"
             ),
             Self::DivergentIr(_) => write!(
                 f,
-                "a revisão publicada não confere com o texto guardado: a leitura falha fechada"
+                "the published revision does not match the stored text: the read fails closed"
             ),
             Self::Internal => write!(
                 f,
-                "erro interno ao ler ou gravar o fluxo (veja o log do servidor)"
+                "internal error while reading or writing the flow (see the server log)"
             ),
             Self::FlowLimit { current, cap } => {
-                write!(f, "a organização já tem {current} fluxos e o teto é {cap}")
+                write!(
+                    f,
+                    "the organization already has {current} flows and the cap is {cap}"
+                )
             }
             Self::Database(error) => write!(f, "{error}"),
         }
@@ -222,7 +224,7 @@ impl<'a> FlowOperations<'a> {
             return Err(FlowError::InvalidScript(compiled.diagnostics));
         }
         let Some(ir) = compiled.ir else {
-            tracing::error!("o compilador devolveu script sem erro e sem IR");
+            tracing::error!("the compiler returned a script without error and without IR");
             return Err(FlowError::Internal);
         };
         let today = self.store.flows().count_rows(org)?;
@@ -280,7 +282,7 @@ impl<'a> FlowOperations<'a> {
             return Err(FlowError::InvalidScript(compiled.diagnostics));
         }
         let Some(ir) = compiled.ir else {
-            tracing::error!("o compilador devolveu script sem erro e sem IR");
+            tracing::error!("the compiler returned a script without error and without IR");
             return Err(FlowError::Internal);
         };
         let ir_errors: Vec<Diagnostic> =
@@ -290,10 +292,10 @@ impl<'a> FlowOperations<'a> {
         }
         let (resolutions, department_warnings) = resolve_departments(&ir, &self.departments(org)?);
         let definition_json = serde_json::to_string(&ir).map_err(|error| {
-            tracing::error!(error = %error, "a IR compilada não serializa");
+            tracing::error!(error = %error, "the compiled IR does not serialize");
             FlowError::Internal
         })?;
-        let resolutions_json = serde_json::to_string(&json!({ "departamentos": resolutions }))
+        let resolutions_json = serde_json::to_string(&json!({ "departments": resolutions }))
             .map_err(|_| FlowError::Internal)?;
         let revision = self.store.revisions().publish_revision(
             org,
@@ -327,7 +329,7 @@ impl<'a> FlowOperations<'a> {
             tracing::error!(
                 error = %error,
                 revision_id = %revision.id,
-                "a IR gravada da revisão não é JSON legível"
+                "the stored IR of the revision is not readable JSON"
             );
             FlowError::Internal
         })?;
@@ -342,7 +344,7 @@ impl<'a> FlowOperations<'a> {
                 tracing::error!(
                     failure = %failure.code(),
                     revision_id = %revision.id,
-                    "a revisão publicada não confere com o texto guardado"
+                    "the published revision does not match the stored text"
                 );
                 FlowError::DivergentIr(failure.code())
             })

@@ -51,11 +51,11 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
         if with_model && model_installed() {
             #[cfg(unix)]
             std::os::unix::fs::symlink(repo_models_folder(), folder.join("dados").join("modelos"))
-                .expect("liga a pasta de modelos");
+                .expect("enables the models folder");
         }
 
         let mut config = HarnessConfig::default();
@@ -65,18 +65,18 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let chave = CipherKey::derive(CIPHER_KEY).expect("chave de cifra");
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let chave = CipherKey::derive(CIPHER_KEY).expect("cipher key");
         let estado = ServerState::new(Arc::clone(&store), config)
-            .expect("estado do servidor")
+            .expect("server state")
             .with_encryption_key(Some(chave));
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -88,7 +88,7 @@ impl Scenario {
         let client = Client::builder()
             .timeout(Duration::from_secs(60))
             .build()
-            .expect("cliente HTTP");
+            .expect("HTTP client");
         let scenario = Self {
             base: format!("http://{address}"),
             client,
@@ -113,7 +113,7 @@ impl Scenario {
                 _ if start.elapsed() < Duration::from_secs(20) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -140,7 +140,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let texto = response.text().await.unwrap_or_default();
         let json = if texto.trim().is_empty() {
@@ -158,7 +158,7 @@ impl Scenario {
             .bearer_auth(token)
             .send()
             .await
-            .expect("pedido HTTP");
+            .expect("HTTP request");
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.bytes().await.expect("corpo").to_vec();
@@ -184,7 +184,7 @@ impl Scenario {
             .body(bytes.to_vec())
             .send()
             .await
-            .expect("pedido HTTP");
+            .expect("HTTP request");
         let status = response.status();
         let texto = response.text().await.unwrap_or_default();
         let json = if texto.trim().is_empty() {
@@ -204,7 +204,7 @@ impl Scenario {
                 Some(json!({ "name": nome, "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body
     }
 
@@ -217,8 +217,8 @@ impl Scenario {
                 Some(json!({ "label": label })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
-        body["value"].as_str().expect("valor do token").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token value").to_owned()
     }
 
     async fn criar(&self, path: &str, token: &str, body: Value) -> Value {
@@ -248,7 +248,7 @@ impl Backups {
     }
 
     fn json(&self) -> Value {
-        serde_json::from_slice(&self.bytes).expect("arquivo de backup é JSON")
+        serde_json::from_slice(&self.bytes).expect("backup file is JSON")
     }
 
     fn header(&self, nome: &str) -> String {
@@ -289,7 +289,7 @@ async fn build_org(c: &Scenario, slug: &str) -> (String, String, Value) {
     c.criar(
         &format!("{root}/agents/{agent_id}/instructions"),
         &token,
-        json!({"markdown": "Atenda com simpatia."}),
+        json!({"markdown": "Answer with sympathy."}),
     )
     .await;
     let category = c
@@ -321,7 +321,7 @@ async fn build_org(c: &Scenario, slug: &str) -> (String, String, Value) {
     c.criar(
         &format!("{root}/knowledge/{}/items", group["id"].as_str().unwrap()),
         &token,
-        json!({"title": "Prazo de entrega", "content": "O prazo é de 5 dias úteis."}),
+        json!({"title": "Prazo de entrega", "content": "The deadline is 5 business days."}),
     )
     .await;
     let (status, link) = c
@@ -335,14 +335,14 @@ async fn build_org(c: &Scenario, slug: &str) -> (String, String, Value) {
             Some(json!({})),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "vínculo do grupo: {link}");
+    assert_eq!(status, StatusCode::OK, "group link: {link}");
     let cifrado = CipherKey::derive(CIPHER_KEY)
         .expect("chave")
         .cifrar(&std::collections::BTreeMap::from([(
             "token".to_owned(),
             SENTINEL_SECRET.to_owned(),
         )]))
-        .expect("cifra");
+        .expect("cipher");
     c.store()
         .create_integration_with_config(
             id.parse().expect("org id"),
@@ -352,7 +352,7 @@ async fn build_org(c: &Scenario, slug: &str) -> (String, String, Value) {
             json!({"instance": "bia"}),
             Some(cifrado),
         )
-        .expect("integração com segredo");
+        .expect("integration with secret");
     let response = c
         .client
         .post(c.url(&format!(
@@ -364,8 +364,8 @@ async fn build_org(c: &Scenario, slug: &str) -> (String, String, Value) {
         .send()
         .await
         .expect("upload");
-    assert_eq!(response.status(), StatusCode::CREATED, "upload do arquivo");
-    let file: Value = response.json().await.expect("json do arquivo");
+    assert_eq!(response.status(), StatusCode::CREATED, "file upload");
+    let file: Value = response.json().await.expect("file json");
     (id, token, file)
 }
 
@@ -381,11 +381,11 @@ async fn export_returns_org_file_without_secret_or_path() {
     let disposition = downloaded_file.header("content-disposition");
     assert!(
         disposition.starts_with("attachment; filename=\"origem-backup-"),
-        "disposição: {disposition}"
+        "disposition: {disposition}"
     );
     assert!(
         disposition.ends_with(".json\""),
-        "disposição: {disposition}"
+        "disposition: {disposition}"
     );
 
     let document = downloaded_file.json();
@@ -406,7 +406,7 @@ async fn export_returns_org_file_without_secret_or_path() {
     ] {
         assert!(
             document["tables"].get(table).is_none(),
-            "tabela `{table}` não deveria estar no arquivo sem com_conversas"
+            "table `{table}` should not be in the file without com_conversas"
         );
     }
     assert_eq!(document["tables"]["agents"].as_array().unwrap().len(), 1);
@@ -430,7 +430,7 @@ async fn export_returns_org_file_without_secret_or_path() {
     ] {
         assert!(
             !raw.contains(forbidden),
-            "o arquivo exportado não pode conter `{forbidden}`"
+            "the exported file may not contain `{forbidden}`"
         );
     }
 
@@ -460,7 +460,7 @@ async fn export_returns_org_file_without_secret_or_path() {
                 conversation_id: conversa.id,
                 direction: poph_store::Direction::Inbound,
                 role: poph_store::Role::User,
-                texto: "tudo bem?".to_owned(),
+                texto: "how are you?".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -535,7 +535,7 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
     assert_eq!(report["with_conversations"], false);
     assert!(
         report["total"].as_u64().unwrap_or(0) > 0,
-        "relatório sem total: {report}"
+        "report without a total: {report}"
     );
     assert_eq!(report["secrets_to_reenter"], 1);
     if !model_installed() {
@@ -543,7 +543,7 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
             report["notice"]
                 .as_str()
                 .is_some_and(|a| a.contains("poph kb reindex")),
-            "faltou o aviso de reindexação: {report}"
+            "the reindex warning is missing: {report}"
         );
         assert_eq!(report["index"]["knowledge_base"]["passages"], 0);
     }
@@ -646,7 +646,7 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
         .values()
         .map(|t| t["inserted"].as_u64().unwrap_or(0))
         .sum();
-    assert_eq!(inserted, 0, "a segunda importação inseriu linha: {second}");
+    assert_eq!(inserted, 0, "the second import inserted a row: {second}");
     let (_, agents_after) = c
         .send(
             Method::GET,
@@ -679,7 +679,7 @@ async fn slug_conflict_is_409_and_writes_nothing() {
     c.criar(
         &format!("/admin/v1/orgs/{target_id}/agents"),
         &target_token,
-        json!({"name": "Outra Bia", "slug": "bia-origem"}),
+        json!({"name": "Another Bia", "slug": "bia-origem"}),
     )
     .await;
 
@@ -688,7 +688,7 @@ async fn slug_conflict_is_409_and_writes_nothing() {
     assert_eq!(code(&error), "conflict");
     let conflicts = error["details"]["conflicts"]
         .as_array()
-        .expect("lista de conflitos");
+        .expect("conflict list");
     assert!(!conflicts.is_empty(), "{error}");
     assert!(
         conflicts[0].as_str().unwrap().contains("bia-origem"),
@@ -733,9 +733,9 @@ async fn import_same_instance_other_org_is_409() {
     let c = Scenario::new("mesma-instancia").await;
     let (source, source_token, _) = build_org(&c, "origem").await;
     let (_, file) = c.download_backup(&source, &source_token, "").await;
-    let other = c.create_org("Outra", "outra").await;
+    let other = c.create_org("Other", "other").await;
     let other_id = other["id"].as_str().unwrap().to_owned();
-    let other_token = c.create_token(&other_id, "outra").await;
+    let other_token = c.create_token(&other_id, "other").await;
 
     let (status, error) = c.import(&other_id, &other_token, &file.bytes).await;
     assert_eq!(status, StatusCode::CONFLICT, "{error}");
@@ -772,7 +772,7 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         .await;
     let agente = agents["items"][0].clone();
     let agent_id = agente["id"].as_str().unwrap().to_owned();
-    let versao = agente["version"].as_i64().expect("versão do agente");
+    let versao = agente["version"].as_i64().expect("agent version");
     let response = c
         .client
         .patch(c.url(&format!("{root}/agents/{agent_id}")))
@@ -804,7 +804,10 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         "{error}"
     );
     let sum: u64 = tabelas.values().filter_map(Value::as_u64).sum();
-    assert_eq!(sum, rows, "o total bate com a soma das tabelas: {error}");
+    assert_eq!(
+        sum, rows,
+        "the total matches the sum of the tables: {error}"
+    );
     let texto = error.to_string();
     for forbidden in [SENTINEL_SECRET, "secrets_enc", "blob_path"] {
         assert!(!texto.contains(forbidden), "vazou `{forbidden}`: {texto}");
@@ -819,7 +822,7 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         .await;
     assert_eq!(
         after["name"], "Nome Depois Do Backup",
-        "a recusa não pode ter revertido o agente: {after}"
+        "the refusal must not have reverted the agent: {after}"
     );
 
     let (status, invalid) = c.import_with(&org, &token, &bytes, "?overwrite=xyz").await;
@@ -835,7 +838,7 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         .values()
         .map(|t| t["inserted"].as_u64().unwrap_or(0))
         .sum();
-    assert_eq!(inserted, 0, "reimportar não insere: {report}");
+    assert_eq!(inserted, 0, "reimporting does not insert: {report}");
     let updated: u64 = report["tables"]
         .as_object()
         .unwrap()
@@ -857,7 +860,7 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         .await;
     assert_eq!(
         revertido["name"], agente["name"],
-        "com sobrescrever o agente volta ao valor do arquivo: {revertido}"
+        "with overwrite the agent goes back to the file value: {revertido}"
     );
 
     let clean = Scenario::new("sobrescreve-limpa").await;
@@ -877,7 +880,7 @@ async fn corrupt_file_and_unknown_version_are_400_without_writing() {
     let token = c.create_token(&target_id, "destino").await;
 
     let (status, error) = c
-        .import(&target_id, &token, b"isto nao e um backup {")
+        .import(&target_id, &token, b"this is not a backup {")
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
     assert_eq!(code(&error), "invalid_backup");
@@ -945,7 +948,7 @@ async fn body_over_limit_is_413() {
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{error}");
     assert_eq!(code(&error), "payload_too_large");
     assert!(
-        error["message"].as_str().unwrap_or("").contains("limite"),
+        error["message"].as_str().unwrap_or("").contains("limit"),
         "{error}"
     );
 }
@@ -971,6 +974,6 @@ async fn with_model_installed_imported_base_is_searchable() {
             .as_u64()
             .unwrap_or(0)
             > 0,
-        "índice vazio depois da importação: {report}"
+        "empty index after the import: {report}"
     );
 }

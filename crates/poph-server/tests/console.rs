@@ -28,19 +28,19 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = std::sync::Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado = ServerState::new(store, config).expect("estado do servidor");
+        let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
+        let estado = ServerState::new(store, config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -54,7 +54,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             disable: Some(disable),
         };
@@ -75,7 +75,7 @@ impl Scenario {
                 _ if started.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -89,7 +89,7 @@ impl Scenario {
             .get(self.url(path))
             .send()
             .await
-            .expect("requisição GET")
+            .expect("GET request")
     }
 }
 
@@ -125,12 +125,12 @@ async fn root_serves_console_or_notice_page() {
     if poph_server::console::has_bundle() {
         assert!(
             body.contains("<div id=\"root\">"),
-            "sem o ponto de montagem da SPA: {body}"
+            "without the SPA mount point: {body}"
         );
     } else {
         assert!(
-            body.contains("Console não compilado"),
-            "sem bundle, a página explica como gerar: {body}"
+            body.contains("Console not compiled"),
+            "without a bundle, the page explains how to generate it: {body}"
         );
     }
 }
@@ -146,8 +146,8 @@ async fn client_route_falls_back_to_index() {
         "/qualquer/rota/profunda",
     ] {
         let response = scenario.get(route).await;
-        assert_eq!(response.status(), StatusCode::OK, "rota {route}");
-        assert!(tipo(&response).starts_with("text/html"), "rota {route}");
+        assert_eq!(response.status(), StatusCode::OK, "route {route}");
+        assert!(tipo(&response).starts_with("text/html"), "route {route}");
         let body = response.text().await.expect("corpo");
         assert_eq!(body, root, "a rota {route} tem de servir o index.html");
     }
@@ -163,7 +163,7 @@ async fn missing_asset_is_not_page() {
         "veio `{}`",
         tipo(&response)
     );
-    let body: serde_json::Value = response.json().await.expect("JSON de erro");
+    let body: serde_json::Value = response.json().await.expect("error JSON");
     assert_eq!(body["code"], "not_found");
 }
 
@@ -178,7 +178,7 @@ async fn server_routes_are_not_shadowed() {
     let missing = scenario.get("/admin/v1/nao-existe").await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     assert!(tipo(&missing).starts_with("application/json"));
-    let body: serde_json::Value = missing.json().await.expect("JSON de erro");
+    let body: serde_json::Value = missing.json().await.expect("error JSON");
     assert_eq!(body["code"], "not_found");
     assert_eq!(body["details"]["path"], "/admin/v1/nao-existe");
 
@@ -248,7 +248,7 @@ async fn security_headers_accompany_page() {
     assert!(csp.contains("default-src 'self'"), "CSP ausente: `{csp}`");
     assert!(
         csp.contains("frame-ancestors 'none'"),
-        "CSP sem anti-framing"
+        "CSP without anti-framing"
     );
     assert_eq!(
         headers
@@ -282,5 +282,5 @@ async fn head_returns_same_headers_without_body() {
     assert_eq!(response.status(), StatusCode::OK);
     assert!(tipo(&response).starts_with("text/html"));
     let body = response.bytes().await.expect("corpo do HEAD");
-    assert!(body.is_empty(), "HEAD não devolve corpo");
+    assert!(body.is_empty(), "HEAD does not return a body");
 }

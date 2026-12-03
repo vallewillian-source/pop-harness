@@ -17,7 +17,7 @@ use tracing_subscriber::fmt::MakeWriter;
 
 const TOKEN_GLOBAL: &str = "pophg_teste-global-hr44c";
 const CIPHER_KEY: &str = "chave-de-cifra-do-teste-hr44c";
-const SECRET: &str = "segredo-que-nao-pode-vazar-hr44c";
+const SECRET: &str = "secret-that-cannot-leak-hr44c";
 
 #[derive(Clone)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -56,7 +56,7 @@ fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
 
 fn fake_manifest() -> Value {
     json!({
-        "nome": "Plugin de teste",
+        "nome": "Test plugin",
         "kind": "fake",
         "versao": "0.1.0-teste",
         "protocolo": 1,
@@ -146,7 +146,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
         let script = write_plugin(&folder);
 
         let mut config = HarnessConfig::default();
@@ -167,9 +167,9 @@ impl Scenario {
                 arguments: Vec::new(),
             },
         ];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
         let org = store
             .orgs()
             .create(NewOrg {
@@ -177,28 +177,28 @@ impl Scenario {
                 slug: "org-do-manifesto".to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agente = store
             .agents()
             .create(
                 org,
                 NewAgent {
-                    name: "Atendente".to_owned(),
+                    name: "Attendant".to_owned(),
                     slug: "atendente".to_owned(),
                     ..Default::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
 
         let estado = ServerState::new(Arc::clone(&store), config)
-            .expect("estado do servidor")
-            .with_encryption_key(Some(CipherKey::derive(CIPHER_KEY).expect("chave de cifra")));
+            .expect("server state")
+            .with_encryption_key(Some(CipherKey::derive(CIPHER_KEY).expect("cipher key")));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -212,7 +212,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(30))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder: folder.clone(),
             org,
             agente,
@@ -237,7 +237,7 @@ impl Scenario {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("servidor não subiu");
+        panic!("server did not start");
     }
 
     fn integrations_route(&self) -> String {
@@ -273,7 +273,7 @@ impl Scenario {
         if let Some(value) = body {
             request_body = request_body.json(&value);
         }
-        let response = request_body.send().await.expect("pedido HTTP");
+        let response = request_body.send().await.expect("HTTP request");
         let status = response.status();
         let raw = response.text().await.unwrap_or_default();
         let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
@@ -289,13 +289,13 @@ impl Scenario {
     fn bytes_on_disk(&self) -> Vec<u8> {
         let mut all = Vec::new();
         let folder = self.folder.join("dados");
-        for input in fs::read_dir(&folder).expect("pasta de dados") {
+        for input in fs::read_dir(&folder).expect("data folder") {
             let path = input.expect("entrada").path();
             if path.is_file() {
                 all.extend_from_slice(&fs::read(&path).unwrap_or_default());
             }
         }
-        assert!(!all.is_empty(), "a pasta de dados não tem arquivo");
+        assert!(!all.is_empty(), "the data folder has no file");
         all
     }
 
@@ -334,17 +334,17 @@ async fn manifest_comes_from_handshake_and_is_cached() {
     };
     assert_eq!(status, reqwest::StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "fake");
-    assert_eq!(body["nome"], "Plugin de teste");
+    assert_eq!(body["nome"], "Test plugin");
     assert_eq!(
         body["configuracao"]["required"],
         json!(["remetente"]),
-        "o esquema da configuração é o do plugin"
+        "the configuration schema is the plugin one"
     );
     assert_eq!(body["segredos"]["required"], json!(["token"]));
     assert_eq!(
         c.plugin_starts(),
         1,
-        "a primeira leitura sobe o plugin uma vez"
+        "the first read starts the plugin once"
     );
 
     let r = c
@@ -393,7 +393,7 @@ async fn type_without_plugin_is_404_and_broken_plugin_is_503() {
     assert_eq!(code(&r.body), "manifest_unavailable");
     assert!(
         !r.raw.contains("/bin/false") && !r.raw.contains("No such file"),
-        "a resposta não expõe caminho nem erro do sistema: {}",
+        "the response exposes neither a path nor a system error: {}",
         r.raw
     );
 
@@ -402,7 +402,7 @@ async fn type_without_plugin_is_404_and_broken_plugin_is_503() {
             Method::POST,
             &c.integrations_route(),
             TOKEN_GLOBAL,
-            Some(json!({"kind": "quebrado", "config_json": {"remetente": "Loja"}})),
+            Some(json!({"kind": "quebrado", "config_json": {"remetente": "Store"}})),
             None,
         )
         .await;
@@ -425,20 +425,23 @@ async fn create_stores_config_and_encrypted_secret_without_exposing_it() {
             TOKEN_GLOBAL,
             Some(json!({
                 "kind": "fake",
-                "config_json": {"remetente": "Loja", "modo": "inverter", "tentativas": 2},
+                "config_json": {"remetente": "Store", "modo": "inverter", "tentativas": 2},
                 "secrets": {"token": SECRET}
             })),
             None,
         )
         .await;
     assert_eq!(r.status, reqwest::StatusCode::CREATED, "{}", r.raw);
-    assert_eq!(r.body["version"], 1, "criação não gasta versão extra");
-    assert_eq!(r.body["configuration"]["remetente"], "Loja");
+    assert_eq!(
+        r.body["version"], 1,
+        "creation does not spend an extra version"
+    );
+    assert_eq!(r.body["configuration"]["remetente"], "Store");
     assert_eq!(r.body["has_secret"], true);
     assert_eq!(r.body["secrets_filled"], json!(["token"]));
     assert!(
         !r.raw.contains(SECRET),
-        "o segredo não volta na resposta de criação: {}",
+        "the secret does not come back in the creation response: {}",
         r.raw
     );
     let id = r.body["id"].as_str().expect("id").to_owned();
@@ -470,11 +473,11 @@ async fn create_stores_config_and_encrypted_secret_without_exposing_it() {
     let contem = database
         .windows(SECRET.len())
         .any(|window| window == SECRET.as_bytes());
-    assert!(!contem, "o segredo não pode estar em claro em `harness.db`");
+    assert!(!contem, "the secret may not be in clear in `harness.db`");
 
     assert!(
         !c.logs().contains(SECRET),
-        "o segredo não pode ir para o log"
+        "the secret may not go to the log"
     );
 }
 
@@ -483,18 +486,18 @@ async fn config_and_secret_are_validated_field_by_field() {
     let c = Scenario::new("validacao").await;
     let cases: Vec<(Value, &str)> = vec![
         (
-            json!({"remetente": "Loja", "tentativas": "duas"}),
-            "campo `config_json.tentativas`",
+            json!({"remetente": "Store", "tentativas": "duas"}),
+            "field `config_json.tentativas`",
         ),
         (
-            json!({"remetente": "Loja", "modo": "outro"}),
-            "campo `config_json.modo`",
+            json!({"remetente": "Store", "modo": "other"}),
+            "field `config_json.modo`",
         ),
         (
-            json!({"remetente": "Loja", "inventado": 1}),
-            "campo `config_json.inventado`",
+            json!({"remetente": "Store", "inventado": 1}),
+            "field `config_json.inventado`",
         ),
-        (json!({"modo": "inverter"}), "campo `config_json.remetente`"),
+        (json!({"modo": "inverter"}), "field `config_json.remetente`"),
     ];
     for (configuracao, campo) in cases {
         let r = c
@@ -526,7 +529,7 @@ async fn config_and_secret_are_validated_field_by_field() {
             Method::POST,
             &c.integrations_route(),
             TOKEN_GLOBAL,
-            Some(json!({"kind": "fake", "config_json": {"remetente": "Loja"}})),
+            Some(json!({"kind": "fake", "config_json": {"remetente": "Store"}})),
             None,
         )
         .await;
@@ -564,7 +567,7 @@ async fn config_and_secret_are_validated_field_by_field() {
 
 #[tokio::test]
 async fn config_without_manifest_stays_refused() {
-    let c = Scenario::new("sem-manifesto").await;
+    let c = Scenario::new("without-manifest").await;
     let r = c
         .request(
             Method::POST,
@@ -606,7 +609,7 @@ async fn patch_replaces_config_merges_secret_and_requires_if_match() {
             TOKEN_GLOBAL,
             Some(json!({
                 "kind": "fake",
-                "config_json": {"remetente": "Loja"},
+                "config_json": {"remetente": "Store"},
                 "secrets": {"token": SECRET}
             })),
             None,
@@ -671,7 +674,7 @@ async fn patch_replaces_config_merges_secret_and_requires_if_match() {
     assert_eq!(
         r.body["secrets_filled"],
         json!(["token"]),
-        "o PATCH da configuração não mexe no segredo"
+        "the configuration PATCH does not touch the secret"
     );
 
     let r = c
@@ -679,14 +682,14 @@ async fn patch_replaces_config_merges_secret_and_requires_if_match() {
             Method::PATCH,
             &route,
             TOKEN_GLOBAL,
-            Some(json!({"secrets": {"token": "outro-valor"}})),
+            Some(json!({"secrets": {"token": "other-value"}})),
             Some(2),
         )
         .await;
     assert_eq!(r.status, reqwest::StatusCode::OK, "{}", r.raw);
     assert_eq!(r.body["version"], 3);
     assert_eq!(r.body["secrets_filled"], json!(["token"]));
-    assert!(!r.raw.contains("outro-valor"), "{}", r.raw);
+    assert!(!r.raw.contains("other-value"), "{}", r.raw);
 
     let r = c
         .request(
@@ -715,7 +718,7 @@ async fn other_org_token_cannot_read_manifest() {
             Method::POST,
             "/admin/v1/orgs",
             TOKEN_GLOBAL,
-            Some(json!({"name": "Outra", "slug": "outra"})),
+            Some(json!({"name": "Other", "slug": "other"})),
             None,
         )
         .await;
@@ -726,7 +729,7 @@ async fn other_org_token_cannot_read_manifest() {
             Method::POST,
             &format!("/admin/v1/orgs/{id}/tokens"),
             TOKEN_GLOBAL,
-            Some(json!({"label": "outra"})),
+            Some(json!({"label": "other"})),
             None,
         )
         .await;
@@ -736,7 +739,11 @@ async fn other_org_token_cannot_read_manifest() {
         .request(Method::GET, &c.manifest_route("fake"), &value, None, None)
         .await;
     assert_eq!(r.status, reqwest::StatusCode::FORBIDDEN, "{}", r.raw);
-    assert_eq!(c.plugin_starts(), 0, "nada subiu para um pedido barrado");
+    assert_eq!(
+        c.plugin_starts(),
+        0,
+        "nothing was uploaded for a blocked request"
+    );
 }
 
 #[test]
@@ -758,11 +765,11 @@ async fn list_returns_declared_types_and_flags_broken_one() {
 
     assert_eq!(items[0]["kind"], "fake");
     assert_eq!(items[0]["situation"], "ok");
-    assert_eq!(items[0]["name"], "Plugin de teste");
+    assert_eq!(items[0]["name"], "Test plugin");
     assert_eq!(items[0]["version"], "0.1.0-teste");
     assert!(
         items[0].get("message").is_none(),
-        "plugin ok não traz frase de erro: {}",
+        "a plugin ok brings no error sentence: {}",
         r.raw
     );
 
@@ -774,8 +781,8 @@ async fn list_returns_declared_types_and_flags_broken_one() {
         items[1]["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("não respondeu ao handshake"),
-        "o item quebrado traz a frase de operação: {}",
+            .contains("did not answer the handshake"),
+        "the broken item brings the operation sentence: {}",
         r.raw
     );
 
@@ -790,7 +797,7 @@ async fn list_returns_declared_types_and_flags_broken_one() {
     ] {
         assert!(
             !r.raw.contains(forbidden),
-            "a lista não pode expor `{forbidden}`: {}",
+            "the list may not expose `{forbidden}`: {}",
             r.raw
         );
     }
@@ -802,7 +809,7 @@ async fn list_returns_declared_types_and_flags_broken_one() {
     assert_eq!(
         c.plugin_starts(),
         1,
-        "a listagem reaproveita o cache da consulta por tipo"
+        "the listing reuses the cache of the query by type"
     );
 }
 
@@ -824,7 +831,7 @@ async fn list_requires_token_and_respects_token_org() {
             Method::POST,
             "/admin/v1/orgs",
             TOKEN_GLOBAL,
-            Some(json!({"name": "Outra", "slug": "outra"})),
+            Some(json!({"name": "Other", "slug": "other"})),
             None,
         )
         .await;
@@ -835,7 +842,7 @@ async fn list_requires_token_and_respects_token_org() {
             Method::POST,
             &format!("/admin/v1/orgs/{id}/tokens"),
             TOKEN_GLOBAL,
-            Some(json!({"label": "outra"})),
+            Some(json!({"label": "other"})),
             None,
         )
         .await;
@@ -846,5 +853,9 @@ async fn list_requires_token_and_respects_token_org() {
         .request(Method::GET, &c.list_route(), &value, None, None)
         .await;
     assert_eq!(r.status, reqwest::StatusCode::FORBIDDEN, "{}", r.raw);
-    assert_eq!(c.plugin_starts(), 0, "nada subiu para um pedido barrado");
+    assert_eq!(
+        c.plugin_starts(),
+        0,
+        "nothing was uploaded for a blocked request"
+    );
 }

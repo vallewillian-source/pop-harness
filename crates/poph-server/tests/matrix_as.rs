@@ -46,16 +46,16 @@ struct Recorder {
 
 impl Recorder {
     fn calls(&self) -> Vec<Call> {
-        self.calls.lock().expect("trava").clone()
+        self.calls.lock().expect("lock").clone()
     }
 }
 
 impl EventDelivery for Recorder {
     fn deliver(&self, transaction: &str, events: Vec<Value>) -> DeliveryFuture<'_> {
         if self.fail.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(DeliveryError::new("banco indisponível")) });
+            return Box::pin(async { Err(DeliveryError::new("database unavailable")) });
         }
-        self.calls.lock().expect("trava").push(Call {
+        self.calls.lock().expect("lock").push(Call {
             transaction: transaction.to_owned(),
             events,
         });
@@ -102,7 +102,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
@@ -117,18 +117,18 @@ impl Scenario {
             prefix: PREFIX.to_owned(),
             ..Default::default()
         });
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let mut state = ServerState::new(store, config).expect("estado do servidor");
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let mut state = ServerState::new(store, config).expect("server state");
         if let Some(receiver) = receiver {
             state = state.with_matrix_as(Arc::new(receiver));
         }
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, state, async {
@@ -140,7 +140,7 @@ impl Scenario {
         let client = Client::builder()
             .timeout(Duration::from_secs(20))
             .build()
-            .expect("cliente HTTP");
+            .expect("HTTP client");
         let scenario = Self {
             base: format!("http://{address}"),
             client,
@@ -165,7 +165,7 @@ impl Scenario {
                 _ if started_at.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -184,7 +184,7 @@ impl Scenario {
         if let Some(token) = token {
             request_builder = request_builder.bearer_auth(token);
         }
-        let response = request_builder.send().await.expect("pedido HTTP");
+        let response = request_builder.send().await.expect("HTTP request");
         let status = response.status();
         (status, response.text().await.unwrap_or_default())
     }
@@ -203,7 +203,7 @@ impl Scenario {
         if let Some(token) = token {
             request_builder = request_builder.bearer_auth(token);
         }
-        let response = request_builder.send().await.expect("pedido HTTP");
+        let response = request_builder.send().await.expect("HTTP request");
         let status = response.status();
         (status, response.text().await.unwrap_or_default())
     }
@@ -245,7 +245,7 @@ async fn valid_transaction_answers_200_after_delivering_events() {
     assert_eq!(body.trim(), "{}", "o Synapse espera corpo vazio de objeto");
 
     let calls = c.delivery.calls();
-    assert_eq!(calls.len(), 1, "a entrega tinha de ser chamada uma vez");
+    assert_eq!(calls.len(), 1, "the delivery had to be called once");
     assert_eq!(calls[0].transaction, "1");
     assert_eq!(calls[0].events.len(), 1);
     assert_eq!(calls[0].events[0]["event_id"], json!("$a"));
@@ -265,14 +265,14 @@ async fn variants_without_v1_answer_like_the_canonical() {
                 transaction_body(&format!("$v{index}")),
             )
             .await;
-        assert_eq!(status, StatusCode::OK, "rota `{path}`");
+        assert_eq!(status, StatusCode::OK, "route `{path}`");
     }
     assert_eq!(c.delivery.calls().len(), 2);
 }
 
 #[tokio::test]
 async fn routes_with_matrix_prefix_answer_like_those_without() {
-    let c = Scenario::enabled("prefixo").await;
+    let c = Scenario::enabled("prefix").await;
 
     let (status, body) = c
         .transaction(
@@ -281,7 +281,11 @@ async fn routes_with_matrix_prefix_answer_like_those_without() {
             transaction_body("$p1"),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "transação pela rota com prefixo");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "transaction through the prefixed route"
+    );
     assert_eq!(body.trim(), "{}");
     assert_eq!(c.delivery.calls().len(), 1);
     assert_eq!(c.delivery.calls()[0].transaction, "9");
@@ -297,7 +301,7 @@ async fn routes_with_matrix_prefix_answer_like_those_without() {
     assert_eq!(
         c.delivery.calls().len(),
         1,
-        "o `txnId` já processado não é entregue de novo por outro caminho"
+        "the `txnId` already processed is not delivered again by another path"
     );
 
     let (status, _) = c
@@ -307,7 +311,7 @@ async fn routes_with_matrix_prefix_answer_like_those_without() {
             transaction_body("$p2"),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "rota com prefixo e sem /v1");
+    assert_eq!(status, StatusCode::OK, "route with prefix and without /v1");
     assert_eq!(c.delivery.calls().len(), 2);
 
     for path in [
@@ -315,14 +319,14 @@ async fn routes_with_matrix_prefix_answer_like_those_without() {
         "/_matrix/app/v1/transactions/11",
     ] {
         let (status, body) = c.transaction(path, None, transaction_body("$p3")).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "rota `{path}`");
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "route `{path}`");
         assert!(!body.contains(HS_TOKEN), "vazou token: {body}");
     }
 
     let (status, _) = c
         .request(Method::POST, "/matrix/_matrix/app/v1/ping", Some(HS_TOKEN))
         .await;
-    assert_eq!(status, StatusCode::OK, "ping com prefixo");
+    assert_eq!(status, StatusCode::OK, "ping with prefix");
     let (status, _) = c
         .request(
             Method::GET,
@@ -330,7 +334,7 @@ async fn routes_with_matrix_prefix_answer_like_those_without() {
             Some(HS_TOKEN),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "consulta de usuário com prefixo");
+    assert_eq!(status, StatusCode::OK, "user query with prefix");
 }
 
 #[tokio::test]
@@ -350,7 +354,11 @@ async fn ping_users_and_alias_answer_by_namespace() {
             Some(HS_TOKEN),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "fantasma do prefixo é da instância");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the prefix ghost is from the instance"
+    );
 
     let (status, body) = c
         .request(
@@ -359,10 +367,10 @@ async fn ping_users_and_alias_answer_by_namespace() {
             Some(HS_TOKEN),
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "prefixo de outro registro");
+    assert_eq!(status, StatusCode::NOT_FOUND, "prefix of another record");
     assert!(
         body.contains("M_NOT_FOUND"),
-        "o 404 leva o errcode do Matrix: {body}"
+        "the 404 carries the Matrix errcode: {body}"
     );
 
     let (status, _) = c
@@ -372,7 +380,7 @@ async fn ping_users_and_alias_answer_by_namespace() {
             Some(HS_TOKEN),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "alias do módulo");
+    assert_eq!(status, StatusCode::OK, "module alias");
 
     let (status, _) = c
         .request(
@@ -381,7 +389,7 @@ async fn ping_users_and_alias_answer_by_namespace() {
             Some(HS_TOKEN),
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "alias #dep_ não é exclusivo");
+    assert_eq!(status, StatusCode::NOT_FOUND, "alias #dep_ is not unique");
 }
 
 #[tokio::test]
@@ -390,13 +398,19 @@ async fn no_token_gives_401_and_wrong_token_gives_403_without_processing() {
 
     let (status, body) = c.transaction(ROUTE, None, transaction_body("$a")).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert!(!body.contains(HS_TOKEN), "vazou token na resposta: {body}");
+    assert!(
+        !body.contains(HS_TOKEN),
+        "token leaked in the response: {body}"
+    );
 
     let (status, body) = c
         .transaction(ROUTE, Some("token-errado"), transaction_body("$a"))
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert!(!body.contains(HS_TOKEN), "vazou token na resposta: {body}");
+    assert!(
+        !body.contains(HS_TOKEN),
+        "token leaked in the response: {body}"
+    );
 
     let (status, _) = c
         .request(
@@ -407,7 +421,7 @@ async fn no_token_gives_401_and_wrong_token_gives_403_without_processing() {
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    assert!(c.delivery.calls().is_empty(), "nada podia ser processado");
+    assert!(c.delivery.calls().is_empty(), "nothing could be processed");
 }
 
 #[tokio::test]
@@ -456,17 +470,14 @@ fn valid_body_over_cap() -> String {
 async fn huge_body_answers_200_without_processing() {
     let c = Scenario::enabled("gigante").await;
     let enorme = valid_body_over_cap();
-    assert!(
-        enorme.len() > CAP_BODY,
-        "o corpo do teste precisa passar do teto"
-    );
+    assert!(enorme.len() > CAP_BODY, "the test body must pass the cap");
     let (status, _) = c.transaction(ROUTE, Some(HS_TOKEN), enorme).await;
     assert_eq!(
         status,
         StatusCode::OK,
-        "corpo grande não pode dar 4xx: o Synapse marcaria o AS como fora do ar"
+        "a large body may not give 4xx: Synapse would mark the AS as down"
     );
-    assert!(c.delivery.calls().is_empty(), "nada podia ser processado");
+    assert!(c.delivery.calls().is_empty(), "nothing could be processed");
 }
 
 #[tokio::test]
@@ -485,15 +496,19 @@ async fn large_body_without_content_length_answers_200_without_processing() {
         .body(reqwest::Body::wrap_stream(futures::stream::iter(chunks)))
         .send()
         .await
-        .expect("pedido HTTP");
+        .expect("HTTP request");
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(c.delivery.calls().is_empty(), "nada podia ser processado");
+    assert!(c.delivery.calls().is_empty(), "nothing could be processed");
 }
 
 #[tokio::test]
 async fn invalid_json_answers_200_without_processing() {
     let c = Scenario::enabled("json").await;
-    for body in ["isto não é json".to_owned(), "{}".to_owned(), String::new()] {
+    for body in [
+        "this is not json".to_owned(),
+        "{}".to_owned(),
+        String::new(),
+    ] {
         let (status, _) = c.transaction(ROUTE, Some(HS_TOKEN), body).await;
         assert_eq!(status, StatusCode::OK);
     }
@@ -513,7 +528,7 @@ async fn retransmission_of_same_transaction_processes_once() {
     assert_eq!(
         calls.len(),
         1,
-        "o Synapse reenviou a mesma transação: tinha de processar uma vez"
+        "Synapse resent the same transaction: it had to process once"
     );
 
     let (status, _) = c
@@ -538,11 +553,11 @@ async fn delivery_failure_gives_5xx_and_resend_processes() {
     assert_eq!(
         status,
         StatusCode::SERVICE_UNAVAILABLE,
-        "erro transitório nosso tem de ser 5xx para o Synapse reenviar"
+        "our transient error must be 5xx so Synapse resends it"
     );
     assert!(
         status.is_server_error(),
-        "um 4xx aqui bloquearia o AS por minutos"
+        "a 4xx here would block the AS for minutes"
     );
     assert!(!body.contains(HS_TOKEN));
 
@@ -554,7 +569,7 @@ async fn delivery_failure_gives_5xx_and_resend_processes() {
     assert_eq!(
         c.delivery.calls().len(),
         1,
-        "o reenvio da transação que falhou tem de ser processado"
+        "the resend of the transaction that failed must be processed"
     );
 }
 
@@ -584,11 +599,11 @@ async fn disabled_module_gives_404_on_four_routes() {
             }
             _ => c.request(method.clone(), path, Some(HS_TOKEN)).await,
         };
-        assert_eq!(status, StatusCode::NOT_FOUND, "rota `{path}`");
+        assert_eq!(status, StatusCode::NOT_FOUND, "route `{path}`");
         if method == Method::GET {
             assert!(
                 body.contains("not_found"),
-                "o GET do módulo desligado não pode cair na página do Console: {body}"
+                "the GET of a disabled module may not fall on the Console page: {body}"
             );
         }
     }
@@ -597,7 +612,7 @@ async fn disabled_module_gives_404_on_four_routes() {
         .request(Method::GET, "/_matrix/inexistente", Some(HS_TOKEN))
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert!(!body.contains("<html"), "veio a página do Console: {body}");
+    assert!(!body.contains("<html"), "the Console page came: {body}");
 
     assert!(c.delivery.calls().is_empty());
 }

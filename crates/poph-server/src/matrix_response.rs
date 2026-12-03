@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::api::matrix_as::{DeliveryError, DeliveryFuture, EventDelivery};
 use crate::matrix_metrics::MetricsMatrix;
 
-pub const DEFAULT_ATTENDANT_NAME: &str = "Atendente";
+pub const DEFAULT_ATTENDANT_NAME: &str = "Attendant";
 
 pub const DEFAULT_NAME_TTL: Duration = Duration::from_secs(5 * 60);
 
@@ -23,13 +23,13 @@ pub const DEFAULT_NAME_CAP: usize = 1024;
 pub const DEFAULT_ROOM_CAP: usize = 1024;
 
 pub const CLOSED_CONVERSATION_NOTICE: &str =
-    "Esta conversa já foi encerrada: a mensagem não foi enviada ao cliente.";
+    "This conversation was already closed: the message was not sent to the customer.";
 
 const CLOSED_NOTICE_TAG: &str = "fechada";
 
-const DATABASE_REASON: &str = "banco indisponível na resposta do atendente";
+const DATABASE_REASON: &str = "database unavailable in the attendant reply";
 
-const ASSET_REASON: &str = "download da mídia do atendente falhou";
+const ASSET_REASON: &str = "the attendant media download failed";
 
 const ATTENDANT_EXTRACTION_STATUS: &str = "skipped";
 
@@ -217,7 +217,7 @@ impl AttendantResponse {
     ) -> Result<Self, poph_matrix::CallError> {
         let client = MatrixClient::from_parts(&module.config, &module.secrets)?;
         let ids = GhostIds::of_config(&module.config).map_err(|error| {
-            poph_matrix::CallError::Configuration(format!("ids dos usuários virtuais: {error}"))
+            poph_matrix::CallError::Configuration(format!("virtual user ids: {error}"))
         })?;
         Ok(Self::new(
             Arc::new(HarnessResponsePort::fresh(store)),
@@ -301,7 +301,7 @@ impl AttendantResponse {
                     transaction,
                     event = event_id,
                     reason = "fantasma_do_agente_indisponivel",
-                    "a conversa da sala não tem agente para assinar: nada foi escrito na sala"
+                    "the room conversation has no agent to sign: nothing was written in the room"
                 );
                 Ok(None)
             }
@@ -313,10 +313,10 @@ impl AttendantResponse {
                     transaction,
                     event = event_id,
                     reason = "banco_indisponivel",
-                    "não consegui ler o agente da conversa agora"
+                    "could not read the conversation agent now"
                 );
                 Err(StoreError::Internal(
-                    "não consegui ler o agente da conversa".to_owned(),
+                    "could not read the conversation agent".to_owned(),
                 ))
             }
         }
@@ -340,7 +340,7 @@ impl AttendantResponse {
                 tracing::debug!(
                     target: "poph_server::matrix_resposta",
                     classification = ?error.classification(),
-                    "não consegui ler o perfil do atendente; usando o nome padrão"
+                    "could not read the attendant profile; using the default name"
                 );
                 DEFAULT_ATTENDANT_NAME.to_owned()
             }
@@ -375,7 +375,7 @@ impl AttendantResponse {
             tracing::warn!(
                 target: "poph_server::matrix_resposta",
                 reason = ?error.classification(),
-                "não consegui escrever o aviso na sala: o atendente não fica sabendo"
+                "could not write the notice in the room: the attendant does not find out"
             );
         }
     }
@@ -397,7 +397,7 @@ impl AttendantResponse {
                     target: "poph_server::matrix_resposta",
                     transaction,
                     room,
-                    "evento de sala que nenhuma org ligada conhece: ignorado"
+                    "room event that no enabled org knows: ignored"
                 );
                 return Ok(());
             }
@@ -406,7 +406,7 @@ impl AttendantResponse {
                     target: "poph_server::matrix_resposta",
                     transaction,
                     room,
-                    "não consegui achar a conversa da sala agora"
+                    "could not find the room conversation now"
                 );
                 return Err(DeliveryError::new(DATABASE_REASON));
             }
@@ -433,7 +433,7 @@ impl AttendantResponse {
                     transaction,
                     room,
                     event = event_id,
-                    "resposta do atendente enfileirada para o cliente"
+                    "attendant reply queued for the customer"
                 );
                 Ok(())
             }
@@ -444,7 +444,7 @@ impl AttendantResponse {
                     target: "poph_server::matrix_resposta",
                     transaction,
                     event = event_id,
-                    "reenvio do Synapse de uma resposta já gravada"
+                    "Synapse resend of an already written reply"
                 );
                 Ok(())
             }
@@ -458,7 +458,7 @@ impl AttendantResponse {
                     transaction,
                     room,
                     event = event_id,
-                    "conversa encerrada: resposta não enviada"
+                    "closed conversation: reply not sent"
                 );
                 if let Ok(Some(signature)) = self.reported_signature(target, transaction, event_id)
                 {
@@ -481,7 +481,7 @@ impl AttendantResponse {
                     target: "poph_server::matrix_resposta",
                     transaction,
                     room,
-                    "a sala aponta para uma conversa que não existe nesta org: ignorado"
+                    "the room points to a conversation that does not exist in this org: ignored"
                 );
                 Ok(())
             }
@@ -493,7 +493,7 @@ impl AttendantResponse {
                     transaction,
                     room,
                     reason = "banco_indisponivel",
-                    "não consegui gravar a resposta do atendente agora"
+                    "could not write the attendant reply now"
                 );
                 Err(DeliveryError::new(DATABASE_REASON))
             }
@@ -523,7 +523,7 @@ impl AttendantResponse {
                     transaction,
                     room,
                     event = event_id,
-                    "arquivo em sala que nenhuma org ligada conhece: ignorado"
+                    "file in the room that no enabled org knows: ignored"
                 );
                 return Ok(());
             }
@@ -533,7 +533,7 @@ impl AttendantResponse {
                     transaction,
                     room,
                     reason = "banco_indisponivel",
-                    "não consegui achar a conversa da sala agora"
+                    "could not find the room conversation now"
                 );
                 return Err(DeliveryError::new(DATABASE_REASON));
             }
@@ -586,7 +586,7 @@ impl AttendantResponse {
                         room,
                         event = event_id,
                         kind = kind.msgtype(),
-                        "não consegui baixar o arquivo do atendente agora: volta no reenvio do Synapse"
+                        "could not download the attendant file now: it comes back on the Synapse resend"
                     );
                     return Err(DeliveryError::new(ASSET_REASON));
                 }
@@ -675,7 +675,7 @@ impl AttendantResponse {
                     kind = kind.msgtype(),
                     mime = kind_real.mime(),
                     size_bytes,
-                    "arquivo do atendente enfileirado para o cliente"
+                    "attendant file queued for the customer"
                 );
                 Ok(())
             }
@@ -686,7 +686,7 @@ impl AttendantResponse {
                     target: "poph_server::matrix_resposta",
                     transaction,
                     event = event_id,
-                    "reenvio do Synapse de um arquivo do atendente já gravado"
+                    "Synapse resend of an attendant file already written"
                 );
                 Ok(())
             }
@@ -700,7 +700,7 @@ impl AttendantResponse {
                     transaction,
                     room,
                     event = event_id,
-                    "conversa encerrada: arquivo não enviado ao cliente"
+                    "closed conversation: file not sent to the customer"
                 );
                 self.send_notice(
                     room,
@@ -720,7 +720,7 @@ impl AttendantResponse {
                     target: "poph_server::matrix_resposta",
                     transaction,
                     room,
-                    "a sala aponta para uma conversa que não existe nesta org: arquivo ignorado"
+                    "the room points to a conversation that does not exist in this org: file ignored"
                 );
                 Ok(())
             }
@@ -732,7 +732,7 @@ impl AttendantResponse {
                     transaction,
                     room,
                     reason = "banco_indisponivel",
-                    "não consegui gravar o arquivo do atendente agora"
+                    "could not write the attendant file now"
                 );
                 Err(DeliveryError::new(DATABASE_REASON))
             }
@@ -755,7 +755,7 @@ impl AttendantResponse {
             room,
             event = event_id,
             reason = reason.code(),
-            "arquivo do atendente não foi ao cliente: avisando na sala"
+            "attendant file did not reach the customer: notifying in the room"
         );
         let txn = attendant_asset::notice_txn(event_id, reason);
         let content = attendant_asset::notice_content(reason);
@@ -801,7 +801,7 @@ impl AttendantResponse {
                         target: "poph_server::matrix_resposta",
                         transaction,
                         reason = reason.code(),
-                        "evento do Matrix ignorado"
+                        "Matrix event ignored"
                     );
                 }
             }
@@ -820,7 +820,7 @@ impl EventDelivery for AttendantResponse {
 impl std::fmt::Debug for AttendantResponse {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RespostaDoAtendente")
-            .field("cliente", &self.client)
+            .field("client", &self.client)
             .field("ids", &self.ids)
             .field("validade_nome", &self.name_ttl)
             .finish_non_exhaustive()
@@ -992,7 +992,7 @@ mod tests {
         cache.insert("!b", target());
         cache.insert("!c", target());
         assert_eq!(cache.map.len(), 2);
-        assert!(cache.get("!a").is_none(), "o mais antigo saiu");
+        assert!(cache.get("!a").is_none(), "the oldest one went out");
         assert!(cache.get("!b").is_some());
         assert!(cache.get("!c").is_some());
     }
@@ -1021,7 +1021,10 @@ mod tests {
     fn name_cache_entries_expire() {
         let mut cache = NameCache::new(4, Duration::ZERO);
         cache.insert("@a:s", "Ana");
-        assert!(cache.get("@a:s").is_none(), "validade zero vence na hora");
+        assert!(
+            cache.get("@a:s").is_none(),
+            "zero validity expires immediately"
+        );
     }
 
     #[test]
@@ -1035,16 +1038,16 @@ mod tests {
 
     #[test]
     fn customer_receives_prefix_and_body_converted_once() {
-        let queue = queued_text("Ana", "olá");
-        assert_eq!(queue, "**[Ana]**:\nolá");
-        assert_eq!(to_whatsapp(&queue), "*[Ana]*:\nolá");
+        let queue = queued_text("Ana", "hello");
+        assert_eq!(queue, "**[Ana]**:\nhello");
+        assert_eq!(to_whatsapp(&queue), "*[Ana]*:\nhello");
     }
 
     #[test]
     fn markdown_body_is_converted_once() {
-        let queue = queued_text("Ana", "**atenção** e _ênfase_");
+        let queue = queued_text("Ana", "**attention** and _emphasis_");
         let customer_tag = to_whatsapp(&queue);
-        assert_eq!(customer_tag, "*[Ana]*:\n*atenção* e _ênfase_");
+        assert_eq!(customer_tag, "*[Ana]*:\n*attention* and _emphasis_");
     }
 
     #[test]
@@ -1055,7 +1058,7 @@ mod tests {
         assert!(customer_tag.starts_with("*[Ana]*:\n"));
         assert!(
             customer_tag.ends_with('…'),
-            "corta com reticências, não divide"
+            "cuts with an ellipsis, it does not split"
         );
     }
 
@@ -1074,10 +1077,10 @@ mod tests {
 
     #[test]
     fn file_caption_has_the_prefix_without_a_colon() {
-        assert_eq!(file_caption("Ana Atendente"), "**[Ana Atendente]**");
+        assert_eq!(file_caption("Ana Attendant"), "**[Ana Attendant]**");
         assert_eq!(
-            to_whatsapp(&file_caption("Ana Atendente")),
-            "*[Ana Atendente]*"
+            to_whatsapp(&file_caption("Ana Attendant")),
+            "*[Ana Attendant]*"
         );
         assert_eq!(to_whatsapp(&file_caption("Ana*Souza")), "*[Ana Souza]*");
         assert_eq!(
@@ -1100,7 +1103,7 @@ mod tests {
             NotSendReason::Empty
         );
         assert_eq!(
-            asset_failure_reason(&AssetError::Address("sem mxc".to_owned())),
+            asset_failure_reason(&AssetError::Address("without mxc".to_owned())),
             NotSendReason::WithoutFile
         );
         assert_eq!(

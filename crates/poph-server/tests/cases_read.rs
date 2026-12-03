@@ -50,7 +50,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(directory.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(directory.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
@@ -59,15 +59,15 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("estado do servidor");
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -81,7 +81,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             directory,
             store,
             disable: Some(disable),
@@ -103,7 +103,7 @@ impl Scenario {
                 _ if start.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -122,7 +122,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let texto = response.text().await.unwrap_or_default();
         let json = if texto.trim().is_empty() {
@@ -146,7 +146,7 @@ impl Scenario {
                 Some(json!({ "name": format!("Org {slug}"), "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body["id"].as_str().expect("id da org").to_owned()
     }
 
@@ -159,8 +159,8 @@ impl Scenario {
                 Some(json!({ "label": "token de teste" })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
-        body["value"].as_str().expect("valor do token").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token value").to_owned()
     }
 
     async fn create_agent(&self, org: &str, token: &str, slug: &str) -> String {
@@ -172,8 +172,8 @@ impl Scenario {
                 Some(json!({ "name": format!("Agente {slug}"), "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar agente: {body}");
-        body["id"].as_str().expect("id do agente").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
+        body["id"].as_str().expect("agent id").to_owned()
     }
 
     fn connection(&self) -> rusqlite::Connection {
@@ -202,10 +202,10 @@ impl Scenario {
              VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
             rusqlite::params![revision, org, fluxo],
         )
-        .expect("grava a revisão");
+        .expect("writes the revision");
         (
-            fluxo.parse().expect("id do fluxo"),
-            revision.parse().expect("id da revisão"),
+            fluxo.parse().expect("flow id"),
+            revision.parse().expect("revision id"),
         )
     }
 
@@ -213,7 +213,7 @@ impl Scenario {
         self.store
             .flows()
             .release(parse_org(org), parse_agent(agente), fluxo)
-            .expect("libera o fluxo ao agente");
+            .expect("grants the flow to the agent");
     }
 
     fn standalone_case(&self, org: &str, agente: &str, canal: &str) -> RecordId {
@@ -228,7 +228,7 @@ impl Scenario {
                     peer_externo: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
                 },
             )
-            .expect("cria a Ficha")
+            .expect("creates the Case")
             .id
     }
 
@@ -246,13 +246,13 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa");
+            .expect("creates the conversation");
         let ficha = self
             .store
             .cases()
             .by_conversation(parse_org(org), conversa.id)
-            .expect("consulta a Ficha")
-            .expect("a conversa tem Ficha")
+            .expect("reads the Case")
+            .expect("the conversation has a Case")
             .id;
         (conversa, ficha)
     }
@@ -266,7 +266,7 @@ impl Scenario {
                 conversa.version,
                 "teste-fx29".to_owned(),
             )
-            .expect("fecha a conversa");
+            .expect("closes the conversation");
     }
 
     fn start_execution(
@@ -301,7 +301,7 @@ impl Scenario {
                     inbound_effects: Vec::new(),
                 },
             )
-            .expect("abre a execução")
+            .expect("opens the execution")
     }
 
     fn answer_name(&self, org: &str, stored: &StoredExecution, nome: &str) {
@@ -354,7 +354,7 @@ impl Scenario {
             let items = body["items"].as_array().expect("items");
             assert!(
                 items.len() <= limit as usize,
-                "página maior que o limite: {} itens",
+                "page larger than the limit: {} items",
                 items.len()
             );
             ids.extend(items.iter().map(item_id));
@@ -363,7 +363,7 @@ impl Scenario {
                 return ids;
             }
         }
-        panic!("paginação não terminou em 100 páginas");
+        panic!("pagination did not finish in 100 pages");
     }
 }
 
@@ -381,7 +381,7 @@ fn parse_org(id: &str) -> OrgId {
 }
 
 fn parse_agent(id: &str) -> AgentId {
-    id.parse().expect("id de agente")
+    id.parse().expect("agent id")
 }
 
 fn item_id(item: &Value) -> String {
@@ -424,7 +424,7 @@ async fn isolated_and_combined_filters() {
     );
     let cases: Vec<(&str, String, Vec<String>)> = vec![
         (
-            "sem filtro",
+            "without filter",
             String::new(),
             vec![f1.clone(), f2.clone(), f3.clone(), f4.clone()],
         ),
@@ -496,7 +496,7 @@ async fn isolated_and_combined_filters() {
         assert_eq!(
             id_set(&seen),
             id_set(expected),
-            "caso `{nome}` devolveu conjunto diferente"
+            "case `{nome}` returned a different set"
         );
         assert_eq!(seen.len(), expected.len(), "caso `{nome}` repetiu item");
     }
@@ -513,7 +513,7 @@ async fn isolated_and_combined_filters() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{filter}: {body}");
         assert!(
             matches!(code(&body), "validation_error" | "invalid_id"),
-            "{filter} tem de sair com código de validação: {body}"
+            "{filter} must come out with a validation code: {body}"
         );
         if !campo.is_empty() {
             assert_eq!(body["details"]["field"], campo, "{filter}: {body}");
@@ -548,8 +548,8 @@ async fn cursor_pagination_does_not_repeat_or_skip() {
     assert_eq!(entire.len(), 7);
 
     let paged = c.paginate(&org, &token, "", 2).await;
-    assert_eq!(paged, entire, "páginas de 2 diferem da lista inteira");
-    assert_eq!(id_set(&paged).len(), 7, "item repetido entre páginas");
+    assert_eq!(paged, entire, "pages of 2 differ from the whole list");
+    assert_eq!(id_set(&paged).len(), 7, "item repeated between pages");
 
     let (_, only_x) = c
         .get(
@@ -565,7 +565,7 @@ async fn cursor_pagination_does_not_repeat_or_skip() {
         .collect();
     assert_eq!(only_x.len(), 5);
     let paged_x = c.paginate(&org, &token, &format!("&agent={x}"), 2).await;
-    assert_eq!(paged_x, only_x, "paginação com filtro diferente");
+    assert_eq!(paged_x, only_x, "pagination with a different filter");
 
     let (_, full_page) = c
         .get(&format!("/admin/v1/orgs/{org}/cases?limit=7"), &token)
@@ -573,7 +573,7 @@ async fn cursor_pagination_does_not_repeat_or_skip() {
     assert_eq!(full_page["items"].as_array().unwrap().len(), 7);
     let cursor = full_page["next_cursor"]
         .as_str()
-        .expect("cursor da página cheia");
+        .expect("cursor of the full page");
     let (_, after) = c
         .get(
             &format!("/admin/v1/orgs/{org}/cases?limit=7&cursor={cursor}"),
@@ -667,7 +667,7 @@ async fn events_in_seq_order_with_pagination() {
     let (fluxo, revision) = c.published_flow(&org, "agendar-visita");
     let ficha = c.standalone_case(&org, &agente, "whatsapp");
     let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
-    c.answer_name(&org, &stored, "Ana Teste");
+    c.answer_name(&org, &stored, "Ana Test");
 
     let path = format!("/admin/v1/orgs/{org}/cases/{ficha}/events");
     let (status, all_events) = c.get(&format!("{path}?limit=200"), &token).await;
@@ -676,10 +676,10 @@ async fn events_in_seq_order_with_pagination() {
     let seqs: Vec<i64> = items.iter().map(|i| i["seq"].as_i64().unwrap()).collect();
     assert!(
         seqs.len() >= 3,
-        "esperava abertura, início e campo: {seqs:?}"
+        "expected opening, start and field: {seqs:?}"
     );
     let expected_seqs: Vec<i64> = (1..=seqs.len() as i64).collect();
-    assert_eq!(seqs, expected_seqs, "seq fora de ordem ou com buraco");
+    assert_eq!(seqs, expected_seqs, "seq out of order or with a hole");
     let kinds: Vec<&str> = items.iter().map(|i| i["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds.first(), Some(&"ficha_aberta"));
     assert!(kinds.contains(&"fluxo_iniciado"), "{kinds:?}");
@@ -709,7 +709,7 @@ async fn events_in_seq_order_with_pagination() {
     }
     assert_eq!(
         paginados, seqs,
-        "paginação por seq diferente da lista inteira"
+        "pagination by seq differs from the whole list"
     );
 
     let (_, after_second) = c.get(&format!("{path}?cursor=2&limit=200"), &token).await;
@@ -735,7 +735,7 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
     let (fluxo, revision) = c.published_flow(&org, "agendar-visita");
     let ficha = c.standalone_case(&org, &agente, "whatsapp");
     let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
-    c.answer_name(&org, &stored, "Ana Teste");
+    c.answer_name(&org, &stored, "Ana Test");
 
     let (status, body) = c
         .get(&format!("/admin/v1/orgs/{org}/cases/{ficha}"), &token)
@@ -753,20 +753,22 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
     assert_eq!(execution["status"], "ativa");
     assert_eq!(execution["current_node"], "coleta");
 
-    let stages = execution["steps"].as_array().expect("etapas na execução");
+    let stages = execution["steps"]
+        .as_array()
+        .expect("steps in the execution");
     assert_eq!(stages.len(), 1, "{execution}");
     assert_eq!(stages[0]["no_id"], "coleta");
     assert_eq!(stages[0]["order"], 1);
     assert_eq!(stages[0]["status"], "parcial");
     assert_eq!(
-        stages[0]["data"]["name"], "Ana Teste",
-        "o campo respondido tem de estar na etapa dentro da Ficha: {stages:?}"
+        stages[0]["data"]["name"], "Ana Test",
+        "the answered field must be in the step inside the Case: {stages:?}"
     );
     assert_eq!(stages[0]["actors_that_acted"], json!(["agente"]));
 
     let released = body["permissions"]["flows_released_to_agent"]
         .as_array()
-        .expect("permissões");
+        .expect("permissions");
     assert_eq!(released.len(), 1, "{body}");
     assert_eq!(released[0]["slug"], "agendar-visita");
     assert_eq!(released[0]["id"], fluxo.to_string());
@@ -783,7 +785,7 @@ async fn closed_case_remains_readable() {
     let (fluxo, revision) = c.published_flow(&org, "agendar-visita");
     let (conversa, ficha) = c.conversa(&org, &agente, "whatsapp");
     let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
-    c.answer_name(&org, &stored, "Ana Teste");
+    c.answer_name(&org, &stored, "Ana Test");
     c.close_conversation(&org, &conversa);
 
     let (status, body) = c
@@ -792,19 +794,19 @@ async fn closed_case_remains_readable() {
     assert_eq!(
         status,
         StatusCode::OK,
-        "Ficha fechada tem de ser legível: {body}"
+        "a closed Case must be readable: {body}"
     );
     assert_eq!(body["status"], "closed");
     assert!(body["closed_at"].is_i64(), "{body}");
     assert_eq!(
         body["closed_by"], "admin",
-        "fechar pela conversa grava o autor: {body}"
+        "closing through the conversation writes the author: {body}"
     );
     assert!(body["closed_reason"].is_string(), "{body}");
     let execution = &body["executions"][0];
     assert_eq!(execution["status"], "abandonada", "{execution}");
     assert_eq!(execution["end_reason"], "atendimento_encerrado");
-    assert_eq!(execution["steps"][0]["data"]["name"], "Ana Teste");
+    assert_eq!(execution["steps"][0]["data"]["name"], "Ana Test");
 
     let (status, events) = c
         .get(

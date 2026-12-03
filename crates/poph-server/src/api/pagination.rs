@@ -4,13 +4,13 @@ use utoipa::ToSchema;
 
 use crate::error::ApiError;
 
-#[doc = " Parâmetros de listagem comuns a todas as coleções."]
+#[doc = " Listing parameters common to every collection."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[schema(as = PageQuery)]
 pub struct PageQuery {
-    #[doc = " Quantos registros trazer (1 a 200). Padrão 50."]
+    #[doc = " How many records to bring (1 to 200). Default 50."]
     pub limit: Option<u32>,
-    #[doc = " Último id da página anterior."]
+    #[doc = " Last id of the previous page."]
     pub cursor: Option<String>,
 }
 
@@ -19,7 +19,7 @@ impl PageQuery {
         let limit = self.limit.unwrap_or(50).clamp(1, 200);
         let after = match &self.cursor {
             Some(text) if !text.is_empty() => Some(text.parse::<uuid::Uuid>().map_err(|_| {
-                ApiError::invalid("cursor inválido: use o `next_cursor` da resposta anterior")
+                ApiError::invalid("invalid cursor: use the `next_cursor` of the previous response")
                     .with_details(serde_json::json!({ "field": "cursor", "value": text }))
             })?),
             _ => None,
@@ -28,13 +28,13 @@ impl PageQuery {
     }
 }
 
-#[doc = " Página de resultados."]
+#[doc = " Page of results."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = ListJson)]
 pub struct ListJson<T> {
-    #[doc = " Os registros desta página."]
+    #[doc = " The records of this page."]
     pub items: Vec<T>,
-    #[doc = " Cursor para a próxima página; `null` quando esta é a última."]
+    #[doc = " Cursor for the next page; `null` when this is the last one."]
     pub next_cursor: Option<String>,
 }
 

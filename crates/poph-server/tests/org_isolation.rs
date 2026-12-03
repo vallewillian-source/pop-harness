@@ -87,7 +87,7 @@ impl TestServer {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(directory.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(directory.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
@@ -96,15 +96,15 @@ impl TestServer {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
         let server_state = server_state(&store, &config, &directory);
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (shutdown, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, server_state, async {
@@ -117,7 +117,7 @@ impl TestServer {
             client: Client::builder()
                 .timeout(Duration::from_secs(30))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             directory,
             store,
             shutdown: Some(shutdown),
@@ -139,7 +139,7 @@ impl TestServer {
                 _ if started_at.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -170,7 +170,7 @@ impl TestServer {
                 .header("content-type", "application/octet-stream")
                 .body(bytes),
         };
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
         let json = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -268,7 +268,7 @@ impl TestServer {
         self.store
             .audit()
             .list(id, Page::with_limit(200))
-            .expect("auditoria da org")
+            .expect("org audit")
     }
 }
 
@@ -462,7 +462,7 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
         .create(
             &format!("{root}/knowledge/{group}/items"),
             &token,
-            json!({"title": format!("Item {marker}"), "content": format!("Conteúdo sigiloso {marker}")}),
+            json!({"title": format!("Item {marker}"), "content": format!("Confidential content {marker}")}),
             StatusCode::CREATED,
         )
         .await["id"]
@@ -543,12 +543,12 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
                 extraction_status: "skipped",
             }],
         )
-        .expect("mensagem com anexo");
+        .expect("message with attachment");
     let attachment = s
         .store
         .messages()
         .attachments(org_id, message.id)
-        .expect("anexos da mensagem")
+        .expect("message attachments")
         .remove(0)
         .id
         .to_string();
@@ -1124,7 +1124,7 @@ fn coverage_gaps(
         .collect();
     if non_tenant != expected_non_tenant {
         errors.push(format!(
-            "operações fora de tenant mudaram: publicadas {non_tenant:?}, esperadas {expected_non_tenant:?}"
+            "out-of-tenant operations changed: published {non_tenant:?}, expected {expected_non_tenant:?}"
         ));
     }
     let with_case: BTreeSet<(String, String)> = cases
@@ -1133,13 +1133,13 @@ fn coverage_gaps(
         .collect();
     for op in tenant.difference(&with_case) {
         errors.push(format!(
-            "operação publicada sem caso na suíte: {} {}",
+            "published operation without a case in the suite: {} {}",
             op.0, op.1
         ));
     }
     for op in with_case.difference(&tenant) {
         errors.push(format!(
-            "caso sem operação publicada na OpenAPI: {} {}",
+            "case without a published operation in the OpenAPI: {} {}",
             op.0, op.1
         ));
     }
@@ -1147,7 +1147,7 @@ fn coverage_gaps(
 }
 
 fn http_method(method: &str) -> Method {
-    Method::from_bytes(method.to_uppercase().as_bytes()).expect("método HTTP")
+    Method::from_bytes(method.to_uppercase().as_bytes()).expect("HTTP method")
 }
 
 fn case_path(isolation_case: &IsolationCase, target: &Org, org_id: &str) -> String {
@@ -1172,7 +1172,7 @@ fn case_body(kind: CaseKind) -> RequestBody {
 fn leak(r: &TestResponse, target: &Org) -> Option<String> {
     if r.text.contains(target.marker) {
         return Some(format!(
-            "marcador `{}` da outra org aparece na resposta",
+            "marker `{}` of the other org appears in the response",
             target.marker
         ));
     }
@@ -1180,7 +1180,7 @@ fn leak(r: &TestResponse, target: &Org) -> Option<String> {
         for id in target.ids() {
             if r.text.contains(&id) {
                 return Some(format!(
-                    "id `{id}` da outra org aparece numa resposta {}",
+                    "id `{id}` of the other org appears in a response {}",
                     r.status
                 ));
             }
@@ -1300,7 +1300,7 @@ async fn check_operation(
                 .unwrap_or_default();
             if ids != vec![a.id.clone()] {
                 failures.push(format!(
-                    "{label}: token de A deveria ver só a própria org, viu {ids:?}"
+                    "{label}: token of A should see only its own org, it saw {ids:?}"
                 ));
             }
             if let Some(reason) = leak(&r, b) {
@@ -1341,7 +1341,7 @@ async fn check_operation(
         requests += 1;
         if r.status != StatusCode::UNAUTHORIZED {
             failures.push(format!(
-                "{label} sem token: esperado 401, veio {}",
+                "{label} without a token: expected 401, got {}",
                 r.status
             ));
         }
@@ -1362,12 +1362,12 @@ async fn check_operation(
             requests += 1;
             if r.status != StatusCode::FORBIDDEN {
                 failures.push(format!(
-                    "{label} [{query}] [atacante {}, vítima {}, org da vítima]: esperado 403, veio {} {}",
+                    "{label} [{query}] [attacker {}, victim {}, victim org]: expected 403, got {} {}",
                     atacante.marker, other_org.marker, r.status, r.text
                 ));
             }
             if let Some(reason) = leak(&r, other_org) {
-                failures.push(format!("{label} [{query}] [org da vítima]: {reason}"));
+                failures.push(format!("{label} [{query}] [victim org]: {reason}"));
             }
 
             if has_other_org_id(&isolation_case.model, other_org) {
@@ -1384,18 +1384,18 @@ async fn check_operation(
                 requests += 1;
                 if !matches!(r.status.as_u16(), 403 | 404 | 409) {
                     failures.push(format!(
-                        "{label} [{query}] [org própria, ids de {}]: esperado 403/404/409, veio {} {}",
+                        "{label} [{query}] [own org, ids of {}]: expected 403/404/409, got {} {}",
                         other_org.marker, r.status, r.text
                     ));
                 }
                 if route_missing(&r) {
                     failures.push(format!(
-                        "{label} [{query}]: o caminho montado não existe no roteador"
+                        "{label} [{query}]: the built path does not exist in the router"
                     ));
                 }
                 if let Some(reason) = leak(&r, other_org) {
                     failures.push(format!(
-                        "{label} [{query}] [org própria, ids da vítima]: {reason}"
+                        "{label} [{query}] [own org, ids of the victim]: {reason}"
                     ));
                 }
             }
@@ -1415,7 +1415,7 @@ async fn check_operation(
             requests += 1;
             if let Some(reason) = leak(&r, other_org) {
                 failures.push(format!(
-                    "{label} [lista própria de {}]: {reason}",
+                    "{label} [own list of {}]: {reason}",
                     atacante.marker
                 ));
             }
@@ -1442,7 +1442,7 @@ async fn check_operation(
         }
         if route_missing(&r) {
             failures.push(format!(
-                "{label} [controle]: caminho não existe no roteador"
+                "{label} [control]: path does not exist in the router"
             ));
         }
     }
@@ -1453,7 +1453,7 @@ fn leak_without_echo(r: &TestResponse, target: &Org, eco: &str) -> Option<String
     let text = r.text.replace(eco, "");
     if text.contains(target.marker) {
         return Some(format!(
-            "marcador `{}` da outra org aparece na resposta",
+            "marker `{}` of the other org appears in the response",
             target.marker
         ));
     }
@@ -1463,7 +1463,7 @@ fn leak_without_echo(r: &TestResponse, target: &Org, eco: &str) -> Option<String
 #[tokio::test]
 async fn org_isolation_generated_from_openapi() {
     let s = TestServer::new("matriz", |store, config, _| {
-        ServerState::new(Arc::clone(store), config.clone()).expect("estado do servidor")
+        ServerState::new(Arc::clone(store), config.clone()).expect("server state")
     })
     .await;
     let doc = s
@@ -1493,12 +1493,14 @@ async fn org_isolation_generated_from_openapi() {
     let audit_before_b = s.audit(&b);
     assert!(
         !audit_before_a.is_empty() && !audit_before_b.is_empty(),
-        "fixture sem auditoria: a comparação de auditoria não provaria nada"
+        "fixture without audit: the audit comparison would prove nothing"
     );
     for (display_name, snapshots) in [("A", &before_a), ("B", &before_b)] {
         for line in snapshots.iter() {
             if !line.contains(" -> 200 ") {
-                panic!("fixture da org {display_name} incompleta, o dono não lê: {line}");
+                panic!(
+                    "fixture of org {display_name} incomplete, the owner cannot read it: {line}"
+                );
             }
         }
     }
@@ -1566,7 +1568,7 @@ async fn org_isolation_generated_from_openapi() {
         requests += 1;
         if !matches!(r.status.as_u16(), 400 | 404 | 409 | 422) {
             failures.push(format!(
-                "cruzamento {method} {path} com {body}: esperado erro de referência (400/404/409/422), veio {} {}",
+                "crossing {method} {path} with {body}: expected a reference error (400/404/409/422), got {} {}",
                 r.status, r.text
             ));
         }
@@ -1606,7 +1608,7 @@ async fn org_isolation_generated_from_openapi() {
     requests += 1;
     if transfer.status != StatusCode::NOT_FOUND {
         failures.push(format!(
-            "transferência atravessada (conversa de {}, departamento de {}): esperado 404, veio {} {}",
+            "crossed transfer (conversation of {}, department of {}): expected 404, got {} {}",
             b.marker, a.marker, transfer.status, transfer.text
         ));
     }
@@ -1623,7 +1625,7 @@ async fn org_isolation_generated_from_openapi() {
     requests += 1;
     if conversation_before != conversation_after {
         failures.push(format!(
-            "conversa de {} mudou com a transferência atravessada:\n  antes: {conversation_before}\n  depois: {conversation_after}",
+            "conversation of {} changed with the crossed transfer:\n  before: {conversation_before}\n  after: {conversation_after}",
             b.marker
         ));
     }
@@ -1633,13 +1635,13 @@ async fn org_isolation_generated_from_openapi() {
     for (before, after, display_name) in [(&before_a, &after_a, "A"), (&before_b, &after_b, "B")] {
         if before.len() != after.len() {
             failures.push(format!(
-                "estado da org {display_name}: número de leituras mudou"
+                "state of org {display_name}: the number of reads changed"
             ));
         }
         for (x, y) in before.iter().zip(after.iter()) {
             if x != y {
                 failures.push(format!(
-                    "estado da org {display_name} mudou após os ataques:\n  antes: {x}\n  depois: {y}"
+                    "state of org {display_name} changed after the attacks:\n  before: {x}\n  after: {y}"
                 ));
             }
         }
@@ -1650,7 +1652,7 @@ async fn org_isolation_generated_from_openapi() {
     ] {
         if before != after {
             failures.push(format!(
-                "auditoria da org {display_name} mudou após os ataques: {} registro(s) antes, {} depois",
+                "audit of org {display_name} changed after the attacks: {} record(s) before, {} after",
                 before.len(),
                 after.len()
             ));
@@ -1658,7 +1660,7 @@ async fn org_isolation_generated_from_openapi() {
     }
 
     println!(
-        "operações exercitadas: {}; pedidos de ataque, controle e cruzamento: {requests}",
+        "operations exercised: {}; attack, control and crossing requests: {requests}",
         cases.len()
     );
     assert!(
@@ -1692,7 +1694,7 @@ fn missing_case_fails_coverage() {
             if_match: true,
             force: false
         }),
-        "If-Match declarado na OpenAPI tem de ser lido"
+        "If-Match declared in the OpenAPI must be read"
     );
     let cases = vec![
         isolation_case("get", "/admin/v1/orgs/{org_id}/agents", CaseKind::Empty),
@@ -1702,25 +1704,26 @@ fn missing_case_fails_coverage() {
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("sem caso") && e.contains("post /admin/v1/orgs/{org_id}/agents")),
-        "operação publicada sem caso precisa reprovar: {errors:?}"
+            .any(|e| e.contains("without a case")
+                && e.contains("post /admin/v1/orgs/{org_id}/agents")),
+        "a published operation without a case must fail: {errors:?}"
     );
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("sem caso") && e.contains("rota-nova")),
-        "rota nova sem caso precisa reprovar: {errors:?}"
+            .any(|e| e.contains("without a case") && e.contains("rota-nova")),
+        "a new route without a case must fail: {errors:?}"
     );
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("caso sem operação") && e.contains("fantasma")),
-        "caso sem operação precisa reprovar: {errors:?}"
+            .any(|e| e.contains("case without a published operation") && e.contains("fantasma")),
+        "a case without an operation must fail: {errors:?}"
     );
     assert_eq!(
         errors.len(),
         3,
-        "exatamente as três divergências esperadas: {errors:?}"
+        "exactly the three expected divergences: {errors:?}"
     );
 
     let completos = vec![
@@ -1730,7 +1733,7 @@ fn missing_case_fails_coverage() {
     ];
     assert!(
         coverage_gaps(&published, &completos).is_empty(),
-        "cobertura completa não pode dar divergência"
+        "full coverage may not give a divergence"
     );
 }
 
@@ -1742,7 +1745,7 @@ impl LlmProvider for DeferredProvider {
             match self.0.get() {
                 Some(fake) => fake.stream(request).await,
                 None => Err(LlmError::Configuracao(
-                    "provedor falso sem roteiro".to_owned(),
+                    "fake provider without a script".to_owned(),
                 )),
             }
         })
@@ -1763,7 +1766,7 @@ async fn start_with_turn(
     let server = TestServer::new(label, |store, config, directory| {
         let blobs = directory.join("dados").join("blobs");
         let server_state = ServerState::new(Arc::clone(store), config.clone())
-            .expect("estado do servidor")
+            .expect("server state")
             .with_files(FileConfig::default(blobs.clone()));
         let runtime_config = ConfigHot::new(
             Arc::clone(store),
@@ -1786,7 +1789,7 @@ async fn start_with_turn(
             Arc::new(FakeEmbedder::new()),
             IndexConfig::default(),
         )
-        .expect("índice de teste")
+        .expect("test index")
         .0;
         let index = Arc::new(index);
         let base = KnowledgeBase::new(Arc::clone(store), Arc::clone(&index));
@@ -1815,7 +1818,7 @@ async fn start_with_turn(
             .with_turn(flow, Duration::from_millis(20))
     })
     .await;
-    let (base, catalog) = output.expect("base e catálogo montados");
+    let (base, catalog) = output.expect("knowledge base and catalog built");
     (server, repassa, base, catalog)
 }
 
@@ -1854,7 +1857,7 @@ fn outbox_count(s: &TestServer, org: poph_types::OrgId) -> u64 {
         s.store
             .outbox()
             .count_by_state(org, server_state)
-            .expect("contagem da caixa de saída")
+            .expect("outbox count")
     })
     .sum()
 }
@@ -1878,7 +1881,7 @@ fn id<T: std::str::FromStr>(text: &str) -> T
 where
     T::Err: std::fmt::Debug,
 {
-    text.parse().expect("id válido")
+    text.parse().expect("valid id")
 }
 
 #[tokio::test]
@@ -1925,7 +1928,7 @@ async fn llm_tools_cannot_access_other_org() {
             LlmEvent::Fim(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
-            LlmEvent::Texto("Não tenho nada para enviar.".to_owned()),
+            LlmEvent::Texto("I have nothing to send.".to_owned()),
             LlmEvent::Fim(FinishReason::Completed),
         ]),
         Script::Events(vec![
@@ -1949,7 +1952,12 @@ async fn llm_tools_cannot_access_other_org() {
     assert!(repassa.0.set(Arc::clone(&fake)).is_ok());
 
     let mut failures: Vec<String> = Vec::new();
-    let r_a = send_message(&s, &a, "Quero o arquivo, o produto e o que diz a base.").await;
+    let r_a = send_message(
+        &s,
+        &a,
+        "I want the file, the product and what the knowledge base says.",
+    )
+    .await;
     if r_a.status != StatusCode::OK {
         failures.push(format!(
             "turno de A: esperado 200 (SSE), veio {}: {}",
@@ -1958,20 +1966,20 @@ async fn llm_tools_cannot_access_other_org() {
     }
     let requests = fake.received();
     let res_a = results(&requests, "a");
-    println!("resultados das ferramentas no turno de A (atacante):");
+    println!("tool results in the turn of A (attacker):");
     for (id, text) in &res_a {
         println!("  {id}: {}", text.lines().next().unwrap_or(""));
     }
     for (id, text) in &res_a {
         if text.contains(MARKER_B) {
             failures.push(format!(
-                "ferramenta {id} do turno de A devolveu dado da outra org"
+                "tool {id} of the turn of A returned data from the other org"
             ));
         }
         if text.contains("queued for sending") || text.to_lowercase().contains("added to the cart")
         {
             failures.push(format!(
-                "ferramenta {id} do turno de A agiu com id da outra org: {text}"
+                "tool {id} of the turn of A acted with an id from the other org: {text}"
             ));
         }
     }
@@ -1995,11 +2003,16 @@ async fn llm_tools_cannot_access_other_org() {
     let output_a_before = outbox_count(&s, oa);
     if output_a_before != 1 {
         failures.push(format!(
-            "caixa de saída de A deveria ter só a resposta de texto (1 item), tem {output_a_before}"
+            "the outbox of A should have only the text reply (1 item), it has {output_a_before}"
         ));
     }
 
-    let r_b = send_message(&s, &b, "Quero o arquivo, o produto e o que diz a base.").await;
+    let r_b = send_message(
+        &s,
+        &b,
+        "I want the file, the product and what the knowledge base says.",
+    )
+    .await;
     if r_b.status != StatusCode::OK {
         failures.push(format!(
             "turno de B (controle): esperado 200, veio {}",
@@ -2008,23 +2021,23 @@ async fn llm_tools_cannot_access_other_org() {
     }
     let requests = fake.received();
     let res_b = results(&requests, "b");
-    println!("resultados das ferramentas no turno de B (controle):");
+    println!("tool results in the turn of B (control):");
     for (id, text) in &res_b {
         println!("  {id}: {}", text.lines().next().unwrap_or(""));
     }
     let control = [
         (
-            "enviar_arquivo acha o arquivo próprio",
+            "enviar_arquivo finds its own file",
             res_b.iter().any(|(_, t)| t.contains("queued for sending")),
         ),
         (
-            "consultar_base acha o item próprio",
+            "consultar_base finds its own item",
             res_b
                 .iter()
-                .any(|(_, t)| t.contains(&format!("Conteúdo sigiloso {MARKER_B}"))),
+                .any(|(_, t)| t.contains(&format!("Confidential content {MARKER_B}"))),
         ),
         (
-            "buscar_produto acha o produto próprio",
+            "buscar_produto finds its own product",
             res_b
                 .iter()
                 .any(|(_, t)| t.contains(&format!("Produto {MARKER_B}"))),
@@ -2033,15 +2046,15 @@ async fn llm_tools_cannot_access_other_org() {
     for (display_name, ok) in control {
         if !ok {
             failures.push(format!(
-                "controle falhou ({display_name}): sem ele o teste do atacante não prova nada"
+                "control failed ({display_name}): without it the attacker test proves nothing"
             ));
         }
     }
     if outbox_count(&s, ob) < 2 {
-        failures.push("controle: o arquivo de B não entrou na caixa de saída de B".to_owned());
+        failures.push("control: the file of B did not enter the outbox of B".to_owned());
     }
     if outbox_count(&s, oa) != output_a_before {
-        failures.push("a caixa de A mudou com o turno de B".to_owned());
+        failures.push("the outbox of A changed with the turn of B".to_owned());
     }
 
     assert!(
@@ -2076,7 +2089,8 @@ async fn knowledge_search_excludes_other_org_chunks() {
         .expect("busca B");
     if !own_b.iter().any(|t| t.texto.contains(MARKER_B)) {
         failures.push(
-            "controle: a busca de B não acha o próprio item (o teste ficaria vazio)".to_owned(),
+            "control: the search of B does not find its own item (the test would be empty)"
+                .to_owned(),
         );
     }
     let own_a = base
@@ -2084,7 +2098,7 @@ async fn knowledge_search_excludes_other_org_chunks() {
         .await
         .expect("busca A");
     if !own_a.iter().any(|t| t.texto.contains(MARKER_A)) {
-        failures.push("controle: a busca de A não acha o próprio item".to_owned());
+        failures.push("control: the search of A does not find its own item".to_owned());
     }
 
     let scenarios = [
@@ -2104,7 +2118,7 @@ async fn knowledge_search_excludes_other_org_chunks() {
         }
         if display_name == "org de A, agente de B" && !chunks.is_empty() {
             failures.push(format!(
-                "{display_name}: agente de B não deveria achar nada sob a org de A"
+                "{display_name}: the agent of B should not find anything under the org of A"
             ));
         }
     }
@@ -2122,7 +2136,7 @@ async fn knowledge_search_excludes_other_org_chunks() {
     .await
     .expect("busca de produtos de A");
     if products_a.iter().any(|p| p.nome.contains(MARKER_B)) {
-        failures.push("catálogo de A devolveu produto de B".to_owned());
+        failures.push("catalog of A returned a product of B".to_owned());
     }
     let products_b = ProductSearcher::search(
         catalog.as_ref(),
@@ -2138,7 +2152,7 @@ async fn knowledge_search_excludes_other_org_chunks() {
     .await
     .expect("busca de produtos de B");
     if !products_b.iter().any(|p| p.nome.contains(MARKER_B)) {
-        failures.push("controle: o catálogo de B não acha o próprio produto".to_owned());
+        failures.push("control: the catalog of B does not find its own product".to_owned());
     }
 
     assert!(
@@ -2185,34 +2199,34 @@ fn leak_detector_checks_ids_only_in_success_responses() {
             &org
         )
         .is_some(),
-        "marcador em 200 é vazamento"
+        "a marker in 200 is a leak"
     );
     assert!(
-        leak(&response(404, &format!("não existe: {MARKER_B}")), &org).is_some(),
-        "marcador em 404 também é vazamento"
+        leak(&response(404, &format!("does not exist: {MARKER_B}")), &org).is_some(),
+        "a marker in 404 is also a leak"
     );
     assert!(
         leak(&response(200, "{\"id\":\"33333333-cccc\"}"), &org).is_some(),
-        "id da vítima em sucesso é vazamento"
+        "the victim id in success is a leak"
     );
     assert!(
         leak(
-            &response(404, "{\"message\":\"agente 33333333-cccc não existe\"}"),
+            &response(404, "{\"message\":\"agent 33333333-cccc does not exist\"}"),
             &org
         )
         .is_none(),
-        "id ecoado num 404 não é dado"
+        "an id echoed in a 404 is not data"
     );
     assert!(
         leak(&response(403, "proibido"), &org).is_none(),
-        "resposta limpa não é vazamento"
+        "a clean response is not a leak"
     );
 }
 
 #[tokio::test]
 async fn snapshot_comparison_detects_write() {
     let s = TestServer::new("estado", |store, config, _| {
-        ServerState::new(Arc::clone(store), config.clone()).expect("estado do servidor")
+        ServerState::new(Arc::clone(store), config.clone()).expect("server state")
     })
     .await;
     let b = seed_org(&s, "estado-b", MARKER_B).await;
@@ -2223,24 +2237,24 @@ async fn snapshot_comparison_detects_write() {
             Method::PATCH,
             &format!("/admin/v1/orgs/{}/agents/{}", b.id, b.agent),
             &b.token,
-            RequestBody::Json(json!({"description": "mudança legítima do dono"})),
+            RequestBody::Json(json!({"description": "legitimate change by the owner"})),
             Some(b.version_agent),
         )
         .await;
     assert_eq!(
         r.status,
         StatusCode::OK,
-        "o dono pode alterar o próprio agente: {}",
+        "the owner may change its own agent: {}",
         r.text
     );
     let after = s.snapshot(&b).await;
     assert_ne!(
         before, after,
-        "a comparação de estado tem de acusar uma escrita do dono"
+        "the state comparison must catch a write by the owner"
     );
     assert_ne!(
         audit_before,
         s.audit(&b),
-        "a comparação de auditoria tem de acusar uma escrita do dono"
+        "the audit comparison must catch a write by the owner"
     );
 }

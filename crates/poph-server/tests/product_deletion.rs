@@ -42,7 +42,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
@@ -51,16 +51,15 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = std::sync::Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado =
-            ServerState::new(std::sync::Arc::clone(&store), config).expect("estado do servidor");
+        let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
+        let estado = ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -74,7 +73,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             store,
             disable: Some(disable),
@@ -96,7 +95,7 @@ impl Scenario {
                 _ if started.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -115,7 +114,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let texto = response.text().await.unwrap_or_default();
         let json = if texto.trim().is_empty() {
@@ -135,7 +134,7 @@ impl Scenario {
                 Some(json!({ "name": nome, "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body["id"].as_str().expect("id da org").to_owned()
     }
 
@@ -148,8 +147,8 @@ impl Scenario {
                 Some(json!({ "label": "org" })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
-        body["value"].as_str().expect("valor do token").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token value").to_owned()
     }
 
     async fn create_product(&self, org_id: &str, nome: &str, cents: i64) -> String {
@@ -162,7 +161,7 @@ impl Scenario {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "criar categoria: {category}");
-        let category_id = category["id"].as_str().expect("id da categoria");
+        let category_id = category["id"].as_str().expect("category id");
         let (status, body) = self
             .send_request(
                 Method::POST,
@@ -181,17 +180,17 @@ impl Scenario {
                 Method::POST,
                 &format!("/admin/v1/orgs/{org_id}/agents"),
                 TOKEN_GLOBAL,
-                Some(json!({ "name": "Agente", "slug": "agente" })),
+                Some(json!({ "name": "Agent", "slug": "agente" })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar agente: {body}");
-        body["id"].as_str().expect("id do agente").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
+        body["id"].as_str().expect("agent id").to_owned()
     }
 
     fn add_to_cart(&self, org_id: &str, agent_id: &str, product_id: &str, quantity: u32) {
         let org: OrgId = org_id.parse().expect("org");
         let agente: AgentId = agent_id.parse().expect("agente");
-        let product: ProductId = product_id.parse().expect("produto");
+        let product: ProductId = product_id.parse().expect("product");
         let conversa = self
             .store
             .conversations()
@@ -205,12 +204,12 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("abre a conversa")
+            .expect("opens the conversation")
             .id;
         self.store
             .carts()
             .add(org, conversa, agente, product, quantity)
-            .expect("põe o produto no carrinho");
+            .expect("puts the product in the cart");
     }
 
     fn cart_rows(&self, org_id: &str, agent_id: &str) -> Vec<(Option<String>, String, i64)> {
@@ -228,7 +227,7 @@ impl Scenario {
                     limit: 200,
                 },
             )
-            .expect("lista conversas");
+            .expect("lists conversations");
         for conversa in conversas {
             if conversa.agent_id != agente {
                 continue;
@@ -265,9 +264,9 @@ fn code(body: &Value) -> &str {
 
 #[tokio::test]
 async fn product_in_cart_without_force_answers_409_and_keeps_it() {
-    let c = Scenario::new("sem-force").await;
-    let org = c.create_org("Org Sem Force", "org-sem-force").await;
-    let product = c.create_product(&org, "Dedetização", 18000).await;
+    let c = Scenario::new("without-force").await;
+    let org = c.create_org("Org Without Force", "org-without-force").await;
+    let product = c.create_product(&org, "Pest control", 18000).await;
     let agente = c.create_agent(&org).await;
     c.add_to_cart(&org, &agente, &product, 2);
     c.add_to_cart(&org, &agente, &product, 1);
@@ -286,20 +285,24 @@ async fn product_in_cart_without_force_answers_409_and_keeps_it() {
     );
 
     let (status, _) = c.send_request(Method::GET, &path, TOKEN_GLOBAL, None).await;
-    assert_eq!(status, StatusCode::OK, "o produto não pode sumir sem force");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the product may not disappear without force"
+    );
     let rows = c.cart_rows(&org, &agente);
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert!(
         rows.iter()
-            .all(|(product_row, nome, _)| product_row.is_some() && nome == "Dedetização")
+            .all(|(product_row, nome, _)| product_row.is_some() && nome == "Pest control")
     );
 }
 
 #[tokio::test]
 async fn with_force_deletes_and_item_keeps_stored_price() {
-    let c = Scenario::new("com-force").await;
-    let org = c.create_org("Org Com Force", "org-com-force").await;
-    let product = c.create_product(&org, "Visita técnica", 18000).await;
+    let c = Scenario::new("with-force").await;
+    let org = c.create_org("Org With Force", "org-with-force").await;
+    let product = c.create_product(&org, "Technical visit", 18000).await;
     let agente = c.create_agent(&org).await;
     c.add_to_cart(&org, &agente, &product, 1);
     let path = format!("/admin/v1/orgs/{org}/products/{product}");
@@ -328,9 +331,9 @@ async fn with_force_deletes_and_item_keeps_stored_price() {
 
 #[tokio::test]
 async fn product_without_cart_deletes_without_force() {
-    let c = Scenario::new("sem-vinculo").await;
+    let c = Scenario::new("without-link").await;
     let org = c.create_org("Org Livre", "org-livre").await;
-    let product = c.create_product(&org, "Sem uso", 5000).await;
+    let product = c.create_product(&org, "Unused", 5000).await;
     let path = format!("/admin/v1/orgs/{org}/products/{product}");
 
     let (status, response) = c
@@ -373,7 +376,7 @@ async fn token_from_other_org_does_not_delete_and_missing_product_answers_404() 
     assert_eq!(
         status,
         StatusCode::OK,
-        "o produto da outra org não pode sumir"
+        "the product of the other org may not disappear"
     );
 
     let missing = ProductId::generate();

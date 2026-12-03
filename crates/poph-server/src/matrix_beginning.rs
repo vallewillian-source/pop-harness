@@ -113,13 +113,13 @@ impl RunningMatrix {
                 tracing::warn!(
                     target: "poph_server::matrix_inicio",
                     reason = "prazo_de_parada_estourado",
-                    "laço do módulo Matrix não terminou no prazo; abortado"
+                    "Matrix module loop did not finish in time; aborted"
                 );
             }
         }
         tracing::info!(
             target: "poph_server::matrix_inicio",
-            "módulo Matrix parado"
+            "Matrix module stopped"
         );
     }
 }
@@ -134,7 +134,7 @@ pub fn start(state: &mut ServerState) -> Option<RunningMatrix> {
             tracing::error!(
                 target: "poph_server::matrix_inicio",
                 reason = module_error_code(&error),
-                "módulo Matrix ligado na configuração, mas não subiu; o servidor segue sem ele"
+                "Matrix module enabled in the configuration, but it did not start; the server goes on without it"
             );
             return None;
         }
@@ -160,7 +160,7 @@ pub fn start_with_settings(
             tracing::error!(
                 target: "poph_server::matrix_inicio",
                 reason = call_error_code(&error),
-                "cliente do Matrix não foi montado; o módulo não sobe"
+                "Matrix client was not built; the module does not start"
             );
             return None;
         }
@@ -171,7 +171,7 @@ pub fn start_with_settings(
             tracing::error!(
                 target: "poph_server::matrix_inicio",
                 reason = "fantasmas_invalidos",
-                "ids dos usuários virtuais inválidos; o módulo não sobe"
+                "invalid virtual user ids; the module does not start"
             );
             return None;
         }
@@ -189,7 +189,7 @@ pub fn start_with_settings(
                 tracing::error!(
                     target: "poph_server::matrix_inicio",
                     reason = "espelho_nao_montado",
-                    "provisão de sala não foi montada; o módulo não sobe"
+                    "room provisioning was not built; the module does not start"
                 );
                 return None;
             }
@@ -207,7 +207,7 @@ pub fn start_with_settings(
             tracing::warn!(
                 target: "poph_server::matrix_inicio",
                 reason = "espacos_do_espelho_nao_montados",
-                "o espelho cria a sala sem espaço; o laço de estado posiciona na próxima alteração"
+                "the mirror creates the room without a space; the state loop places it on the next change"
             );
         }
     }
@@ -217,7 +217,7 @@ pub fn start_with_settings(
             tracing::error!(
                 target: "poph_server::matrix_inicio",
                 reason = "espelho_nao_montado",
-                "laço do espelho não foi montado; o módulo não sobe"
+                "the mirror loop was not built; the module does not start"
             );
             return None;
         }
@@ -237,7 +237,7 @@ pub fn start_with_settings(
             tracing::error!(
                 target: "poph_server::matrix_inicio",
                 reason = "espacos_nao_montados",
-                "espaços por departamento não foram montados; o módulo não sobe"
+                "spaces per department were not built; the module does not start"
             );
             return None;
         }
@@ -252,7 +252,7 @@ pub fn start_with_settings(
             tracing::warn!(
                 target: "poph_server::matrix_inicio",
                 reason = "espacos_da_api_nao_montados",
-                "API administrativa do módulo fica sem os espaços; o resto do módulo segue"
+                "the module admin API stays without the spaces; the rest of the module goes on"
             );
         }
     }
@@ -276,7 +276,7 @@ pub fn start_with_settings(
             tracing::error!(
                 target: "poph_server::matrix_inicio",
                 reason = "estado_nao_montado",
-                "laço do estado da conversa não foi montado; o módulo não sobe"
+                "the conversation state loop was not built; the module does not start"
             );
             return None;
         }
@@ -300,7 +300,7 @@ pub fn start_with_settings(
             tracing::error!(
                 target: "poph_server::matrix_inicio",
                 reason = call_error_code(&error),
-                "entrega da resposta do atendente não foi montada; o módulo não sobe"
+                "attendant reply delivery was not built; the module does not start"
             );
             return None;
         }
@@ -343,7 +343,7 @@ pub fn start_with_settings(
             .map(|matrix| matrix.interval_ms)
             .unwrap_or_default(),
         asset_expiry = expiration.is_some(),
-        "módulo Matrix ligado: espelho, estado e receptor do Application Service no ar"
+        "Matrix module enabled: mirror, state and Application Service receiver up"
     );
     Some(RunningMatrix {
         mirror,
@@ -369,7 +369,7 @@ pub fn module_expiry(
             target: "poph_server::matrix_inicio",
             reason = "token_de_administrador_ausente",
             variable = poph_matrix::config::VAR_ADMIN_TOKEN,
-            "expiração da mídia desligada: defina POPH_MATRIX_ADMIN_TOKEN para apagar do Synapse a mídia vencida (o resto do módulo Matrix segue normal)"
+            "media expiry disabled: set POPH_MATRIX_ADMIN_TOKEN to delete expired media from Synapse (the rest of the Matrix module goes on normally)"
         );
         return None;
     };
@@ -378,7 +378,7 @@ pub fn module_expiry(
             tracing::info!(
                 target: "poph_server::matrix_inicio",
                 retention_days = config.attachment_retention_days,
-                "expiração da mídia ligada: o que passar do prazo é redigido na sala e apagado do Synapse"
+                "media expiry enabled: what passes the deadline is redacted in the room and deleted from Synapse"
             );
             Some(match metrics {
                 Some(metrics) => expiration.with_metrics(metrics),
@@ -389,7 +389,7 @@ pub fn module_expiry(
             tracing::error!(
                 target: "poph_server::matrix_inicio",
                 reason = "expiracao_nao_montada",
-                "expiração da mídia não foi montada; o módulo Matrix segue sem ela"
+                "media expiry was not built; the Matrix module goes on without it"
             );
             None
         }
@@ -414,7 +414,7 @@ async fn probe(
                 if connection.degraded() {
                     tracing::info!(
                         target: "poph_server::matrix_inicio",
-                        "Synapse respondeu: módulo Matrix conectado"
+                        "Synapse answered: Matrix module connected"
                     );
                 }
                 connection.connected.store(true, Ordering::Relaxed);
@@ -426,7 +426,7 @@ async fn probe(
                     tracing::warn!(
                         target: "poph_server::matrix_inicio",
                         reason = call_error_code(&error),
-                        "Synapse parou de responder: módulo Matrix degradado, sem derrubar o servidor"
+                        "Synapse stopped answering: Matrix module degraded, without taking the server down"
                     );
                 }
                 connection.connected.store(false, Ordering::Relaxed);
@@ -516,7 +516,7 @@ impl SpacesPort for SpaceStorePort {
 }
 
 fn port_error(_: StoreError) -> PortError {
-    PortError::fresh("armazenamento do módulo Matrix indisponível")
+    PortError::fresh("Matrix module storage unavailable")
 }
 
 fn from_stored_origin(origin: StoredOrigin) -> SpaceOrigin {

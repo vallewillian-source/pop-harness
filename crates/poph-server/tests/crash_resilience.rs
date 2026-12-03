@@ -25,8 +25,8 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 const TOKEN_GLOBAL: &str = "pophg_teste-global-hr57";
-const QUESTION: &str = "qual o prazo de entrega?";
-const RESPONSE: &str = "o prazo é de cinco dias úteis";
+const QUESTION: &str = "what is the delivery deadline?";
+const RESPONSE: &str = "the deadline is five business days";
 
 fn hash_argon2(value: &str) -> String {
     let sal = SaltString::generate(&mut OsRng);
@@ -55,7 +55,7 @@ fn test_folder(label: &str) -> PathBuf {
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+    fs::create_dir_all(folder.join("dados")).expect("data folder");
     folder
 }
 
@@ -67,13 +67,13 @@ fn configuracao(folder: &Path) -> HarnessConfig {
         label: "teste".to_owned(),
         hash: hash_argon2(TOKEN_GLOBAL),
     }];
-    config.validate().expect("configuração válida");
+    config.validate().expect("valid configuration");
     config
 }
 
 fn open_store(folder: &Path) -> (Arc<Store>, HarnessConfig) {
     let config = configuracao(folder);
-    let store = Arc::new(Store::open(&config).expect("abre o banco"));
+    let store = Arc::new(Store::open(&config).expect("opens the database"));
     (store, config)
 }
 
@@ -206,7 +206,7 @@ impl Servidor {
         processor.attach_io(fluxo.clone());
 
         let mut estado = ServerState::new(Arc::clone(&store), config)
-            .expect("estado do servidor")
+            .expect("server state")
             .with_engine(engine)
             .with_turn(fluxo, Duration::from_millis(20));
         if let Some(expiry) = reservation_expiry {
@@ -215,8 +215,8 @@ impl Servidor {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -229,7 +229,7 @@ impl Servidor {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             store,
             org,
             agente,
@@ -253,7 +253,7 @@ impl Servidor {
                 _ if start.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -272,10 +272,10 @@ impl Servidor {
             .bearer_auth(TOKEN_GLOBAL)
             .send()
             .await
-            .expect("criar conversa");
+            .expect("create conversation");
         assert_eq!(response.status(), StatusCode::CREATED);
-        let body: Value = response.json().await.expect("json da conversa");
-        body["id"].as_str().expect("id da conversa").to_owned()
+        let body: Value = response.json().await.expect("conversation json");
+        body["id"].as_str().expect("conversation id").to_owned()
     }
 
     async fn send(&self, conversa: &str, texto: &str) -> reqwest::Response {
@@ -287,7 +287,7 @@ impl Servidor {
             .body(body)
             .send()
             .await
-            .expect("envia a mensagem")
+            .expect("sends the message")
     }
 
     async fn wait_turn_finish(&self, conversa: ConversationId) -> (String, Option<String>) {
@@ -305,7 +305,7 @@ impl Servidor {
             }
             assert!(
                 start.elapsed() < Duration::from_secs(15),
-                "o turno não terminou a tempo: {turns:?}"
+                "the turn did not finish in time: {turns:?}"
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -352,7 +352,7 @@ async fn turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_th
             let turno = store
                 .turns()
                 .start(org, conversa, Some(agente))
-                .expect("turno do processo anterior");
+                .expect("turn of the previous process");
             previous_conversation.set(Some(conversa));
             previous_turn.set(Some(turno.id));
             (org, agente)
@@ -369,12 +369,12 @@ async fn turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_th
         .store
         .turns()
         .get(servidor.org, turno)
-        .expect("turno gravado");
+        .expect("turn recorded");
     assert_eq!(recorded.state, TurnState::Failed);
     assert_eq!(recorded.error.as_deref(), Some(INTERRUPTED_REASON));
     assert!(
         recorded.finished_at.is_some(),
-        "o turno órfão ganha hora de fim"
+        "the orphan turn gets an end time"
     );
 
     assert_eq!(servidor.inbound_messages(conversa), 1);
@@ -384,21 +384,21 @@ async fn turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_th
     assert_eq!(
         response.status(),
         StatusCode::OK,
-        "sem 409 turn_in_progress"
+        "without 409 turn_in_progress"
     );
-    let body = response.text().await.expect("corpo do SSE");
+    let body = response.text().await.expect("SSE body");
     assert!(body.contains("event: fim"), "o turno novo fecha: {body}");
     assert!(
         body.contains("\"state\":\"done\""),
-        "o turno novo conclui: {body}"
+        "the new turn finishes: {body}"
     );
 
     let (estado, error) = servidor.wait_turn_finish(conversa).await;
-    assert_eq!(estado, "done", "último turno concluiu: {error:?}");
+    assert_eq!(estado, "done", "the last turn finished: {error:?}");
     assert_eq!(
         servidor.outbound_messages(conversa),
         1,
-        "uma única resposta do agente na conversa"
+        "a single agent reply in the conversation"
     );
 }
 
@@ -421,14 +421,14 @@ async fn model_unavailable_leaves_turn_failed_without_losing_the_message() {
 
     let response = servidor.send(&conversa, QUESTION).await;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = response.text().await.expect("corpo do SSE");
+    let body = response.text().await.expect("SSE body");
     assert!(
         body.contains("\"state\":\"failed\""),
-        "o fim do turno diz que falhou: {body}"
+        "the turn end says it failed: {body}"
     );
     assert!(
         !body.contains("\"state\":\"done\""),
-        "nunca conclui sem resposta: {body}"
+        "it never finishes without an answer: {body}"
     );
 
     let id: ConversationId = conversa.parse().expect("conversa");
@@ -436,22 +436,26 @@ async fn model_unavailable_leaves_turn_failed_without_losing_the_message() {
     assert_eq!(estado, "failed");
     assert!(
         error.as_deref().is_some_and(|error| !error.is_empty()),
-        "o motivo da falha fica gravado: {error:?}"
+        "the failure reason is recorded: {error:?}"
     );
-    assert_eq!(servidor.inbound_messages(id), 1, "a mensagem não se perde");
-    assert_eq!(servidor.outbound_messages(id), 0, "não inventa resposta");
+    assert_eq!(servidor.inbound_messages(id), 1, "the message is not lost");
+    assert_eq!(
+        servidor.outbound_messages(id),
+        0,
+        "it does not invent an answer"
+    );
 
-    let response = servidor.send(&conversa, "pode tentar de novo?").await;
+    let response = servidor.send(&conversa, "can it try again?").await;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = response.text().await.expect("corpo do SSE");
+    let body = response.text().await.expect("SSE body");
     assert!(
         body.contains("\"state\":\"done\""),
-        "segundo turno conclui: {body}"
+        "the second turn finishes: {body}"
     );
     assert_eq!(
         servidor.outbound_messages(id),
         1,
-        "uma resposta, sem duplicar"
+        "one answer, without duplicating"
     );
 }
 
@@ -462,9 +466,9 @@ async fn cut_stream_leaves_turn_failed_without_partial_reply() {
         seed_org_and_agent,
         vec![
             Script::Pending {
-                events: vec![LlmEvent::Texto("o prazo é de ".into())],
+                events: vec![LlmEvent::Texto("the deadline is ".into())],
                 after: Duration::from_millis(50),
-                error: LlmError::ConnectionInterrupted("conexão caiu".to_owned()),
+                error: LlmError::ConnectionInterrupted("connection dropped".to_owned()),
             },
             scripted_ok(),
         ],
@@ -475,28 +479,30 @@ async fn cut_stream_leaves_turn_failed_without_partial_reply() {
 
     let response = servidor.send(&conversa, QUESTION).await;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = response.text().await.expect("corpo do SSE");
+    let body = response.text().await.expect("SSE body");
     assert!(
         body.contains("\"state\":\"failed\""),
-        "o turno falha: {body}"
+        "the turn fails: {body}"
     );
 
     let id: ConversationId = conversa.parse().expect("conversa");
     let (estado, error) = servidor.wait_turn_finish(id).await;
     assert_eq!(estado, "failed");
     assert!(
-        error.as_deref().is_some_and(|error| error.contains("caiu")),
-        "o motivo do corte fica gravado: {error:?}"
+        error
+            .as_deref()
+            .is_some_and(|error| error.contains("dropped")),
+        "the cutoff reason is recorded: {error:?}"
     );
     assert_eq!(
         servidor.outbound_messages(id),
         0,
-        "texto parcial não vira resposta na conversa"
+        "partial text does not become a reply in the conversation"
     );
 
-    let response = servidor.send(&conversa, "e aí?").await;
+    let response = servidor.send(&conversa, "what's up?").await;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = response.text().await.expect("corpo do SSE");
+    let body = response.text().await.expect("SSE body");
     assert!(body.contains("\"state\":\"done\""));
 }
 
@@ -510,7 +516,7 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
             let turno = store
                 .turns()
                 .start(org, conversa, Some(agente))
-                .expect("turno do processo anterior");
+                .expect("turn of the previous process");
             let (_, item) = store
                 .outbox()
                 .enqueue(
@@ -520,14 +526,14 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
                         turn_id: turno.id,
                         seq: 0,
                         tipo: "text".to_owned(),
-                        content_json: "{\"texto\":\"resposta já mostrada\"}".to_owned(),
+                        content_json: "{\"texto\":\"answer already shown\"}".to_owned(),
                     },
                 )
-                .expect("enfileira a resposta");
+                .expect("queues the reply");
             store
                 .outbox()
                 .start_send(org, item.id)
-                .expect("marca como em envio");
+                .expect("marks as sending");
             (org, agente)
         },
         Vec::new(),
@@ -547,7 +553,7 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "o item preso em `sending` não foi confirmado na subida"
+            "the item stuck in `sending` was not confirmed at start"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -558,7 +564,7 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
             .count_by_state(servidor.org, poph_store::OutboxState::Sending)
             .expect("conta a fila"),
         0,
-        "nada fica em sending"
+        "nothing stays in sending"
     );
 }
 
@@ -575,12 +581,12 @@ async fn test_turn_reservation_expires() {
     assert!(estado.reserve_test_turn(conversa));
     assert!(
         !estado.reserve_test_turn(conversa),
-        "enquanto vale, a segunda aba recebe 409"
+        "while it is valid, the second tab receives 409"
     );
     tokio::time::sleep(Duration::from_millis(90)).await;
     assert!(
         estado.reserve_test_turn(conversa),
-        "vencida a reserva, a conversa volta a aceitar mensagem"
+        "once the reservation expires, the conversation accepts a message again"
     );
     estado.release_test_turn(conversa);
     assert!(estado.reserve_test_turn(conversa));

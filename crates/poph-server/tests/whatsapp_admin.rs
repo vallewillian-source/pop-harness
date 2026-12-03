@@ -78,10 +78,10 @@ struct FakeEvolution(Arc<Mutex<Instancia>>);
 
 impl FakeEvolution {
     fn with<T>(&self, f: impl FnOnce(&mut Instancia) -> T) -> T {
-        f(&mut self.0.lock().expect("estado da Evolution falsa"))
+        f(&mut self.0.lock().expect("fake Evolution state"))
     }
     fn read<T>(&self, f: impl FnOnce(&Instancia) -> T) -> T {
-        f(&self.0.lock().expect("estado da Evolution falsa"))
+        f(&self.0.lock().expect("fake Evolution state"))
     }
 }
 
@@ -102,7 +102,7 @@ async fn criar(State(evo): State<FakeEvolution>, headers: HeaderMap) -> (StatusC
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({
-                    "message": format!("apikey {EVO_KEY} recusada para o número {PHONE}")
+                    "message": format!("apikey {EVO_KEY} refused for the number {PHONE}")
                 })),
             );
         }
@@ -215,8 +215,10 @@ async fn start_fake_evolution() -> (String, FakeEvolution) {
         .with_state(evo.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da Evolution falsa");
-    let address = listener.local_addr().expect("endereço da Evolution falsa");
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the fake Evolution");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -264,7 +266,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
@@ -273,9 +275,9 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
         let org = store
             .orgs()
             .create(NewOrg {
@@ -283,38 +285,38 @@ impl Scenario {
                 slug: "loja-whatsapp".to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agente = store
             .agents()
             .create(
                 org,
                 NewAgent {
-                    name: "Atendente".to_owned(),
+                    name: "Attendant".to_owned(),
                     slug: "atendente".to_owned(),
                     ..Default::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let integracao: IntegrationId = store
             .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
         let loose_integration: IntegrationId = store
             .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração solta")
+            .expect("creates the loose integration")
             .id
             .parse()
-            .expect("id da integração solta");
+            .expect("id of the loose integration");
         let sms_integration: IntegrationId = store
             .create_integration(org, agente, "sms".to_owned(), "active".to_owned())
-            .expect("cria a integração sms")
+            .expect("creates the sms integration")
             .id
             .parse()
-            .expect("id da integração sms");
+            .expect("id of the sms integration");
 
         let (url_evo, evo) = start_fake_evolution().await;
         config.evolution = Some(EvolutionConfig {
@@ -328,18 +330,22 @@ impl Scenario {
         });
         config
             .validate()
-            .expect("configuração com Evolution válida");
+            .expect("configuration with a valid Evolution");
 
         let channels: Vec<EvolutionChannel> = channels_from_config(
             &config,
             Some(Secret::new(EVO_KEY.to_owned())),
             &|variable| (variable == SECRET_VAR).then(|| WEBHOOK_SECRET.to_owned()),
         )
-        .expect("canais da configuração");
-        assert_eq!(channels.len(), 1, "só a instância declarada vira canal");
+        .expect("channels of the configuration");
+        assert_eq!(
+            channels.len(),
+            1,
+            "only the declared instance becomes a channel"
+        );
 
         let estado = ServerState::new(Arc::clone(&store), config)
-            .expect("estado do servidor")
+            .expect("server state")
             .with_evolution_channels(channels)
             .with_evolution_runtime(
                 EvolutionRuntime::new(url_evo.clone(), Secret::new(EVO_KEY.to_owned()))
@@ -348,8 +354,8 @@ impl Scenario {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -363,7 +369,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             store,
             org,
@@ -392,7 +398,7 @@ impl Scenario {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("servidor não subiu");
+        panic!("server did not start");
     }
 
     fn route(&self, integracao: IntegrationId, fim: &str) -> String {
@@ -412,9 +418,9 @@ impl Scenario {
     fn integration_id(&self, body: &Value) -> IntegrationId {
         body["id"]
             .as_str()
-            .expect("id da integração")
+            .expect("integration id")
             .parse()
-            .expect("id da integração")
+            .expect("integration id")
     }
 
     async fn ask(
@@ -435,7 +441,7 @@ impl Scenario {
         if let Some(value) = body {
             request_body = request_body.json(&value);
         }
-        let response = request_body.send().await.expect("pedido HTTP");
+        let response = request_body.send().await.expect("HTTP request");
         let status = response.status();
         let raw = response.text().await.unwrap_or_default();
         let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
@@ -445,14 +451,14 @@ impl Scenario {
     fn stored_state(&self, integracao: IntegrationId) -> String {
         self.store
             .get_integration(self.org, self.agente, integracao)
-            .expect("integração")
+            .expect("integration")
             .connection_state
     }
 
     fn versao(&self, integracao: IntegrationId) -> u64 {
         self.store
             .get_integration(self.org, self.agente, integracao)
-            .expect("integração")
+            .expect("integration")
             .version
     }
 
@@ -469,7 +475,7 @@ impl Scenario {
         assert_eq!(response.status, StatusCode::CREATED, "{}", response.raw);
         response.body["value"]
             .as_str()
-            .expect("valor do token")
+            .expect("token value")
             .to_owned()
     }
 }
@@ -520,19 +526,19 @@ async fn pairing_returns_qr_and_stores_state() {
     assert_eq!(
         response.body["expires_at"],
         Value::Null,
-        "a Evolution não informa prazo do QR"
+        "Evolution does not inform a QR deadline"
     );
-    assert!(!response.raw.contains(EVO_KEY), "a chave não pode sair");
-    assert!(!response.raw.contains(PHONE), "o número não pode sair");
+    assert!(!response.raw.contains(EVO_KEY), "the key may not come out");
+    assert!(!response.raw.contains(PHONE), "the number may not come out");
 
     assert_eq!(c.stored_state(c.integracao), "awaiting_scan");
-    assert_eq!(c.versao(c.integracao), 1, "estado não é edição de versão");
+    assert_eq!(c.versao(c.integracao), 1, "state is not a version edit");
 
     let records = c
         .store
         .audit()
         .list(c.org, Page::default())
-        .expect("auditoria da org");
+        .expect("org audit");
     let line = records
         .iter()
         .find(|registration| registration.acao == "whatsapp_qrcode")
@@ -544,7 +550,7 @@ async fn pairing_returns_qr_and_stores_state() {
     );
     assert!(
         !format!("{line:?}").contains("QR-DE-TESTE"),
-        "o QR não pode ir para a auditoria"
+        "the QR may not go to the audit"
     );
     assert_eq!(c.evo.read(|e| e.created), 1);
     assert_eq!(c.evo.read(|e| e.pairings), 1);
@@ -589,7 +595,11 @@ async fn live_state_reflects_in_integration() {
     assert_eq!(open_flag.body["connection_state"], "connected");
     assert_eq!(open_flag.body["integration_id"], c.integracao.to_string());
     assert_eq!(c.stored_state(c.integracao), "connected");
-    assert_eq!(c.versao(c.integracao), 1, "ler estado não muda a versão");
+    assert_eq!(
+        c.versao(c.integracao),
+        1,
+        "reading the state does not change the version"
+    );
 
     c.evo.with(|e| e.exists = false);
     let without_instance = c.ask(Method::GET, &route, TOKEN_GLOBAL, None, None).await;
@@ -599,13 +609,13 @@ async fn live_state_reflects_in_integration() {
     assert_eq!(
         c.stored_state(c.integracao),
         "connected",
-        "erro não sobrescreve o último estado bom"
+        "an error does not overwrite the last good state"
     );
 }
 
 #[tokio::test]
 async fn disconnect_requires_if_match_and_calls_logout() {
-    let c = Scenario::new("desconectar").await;
+    let c = Scenario::new("disconnect").await;
     let route = c.route(c.integracao, "disconnect");
     c.evo.with(|e| {
         e.exists = true;
@@ -627,7 +637,7 @@ async fn disconnect_requires_if_match_and_calls_logout() {
                 ..Default::default()
             },
         )
-        .expect("edição pela API/CLI concorrente");
+        .expect("edition by the concurrent API/CLI");
     assert_eq!(c.versao(c.integracao), 2);
 
     let old = c
@@ -648,21 +658,25 @@ async fn disconnect_requires_if_match_and_calls_logout() {
     assert_eq!(c.evo.read(|e| e.deslogadas), 1);
     assert!(
         !c.evo.read(|e| e.open_conversation),
-        "o aparelho continua conectado"
+        "the device stays connected"
     );
     assert_eq!(c.stored_state(c.integracao), "disconnected");
-    assert_eq!(c.versao(c.integracao), 2, "desconectar não sobe a versão");
+    assert_eq!(
+        c.versao(c.integracao),
+        2,
+        "disconnecting does not raise the version"
+    );
     let records = c
         .store
         .audit()
         .list(c.org, Page::default())
-        .expect("auditoria da org");
+        .expect("org audit");
     assert!(
         records
             .iter()
             .any(|registration| registration.acao == "whatsapp_disconnect"
                 && registration.entity == "integration"),
-        "a desconexão precisa ficar na auditoria"
+        "the disconnection must stay in the audit"
     );
 }
 
@@ -691,7 +705,7 @@ async fn missing_integration_gives_404_on_three_routes() {
 
 #[tokio::test]
 async fn undeclared_instance_integration_gives_409() {
-    let c = Scenario::new("sem-instancia").await;
+    let c = Scenario::new("without-instance").await;
     for (method, fim) in [
         (Method::POST, "qrcode"),
         (Method::GET, "state"),
@@ -736,7 +750,7 @@ async fn non_whatsapp_integration_gives_409() {
 
 #[tokio::test]
 async fn secret_and_number_do_not_leak_in_response_or_log() {
-    let c = Scenario::new("segredo").await;
+    let c = Scenario::new("secret").await;
     c.evo.with(|e| e.fail_on_create = true);
     let response = c
         .ask(
@@ -756,29 +770,29 @@ async fn secret_and_number_do_not_leak_in_response_or_log() {
     );
     assert!(
         !response.raw.contains(PHONE),
-        "o número vazou na resposta: {}",
+        "the number leaked in the response: {}",
         response.raw
     );
     let logs = String::from_utf8_lossy(&c.logs.lock().unwrap().clone()).into_owned();
     assert!(!logs.contains(EVO_KEY), "a chave vazou no log do servidor");
-    assert!(!logs.contains(PHONE), "o número vazou no log do servidor");
+    assert!(!logs.contains(PHONE), "the number leaked in the server log");
     assert_eq!(c.stored_state(c.integracao), "disconnected");
 }
 
 #[tokio::test]
 async fn other_org_token_gives_403() {
-    let c = Scenario::new("outra-org").await;
+    let c = Scenario::new("other-org").await;
     let other = c
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra Loja".to_owned(),
-            slug: "outra-loja".to_owned(),
+            name: "Another Store".to_owned(),
+            slug: "other-store".to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a outra org")
+        .expect("creates the other org")
         .id;
-    let token = c.new_token(other, "outra org").await;
+    let token = c.new_token(other, "other org").await;
     for (method, fim) in [
         (Method::POST, "qrcode"),
         (Method::GET, "state"),
@@ -823,7 +837,7 @@ async fn create_provisions_the_instance_and_repeating_is_idempotent() {
     assert_eq!(
         c.evo.read(|e| e.created),
         2,
-        "tentou criar de novo e aceitou a recusa de instância existente"
+        "it tried to create again and accepted the existing instance refusal"
     );
 
     let id = c.integration_id(&again.body);
@@ -853,7 +867,7 @@ async fn evolution_failure_does_not_store_a_half_written_integration() {
     let before = c
         .store
         .list_integrations(c.org, c.agente, Page::default())
-        .expect("integrações da org")
+        .expect("org integrations")
         .len();
     c.evo.with(|e| e.fail_on_create = true);
 
@@ -879,7 +893,7 @@ async fn evolution_failure_does_not_store_a_half_written_integration() {
     let after = c
         .store
         .list_integrations(c.org, c.agente, Page::default())
-        .expect("integrações da org")
+        .expect("org integrations")
         .len();
-    assert_eq!(after, before, "nenhuma integração foi gravada pela metade");
+    assert_eq!(after, before, "no integration was written half done");
 }

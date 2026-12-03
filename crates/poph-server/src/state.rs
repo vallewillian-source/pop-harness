@@ -65,7 +65,7 @@ impl ServerState {
         for token in &config.admin.tokens_globais {
             PasswordHash::new(&token.hash).map_err(|error| {
                 format!(
-                    "token global `{}`: hash argon2 inválido ({}); gere outro com `poph token global`",
+                    "global token `{}`: invalid argon2 hash ({}); generate another with `poph token global`",
                     token.label, error
                 )
             })?;
@@ -76,22 +76,20 @@ impl ServerState {
         }
         if global_tokens.is_empty() {
             tracing::warn!(
-                "nenhum token global configurado ([admin].global_tokens): só tokens de org \
-                 autenticam na API"
+                "no global token configured ([admin].global_tokens): only org tokens authenticate in the API"
             );
         }
         let manifests = Arc::new(ManifestCatalog::new(&config.plugins));
         let files = Arc::new(FileConfig::default(config.blobs()));
         let registry = Arc::new(Registry::new());
         let metrics = BaseMetrics::register(&registry)
-            .map_err(|error| format!("não consegui registrar as métricas: {error}"))?;
+            .map_err(|error| format!("could not record the metrics: {error}"))?;
         let flow_cache = Arc::new(RevisionCache::new(
             usize::try_from(config.flows.revision_cache_mb).unwrap_or(usize::MAX),
         ));
         let flow_metrics = if config.flows.enabled {
-            let metrics = FlowMetrics::register(&registry).map_err(|error| {
-                format!("não consegui registrar as métricas de fluxos: {error}")
-            })?;
+            let metrics = FlowMetrics::register(&registry)
+                .map_err(|error| format!("could not record the flow metrics: {error}"))?;
             store.publish_execution_metrics(metrics.execution_metrics());
             Some(Arc::new(metrics))
         } else {
@@ -164,7 +162,7 @@ impl ServerState {
         if seen.len() >= crate::forwarding::MAX_NONCES {
             tracing::warn!(
                 stored_nonces = seen.len(),
-                "memória de nonces do encaminhamento cheia: zerada para continuar aceitando pedidos"
+                "forwarding nonce memory full: cleared to keep accepting requests"
             );
             seen.clear();
         }
@@ -197,7 +195,7 @@ impl ServerState {
             tracing::warn!(
                 conversation_id = %conversation_id,
                 ttl_ms = u64::try_from(self.reservation_ttl.as_millis()).unwrap_or(u64::MAX),
-                "reserva de turno de teste vencida: a conversa volta a aceitar mensagem"
+                "test turn reservation expired: the conversation accepts a message again"
             );
         }
         reservations.insert(conversation_id, Instant::now());
@@ -363,7 +361,7 @@ impl ServerState {
 
 impl std::fmt::Debug for ServerState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Estado")
+        f.debug_struct("State")
             .field("tokens_globais", &self.global_tokens.len())
             .field("inicio", &self.started_at)
             .finish_non_exhaustive()

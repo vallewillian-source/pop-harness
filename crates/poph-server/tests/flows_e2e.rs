@@ -46,9 +46,10 @@ impl Scenario {
             std::process::id(),
             AgentId::generate()
         ));
-        std::fs::create_dir_all(&dir).expect("pasta do teste");
+        std::fs::create_dir_all(&dir).expect("test folder");
         let store = Arc::new(
-            Store::open_at(&dir.join("harness.db"), &dir.join("rag.db")).expect("abre o banco"),
+            Store::open_at(&dir.join("harness.db"), &dir.join("rag.db"))
+                .expect("opens the database"),
         );
         let org = store
             .orgs()
@@ -57,7 +58,7 @@ impl Scenario {
                 slug: format!("org-{label}-{}", AgentId::generate()),
                 config_json: "{}".to_owned(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agente = store
             .agents()
@@ -70,7 +71,7 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let scenario = Self {
             dir,
@@ -102,10 +103,10 @@ impl Scenario {
                 self.agente,
                 expected_value,
                 &structured,
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the attendant at FixProLar.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
     }
 
     fn create_flow(
@@ -127,7 +128,7 @@ impl Scenario {
                     rascunho_fonte: script.to_owned(),
                 },
             )
-            .expect("cria o fluxo");
+            .expect("creates the flow");
         let compiled = compile(script, &Limites::default());
         let ir = compiled.ir().expect("o script do teste compila");
         self.store
@@ -145,12 +146,12 @@ impl Scenario {
                     actor_id: None,
                 },
             )
-            .expect("publica a revisão");
+            .expect("publishes the revision");
         if release {
             self.store
                 .flows()
                 .release(self.org, self.agente, fluxo.id)
-                .expect("libera o fluxo");
+                .expect("grants the flow");
         }
         fluxo.id
     }
@@ -168,7 +169,7 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("abre a conversa")
+            .expect("opens the conversation")
             .id
     }
 
@@ -189,7 +190,7 @@ impl Scenario {
                     author_name: None,
                 },
             )
-            .expect("grava a mensagem")
+            .expect("writes the message")
             .id
     }
 
@@ -256,18 +257,18 @@ impl Scenario {
         self.store
             .cases()
             .by_conversation(self.org, conversa)
-            .expect("lê a Ficha")
-            .expect("a conversa tem Ficha")
+            .expect("reads the Case")
+            .expect("the conversation has a Case")
     }
 
     fn execution(&self, conversa: ConversationId) -> poph_store::Execution {
         self.store
             .executions()
             .from_case(self.org, self.ficha(conversa).id, 20)
-            .expect("lê as execuções")
+            .expect("reads the executions")
             .into_iter()
             .next()
-            .expect("a Ficha tem execução")
+            .expect("the Case has an execution")
     }
 }
 
@@ -366,7 +367,7 @@ async fn run(
         slug,
     )])));
     let (engine, provider) = c.engine(scripts, Some(jev_engine(jev)), Some(FlowsConfig::default()));
-    let mensagem = c.speak(conversa, "Pedido fictício para teste");
+    let mensagem = c.speak(conversa, "Fictional order for the test");
     assert_eq!(
         c.turno(&engine, conversa, mensagem).await.estado,
         TurnState::Completed
@@ -416,7 +417,7 @@ async fn example_triage_exercises_both_branches() {
     for (label, summary, afeta, expected) in [
         ("grave", "sistema nao abre", "sim", "urgente"),
         ("leve", "duvida simples", "sim", "normal"),
-        ("sem-impacto", "sistema nao abre", "nao", "normal"),
+        ("without-impact", "sistema nao abre", "nao", "normal"),
     ] {
         let c = Scenario::fresh(label);
         c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, true);
@@ -560,7 +561,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
                 "fluxo_executar_acao",
                 json!({"acao":"confirmada","campos":{"recebido":"sim"}}),
             ),
-            texto("Concluído."),
+            texto("Completed."),
         ],
     )
     .await;
@@ -636,14 +637,14 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmar","campos":{"endereco":"Rua Teste","periodo":"manhã"}}),
+                json!({"acao":"confirmar","campos":{"endereco":"Rua Teste","periodo":"tarde"}}),
             ),
             texto("Confirme."),
         ],
     )
     .await;
     let previous = c.execution(conversa);
-    let fresh_source = human_visit.replace("Visita agendada", "Resultado da versão nova");
+    let fresh_source = human_visit.replace("Visita agendada", "Result of the new version");
     let compiled = compile(&fresh_source, &Limites::default());
     let ir = compiled.ir().unwrap();
     let versao = c.store.flows().get(c.org, fluxo).unwrap().version;
@@ -675,7 +676,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
         .post(url)
         .bearer_auth(TOKEN)
         .header("If-Match", previous.version.to_string())
-        .json(&json!({"action":"ok", "fields":{}, "idempotency_key":"humano-fx35"}))
+        .json(&json!({"action":"ok", "campos":{}, "idempotency_key":"humano-fx35"}))
         .send()
         .await
         .unwrap();
@@ -696,7 +697,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
                 "fluxo_executar_acao",
                 json!({"acao":"encaminhado","campos":{}}),
             ),
-            texto("Feito."),
+            texto("Done."),
         ],
     )
     .await;
@@ -722,7 +723,7 @@ async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
     c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, false);
     let conversa = c.conversa();
     let jev = Arc::new(FakeJev::failing(poph_jev::JevError::Network(
-        "indisponível no teste".into(),
+        "unavailable in the test".into(),
     )));
     let (engine, provider) = c.engine(
         vec![
@@ -767,7 +768,7 @@ async fn agent_closing_and_next_message_open_new_case() {
         external_id: id.into(),
         peer: "5511999990001".into(),
         event_json: "{}".into(),
-        texto: "Olá".into(),
+        texto: "Hello".into(),
         attachments: vec![],
         customer_name: None,
     };
@@ -782,7 +783,7 @@ async fn agent_closing_and_next_message_open_new_case() {
     let (engine, _) = c.engine(
         vec![
             call("atendimento_encerrar", json!({"motivo":"resolvido"})),
-            texto("Até logo."),
+            texto("See you soon."),
         ],
         None,
         Some(FlowsConfig::default()),
@@ -809,7 +810,7 @@ async fn turn_counters_count_one_open_and_one_completion() {
     let c = Scenario::fresh("fx40-turno");
     let registration = poph_types::Registry::new();
     let metrics = poph_server::flow_metrics::FlowMetrics::register(&registration)
-        .expect("o catálogo de fluxos registra");
+        .expect("the flow catalog records");
     c.store
         .publish_execution_metrics(metrics.execution_metrics());
 
@@ -833,12 +834,12 @@ async fn turn_counters_count_one_open_and_one_completion() {
     assert_eq!(
         metrics.started_executions.value(),
         1,
-        "o turno abriu uma execução (G9 antes do modelo)"
+        "the turn opened an execution (G9 before the model)"
     );
     assert_eq!(
         metrics.completed_executions.value(),
         1,
-        "as ações do agente concluíram a mesma execução"
+        "the agent actions finished the same execution"
     );
     assert_eq!(metrics.abandoned_executions.value(), 0);
     assert_eq!(metrics.failed_executions.value(), 0);

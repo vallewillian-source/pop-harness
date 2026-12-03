@@ -34,12 +34,12 @@ impl Scenario {
         let dir =
             std::env::temp_dir().join(format!("poph-midia-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("cria a pasta do teste");
+        fs::create_dir_all(&dir).expect("creates the test folder");
         let blobs = dir.join("blobs");
         fs::create_dir_all(&blobs).expect("cria a pasta de blobs");
         let clock = Arc::new(AtomicI64::new(1_000));
         let store = Store::open_at(&dir.join("harness.db"), &dir.join("rag.db"))
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || clock.fetch_add(1, Ordering::SeqCst)));
         Self {
             dir,
@@ -93,7 +93,7 @@ fn create_org(store: &Store, slug: &str) -> OrgId {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
@@ -108,7 +108,7 @@ fn create_agent(store: &Store, org: OrgId) -> AgentId {
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
         .id
 }
 
@@ -125,7 +125,7 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
         .id
 }
 
@@ -153,7 +153,7 @@ fn customer_msg(
             },
             anexos,
         )
-        .expect("grava a mensagem")
+        .expect("writes the message")
         .id
 }
 
@@ -251,7 +251,7 @@ fn transient() -> CallError {
         operation: "send",
         status: 503,
         errcode: Some("M_UNKNOWN".to_owned()),
-        message: "indisponível".to_owned(),
+        message: "unavailable".to_owned(),
         retry_after_ms: None,
     }
 }
@@ -378,7 +378,7 @@ impl MatrixTarget for Signal {
 
 fn mirror(scenario: &Scenario, fake: Arc<Fake>) -> MatrixMirror<Signal> {
     MatrixMirror::new(scenario.store(), Signal(fake), &config())
-        .expect("monta o espelho")
+        .expect("builds the mirror")
         .with_blob_folder(scenario.blobs.clone())
 }
 
@@ -394,7 +394,7 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\nimagem-de-teste";
 const PDF: &[u8] = b"%PDF-1.4\nlaudo de teste\n%%EOF\n";
 
 fn cursor(store: &Store, org: OrgId) -> (u64, String) {
-    let cursors = store.matrix().read_cursors(org).expect("lê os cursores");
+    let cursors = store.matrix().read_cursors(org).expect("reads the cursors");
     (cursors.messages, cursors.message_ids)
 }
 
@@ -402,8 +402,8 @@ fn max_rowid_and_id(store: &Store) -> (u64, String) {
     let (rowid, id) = store
         .messages()
         .last_rowid()
-        .expect("lê a última rowid")
-        .expect("tem mensagem");
+        .expect("reads the last rowid")
+        .expect("has a message");
     (rowid, id.to_string())
 }
 
@@ -436,7 +436,7 @@ async fn customer_image_and_pdf_reach_room_after_caption() {
         .expect("ciclo");
 
     let media_items = fake.media_items();
-    assert_eq!(media_items.len(), 2, "uma imagem e um PDF:");
+    assert_eq!(media_items.len(), 2, "an image and a PDF:");
     assert_eq!(report.assets_sent, 2);
     assert_eq!(report.sent, 2, "as duas legendas");
 
@@ -460,7 +460,7 @@ async fn customer_image_and_pdf_reach_room_after_caption() {
     assert_eq!(block["source"], Value::String("whatsapp".into()));
     assert!(
         block["id"].as_str().is_some_and(|id| !id.is_empty()),
-        "o bloco leva o id do anexo: {block}"
+        "the block carries the attachment id: {block}"
     );
 
     assert_eq!(media_items[1].msgtype(), MSGTYPE_FILE);
@@ -494,8 +494,8 @@ async fn customer_image_and_pdf_reach_room_after_caption() {
     let registered = store
         .matrix_asset()
         .pending(org, i64::MAX, i64::MAX, 10)
-        .expect("lê o registro da mídia");
-    assert_eq!(registered.len(), 2, "as duas mídias registradas");
+        .expect("reads the media record");
+    assert_eq!(registered.len(), 2, "both media registered");
     for (asset, registered) in media_items.iter().zip(&registered) {
         assert_eq!(registered.room, asset.room);
         assert_eq!(
@@ -515,12 +515,12 @@ async fn customer_image_and_pdf_reach_room_after_caption() {
             } else {
                 poph_store::CategoryAsset::Document
             },
-            "categoria da mídia registrada"
+            "category of the registered media"
         );
         assert_eq!(registered.size_bytes, asset.bytes as u64);
         assert!(
             registered.still_to_draft() && registered.still_to_delete(),
-            "recém-publicada: as duas etapas pendentes"
+            "newly published: both steps pending"
         );
     }
 }
@@ -540,26 +540,29 @@ async fn reprocessing_same_media_does_not_duplicate_event() {
     let case_mirror = mirror(&scenario, Arc::clone(&fake));
     let first = case_mirror.cycle().await.expect("ciclo 1");
     assert_eq!(first.assets_sent, 0);
-    assert_eq!(first.pending, 1, "a mídia ficou pendente");
+    assert_eq!(first.pending, 1, "the media stayed pending");
     assert!(fake.media_items().is_empty());
     let (pending_rowid, _) = cursor(&store, org);
-    assert_eq!(pending_rowid, 0, "o cursor não passou da mídia pendente");
+    assert_eq!(
+        pending_rowid, 0,
+        "the cursor did not pass the pending media"
+    );
 
-    let second = case_mirror.cycle().await.expect("ciclo 2");
+    let second = case_mirror.cycle().await.expect("cycle 2");
     assert_eq!(second.assets_sent, 1);
     let media_items = fake.media_items();
     assert_eq!(
         media_items.len(),
         1,
-        "um evento só, apesar das duas passagens"
+        "a single event, despite the two passes"
     );
     assert_eq!(
         fake.attempts_of(&media_items[0].txn),
         2,
-        "as duas passagens usaram o mesmo `txnId` (o Synapse não duplicaria)"
+        "both passes used the same `txnId` (Synapse would not duplicate)"
     );
 
-    let third = case_mirror.cycle().await.expect("ciclo 3");
+    let third = case_mirror.cycle().await.expect("cycle 3");
     assert_eq!(third.assets_sent, 0);
     assert_eq!(fake.media_items().len(), 1);
     assert_eq!(cursor(&store, org), max_rowid_and_id(&store));
@@ -576,8 +579,8 @@ async fn file_over_limit_becomes_notice_and_cursor_moves_on() {
 
     let mut large = scenario.attachment(org, "video.mp4", "video/mp4", PNG);
     large.size_bytes = ASSET_BYTES_LIMIT + 1;
-    customer_msg(&store, org, conversation, "olha o vídeo", &[large]);
-    customer_msg(&store, org, conversation, "e depois isso", &[]);
+    customer_msg(&store, org, conversation, "look at the video", &[large]);
+    customer_msg(&store, org, conversation, "and then this", &[]);
 
     let fake = Fake::new(Refusal::Nothing);
     let report = mirror(&scenario, Arc::clone(&fake))
@@ -585,10 +588,7 @@ async fn file_over_limit_becomes_notice_and_cursor_moves_on() {
         .await
         .expect("ciclo");
 
-    assert!(
-        fake.media_items().is_empty(),
-        "nada de mídia acima do limite"
-    );
+    assert!(fake.media_items().is_empty(), "no media above the limit");
     let notices = fake.notices();
     assert_eq!(notices.len(), 1, "um aviso na sala");
     assert!(
@@ -605,7 +605,7 @@ async fn file_over_limit_becomes_notice_and_cursor_moves_on() {
     assert_eq!(
         notices[0].sender,
         format!("@ph_ag_{agent}:matrix-dev.local"),
-        "o aviso é do fantasma do agente, dono da sala"
+        "the notice comes from the agent ghost, the room owner"
     );
     assert_eq!(report.sent, 2, "as duas legendas passaram");
     assert_eq!(cursor(&store, org), max_rowid_and_id(&store));
@@ -613,7 +613,7 @@ async fn file_over_limit_becomes_notice_and_cursor_moves_on() {
 
 #[tokio::test]
 async fn attachment_without_disk_blob_becomes_notice_without_blocking_cursor() {
-    let scenario = Scenario::new("sem-blob");
+    let scenario = Scenario::new("without-blob");
     let store = scenario.store();
     let org = create_org(&store, "d");
     let agent = create_agent(&store, org);
@@ -666,15 +666,22 @@ async fn definitively_refused_media_leaves_notice_before_isolation() {
     }
 
     let notices = fake.notices();
-    assert_eq!(notices.len(), 1, "o aviso entrou uma vez só: {notices:?}");
+    assert_eq!(
+        notices.len(),
+        1,
+        "the notice entered only once: {notices:?}"
+    );
     assert!(
         notices[0].body.contains("recusou o arquivo"),
         "aviso: {}",
         notices[0].body
     );
     assert_eq!(cursor(&store, org), max_rowid_and_id(&store));
-    let failures = store.matrix().list_failures(org, 10).expect("lê as falhas");
-    assert_eq!(failures.len(), 1, "uma mensagem isolada: {failures:?}");
+    let failures = store
+        .matrix()
+        .list_failures(org, 10)
+        .expect("reads the failures");
+    assert_eq!(failures.len(), 1, "one isolated message: {failures:?}");
     assert_eq!(failures[0].motivo, "M_FORBIDDEN");
-    assert_eq!(cycles, 3, "as tentativas definitivas do laço");
+    assert_eq!(cycles, 3, "the final attempts of the loop");
 }

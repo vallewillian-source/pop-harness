@@ -34,7 +34,7 @@ const WEBHOOK_SECRET: &str = "segredo-webhook-mx44";
 const PHONE: &str = "5511999990000";
 
 const ATTENDANT: &str = "@ana:matrix-dev.local";
-const ATTENDANT_NAME: &str = "Ana Atendente";
+const ATTENDANT_NAME: &str = "Ana Attendant";
 
 const ROOM: &str = "!sala-a:matrix-dev.local";
 
@@ -163,8 +163,8 @@ async fn fetch_fake(
     }
     if let Some(status) = fake.errors.lock().unwrap().get(&id).copied() {
         return (
-            StatusCode::from_u16(status).expect("status válido"),
-            Json(json!({ "errcode": "M_UNKNOWN", "error": "indisponível" })),
+            StatusCode::from_u16(status).expect("valid status"),
+            Json(json!({ "errcode": "M_UNKNOWN", "error": "unavailable" })),
         )
             .into_response();
     }
@@ -205,8 +205,8 @@ async fn boot_fake_synapse() -> (String, FakeSynapse) {
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera do Synapse falso");
-    let address = listener.local_addr().expect("endereço do Synapse falso");
+        .expect("ephemeral port of the fake Synapse");
+    let address = listener.local_addr().expect("address of the fake Synapse");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -222,7 +222,7 @@ async fn wait_synapse(url: &str) {
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "Synapse falso não subiu"
+            "fake Synapse did not start"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -260,8 +260,10 @@ async fn boot_fake_evolution() -> (String, FakeEvolution) {
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da Evolution falsa");
-    let address = listener.local_addr().expect("endereço da Evolution falsa");
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the fake Evolution");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -292,19 +294,20 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("pasta do teste");
+        fs::create_dir_all(&dir).expect("test folder");
         let store = Arc::new(
-            Store::open_at(&dir.join("harness.db"), &dir.join("rag.db")).expect("abre o banco"),
+            Store::open_at(&dir.join("harness.db"), &dir.join("rag.db"))
+                .expect("opens the database"),
         );
 
         let org = store
             .orgs()
             .create(NewOrg {
-                name: "Org do cenário".to_owned(),
+                name: "Scenario org".to_owned(),
                 slug: "loja-a".to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agent = store
             .agents()
@@ -316,14 +319,14 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let integracao: IntegrationId = store
             .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
         let conversation = store
             .conversations()
             .create(
@@ -336,18 +339,21 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id;
 
-        store.matrix().enable(org).expect("liga o módulo na org");
+        store
+            .matrix()
+            .enable(org)
+            .expect("enables the module in the org");
         store
             .matrix()
             .ensure_room(org, conversation, ROOM, None)
-            .expect("grava a sala");
+            .expect("writes the room");
         store
             .matrix()
             .mark_room_ready(org, conversation)
-            .expect("sala pronta");
+            .expect("room ready");
 
         let (url_synapse, synapse) = boot_fake_synapse().await;
         wait_synapse(&url_synapse).await;
@@ -391,16 +397,16 @@ impl Scenario {
                 INSTANCIA,
                 Secret::new(EVO_KEY.to_owned()),
             )
-            .expect("config da Evolution falsa"),
+            .expect("fake Evolution configuration"),
         )
-        .expect("cliente da Evolution falsa");
+        .expect("fake Evolution client");
         let integracao = self
             .store
             .conversations()
             .get(self.org, self.conversation)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .integration_id
-            .expect("a conversa tem integração");
+            .expect("the conversation has an integration");
         EvolutionChannel {
             org: self.org,
             instance: INSTANCIA.to_owned(),
@@ -418,10 +424,10 @@ impl Scenario {
                 SERVER_NAME.to_owned(),
                 Secret::new(AS_TOKEN.to_owned()),
             )
-            .expect("config do cliente do Matrix"),
+            .expect("Matrix client configuration"),
         )
-        .expect("cliente do Matrix");
-        let ids = GhostIds::new(PREFIX, SERVER_NAME).expect("ids dos fantasmas");
+        .expect("Matrix client");
+        let ids = GhostIds::new(PREFIX, SERVER_NAME).expect("ghost ids");
         let delivery = Arc::new(
             AttendantResponse::new(
                 Arc::new(HarnessResponsePort::fresh(Arc::clone(&self.store))),
@@ -434,7 +440,7 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = self.directory.clone();
         let state = ServerState::new(Arc::clone(&self.store), config)
-            .expect("estado do servidor")
+            .expect("server state")
             .with_evolution_channels(vec![self.channel()])
             .with_matrix_as(Arc::new(AsReceiver::new(
                 PREFIX,
@@ -445,8 +451,8 @@ impl Scenario {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, state, async {
@@ -459,7 +465,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             delivery,
             disable: Some(disable),
         };
@@ -471,7 +477,7 @@ impl Scenario {
         self.store
             .messages()
             .list(self.org, self.conversation, Page::with_limit(50))
-            .expect("lista as mensagens")
+            .expect("lists the messages")
     }
 
     fn anexos(&self, index: usize) -> Vec<poph_store::AttachmentRecord> {
@@ -498,12 +504,12 @@ impl Scenario {
             .store
             .conversations()
             .get(self.org, self.conversation)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .agent_id;
         GhostIds::new(PREFIX, SERVER_NAME)
-            .expect("ids dos fantasmas")
+            .expect("ghost ids")
             .agent(&agent.to_string())
-            .expect("fantasma do agente")
+            .expect("agent ghost")
             .user_id()
             .to_owned()
     }
@@ -548,7 +554,7 @@ impl Servidor {
                 _ if start.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -561,7 +567,7 @@ impl Servidor {
             .json(body)
             .send()
             .await
-            .expect("entrega a transação");
+            .expect("delivers the transaction");
         reply.status()
     }
 
@@ -610,7 +616,7 @@ async fn wait(label: &str, mut condition: impl FnMut() -> bool) {
         }
         assert!(
             start.elapsed() < Duration::from_secs(15),
-            "não aconteceu a tempo: {label}"
+            "did not happen in time: {label}"
         );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -634,7 +640,7 @@ fn decode_base64(text: &str) -> Vec<u8> {
         if byte == b'=' || byte.is_ascii_whitespace() {
             continue;
         }
-        group[size] = value(byte).unwrap_or_else(|| panic!("base64 inválido: {byte}"));
+        group[size] = value(byte).unwrap_or_else(|| panic!("invalid base64: {byte}"));
         size += 1;
         if size == 4 {
             saida.push((group[0] << 2) | (group[1] >> 4));
@@ -659,23 +665,23 @@ fn single_notice(scenario: &Scenario) -> String {
     assert_eq!(notices.len(), 1, "esperava um aviso na sala: {notices:?}");
     assert_eq!(
         notices[0].room, ROOM,
-        "o aviso vai para a sala do atendente"
+        "the notice goes to the attendant room"
     );
     assert_eq!(notices[0].tipo, "m.room.message");
     assert_eq!(notices[0].body["msgtype"], json!("m.notice"));
     assert_eq!(
         notices[0].masquerade.as_deref(),
         Some(scenario.agent_ghost().as_str()),
-        "o aviso é assinado pelo fantasma do agente, nunca pelo atendente humano"
+        "the notice is signed by the agent ghost, never by the human attendant"
     );
     assert_eq!(
         scenario.masquerade_refusals(),
         0,
-        "nenhum pedido pode ter sido recusado por disfarce fora do namespace do AS"
+        "no request may have been refused for impersonation outside the AS namespace"
     );
     notices[0].body["body"]
         .as_str()
-        .expect("corpo do aviso é texto")
+        .expect("notice body is text")
         .to_owned()
 }
 
@@ -723,7 +729,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
         .await;
     assert_eq!(status, StatusHttp::OK);
 
-    wait("os dois arquivos saírem para o cliente", || {
+    wait("both files go out to the customer", || {
         scenario
             .sends()
             .iter()
@@ -736,7 +742,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
     let sends = scenario.sends();
     assert!(
         sends.iter().all(|send| send.route == "sendMedia"),
-        "nenhum texto deveria sair: {sends:?}"
+        "no text should go out: {sends:?}"
     );
     let media_items: Vec<&Send> = sends
         .iter()
@@ -748,20 +754,20 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
     assert_eq!(first.body["mimetype"], json!("image/png"));
     assert_eq!(first.body["fileName"], json!("foto.png"));
     assert_eq!(first.body["number"], json!(PHONE));
-    assert_eq!(first.body["caption"], json!("*[Ana Atendente]*"));
-    let sent = decode_base64(first.body["media"].as_str().expect("mídia em base64"));
+    assert_eq!(first.body["caption"], json!("*[Ana Attendant]*"));
+    let sent = decode_base64(first.body["media"].as_str().expect("base64 media"));
     assert_eq!(sent, PNG, "os bytes chegam inteiros");
 
     assert_eq!(second.body["mediatype"], json!("document"));
     assert_eq!(second.body["mimetype"], json!("application/pdf"));
     assert_eq!(second.body["fileName"], json!("laudo.pdf"));
-    assert_eq!(second.body["caption"], json!("*[Ana Atendente]*"));
-    let sent = decode_base64(second.body["media"].as_str().expect("mídia em base64"));
+    assert_eq!(second.body["caption"], json!("*[Ana Attendant]*"));
+    let sent = decode_base64(second.body["media"].as_str().expect("base64 media"));
     assert_eq!(sent, PDF, "os bytes chegam inteiros");
 
     assert!(
         scenario.notices_in_room().is_empty(),
-        "sem aviso quando o arquivo vai: {:?}",
+        "no notice when the file goes: {:?}",
         scenario.notices_in_room()
     );
 
@@ -769,12 +775,12 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
     assert_eq!(
         scenario.downloads(),
         vec![Some(ghost.clone()), Some(ghost)],
-        "um download por arquivo, os dois disfarçados do fantasma do agente"
+        "one download per file, both impersonating the agent ghost"
     );
     assert_eq!(
         scenario.masquerade_refusals(),
         0,
-        "nenhum pedido recusado por disfarce"
+        "no request refused for impersonation"
     );
 
     let messages = scenario.messages();
@@ -789,7 +795,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
         let message = &messages[index];
         assert_eq!(message.origin, Origin::Human);
         assert_eq!(message.author_name.as_deref(), Some(ATTENDANT_NAME));
-        assert_eq!(message.texto, "", "o atendente não digitou texto");
+        assert_eq!(message.texto, "", "the attendant did not type text");
         assert_eq!(
             message.external_id.as_deref(),
             Some(if index == 0 {
@@ -799,7 +805,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
             })
         );
         let anexos = scenario.anexos(index);
-        assert_eq!(anexos.len(), 1, "cada mensagem leva o seu anexo");
+        assert_eq!(anexos.len(), 1, "each message carries its own attachment");
         assert_eq!(anexos[0].name, name);
         assert_eq!(anexos[0].mime, mime);
         assert_eq!(anexos[0].size_bytes, size as u64);
@@ -818,7 +824,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
         let payload: Value = serde_json::from_str(&item.content_json).expect("payload em JSON");
         assert_eq!(payload["nome"], json!(name));
         assert_eq!(payload["mime"], json!(mime));
-        assert_eq!(payload["legenda"], json!("**[Ana Atendente]**"));
+        assert_eq!(payload["legenda"], json!("**[Ana Attendant]**"));
         assert!(
             payload["blob_ref"]
                 .as_str()
@@ -835,7 +841,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
             .store
             .conversations()
             .get(scenario.org, scenario.conversation)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .status,
         poph_store::ConversationStatus::Transferred
     );
@@ -865,22 +871,22 @@ async fn fake_synapse_refuses_human_masquerade_and_delivers_to_agent_ghost() {
             SERVER_NAME.to_owned(),
             Secret::new(AS_TOKEN.to_owned()),
         )
-        .expect("config do cliente do Matrix"),
+        .expect("Matrix client configuration"),
     )
-    .expect("cliente do Matrix");
+    .expect("Matrix client");
 
     let negado = client
         .download_asset(ATTENDANT, &url, poph_matrix::asset::ASSET_BYTES_LIMIT)
         .await
-        .expect_err("o humano está fora do namespace do Application Service");
+        .expect_err("the human is outside the Application Service namespace");
     assert!(
         !negado.transient(),
-        "recusa por namespace é definitiva: {negado:?}"
+        "refusal by namespace is final: {negado:?}"
     );
     assert_eq!(
         scenario.masquerade_refusals(),
         1,
-        "o Synapse falso recusou o disfarce de humano, como o de verdade"
+        "the fake Synapse refused the human impersonation, like the real one"
     );
 
     let bytes = client
@@ -889,7 +895,7 @@ async fn fake_synapse_refuses_human_masquerade_and_delivers_to_agent_ghost() {
         .unwrap_or_else(|error| panic!("o fantasma do agente baixa o arquivo ({error:?})"));
     assert_eq!(
         bytes, PNG,
-        "o conteúdo desce inteiro pelo fantasma do agente"
+        "the content goes down whole through the agent ghost"
     );
 }
 
@@ -930,7 +936,7 @@ async fn redelivery_of_same_file_does_not_duplicate_send() {
     assert_eq!(second, StatusHttp::OK);
     assert_eq!(third, StatusHttp::OK);
 
-    wait("o arquivo sair uma vez", || {
+    wait("the file goes out once", || {
         scenario
             .store
             .outbox()
@@ -946,8 +952,8 @@ async fn redelivery_of_same_file_does_not_duplicate_send() {
         .into_iter()
         .filter(|send| send.route == "sendMedia")
         .count();
-    assert_eq!(media_items, 1, "reentrega não manda o arquivo de novo");
-    assert_eq!(scenario.messages().len(), 1, "uma mensagem no histórico");
+    assert_eq!(media_items, 1, "a redelivery does not send the file again");
+    assert_eq!(scenario.messages().len(), 1, "one message in the history");
     assert_eq!(scenario.files_in_queue().len(), 1, "um item na fila");
     assert_eq!(
         servidor
@@ -956,7 +962,7 @@ async fn redelivery_of_same_file_does_not_duplicate_send() {
             .duplicates
             .load(Ordering::SeqCst),
         1,
-        "a transação nova com o mesmo evento foi reconhecida como duplicada"
+        "the new transaction with the same event was recognized as duplicated"
     );
 }
 
@@ -979,7 +985,7 @@ async fn file_over_limit_becomes_room_notice_not_sent() {
     assert_eq!(
         status,
         StatusHttp::OK,
-        "arquivo grande não é erro de transporte"
+        "a large file is not a transport error"
     );
 
     wait("o aviso do limite aparecer na sala", || {
@@ -993,10 +999,10 @@ async fn file_over_limit_becomes_room_notice_not_sent() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(
         scenario.sends().is_empty(),
-        "arquivo grande não vai ao cliente: {:?}",
+        "a large file does not go to the customer: {:?}",
         scenario.sends()
     );
-    assert!(scenario.messages().is_empty(), "nada no histórico");
+    assert!(scenario.messages().is_empty(), "nothing in the history");
     assert!(scenario.files_in_queue().is_empty(), "nada na fila");
 }
 
@@ -1028,20 +1034,20 @@ async fn refused_type_becomes_room_notice_not_sent() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(
         scenario.sends().is_empty(),
-        "tipo recusado não vai ao cliente"
+        "a refused type does not go to the customer"
     );
-    assert!(scenario.messages().is_empty(), "nada no histórico");
+    assert!(scenario.messages().is_empty(), "nothing in the history");
 }
 
 #[tokio::test]
 async fn file_without_url_becomes_room_notice() {
-    let scenario = Scenario::new("sem-url").await;
+    let scenario = Scenario::new("without-url").await;
     let servidor = scenario.boot().await;
 
     let status = servidor
         .attendant_file(
-            "txn-sem-url",
-            "$sem-url:matrix-dev.local",
+            "txn-without-url",
+            "$without-url:matrix-dev.local",
             "m.image",
             "foto.png",
             None,
@@ -1049,7 +1055,7 @@ async fn file_without_url_becomes_room_notice() {
         .await;
     assert_eq!(status, StatusHttp::OK);
 
-    wait("o aviso aparecer na sala", || {
+    wait("the notice appears in the room", || {
         !scenario.notices_in_room().is_empty()
     })
     .await;
@@ -1068,7 +1074,7 @@ async fn closed_conversation_does_not_send_file_and_notifies_room() {
         .store
         .conversations()
         .get(scenario.org, scenario.conversation)
-        .expect("lê a conversa")
+        .expect("reads the conversation")
         .version;
     scenario
         .store
@@ -1079,7 +1085,7 @@ async fn closed_conversation_does_not_send_file_and_notifies_room() {
             versao,
             "teste".to_owned(),
         )
-        .expect("encerra a conversa");
+        .expect("ends the conversation");
 
     let servidor = scenario.boot().await;
     let status = servidor
@@ -1094,7 +1100,7 @@ async fn closed_conversation_does_not_send_file_and_notifies_room() {
     assert_eq!(
         status,
         StatusHttp::OK,
-        "conversa encerrada não é erro de transporte"
+        "a closed conversation is not a transport error"
     );
 
     wait("o aviso de conversa encerrada aparecer na sala", || {
@@ -1107,15 +1113,15 @@ async fn closed_conversation_does_not_send_file_and_notifies_room() {
     );
     assert!(
         scenario.sends().is_empty(),
-        "conversa encerrada não manda o arquivo"
+        "a closed conversation does not send the file"
     );
-    assert!(scenario.messages().is_empty(), "nada no histórico");
+    assert!(scenario.messages().is_empty(), "nothing in the history");
     assert_eq!(
         scenario
             .store
             .conversations()
             .get(scenario.org, scenario.conversation)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .status,
         poph_store::ConversationStatus::Closed
     );
@@ -1140,11 +1146,11 @@ async fn synapse_down_no_notice_returns_on_resend() {
     assert_eq!(
         status,
         StatusHttp::SERVICE_UNAVAILABLE,
-        "falha transitória do download é 5xx (o Synapse reenvia), nunca aviso"
+        "a transient download failure is 5xx (Synapse resends), never a notice"
     );
     assert!(
         scenario.notices_in_room().is_empty(),
-        "sem aviso quando o arquivo pode voltar: {:?}",
+        "no notice when the file can come back: {:?}",
         scenario.notices_in_room()
     );
     assert!(scenario.sends().is_empty());
@@ -1169,7 +1175,7 @@ async fn synapse_down_no_notice_returns_on_resend() {
             .any(|send| send.route == "sendMedia")
     })
     .await;
-    assert_eq!(scenario.messages().len(), 1, "uma mensagem, no reenvio");
+    assert_eq!(scenario.messages().len(), 1, "one message, on the resend");
 }
 
 #[tokio::test]
@@ -1213,7 +1219,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
     let status = servidor.transaction("txn-mx48", &transaction).await;
     assert_eq!(status, StatusHttp::OK);
 
-    wait("o áudio e o vídeo saírem para o cliente", || {
+    wait("the audio and the video go out to the customer", || {
         scenario
             .sends()
             .iter()
@@ -1234,20 +1240,20 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
     assert_eq!(audio.body["mimetype"], json!("audio/ogg"));
     assert_eq!(audio.body["fileName"], json!("voice-message.ogg"));
     assert_eq!(audio.body["number"], json!(PHONE));
-    assert_eq!(audio.body["caption"], json!("*[Ana Atendente]*"));
-    let sent = decode_base64(audio.body["media"].as_str().expect("mídia em base64"));
-    assert_eq!(sent, AUDIO_OGG, "o áudio chega inteiro ao cliente");
+    assert_eq!(audio.body["caption"], json!("*[Ana Attendant]*"));
+    let sent = decode_base64(audio.body["media"].as_str().expect("base64 media"));
+    assert_eq!(sent, AUDIO_OGG, "the audio arrives whole at the customer");
 
     assert_eq!(video.body["mediatype"], json!("document"));
     assert_eq!(video.body["mimetype"], json!("video/mp4"));
     assert_eq!(video.body["fileName"], json!("video.mp4"));
-    assert_eq!(video.body["caption"], json!("*[Ana Atendente]*"));
-    let sent = decode_base64(video.body["media"].as_str().expect("mídia em base64"));
-    assert_eq!(sent, VIDEO_MP4, "o vídeo chega inteiro ao cliente");
+    assert_eq!(video.body["caption"], json!("*[Ana Attendant]*"));
+    let sent = decode_base64(video.body["media"].as_str().expect("base64 media"));
+    assert_eq!(sent, VIDEO_MP4, "the video arrives whole at the customer");
 
     assert!(
         scenario.notices_in_room().is_empty(),
-        "áudio e vídeo não podem virar aviso: {:?}",
+        "audio and video may not become a notice: {:?}",
         scenario.notices_in_room()
     );
 
@@ -1255,12 +1261,12 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
     assert_eq!(
         scenario.downloads(),
         vec![Some(ghost.clone()), Some(ghost)],
-        "um download por arquivo, os dois disfarçados do fantasma do agente"
+        "one download per file, both impersonating the agent ghost"
     );
     assert_eq!(
         scenario.masquerade_refusals(),
         0,
-        "nenhum pedido recusado por disfarce fora do namespace do AS"
+        "no request refused for impersonation outside the AS namespace"
     );
 
     let messages = scenario.messages();
@@ -1276,7 +1282,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
         assert_eq!(message.origin, Origin::Human);
         assert_eq!(message.author_name.as_deref(), Some(ATTENDANT_NAME));
         let anexos = scenario.anexos(index);
-        assert_eq!(anexos.len(), 1, "cada mensagem leva o seu anexo");
+        assert_eq!(anexos.len(), 1, "each message carries its own attachment");
         assert_eq!(anexos[0].name, name);
         assert_eq!(anexos[0].mime, mime);
         assert_eq!(anexos[0].size_bytes, size as u64);
@@ -1291,7 +1297,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
         assert_eq!(item.tipo, "file");
         let payload: Value = serde_json::from_str(&item.content_json).expect("payload em JSON");
         assert_eq!(payload["mime"], json!(mime));
-        assert_eq!(payload["legenda"], json!("**[Ana Atendente]**"));
+        assert_eq!(payload["legenda"], json!("**[Ana Attendant]**"));
     }
 
     let status = servidor.transaction("txn-mx48-2", &transaction).await;
@@ -1304,9 +1310,9 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
             .filter(|send| send.route == "sendMedia")
             .count(),
         2,
-        "reentrega de áudio e vídeo não manda os arquivos de novo"
+        "a redelivery of audio and video does not send the files again"
     );
-    assert_eq!(scenario.messages().len(), 2, "duas mensagens no histórico");
+    assert_eq!(scenario.messages().len(), 2, "two messages in the history");
     assert_eq!(scenario.files_in_queue().len(), 2, "dois itens na fila");
     assert_eq!(
         servidor
@@ -1315,6 +1321,6 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
             .duplicates
             .load(Ordering::SeqCst),
         2,
-        "os dois eventos da transação nova foram reconhecidos como duplicados"
+        "both events of the new transaction were recognized as duplicated"
     );
 }

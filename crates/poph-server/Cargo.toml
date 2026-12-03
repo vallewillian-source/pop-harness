@@ -1,6 +1,6 @@
 [package]
 name = "poph-server"
-description = "Servidor do POP Harness: API admin (axum), autenticação por token, OpenAPI e métricas."
+description = "POP Harness server: admin API (axum), token authentication, OpenAPI and metrics."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

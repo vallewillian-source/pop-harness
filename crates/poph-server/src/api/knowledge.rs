@@ -39,7 +39,7 @@ fn ids(c: PathParams, ident: &Identity) -> Result<(OrgId, Option<KnowledgeGroupI
             .as_deref()
             .map(|s| {
                 s.parse::<KnowledgeGroupId>()
-                    .map_err(|_| ApiError::invalid("id de grupo inválido"))
+                    .map_err(|_| ApiError::invalid("invalid group id"))
             })
             .transpose()?,
     ))
@@ -47,7 +47,7 @@ fn ids(c: PathParams, ident: &Identity) -> Result<(OrgId, Option<KnowledgeGroupI
 fn group(g: &KnowledgeGroup) -> Value {
     json!({"id":g.id.to_string(),"org_id":g.org_id.to_string(),"name":g.name,"description":g.description,"status":g.status.as_text(),"version":g.version,"created_at":g.created_at,"updated_at":g.updated_at})
 }
-#[utoipa::path(operation_id = "knowledge_list", get,path="/admin/v1/orgs/{org_id}/knowledge",tag="knowledge",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Grupos",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "knowledge_list", get,path="/admin/v1/orgs/{org_id}/knowledge",tag="knowledge",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Groups",body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -55,7 +55,7 @@ pub async fn list(
     q: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<ListJson<Value>>, ApiError> {
     let (org, _) = ids(c, &ident)?;
-    let Query(q) = q.map_err(|_| ApiError::invalid("parâmetros de paginação inválidos"))?;
+    let Query(q) = q.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
     let p = q.page()?;
     let items: Vec<_> = e
         .store
@@ -69,20 +69,20 @@ pub async fn list(
     });
     Ok(Json(ListJson { items, next_cursor }))
 }
-#[utoipa::path(operation_id = "knowledge_show", get,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Grupo",body=Value)))]
+#[utoipa::path(operation_id = "knowledge_show", get,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Group",body=Value)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
-    let id = id.ok_or_else(|| ApiError::invalid("grupo ausente"))?;
+    let id = id.ok_or_else(|| ApiError::invalid("group missing"))?;
     let mut value = group(&e.store.knowledge().get_group(org, id)?);
     let agents = e.store.knowledge().agents_from_group(org, id)?;
     value["agents"] = json!(agents.iter().map(ToString::to_string).collect::<Vec<_>>());
     Ok(Json(value))
 }
-#[utoipa::path(operation_id = "knowledge_create", post,path="/admin/v1/orgs/{org_id}/knowledge",tag="knowledge",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Criado",body=Value)))]
+#[utoipa::path(operation_id = "knowledge_create", post,path="/admin/v1/orgs/{org_id}/knowledge",tag="knowledge",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Created",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
@@ -90,16 +90,16 @@ pub async fn create(
     body: Result<Json<Data>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (org, _) = ids(c, &ident)?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON inválido"))?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid JSON body"))?;
     if d.status.is_some() {
-        return Err(ApiError::invalid("status não é aceito na criação"));
+        return Err(ApiError::invalid("status is not accepted at creation"));
     }
     let g = e.store.knowledge().create_group(
         org,
         NewKnowledgeGroup {
             name: d
                 .name
-                .ok_or_else(|| ApiError::invalid("name é obrigatório"))?,
+                .ok_or_else(|| ApiError::invalid("name is required"))?,
             description: d.description.unwrap_or_default(),
         },
     )?;
@@ -113,7 +113,7 @@ pub async fn create(
     )?;
     Ok((StatusCode::CREATED, Json(group(&g))))
 }
-#[utoipa::path(operation_id = "knowledge_update", patch,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "knowledge_update", patch,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Changed",body=Value),(status=412,description="Conflict",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
@@ -122,9 +122,9 @@ pub async fn update(
     body: Result<Json<Data>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
-    let id = id.ok_or_else(|| ApiError::invalid("grupo ausente"))?;
-    let version = if_match_version(&h, "grupo")?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON inválido"))?;
+    let id = id.ok_or_else(|| ApiError::invalid("group missing"))?;
+    let version = if_match_version(&h, "group")?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid JSON body"))?;
     let g = e.store.knowledge().update_group(
         org,
         id,
@@ -148,7 +148,7 @@ pub async fn update(
     value["index_warning"] = json!(notice);
     Ok(Json(value))
 }
-#[utoipa::path(operation_id = "knowledge_delete", delete,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("force"=Option<bool>,Query)),security(("bearer"=[])),responses((status=200,description="Excluído",body=Value)))]
+#[utoipa::path(operation_id = "knowledge_delete", delete,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("force"=Option<bool>,Query)),security(("bearer"=[])),responses((status=200,description="Deleted",body=Value)))]
 pub async fn delete(
     State(e): State<ServerState>,
     ident: Identity,
@@ -156,11 +156,11 @@ pub async fn delete(
     q: Result<Query<ConfirmExclusion>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
-    let id = id.ok_or_else(|| ApiError::invalid("grupo ausente"))?;
-    let Query(q) = q.map_err(|_| ApiError::invalid("parâmetro force inválido"))?;
+    let id = id.ok_or_else(|| ApiError::invalid("group missing"))?;
+    let Query(q) = q.map_err(|_| ApiError::invalid("invalid force parameter"))?;
     if !q.force.unwrap_or(false) {
         return Err(ApiError::conflict(
-            "grupo pode conter itens e vínculos; confirme com force=true",
+            "group may contain items and links; confirm with force=true",
         ));
     }
     let agents = e.store.knowledge().agents_from_group(org, id)?;
@@ -210,13 +210,10 @@ fn ids_item(
     let group = c
         .group_id
         .parse()
-        .map_err(|_| ApiError::invalid("id de grupo inválido"))?;
+        .map_err(|_| ApiError::invalid("invalid group id"))?;
     let item = c
         .item_id
-        .map(|s| {
-            s.parse()
-                .map_err(|_| ApiError::invalid("id de item inválido"))
-        })
+        .map(|s| s.parse().map_err(|_| ApiError::invalid("invalid item id")))
         .transpose()?;
     Ok((org, group, item))
 }
@@ -234,12 +231,12 @@ fn check_item(
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             "not_found",
-            "item não pertence ao grupo",
+            "item does not belong to the group",
         ));
     }
     Ok(i)
 }
-#[utoipa::path(operation_id = "knowledge_list_items", get,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}/items",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Itens",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "knowledge_list_items", get,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}/items",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Items",body=ListJson<Value>)))]
 pub async fn list_items(
     State(e): State<ServerState>,
     ident: Identity,
@@ -248,7 +245,7 @@ pub async fn list_items(
 ) -> Result<Json<ListJson<Value>>, ApiError> {
     let (org, g, _) = ids_item(c, &ident)?;
     e.store.knowledge().get_group(org, g)?;
-    let Query(q) = q.map_err(|_| ApiError::invalid("parâmetros de paginação inválidos"))?;
+    let Query(q) = q.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
     let p = q.page()?;
     let items: Vec<_> = e
         .store
@@ -273,10 +270,10 @@ pub async fn show_item(
         &e,
         org,
         g,
-        id.ok_or_else(|| ApiError::invalid("item ausente"))?,
+        id.ok_or_else(|| ApiError::invalid("item missing"))?,
     )?)))
 }
-#[utoipa::path(operation_id = "knowledge_create_item", post,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}/items",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path)),security(("bearer"=[])),request_body=ItemData,responses((status=201,description="Criado",body=Value)))]
+#[utoipa::path(operation_id = "knowledge_create_item", post,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}/items",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path)),security(("bearer"=[])),request_body=ItemData,responses((status=201,description="Created",body=Value)))]
 pub async fn create_item(
     State(e): State<ServerState>,
     ident: Identity,
@@ -284,10 +281,10 @@ pub async fn create_item(
     body: Result<Json<ItemData>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (org, g, _) = ids_item(c, &ident)?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON inválido"))?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid JSON body"))?;
     if d.status.is_some() || d.group_id.is_some() {
         return Err(ApiError::invalid(
-            "status e group_id não são aceitos na criação",
+            "status and group_id are not accepted at creation",
         ));
     }
     let i = e.store.knowledge().create_item(
@@ -296,10 +293,10 @@ pub async fn create_item(
             group_id: g,
             title: d
                 .title
-                .ok_or_else(|| ApiError::invalid("title é obrigatório"))?,
+                .ok_or_else(|| ApiError::invalid("title is required"))?,
             content: d
                 .content
-                .ok_or_else(|| ApiError::invalid("content é obrigatório"))?,
+                .ok_or_else(|| ApiError::invalid("content is required"))?,
             tags: d.tags.unwrap_or_default(),
             position: d.position.unwrap_or_default(),
         },
@@ -317,7 +314,7 @@ pub async fn create_item(
     value["index_warning"] = json!(notice);
     Ok((StatusCode::CREATED, Json(value)))
 }
-#[utoipa::path(operation_id = "knowledge_update_item", patch,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}/items/{item_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("item_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=ItemData,responses((status=200,description="Alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "knowledge_update_item", patch,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}/items/{item_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("item_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=ItemData,responses((status=200,description="Changed",body=Value),(status=412,description="Conflict",body=crate::error::ErrorResponse)))]
 pub async fn update_item(
     State(e): State<ServerState>,
     ident: Identity,
@@ -326,16 +323,16 @@ pub async fn update_item(
     body: Result<Json<ItemData>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, g, id) = ids_item(c, &ident)?;
-    let id = id.ok_or_else(|| ApiError::invalid("item ausente"))?;
+    let id = id.ok_or_else(|| ApiError::invalid("item missing"))?;
     check_item(&e, org, g, id)?;
     let version = if_match_version(&h, "item")?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON inválido"))?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid JSON body"))?;
     let new_group = d
         .group_id
         .as_deref()
         .map(|v| {
             v.parse::<KnowledgeGroupId>()
-                .map_err(|_| ApiError::invalid("id de grupo inválido"))
+                .map_err(|_| ApiError::invalid("invalid group id"))
         })
         .transpose()?;
     let i = e.store.knowledge().update_item(
@@ -368,14 +365,14 @@ pub async fn update_item(
     value["index_warning"] = json!(notice.or(notice_new));
     Ok(Json(value))
 }
-#[utoipa::path(operation_id = "knowledge_delete_item", delete,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}/items/{item_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("item_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Excluído",body=Value)))]
+#[utoipa::path(operation_id = "knowledge_delete_item", delete,path="/admin/v1/orgs/{org_id}/knowledge/{group_id}/items/{item_id}",tag="knowledge",params(("org_id"=String,Path),("group_id"=String,Path),("item_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Deleted",body=Value)))]
 pub async fn delete_item(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<ItemPath>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, g, id) = ids_item(c, &ident)?;
-    let id = id.ok_or_else(|| ApiError::invalid("item ausente"))?;
+    let id = id.ok_or_else(|| ApiError::invalid("item missing"))?;
     check_item(&e, org, g, id)?;
     e.store.knowledge().delete_item(org, id)?;
     super::audit::register(
@@ -410,20 +407,20 @@ fn agent_ids(
         .as_deref()
         .map(|s| {
             s.parse::<KnowledgeGroupId>()
-                .map_err(|_| ApiError::invalid("id de grupo inválido"))
+                .map_err(|_| ApiError::invalid("invalid group id"))
         })
         .transpose()?;
     Ok((org, agent_id, group))
 }
 
-#[utoipa::path(operation_id = "knowledge_link", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("agent_id"=String,Path),("group_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Vínculo criado",body=Value)))]
+#[utoipa::path(operation_id = "knowledge_link", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("agent_id"=String,Path),("group_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Link created",body=Value)))]
 pub async fn link(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<AgentPath>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id, group) = agent_ids(c, &ident)?;
-    let group = group.ok_or_else(|| ApiError::invalid("grupo ausente"))?;
+    let group = group.ok_or_else(|| ApiError::invalid("group missing"))?;
     e.store.knowledge().link_agent(org, agent_id, group)?;
     super::audit::register(
         &e,
@@ -438,14 +435,14 @@ pub async fn link(
         json!({"agent":agent_id.to_string(),"group":group.to_string(),"linked":true,"index_warning":notice}),
     ))
 }
-#[utoipa::path(operation_id = "knowledge_unlink", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("agent_id"=String,Path),("group_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Vínculo removido",body=Value)))]
+#[utoipa::path(operation_id = "knowledge_unlink", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/{group_id}",tag="knowledge",params(("org_id"=String,Path),("agent_id"=String,Path),("group_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Link removed",body=Value)))]
 pub async fn unlink(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<AgentPath>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id, group) = agent_ids(c, &ident)?;
-    let group = group.ok_or_else(|| ApiError::invalid("grupo ausente"))?;
+    let group = group.ok_or_else(|| ApiError::invalid("group missing"))?;
     e.store.agents().get(org, agent_id)?;
     e.store.knowledge().get_group(org, group)?;
     let change = e.store.knowledge().unlink_agent(org, agent_id, group)?;
@@ -462,7 +459,7 @@ pub async fn unlink(
         json!({"agent":agent_id.to_string(),"group":group.to_string(),"linked":false,"changed":change,"index_warning":notice}),
     ))
 }
-#[utoipa::path(operation_id = "knowledge_reindex", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/reindex",tag="knowledge",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Índice sincronizado",body=Value)))]
+#[utoipa::path(operation_id = "knowledge_reindex", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/knowledge/reindex",tag="knowledge",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Index synchronized",body=Value)))]
 pub async fn reindex(
     State(e): State<ServerState>,
     ident: Identity,
@@ -507,7 +504,7 @@ async fn synchronise(
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "embedding_unavailable",
-                "modelo de embedding indisponível; instale o modelo",
+                "embedding model unavailable; install the model",
             )
         })?;
     let identity = model.identity().clone();
@@ -536,7 +533,7 @@ async fn sync_notice(
             fail = true;
         }
     }
-    fail.then_some("índice não atualizado; execute reindex para os agentes afetados")
+    fail.then_some("index not updated; run reindex for the affected agents")
 }
 async fn group_notice(
     e: &ServerState,
@@ -545,6 +542,6 @@ async fn group_notice(
 ) -> Option<&'static str> {
     match e.store.knowledge().agents_from_group(org, group) {
         Ok(agents) => sync_notice(e, org, agents).await,
-        Err(_) => Some("índice não atualizado; execute reindex para o agente"),
+        Err(_) => Some("index not updated; run reindex for the agent"),
     }
 }

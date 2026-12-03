@@ -152,7 +152,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(dir.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
@@ -162,15 +162,15 @@ impl Scenario {
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
         adjustment(&mut config);
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("estado do servidor");
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -184,7 +184,7 @@ impl Scenario {
             customer: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             dir,
             store,
             disable: Some(disable),
@@ -206,7 +206,7 @@ impl Scenario {
                 _ if start.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                another => panic!("servidor não subiu: {another:?}"),
+                another => panic!("server did not start: {another:?}"),
             }
         }
     }
@@ -233,7 +233,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let reply = request.send().await.expect("pedido HTTP");
+        let reply = request.send().await.expect("HTTP request");
         let status = reply.status();
         let texto = reply.text().await.unwrap_or_default();
         let json = if texto.trim().is_empty() {
@@ -254,7 +254,7 @@ impl Scenario {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body["id"].as_str().expect("id da org").to_owned()
     }
 
@@ -268,8 +268,8 @@ impl Scenario {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
-        body["value"].as_str().expect("valor do token").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token value").to_owned()
     }
 
     async fn create_agent(&self, org_id: &str, token: &str, slug: &str) -> String {
@@ -282,13 +282,13 @@ impl Scenario {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar agente: {body}");
-        body["id"].as_str().expect("id do agente").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
+        body["id"].as_str().expect("agent id").to_owned()
     }
 
     fn create_case(&self, org_id: &str, agent_id: &str) -> RecordId {
-        let org: OrgId = org_id.parse().expect("org válida");
-        let agente: AgentId = agent_id.parse().expect("agente válido");
+        let org: OrgId = org_id.parse().expect("valid org");
+        let agente: AgentId = agent_id.parse().expect("valid agent");
         self.store()
             .cases()
             .create(
@@ -300,7 +300,7 @@ impl Scenario {
                     peer_externo: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
                 },
             )
-            .expect("cria a Ficha")
+            .expect("creates the Case")
             .id
     }
 
@@ -312,14 +312,14 @@ impl Scenario {
         fluxo_id: &str,
         revisao_id: &str,
     ) {
-        let org: OrgId = org_id.parse().expect("org válida");
-        let agente: AgentId = agent_id.parse().expect("agente válido");
-        let fluxo: FlowId = fluxo_id.parse().expect("fluxo válido");
-        let revision: RevisionId = revisao_id.parse().expect("revisão válida");
+        let org: OrgId = org_id.parse().expect("valid org");
+        let agente: AgentId = agent_id.parse().expect("valid agent");
+        let fluxo: FlowId = fluxo_id.parse().expect("valid flow");
+        let revision: RevisionId = revisao_id.parse().expect("valid revision");
         self.store()
             .flows()
             .release(org, agente, fluxo)
-            .expect("libera o fluxo ao agente");
+            .expect("grants the flow to the agent");
         self.store()
             .executions()
             .start_execution(
@@ -343,11 +343,11 @@ impl Scenario {
                     inbound_effects: Vec::new(),
                 },
             )
-            .expect("abre a execução");
+            .expect("opens the execution");
     }
 
     fn create_flow(&self, org_id: &str, slug: &str) -> FlowId {
-        let org: OrgId = org_id.parse().expect("org válida");
+        let org: OrgId = org_id.parse().expect("valid org");
         self.store()
             .flows()
             .create(
@@ -359,16 +359,16 @@ impl Scenario {
                     rascunho_fonte: String::new(),
                 },
             )
-            .expect("cria o fluxo")
+            .expect("creates the flow")
             .id
     }
 
     fn audit(&self, org_id: &str) -> Vec<poph_store::AuditEntry> {
-        let org: OrgId = org_id.parse().expect("org válida");
+        let org: OrgId = org_id.parse().expect("valid org");
         self.store()
             .audit()
             .list(org, Page::default())
-            .expect("lê a auditoria")
+            .expect("reads the audit")
     }
 }
 
@@ -453,7 +453,7 @@ async fn validate_format_create_and_isolate() {
     assert_eq!(diagnostic["line"], json!(3), "{body}");
     assert!(
         diagnostic["column"].as_u64().unwrap_or(0) >= 1,
-        "coluna do diagnóstico: {diagnostic}"
+        "diagnostic column: {diagnostic}"
     );
 
     let (s, body) = c
@@ -466,7 +466,7 @@ async fn validate_format_create_and_isolate() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    let canonical = body["source"].as_str().expect("texto canônico").to_owned();
+    let canonical = body["source"].as_str().expect("canonical text").to_owned();
     assert!(canonical.contains("step("), "{canonical}");
     let (s, body) = c
         .ask(
@@ -478,11 +478,15 @@ async fn validate_format_create_and_isolate() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    assert_ne!(body["source"], json!(SCRIPT_TORTO), "formatar não fez nada");
+    assert_ne!(
+        body["source"],
+        json!(SCRIPT_TORTO),
+        "formatting did nothing"
+    );
     assert_eq!(
         body["source"],
         json!(canonical),
-        "formas canônicas diferentes"
+        "different canonical forms"
     );
     let (s, body) = c
         .ask(
@@ -494,11 +498,7 @@ async fn validate_format_create_and_isolate() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    assert_eq!(
-        body["source"],
-        json!(canonical),
-        "formatar duas vezes difere"
-    );
+    assert_eq!(body["source"], json!(canonical), "formatting twice differs");
     let (s, body) = c
         .ask(
             Method::POST,
@@ -545,7 +545,7 @@ async fn validate_format_create_and_isolate() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let fluxo = body["id"].as_str().expect("id do fluxo").to_owned();
+    let fluxo = body["id"].as_str().expect("flow id").to_owned();
     assert_eq!(body["slug"], json!("agendar_visita"));
     assert_eq!(body["name"], json!("Agendar visita"));
     assert_eq!(body["current_revision"], Value::Null);
@@ -582,7 +582,7 @@ async fn validate_format_create_and_isolate() {
             Method::PATCH,
             &route,
             &ta,
-            Some(json!({ "name": "Outro nome" })),
+            Some(json!({ "name": "Other name" })),
             None,
         )
         .await;
@@ -592,7 +592,7 @@ async fn validate_format_create_and_isolate() {
             Method::PATCH,
             &route,
             &ta,
-            Some(json!({ "name": "Outro nome" })),
+            Some(json!({ "name": "Other name" })),
             Some(9),
         )
         .await;
@@ -603,12 +603,12 @@ async fn validate_format_create_and_isolate() {
             Method::PATCH,
             &route,
             &ta,
-            Some(json!({ "name": "Visita técnica", "source": SCRIPT_V2 })),
+            Some(json!({ "name": "Technical visit", "source": SCRIPT_V2 })),
             Some(1),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    assert_eq!(body["name"], json!("Visita técnica"));
+    assert_eq!(body["name"], json!("Technical visit"));
     assert_eq!(body["version"], json!(2));
     assert_eq!(body["draft_source"], json!(SCRIPT_V2));
 
@@ -653,7 +653,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let fluxo = body["id"].as_str().expect("id do fluxo").to_owned();
+    let fluxo = body["id"].as_str().expect("flow id").to_owned();
     let route = format!("/admin/v1/orgs/{oa}/flows/{fluxo}");
     let revisions = format!("{route}/revisions");
 
@@ -697,7 +697,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     assert_eq!(first_diagnostic(&body)["line"], json!(3));
     let (s, body) = c.ask(Method::GET, &revisions, &ta, None, None).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(body["items"], json!([]), "revisão órfã: {body}");
+    assert_eq!(body["items"], json!([]), "orphan revision: {body}");
     let (s, body) = c.ask(Method::GET, &route, &ta, None, None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(body["version"], json!(1), "{body}");
@@ -717,7 +717,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     assert_eq!(body["version"], json!(2));
     let revision_one_id = body["revision"]["id"]
         .as_str()
-        .expect("id da revisão")
+        .expect("revision id")
         .to_owned();
 
     let (s, one_before) = c
@@ -749,7 +749,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         .ask(Method::GET, &format!("{revisions}/1"), &ta, None, None)
         .await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(one_after, one_before, "a revisão 1 mudou depois da 2");
+    assert_eq!(one_after, one_before, "revision 1 changed after 2");
     assert_eq!(one_after["id"], json!(revision_one_id));
     let (s, list) = c.ask(Method::GET, &revisions, &ta, None, None).await;
     assert_eq!(s, StatusCode::OK);
@@ -789,7 +789,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
             .as_str()
             .unwrap_or("")
             .contains("confirmação"),
-        "frase do diff: {instruction}"
+        "diff sentence: {instruction}"
     );
 
     let (s, body) = c
@@ -870,7 +870,7 @@ async fn delete_with_active_execution_requires_force_and_audits() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let fluxo = body["id"].as_str().expect("id do fluxo").to_owned();
+    let fluxo = body["id"].as_str().expect("flow id").to_owned();
     let route = format!("/admin/v1/orgs/{oa}/flows/{fluxo}");
 
     let (s, body) = c
@@ -885,7 +885,7 @@ async fn delete_with_active_execution_requires_force_and_audits() {
     assert_eq!(s, StatusCode::CREATED, "{body}");
     let revision = body["revision"]["id"]
         .as_str()
-        .expect("id da revisão")
+        .expect("revision id")
         .to_owned();
 
     let ficha = c.create_case(&oa, &agente);
@@ -927,7 +927,7 @@ async fn delete_with_active_execution_requires_force_and_audits() {
         .into_iter()
         .filter(|registration| registration.acao == "flow_delete")
         .collect();
-    assert_eq!(deletions.len(), 1, "a exclusão tem de ser auditada");
+    assert_eq!(deletions.len(), 1, "the deletion must be audited");
     assert_eq!(deletions[0].entity, "flow");
     assert_eq!(deletions[0].entity_id.as_deref(), Some(fluxo.as_str()));
 
@@ -983,7 +983,7 @@ async fn create_with_first_publication() {
     assert_eq!(
         s,
         StatusCode::NOT_FOUND,
-        "rota de fluxo não é a de Ficha: {body}"
+        "flow route is not the Case one: {body}"
     );
 
     let (s, body) = c
@@ -996,7 +996,7 @@ async fn create_with_first_publication() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let fluxo = body["id"].as_str().expect("id do fluxo").to_owned();
+    let fluxo = body["id"].as_str().expect("flow id").to_owned();
     assert_eq!(body["slug"], json!("confirmar_entrega"));
     assert_eq!(body["current_revision"], json!(1));
     assert_eq!(body["version"], json!(2));

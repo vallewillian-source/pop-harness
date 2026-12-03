@@ -21,12 +21,12 @@ fn estado(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, Pa
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+    fs::create_dir_all(dir.join("dados")).expect("data folder");
     let mut config = HarnessConfig::default();
     config.data.directory = dir.join("dados");
     cfg(&mut config);
-    let store = Arc::new(Store::open(&config).expect("abre o banco"));
-    let estado = ServerState::new(store, config).expect("estado do servidor");
+    let store = Arc::new(Store::open(&config).expect("opens the database"));
+    let estado = ServerState::new(store, config).expect("server state");
     (estado, dir)
 }
 
@@ -41,7 +41,7 @@ fn server_accepts_40_kib_when_config_raises_cap_to_64_kib() {
     let _ = fs::remove_dir_all(&dir);
     assert!(
         compiled.ir.is_some(),
-        "com flows.max_source_bytes = 65536 o script de 40 KiB compila: {:?}",
+        "with flows.max_source_bytes = 65536 the 40 KiB script compiles: {:?}",
         compiled.diagnostics
     );
 }
@@ -57,7 +57,7 @@ fn server_refuses_40_kib_with_default_32_kib() {
             .diagnostics
             .iter()
             .any(|d| d.code == Code::SourceTooLarge),
-        "padrão de 32 KiB: tem de sair FLX02"
+        "default of 32 KiB: FLX02 must come out"
     );
 }
 
@@ -66,7 +66,7 @@ fn server_refuses_40_kib_when_config_says_32_kib() {
     let (estado, dir) = estado("teto32", with_source_cap(32_768));
     let compiled = estado.compile_flow(&script_of_40_kib());
     let _ = fs::remove_dir_all(&dir);
-    assert!(compiled.ir.is_none(), "script acima do teto não tem IR");
+    assert!(compiled.ir.is_none(), "script above the cap has no IR");
     assert!(
         compiled
             .diagnostics
@@ -94,13 +94,13 @@ fn cache_loads_40_kib_with_default_cap_and_refuses_32_kib() {
     };
     let ir = compile(&fonte, &publication)
         .ir
-        .expect("publicada com 64 KiB o script compila");
+        .expect("published with 64 KiB the script compiles");
     let chave = RevisionKey::new("agendar_visita", 1, &fonte);
 
     let (cap64, dir_64) = estado("cache-64", with_source_cap(65_536));
     let loaded = cap64.load_flow_revision(&chave, &ir, &fonte);
     let _ = fs::remove_dir_all(&dir_64);
-    assert!(loaded.is_ok(), "carga com 64 KiB: {loaded:?}");
+    assert!(loaded.is_ok(), "load with 64 KiB: {loaded:?}");
 
     let (tight, dir_tight) = estado("cache-32", with_source_cap(32_768));
     let refused = tight.load_flow_revision(&chave, &ir, &fonte);
@@ -108,14 +108,14 @@ fn cache_loads_40_kib_with_default_cap_and_refuses_32_kib() {
     match refused {
         Err(LoadFailure::Form(diagnostics)) => assert!(
             diagnostics.iter().any(|d| d.code == Code::SourceTooLarge),
-            "a carga recusada tem de citar FLX02: {diagnostics:?}"
+            "the refused load must cite FLX02: {diagnostics:?}"
         ),
-        another => panic!("com teto de 32 KiB a carga tem de falhar com FLX02, veio {another:?}"),
+        another => panic!("with a 32 KiB cap the load must fail with FLX02, got {another:?}"),
     }
     assert_eq!(
         tight.flow_cache.metrics().entries,
         0,
-        "revisão recusada não entra no cache"
+        "a refused revision does not enter the cache"
     );
 }
 
@@ -135,6 +135,6 @@ fn config_node_cap_applies_on_server() {
             .diagnostics
             .iter()
             .any(|d| d.code == Code::NodeLimit),
-        "um nó acima do teto da configuração tem de cair em FLX27"
+        "a node above the configuration cap must fall into FLX27"
     );
 }

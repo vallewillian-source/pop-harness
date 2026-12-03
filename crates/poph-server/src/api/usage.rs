@@ -98,7 +98,7 @@ fn invalid(field: &'static str, reason: &str) -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation_error",
-        format!("campo `{field}` inválido"),
+        format!("field `{field}` is invalid"),
     )
     .with_details(json!({"field":field,"reason":reason}))
 }

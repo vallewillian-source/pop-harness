@@ -190,9 +190,9 @@ impl Drop for Scenario {
 #[tokio::test]
 async fn sla_boundaries_order_and_authorization() {
     let scenario = Scenario::new("sla").await;
-    let org = scenario.create_org("primeira").await;
+    let org = scenario.create_org("first").await;
     let token = scenario.create_token(&org).await;
-    let other = scenario.create_org("segunda").await;
+    let other = scenario.create_org("second").await;
     let other_token = scenario.create_token(&other).await;
     let conn = scenario.connection();
     for (id, owner, opened) in [

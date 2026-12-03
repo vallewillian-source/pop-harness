@@ -193,10 +193,10 @@ fn path(org: &str) -> String {
 #[tokio::test]
 async fn aggregate_filter_and_isolate() {
     let scenario = Scenario::new("conversation-analytics").await;
-    let org = scenario.create_org("primeira").await;
+    let org = scenario.create_org("first").await;
     let token = scenario.create_token(&org).await;
     let agent = scenario.create_agent(&org, &token, "agente").await;
-    let other = scenario.create_org("segunda").await;
+    let other = scenario.create_org("second").await;
     let other_token = scenario.create_token(&other).await;
     let other_agent = scenario.create_agent(&other, &other_token, "agente").await;
     let base = path(&org);

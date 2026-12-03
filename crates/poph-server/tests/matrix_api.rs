@@ -27,8 +27,8 @@ use reqwest::{Client, Method as HttpMethod};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-const AS_TOKEN: &str = "CANARIO-AS-mx22-nao-pode-vazar";
-const HS_TOKEN: &str = "CANARIO-HS-mx22-nao-pode-vazar";
+const AS_TOKEN: &str = "CANARY-AS-mx22-cannot-leak";
+const HS_TOKEN: &str = "CANARY-HS-mx22-cannot-leak";
 const SERVIDOR: &str = "matrix-dev.local";
 const PREFIX: &str = "ph";
 const TOKEN_GLOBAL: &str = "pophg_teste-global-mx22";
@@ -54,7 +54,7 @@ struct FakeState {
 
 fn respond(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -106,7 +106,7 @@ async fn handle(
     body: String,
 ) -> Response {
     let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-    let mut guard = state.lock().expect("trava do Synapse falso");
+    let mut guard = state.lock().expect("fake Synapse lock");
 
     let authorization = headers
         .get(AUTHORIZATION)
@@ -116,7 +116,7 @@ async fn handle(
     if authorization != format!("Bearer {AS_TOKEN}") {
         return respond(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         );
     }
     if uri.path() == "/_matrix/client/versions" {
@@ -156,7 +156,7 @@ async fn handle(
             }
             None => respond(
                 404,
-                json!({ "errcode": "M_NOT_FOUND", "error": "Usuário não existe" }),
+                json!({ "errcode": "M_NOT_FOUND", "error": "User does not exist" }),
             ),
         },
         ("PUT", [profile, id, campo]) if profile == "profile" && campo == "displayname" => {
@@ -202,7 +202,7 @@ async fn handle(
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias não encontrado" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias not found" }),
                 ),
             }
         }
@@ -217,7 +217,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -236,7 +236,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -252,7 +252,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -265,7 +265,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -276,12 +276,12 @@ async fn handle(
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
-                        json!({ "errcode": "M_NOT_FOUND", "error": "Evento não existe" }),
+                        json!({ "errcode": "M_NOT_FOUND", "error": "Event does not exist" }),
                     ),
                 },
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -295,13 +295,13 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
         _ => respond(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     }
 }
@@ -320,8 +320,8 @@ impl Synapse {
             .with_state(Arc::clone(&state));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = format!("http://{}", listener.local_addr().expect("endereço"));
+            .expect("ephemeral port");
+        let address = format!("http://{}", listener.local_addr().expect("address"));
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app)
@@ -340,7 +340,7 @@ impl Synapse {
     fn rooms(&self) -> Vec<(String, FakeRoom)> {
         self.state
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .iter()
             .map(|(id, room)| (id.clone(), room.clone()))
@@ -356,7 +356,7 @@ impl Synapse {
                 urlencoding(as_user)
             ))
             .bearer_auth(AS_TOKEN)
-            .json(&json!({"name": "Espaço do operador"}))
+            .json(&json!({"name": "Operator space"}))
             .send()
             .await
             .expect("createRoom no Synapse falso");
@@ -406,7 +406,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
@@ -423,13 +423,13 @@ impl Scenario {
             interval_ms: 50,
             ..MatrixConfig::default()
         });
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
         let clock = Arc::new(AtomicI64::new(1_000_000));
         let own_clock = Arc::clone(&clock);
         let store = Arc::new(
             Store::open(&config)
-                .expect("abre o banco")
+                .expect("opens the database")
                 .with_clock(Arc::new(move || own_clock.fetch_add(10, Ordering::SeqCst))),
         );
         Self {
@@ -441,12 +441,12 @@ impl Scenario {
     }
 
     fn state(&self) -> ServerState {
-        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("estado do servidor")
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
     }
 
     fn module(&self) -> MatrixModule {
         MatrixModule {
-            config: self.config.matrix.clone().expect("seção [matrix]"),
+            config: self.config.matrix.clone().expect("[matrix] section"),
             secrets: MatrixSecrets {
                 as_token: Secret::new(AS_TOKEN.to_owned()),
                 hs_token: Secret::new(HS_TOKEN.to_owned()),
@@ -462,7 +462,7 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id
     }
 
@@ -472,7 +472,7 @@ impl Scenario {
             .store
             .tokens()
             .create(Some(org), label, &hash_argon2(&secret))
-            .expect("cria o token");
+            .expect("creates the token");
         format!("poph_{}_{secret}", created.id)
     }
 
@@ -487,7 +487,7 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id
     }
 
@@ -504,7 +504,7 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id
     }
 
@@ -526,14 +526,14 @@ impl Scenario {
                     turn_id: None,
                 },
             )
-            .expect("grava a mensagem");
+            .expect("writes the message");
         self.store
             .messages()
             .since(0, 1000)
-            .expect("lê as mensagens")
+            .expect("reads the messages")
             .into_iter()
             .find(|read_message| read_message.id == message.id)
-            .expect("mensagem recém-gravada")
+            .expect("newly written message")
             .rowid
     }
 
@@ -547,18 +547,18 @@ impl Scenario {
                     description: String::new(),
                 },
             )
-            .expect("cria o departamento")
+            .expect("creates the department")
             .id
     }
 
     fn spaces(&self) -> ModuleSpaces {
         Spaces::of_config(
             poph_matrix::MatrixClient::from_parts(&self.module().config, &self.module().secrets)
-                .expect("cliente do Matrix"),
+                .expect("Matrix client"),
             SpaceStorePort(Arc::clone(&self.store)),
             &self.module().config,
         )
-        .expect("espaços")
+        .expect("spaces")
     }
 }
 
@@ -572,8 +572,8 @@ async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
     let app = poph_server::router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = format!("http://{}", listener.local_addr().expect("endereço"));
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
     let (disable, signal) = oneshot::channel();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
@@ -603,7 +603,7 @@ async fn request(
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut request_builder = client.request(method, format!("{base}{path}"));
     if let Some(token) = token {
         request_builder = request_builder.bearer_auth(token);
@@ -614,7 +614,7 @@ async fn request(
     if let Some(body) = body {
         request_builder = request_builder.json(&body);
     }
-    let response = request_builder.send().await.expect("pedido HTTP");
+    let response = request_builder.send().await.expect("HTTP request");
     let status = response.status();
     let etag = response
         .headers()
@@ -639,7 +639,7 @@ async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("tempo esgotado esperando: {descricao}");
+    panic!("timed out waiting: {descricao}");
 }
 
 #[tokio::test]
@@ -649,18 +649,18 @@ async fn org_state_reports_backlog_failures_and_etag() {
     let token = scenario.token(org, "estado");
     let agent = scenario.agent(org);
     let conversation = scenario.conversation(org, agent);
-    let first = scenario.message(org, conversation, "primeira");
-    scenario.message(org, conversation, "segunda");
+    let first = scenario.message(org, conversation, "first");
+    scenario.message(org, conversation, "second");
     scenario
         .store
         .matrix()
         .advance_messages(org, first)
-        .expect("avança o cursor");
+        .expect("advances the cursor");
     let pending = scenario
         .store
         .messages()
         .since(first, 10)
-        .expect("lê a leitura incremental")
+        .expect("reads the incremental reading")
         .first()
         .map(|message| message.created_at)
         .expect("mensagem pendente");
@@ -675,7 +675,7 @@ async fn org_state_reports_backlog_failures_and_etag() {
             1,
         )
         .expect("registra a falha");
-    let other = scenario.org("outra");
+    let other = scenario.org("other");
     scenario
         .store
         .matrix()
@@ -685,7 +685,7 @@ async fn org_state_reports_backlog_failures_and_etag() {
             "formato_invalido",
             1,
         )
-        .expect("falha da outra org");
+        .expect("failure of the other org");
 
     let state = scenario.state();
     let (base, disable) = serve(state).await;
@@ -698,13 +698,13 @@ async fn org_state_reports_backlog_failures_and_etag() {
     assert_eq!(
         response.json["connected"],
         Value::Null,
-        "sem módulo nesta instância, `connected` é nulo"
+        "no module in this instance, `connected` is null"
     );
     assert_eq!(response.json["backlog"]["messages"], json!(1));
     assert_eq!(
         response.json["backlog"]["oldest_seconds"],
         json!(65),
-        "a idade é a diferença entre agora e a mensagem mais antiga pendente"
+        "the age is the difference between now and the oldest pending message"
     );
     assert_eq!(response.json["pending_failures"], json!(1));
     assert_eq!(response.json["last_failure"], json!("formato_invalido"));
@@ -712,11 +712,11 @@ async fn org_state_reports_backlog_failures_and_etag() {
     assert_eq!(
         response.etag.as_deref(),
         Some(format!("\"{updated_at}\"").as_str()),
-        "o ETag é o updated_at da linha"
+        "the ETag is the row updated_at"
     );
     assert!(
         !response.text.contains("5511999999999"),
-        "o estado não pode trazer telefone nem texto de cliente"
+        "the state may not bring a phone or customer text"
     );
 
     let _ = disable.send(());
@@ -739,9 +739,9 @@ async fn org_state_says_connected_when_probe_reaches_synapse() {
             shutdown_timeout: Duration::from_secs(2),
         },
     )
-    .expect("módulo ligado");
+    .expect("module enabled");
     let (base, disable) = serve(state.clone()).await;
-    wait_until("sonda falar com o Synapse falso", || {
+    wait_until("the probe talks to the fake Synapse", || {
         state.matrix_connected() == Some(true)
     })
     .await;
@@ -752,11 +752,11 @@ async fn org_state_says_connected_when_probe_reaches_synapse() {
     assert_eq!(
         response.json["connected"],
         json!(true),
-        "com o Synapse respondendo, a API diz conectado"
+        "with Synapse answering, the API says connected"
     );
     assert!(
         response.json["backlog"]["messages"].as_u64().is_some(),
-        "o atraso é número, não texto"
+        "the delay is a number, not text"
     );
 
     running.stop().await;
@@ -828,7 +828,7 @@ async fn enabling_and_disabling_require_if_match_and_keep_cutoff() {
     assert_eq!(stale.json["code"], json!("version_conflict"));
     assert!(
         scenario.store.matrix().state(org).expect("estado").linked,
-        "o 412 não pode desligar a org"
+        "the 412 may not disable the org"
     );
 
     let again = request(
@@ -844,7 +844,7 @@ async fn enabling_and_disabling_require_if_match_and_keep_cutoff() {
     assert_eq!(
         again.json["enabled_at"],
         json!(cutoff),
-        "religar não move o corte"
+        "re-enabling does not move the cutoff"
     );
 
     let current_etag = again.json["updated_at"].as_i64().expect("updated_at");
@@ -862,13 +862,16 @@ async fn enabling_and_disabling_require_if_match_and_keep_cutoff() {
     assert_eq!(
         disabled.json["enabled_at"],
         json!(cutoff),
-        "o corte fica gravado"
+        "the cutoff is recorded"
     );
     assert!(
         !disabled.text.contains(TOKEN_GLOBAL),
-        "token global não vaza"
+        "the global token does not leak"
     );
-    assert!(!disabled.text.contains(&token), "token de org não vaza");
+    assert!(
+        !disabled.text.contains(&token),
+        "the org token does not leak"
+    );
 
     let _ = disable.send(());
 }
@@ -901,7 +904,7 @@ async fn token_of_other_org_and_missing_org() {
     assert_eq!(cruzado_put.status, StatusCode::FORBIDDEN);
     assert!(
         !scenario.store.matrix().state(org_b).expect("estado").linked,
-        "o ataque não liga o módulo na outra org"
+        "the attack does not enable the module in the other org"
     );
 
     let missing = poph_types::OrgId::generate();
@@ -956,7 +959,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
     let org = scenario.org("espacos");
     let token = scenario.token(org, "espacos");
     let commercial = scenario.department(org, "Comercial");
-    let other = scenario.department(org, "Outro");
+    let other = scenario.department(org, "Other");
 
     let mut state = scenario.state();
     state.set_matrix_spaces(Arc::new(scenario.spaces()));
@@ -978,19 +981,19 @@ async fn department_space_is_created_once_enabled_and_disabled() {
     assert_eq!(created.json["origin"], json!("auto"));
     let space = created.json["space_room_id"]
         .as_str()
-        .expect("espaço")
+        .expect("space")
         .to_owned();
     assert_eq!(synapse.space_count(), 1);
     let no_synapse = synapse
         .rooms()
         .into_iter()
         .find(|(id, _)| id == &space)
-        .expect("o espaço existe no Synapse")
+        .expect("the space exists in Synapse")
         .1;
     assert_eq!(
         no_synapse.name.as_deref(),
         Some("Comercial"),
-        "o espaço criado leva o nome do departamento"
+        "the created space carries the department name"
     );
     assert_eq!(no_synapse.tipo.as_deref(), Some("m.space"));
 
@@ -1005,7 +1008,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
     .await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.text);
     assert_eq!(again.json["space_room_id"], json!(space));
-    assert_eq!(synapse.space_count(), 1, "um espaço só");
+    assert_eq!(synapse.space_count(), 1, "a single space");
 
     let do_operador = synapse.create_room("@operador:matrix-dev.local").await;
     let without_permission = request(
@@ -1029,16 +1032,16 @@ async fn department_space_is_created_once_enabled_and_disabled() {
         .unwrap_or_default();
     assert!(
         message.contains("convite") || message.contains("convite") || message.contains("poder"),
-        "o erro diz o que o operador faz no Element: {message}"
+        "the error says what the operator does in Element: {message}"
     );
     assert!(
         scenario
             .store
             .matrix()
             .space(org, other)
-            .expect("lê")
+            .expect("reads")
             .is_none(),
-        "a falha de permissão não grava espaço"
+        "the permission failure does not write a space"
     );
 
     let invalid = request(
@@ -1046,7 +1049,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
         HttpMethod::PUT,
         &route,
         Some(&token),
-        Some(json!({"department_id": other.to_string(), "space": "nem-id-nem-alias"})),
+        Some(json!({"department_id": other.to_string(), "space": "neither-id-nor-alias"})),
         None,
     )
     .await;
@@ -1065,7 +1068,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
         .store
         .matrix()
         .ensure_room(org, conversation, "!sala:matrix-dev.local", Some(&space))
-        .expect("sala no espaço");
+        .expect("room in the space");
 
     let turned_off = request(
         &base,
@@ -1082,7 +1085,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
     assert_eq!(
         synapse.space_count(),
         1,
-        "o espaço continua no Synapse (desligar não apaga sala)"
+        "the space stays in Synapse (disabling does not delete the room)"
     );
     let after = request(&base, HttpMethod::GET, &route, Some(&token), None, None).await;
     assert_eq!(after.json["items"].as_array().expect("lista").len(), 0);
@@ -1095,10 +1098,10 @@ async fn department_space_is_created_once_enabled_and_disabled() {
             .expect("existe")
             .space,
         None,
-        "a sala continua existindo, só sai do registro do módulo"
+        "the room keeps existing, it only leaves the module record"
     );
 
-    let other_org = scenario.org("outra-espacos");
+    let other_org = scenario.org("other-spaces");
     let other_org_department = scenario.department(other_org, "Dela");
     let foreign = request(
         &base,
@@ -1116,14 +1119,15 @@ async fn department_space_is_created_once_enabled_and_disabled() {
 
 #[tokio::test]
 async fn module_off_refuses_space_and_reports_null_connected() {
-    let scenario = Scenario::new("sem-modulo", "http://127.0.0.1:9".to_owned());
-    let org = scenario.org("sem-modulo");
-    let token = scenario.token(org, "sem-modulo");
+    let scenario = Scenario::new("without-module", "http://127.0.0.1:9".to_owned());
+    let org = scenario.org("without-module");
+    let token = scenario.token(org, "without-module");
     let department = scenario.department(org, "Comercial");
 
     let mut config = scenario.config.clone();
     config.matrix = None;
-    let state = ServerState::new(Arc::clone(&scenario.store), config).expect("estado sem módulo");
+    let state =
+        ServerState::new(Arc::clone(&scenario.store), config).expect("state without module");
     let (base, disable) = serve(state).await;
 
     let route = format!("/admin/v1/orgs/{org}/matrix");
@@ -1132,7 +1136,7 @@ async fn module_off_refuses_space_and_reports_null_connected() {
     assert_eq!(
         response.json["connected"],
         Value::Null,
-        "sem módulo nesta instância, `connected` é nulo"
+        "no module in this instance, `connected` is null"
     );
 
     let space = request(

@@ -26,7 +26,7 @@ impl Identity {
     pub fn require_org(&self, org: OrgId) -> Result<(), ApiError> {
         match self.org {
             Some(own) if own != org => Err(ApiError::forbidden(
-                "este token é de outra org: ele só enxerga a própria org",
+                "this token is from another org: it only sees its own org",
             )),
             _ => Ok(()),
         }
@@ -37,7 +37,7 @@ impl Identity {
             Ok(())
         } else {
             Err(ApiError::forbidden(
-                "esta ação exige um token global (o token de org não cria nem remove orgs e tokens)",
+                "this action requires a global token (the org token neither creates nor removes orgs and tokens)",
             ))
         }
     }

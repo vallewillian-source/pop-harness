@@ -39,7 +39,7 @@ const PHONE: &str = "5511999990000";
 const JID: &str = "5511999990000@s.whatsapp.net";
 
 const ATTENDANT: &str = "@ana:matrix-dev.local";
-const ATTENDANT_NAME: &str = "Ana Atendente";
+const ATTENDANT_NAME: &str = "Ana Attendant";
 
 const ROOM: &str = "!sala-a:matrix-dev.local";
 const ROOM_B: &str = "!sala-b:matrix-dev.local";
@@ -124,8 +124,8 @@ async fn boot_fake_synapse() -> (String, FakeSynapse) {
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera do Synapse falso");
-    let address = listener.local_addr().expect("endereço do Synapse falso");
+        .expect("ephemeral port of the fake Synapse");
+    let address = listener.local_addr().expect("address of the fake Synapse");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -142,7 +142,7 @@ async fn wait_synapse(url: &str) {
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "Synapse falso não subiu"
+            "fake Synapse did not start"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -174,8 +174,10 @@ async fn boot_fake_evolution() -> (String, FakeEvolution) {
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da Evolution falsa");
-    let address = listener.local_addr().expect("endereço da Evolution falsa");
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the fake Evolution");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -303,9 +305,10 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("pasta do teste");
+        fs::create_dir_all(&dir).expect("test folder");
         let store = Arc::new(
-            Store::open_at(&dir.join("harness.db"), &dir.join("rag.db")).expect("abre o banco"),
+            Store::open_at(&dir.join("harness.db"), &dir.join("rag.db"))
+                .expect("opens the database"),
         );
 
         let a = Self::org_with_conversation(&store, "loja-a", "Sala A", "bia-a");
@@ -314,7 +317,7 @@ impl Scenario {
         store
             .matrix()
             .enable(a.org)
-            .expect("liga o módulo na org A");
+            .expect("enables the module in org A");
         store
             .matrix()
             .ensure_room(a.org, a.conversation, ROOM, None)
@@ -322,11 +325,11 @@ impl Scenario {
         store
             .matrix()
             .mark_room_ready(a.org, a.conversation)
-            .expect("sala pronta");
+            .expect("room ready");
         store
             .matrix()
             .enable(b.org)
-            .expect("liga o módulo na org B");
+            .expect("enables the module in org B");
         store
             .matrix()
             .ensure_room(b.org, b.conversation, ROOM_B, None)
@@ -366,7 +369,7 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agent = store
             .agents()
@@ -378,14 +381,14 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let integracao: IntegrationId = store
             .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
         let conversation = store
             .conversations()
             .create(
@@ -398,7 +401,7 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id;
         ScenarioConversation { org, conversation }
     }
@@ -410,16 +413,16 @@ impl Scenario {
                 INSTANCIA,
                 Secret::new(EVO_KEY.to_owned()),
             )
-            .expect("config da Evolution falsa"),
+            .expect("fake Evolution configuration"),
         )
-        .expect("cliente da Evolution falsa");
+        .expect("fake Evolution client");
         let integracao = self
             .store
             .conversations()
             .get(org, conversation)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .integration_id
-            .expect("a conversa tem integração");
+            .expect("the conversation has an integration");
         EvolutionChannel {
             org,
             instance: INSTANCIA.to_owned(),
@@ -441,17 +444,17 @@ impl Scenario {
                 SERVER_NAME.to_owned(),
                 Secret::new(AS_TOKEN.to_owned()),
             )
-            .expect("config do cliente do Matrix"),
+            .expect("Matrix client configuration"),
         )
-        .expect("cliente do Matrix");
-        let ids = GhostIds::new(PREFIX, SERVER_NAME).expect("ids dos fantasmas");
+        .expect("Matrix client");
+        let ids = GhostIds::new(PREFIX, SERVER_NAME).expect("ghost ids");
         let delivery = Arc::new(
             AttendantResponse::new(port, Some(matrix_customer), ids)
                 .with_blob_folder(self.dir.join("blobs")),
         );
 
         let state = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
-            .expect("estado do servidor")
+            .expect("server state")
             .with_evolution_channels(channels)
             .with_matrix_as(Arc::new(AsReceiver::new(
                 PREFIX,
@@ -462,8 +465,8 @@ impl Scenario {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, state, async {
@@ -476,7 +479,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             delivery,
             disable: Some(disable),
         };
@@ -496,7 +499,7 @@ impl Scenario {
         self.store
             .conversations()
             .get(org, self.org_conversation(org))
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .status
     }
 
@@ -504,21 +507,21 @@ impl Scenario {
         self.store
             .messages()
             .list(org, self.org_conversation(org), Page::with_limit(50))
-            .expect("lista as mensagens")
+            .expect("lists the messages")
     }
 
     fn sent(&self, org: OrgId) -> u64 {
         self.store
             .outbox()
             .count_by_state(org, OutboxState::Sent)
-            .expect("conta a fila de saída")
+            .expect("counts the outbox")
     }
 
     fn pending(&self, org: OrgId) -> u64 {
         self.store
             .outbox()
             .count_by_state(org, OutboxState::Pending)
-            .expect("conta a fila de saída")
+            .expect("counts the outbox")
     }
 
     fn whatsapp_sends(&self) -> Vec<Value> {
@@ -534,12 +537,12 @@ impl Scenario {
             .store
             .conversations()
             .get(self.org, self.conversation)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .agent_id;
         GhostIds::new(PREFIX, SERVER_NAME)
-            .expect("ids dos fantasmas")
+            .expect("ghost ids")
             .agent(&agent.to_string())
-            .expect("fantasma do agente")
+            .expect("agent ghost")
             .user_id()
             .to_owned()
     }
@@ -572,7 +575,7 @@ impl Servidor {
                 _ if start.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -585,7 +588,7 @@ impl Servidor {
             .json(body)
             .send()
             .await
-            .expect("entrega a transação");
+            .expect("delivers the transaction");
         let status = reply.status();
         let value = reply.json::<Value>().await.unwrap_or(Value::Null);
         (status, value)
@@ -622,7 +625,7 @@ impl Servidor {
             .json(body)
             .send()
             .await
-            .expect("entrega o webhook");
+            .expect("delivers the webhook");
         let status = reply.status();
         let value = reply.json::<Value>().await.unwrap_or(Value::Null);
         (status, value)
@@ -649,7 +652,7 @@ async fn wait(label: &str, mut condition: impl FnMut() -> bool) {
         }
         assert!(
             start.elapsed() < Duration::from_secs(15),
-            "não aconteceu a tempo: {label}"
+            "did not happen in time: {label}"
         );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -681,21 +684,21 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
             "txn-1",
             ROOM,
             "$evento-1:matrix-dev.local",
-            "olá, tudo bem?",
+            "hello, how are you?",
         )
         .await;
     assert_eq!(status, StatusHttp::OK);
     assert_eq!(body, json!({}));
 
-    wait("o envio sair pela Evolution", || {
+    wait("the sending goes out through Evolution", || {
         !scenario.whatsapp_sends().is_empty()
     })
     .await;
     let sends = scenario.whatsapp_sends();
-    assert_eq!(sends.len(), 1, "uma mensagem do atendente = um envio");
+    assert_eq!(sends.len(), 1, "one attendant message = one sending");
     assert_eq!(
         texts_sent(&sends),
-        vec!["*[Ana Atendente]*:\nolá, tudo bem?".to_owned()]
+        vec!["*[Ana Attendant]*:\nhello, how are you?".to_owned()]
     );
 
     assert_eq!(
@@ -707,12 +710,12 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
     assert_eq!(messages.len(), 1);
     let message = &messages[0];
     assert_eq!(message.origin, Origin::Human);
-    assert_eq!(message.texto, "olá, tudo bem?");
+    assert_eq!(message.texto, "hello, how are you?");
     assert_eq!(
         message.external_id.as_deref(),
         Some("$evento-1:matrix-dev.local")
     );
-    assert_eq!(message.author_name.as_deref(), Some("Ana Atendente"));
+    assert_eq!(message.author_name.as_deref(), Some("Ana Attendant"));
 
     assert_eq!(scenario.sent(scenario.org), 1);
     assert_eq!(scenario.pending(scenario.org), 0);
@@ -729,7 +732,7 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
                     "key": { "id": "MSG-CLIENTE-1", "remoteJid": JID, "fromMe": false },
                     "pushName": "Cliente Teste",
                     "messageType": "conversation",
-                    "message": { "conversation": "e agora?" },
+                    "message": { "conversation": "and now?" },
                     "messageTimestamp": 1_795_300_100i64
                 }
             }),
@@ -741,7 +744,11 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
     })
     .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(scenario.whatsapp_sends().len(), 1, "o agente não respondeu");
+    assert_eq!(
+        scenario.whatsapp_sends().len(),
+        1,
+        "the agent did not answer"
+    );
     assert_eq!(
         scenario.status(scenario.org),
         poph_store::ConversationStatus::Transferred
@@ -777,14 +784,14 @@ async fn resend_of_same_transaction_or_event_makes_no_second_send() {
         )
         .await;
     let (third, _) = servidor
-        .attendant_text("txn-outra", ROOM, "$evento-repetido:matrix-dev.local", "oi")
+        .attendant_text("txn-other", ROOM, "$evento-repetido:matrix-dev.local", "oi")
         .await;
 
     assert_eq!(first, StatusHttp::OK);
     assert_eq!(second, StatusHttp::OK);
     assert_eq!(third, StatusHttp::OK);
 
-    wait("o envio sair pela Evolution", || {
+    wait("the sending goes out through Evolution", || {
         scenario.sent(scenario.org) == 1
     })
     .await;
@@ -792,17 +799,17 @@ async fn resend_of_same_transaction_or_event_makes_no_second_send() {
     assert_eq!(
         scenario.whatsapp_sends().len(),
         1,
-        "reenvio não duplica o envio"
+        "a resend does not duplicate the sending"
     );
     assert_eq!(
         scenario.messages(scenario.org).len(),
         1,
-        "uma mensagem no histórico"
+        "one message in the history"
     );
     assert_eq!(
         servidor.counters().duplicates.load(Ordering::SeqCst),
         1,
-        "o reenvio com transação nova foi reconhecido como duplicado"
+        "the resend with a new transaction was recognized as duplicated"
     );
 }
 
@@ -830,13 +837,13 @@ async fn event_from_one_org_does_not_touch_other_org_conversation() {
     assert_eq!(
         scenario.status(scenario.org_b),
         poph_store::ConversationStatus::Open,
-        "a conversa da org B continua aberta"
+        "the conversation of org B stays open"
     );
     assert!(
         scenario.messages(scenario.org_b).is_empty(),
-        "nada gravado na org B"
+        "nothing written in org B"
     );
-    assert_eq!(scenario.sent(scenario.org_b), 0, "nada enviado pela org B");
+    assert_eq!(scenario.sent(scenario.org_b), 0, "nothing sent by org B");
 
     let (status, _) = servidor
         .attendant_text(
@@ -854,7 +861,7 @@ async fn event_from_one_org_does_not_touch_other_org_conversation() {
     assert_eq!(
         scenario.messages(scenario.org).len(),
         1,
-        "a org A ficou como estava"
+        "org A stayed as it was"
     );
     assert_eq!(scenario.sent(scenario.org), 1);
 }
@@ -866,7 +873,7 @@ async fn closed_conversation_does_not_send_and_notifies_room() {
         .store
         .conversations()
         .get(scenario.org, scenario.conversation)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     scenario
         .store
         .conversations()
@@ -876,7 +883,7 @@ async fn closed_conversation_does_not_send_and_notifies_room() {
             conversation.version,
             "teste".to_owned(),
         )
-        .expect("encerra a conversa");
+        .expect("ends the conversation");
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
     let servidor = scenario.boot(port).await;
 
@@ -891,10 +898,10 @@ async fn closed_conversation_does_not_send_and_notifies_room() {
     assert_eq!(
         status,
         StatusHttp::OK,
-        "conversa encerrada não é erro de transporte"
+        "a closed conversation is not a transport error"
     );
 
-    wait("o aviso aparecer na sala", || {
+    wait("the notice appears in the room", || {
         !scenario.synapse_writes().is_empty()
     })
     .await;
@@ -908,10 +915,14 @@ async fn closed_conversation_does_not_send_and_notifies_room() {
         writes[0].body.get("msgtype").and_then(Value::as_str),
         Some("m.notice")
     );
-    assert_eq!(scenario.whatsapp_sends().len(), 0, "nada vai ao cliente");
+    assert_eq!(
+        scenario.whatsapp_sends().len(),
+        0,
+        "nothing goes to the customer"
+    );
     assert!(
         scenario.messages(scenario.org).is_empty(),
-        "nada gravado no histórico"
+        "nothing written in the history"
     );
     assert_eq!(
         scenario.status(scenario.org),
@@ -928,7 +939,7 @@ async fn unknown_room_is_ignored_with_200() {
     let (status, body) = servidor
         .attendant_text(
             "txn-estranha",
-            "!sala-que-nao-existe:matrix-dev.local",
+            "!room-that-does-not-exist:matrix-dev.local",
             "$evento-x:matrix-dev.local",
             "oi",
         )
@@ -958,7 +969,7 @@ async fn db_failure_gives_503_and_resend_processes() {
     assert_eq!(
         status,
         StatusHttp::SERVICE_UNAVAILABLE,
-        "erro transitório nosso é 5xx (o Synapse reenvia), nunca 4xx"
+        "our transient error is 5xx (Synapse resends), never 4xx"
     );
 
     port.fix();
@@ -970,7 +981,11 @@ async fn db_failure_gives_503_and_resend_processes() {
             "oi",
         )
         .await;
-    assert_eq!(status, StatusHttp::OK, "a mesma transação é reprocessada");
+    assert_eq!(
+        status,
+        StatusHttp::OK,
+        "the same transaction is reprocessed"
+    );
 
     wait("o envio sair depois do reenvio", || {
         scenario.sent(scenario.org) == 1
@@ -1005,7 +1020,7 @@ async fn file_synapse_no_longer_delivers_becomes_notice_not_sent_to_customer() {
         .await;
     assert_eq!(status, StatusHttp::OK);
 
-    wait("o aviso de mídia aparecer na sala", || {
+    wait("the media notice appears in the room", || {
         !scenario.synapse_writes().is_empty()
     })
     .await;
@@ -1022,13 +1037,13 @@ async fn file_synapse_no_longer_delivers_becomes_notice_not_sent_to_customer() {
     assert_eq!(
         scenario.whatsapp_sends().len(),
         0,
-        "sem o arquivo, nada sai para o cliente"
+        "without the file, nothing goes out to the customer"
     );
     assert!(scenario.messages(scenario.org).is_empty());
     assert_eq!(
         scenario.status(scenario.org),
         poph_store::ConversationStatus::Open,
-        "sem arquivo, a conversa não é transferida"
+        "without a file, the conversation is not transferred"
     );
 }
 
@@ -1039,35 +1054,35 @@ async fn attendant_name_is_read_once_and_cached() {
     let servidor = scenario.boot(port).await;
 
     let (status, _) = servidor
-        .attendant_text("txn-n1", ROOM, "$evento-n1:matrix-dev.local", "primeira")
+        .attendant_text("txn-n1", ROOM, "$evento-n1:matrix-dev.local", "first")
         .await;
     assert_eq!(status, StatusHttp::OK);
     let (status, _) = servidor
-        .attendant_text("txn-n2", ROOM, "$evento-n2:matrix-dev.local", "segunda")
+        .attendant_text("txn-n2", ROOM, "$evento-n2:matrix-dev.local", "second")
         .await;
     assert_eq!(status, StatusHttp::OK);
 
-    wait("os dois envios saírem", || {
+    wait("both sendings go out", || {
         scenario.whatsapp_sends().len() == 2
     })
     .await;
     assert_eq!(
         scenario.synapse.profiles_read.load(Ordering::SeqCst),
         1,
-        "o perfil do mesmo atendente é lido uma vez só dentro da validade"
+        "the profile of the same attendant is read only once within the validity"
     );
     let sends = scenario.whatsapp_sends();
     assert!(
         texts_sent(&sends)
             .iter()
-            .all(|text| text.starts_with("*[Ana Atendente]*:\n"))
+            .all(|text| text.starts_with("*[Ana Attendant]*:\n"))
     );
     assert!(servidor.delivery.name_ttl() > Duration::ZERO);
 }
 
 #[tokio::test]
 async fn conversation_without_agent_does_not_fetch_media_or_invent_signature() {
-    let scenario = Scenario::new("sem-agente").await;
+    let scenario = Scenario::new("without-agent").await;
     let port = Arc::new(PortWithoutAgent {
         real: HarnessResponsePort::fresh(Arc::clone(&scenario.store)),
     });
@@ -1075,13 +1090,13 @@ async fn conversation_without_agent_does_not_fetch_media_or_invent_signature() {
 
     let (status, _) = servidor
         .transaction(
-            "txn-sem-agente",
+            "txn-without-agent",
             &json!({
                 "events": [{
                     "type": "m.room.message",
                     "room_id": ROOM,
                     "sender": ATTENDANT,
-                    "event_id": "$sem-agente:matrix-dev.local",
+                    "event_id": "$without-agent:matrix-dev.local",
                     "content": {
                         "msgtype": "m.image",
                         "body": "foto.png",
@@ -1094,18 +1109,18 @@ async fn conversation_without_agent_does_not_fetch_media_or_invent_signature() {
     assert_eq!(
         status,
         StatusHttp::OK,
-        "sem assinatura é falha relatada, não erro de transporte"
+        "without a signature it is a reported failure, not a transport error"
     );
 
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(
         scenario.synapse_writes().is_empty(),
-        "sem fantasma do agente não há aviso na sala: {:?}",
+        "without the agent ghost there is no notice in the room: {:?}",
         scenario.synapse_writes()
     );
     assert!(
         scenario.whatsapp_sends().is_empty(),
-        "o arquivo não vai ao cliente"
+        "the file does not go to the customer"
     );
     assert_eq!(
         servidor
@@ -1114,7 +1129,7 @@ async fn conversation_without_agent_does_not_fetch_media_or_invent_signature() {
             .unsigned_assets
             .load(Ordering::SeqCst),
         1,
-        "o caso é contado para aparecer na operação"
+        "the case is counted to appear in the operation"
     );
 }
 
@@ -1153,7 +1168,7 @@ async fn synapse_and_harness_tokens_do_not_leak_to_customer_or_room() {
         .await;
     assert_eq!(status, StatusHttp::OK);
 
-    wait("os envios saírem", || {
+    wait("the sendings go out", || {
         scenario.whatsapp_sends().len() == 1 && !scenario.synapse_writes().is_empty()
     })
     .await;
@@ -1181,23 +1196,23 @@ async fn synapse_and_harness_tokens_do_not_leak_to_customer_or_room() {
     assert!(!for_synapse.contains(HS_TOKEN));
     assert!(
         !for_synapse.contains(AS_TOKEN),
-        "o token vai só no cabeçalho"
+        "the token goes only in the header"
     );
     assert!(
         writes[0]
             .authorization
             .as_deref()
             .is_some_and(|value| value == format!("Bearer {AS_TOKEN}")),
-        "o token do Harness viaja no cabeçalho Authorization"
+        "the Harness token travels in the Authorization header"
     );
     let ghost = scenario.agent_ghost();
     assert_eq!(
         writes[0].disfarcado.as_deref(),
         Some(ghost.as_str()),
-        "o aviso é escrito em nome do fantasma do agente, nunca do atendente humano"
+        "the notice is written in the name of the agent ghost, never the human attendant"
     );
     assert!(
         !ghost.starts_with(ATTENDANT),
-        "sanidade: o fantasma do agente é do namespace do AS, e o atendente não"
+        "sanity: the agent ghost is from the AS namespace, and the attendant is not"
     );
 }

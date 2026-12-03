@@ -58,7 +58,7 @@ pub struct AssetExpiry {
 impl std::fmt::Debug for AssetExpiry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ExpiracaoMidia")
-            .field("cliente", &self.client)
+            .field("client", &self.client)
             .field("token_admin", &self.token_admin)
             .field("retencao_dias", &self.retention_days)
             .field("lote", &self.batch)
@@ -135,7 +135,7 @@ impl AssetExpiry {
                 redacted_count = report.redacted,
                 deleted_count = report.deleted,
                 deferred_count = report.deferred,
-                "passagem da expiração da mídia"
+                "media expiry pass"
             );
             tokio::select! {
                 _ = tokio::time::sleep(self.period) => {}
@@ -155,7 +155,7 @@ impl AssetExpiry {
                 tracing::warn!(
                     target: "poph_server::matrix_expiracao",
                     reason = "banco_indisponivel",
-                    "não consegui listar as orgs do módulo; a expiração tenta na próxima passagem"
+                    "could not list the module orgs; the expiry tries on the next pass"
                 );
                 report.errors_of_database += 1;
                 return report;
@@ -177,7 +177,7 @@ impl AssetExpiry {
                         target: "poph_server::matrix_expiracao",
                         org = %org,
                         reason = "banco_indisponivel",
-                        "não consegui ler a fila da expiração; tenta na próxima passagem"
+                        "could not read the expiry queue; it tries on the next pass"
                     );
                     continue;
                 }
@@ -220,7 +220,7 @@ impl AssetExpiry {
                                 target: "poph_server::matrix_expiracao",
                                 org = %asset.org_id,
                                 conversation = %asset.conversation,
-                                "evento de mídia redigido na sala depois do prazo de retenção"
+                                "media event redacted in the room after the retention deadline"
                             );
                         }
                         Err(_) => report.errors_of_database += 1,
@@ -234,7 +234,7 @@ impl AssetExpiry {
                         conversation = %asset.conversation,
                         reason = expiration::error_code(&error),
                         class = %error.classification(),
-                        "não consegui redigir o evento da mídia; o arquivo é apagado do mesmo jeito"
+                        "could not redact the media event; the file is deleted anyway"
                     );
                     failure = Some(error);
                 }
@@ -260,7 +260,7 @@ impl AssetExpiry {
                                 org = %asset.org_id,
                                 conversation = %asset.conversation,
                                 already_deleted = !did_delete,
-                                "arquivo de mídia apagado do Synapse depois do prazo de retenção"
+                                "media file deleted from Synapse after the retention deadline"
                             );
                         }
                         Err(_) => report.errors_of_database += 1,
@@ -274,7 +274,7 @@ impl AssetExpiry {
                         conversation = %asset.conversation,
                         reason = expiration::error_code(&error),
                         class = %error.classification(),
-                        "não consegui apagar o arquivo da mídia; tenta de novo depois"
+                        "could not delete the media file; it tries again later"
                     );
                     failure = failure.or(Some(error));
                 }
@@ -314,7 +314,8 @@ impl AssetExpiry {
     async fn redact(&self, asset: &RoomAsset) -> Result<(), AssetError> {
         let ghost = self.ids.agent(&asset.agent).map_err(|_| {
             AssetError::Address(
-                "o agente da conversa não vira usuário virtual nesta instalação".to_owned(),
+                "the conversation agent does not become a virtual user in this installation"
+                    .to_owned(),
             )
         })?;
         let id = asset.id.to_string();

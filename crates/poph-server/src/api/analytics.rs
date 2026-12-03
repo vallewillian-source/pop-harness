@@ -47,13 +47,13 @@ pub struct OperationalSummaryJson {
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("from" = i64, Query, description = "Começo da janela, em milissegundos desde 1970"),
-        ("to" = i64, Query, description = "Fim da janela (exclusivo), em milissegundos desde 1970"),
+        ("from" = i64, Query, description = "Start of the window, in milliseconds since 1970"),
+        ("to" = i64, Query, description = "End of the window (exclusive), in milliseconds since 1970"),
     ),
     responses(
-        (status = 200, description = "Contadores e execuções ativas por nó", body = OperationalSummaryJson),
-        (status = 422, description = "`from` ou `to` ausente ou inválido, ou `from` não anterior a `to`", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org inexistente", body = crate::error::ErrorResponse),
+        (status = 200, description = "Counters and active executions per node", body = OperationalSummaryJson),
+        (status = 422, description = "`from` or `to` missing or invalid, or `from` not before `to`", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org does not exist", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn operational_summary(
@@ -98,7 +98,7 @@ fn invalid_field(field: &'static str, reason: &str) -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation_error",
-        format!("campo `{field}` inválido"),
+        format!("field `{field}` is invalid"),
     )
     .with_details(json!({ "field": field, "reason": reason }))
 }

@@ -111,14 +111,14 @@ impl Scenario {
             poph_types::AgentId::generate()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(dir.join("dados")).expect("data folder");
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado = ServerState::new(store, config).expect("estado do servidor");
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let estado = ServerState::new(store, config).expect("server state");
         assert!(
             estado.flow_metrics().is_some(),
-            "o motor de fluxos ligado declara os contadores"
+            "the enabled flow engine declares the counters"
         );
         let org = estado
             .store
@@ -128,7 +128,7 @@ impl Scenario {
                 slug: format!("org-{label}-{}", poph_types::AgentId::generate()),
                 config_json: "{}".to_owned(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agente = estado
             .store
@@ -141,7 +141,7 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         Self {
             estado: Some(estado),
@@ -152,11 +152,11 @@ impl Scenario {
     }
 
     fn estado(&self) -> &ServerState {
-        self.estado.as_ref().expect("o estado ainda está aqui")
+        self.estado.as_ref().expect("the state is still here")
     }
 
     fn take_state(&mut self) -> ServerState {
-        self.estado.take().expect("o estado ainda está aqui")
+        self.estado.take().expect("the state is still here")
     }
 
     fn store(&self) -> &Store {
@@ -176,11 +176,11 @@ impl Scenario {
                     rascunho_fonte: script.to_owned(),
                 },
             )
-            .expect("cria o fluxo");
+            .expect("creates the flow");
         let compiled = compile(script, &Limites::default());
-        let ir = compiled
-            .ir()
-            .unwrap_or_else(|diagnostics| panic!("script do teste não compila: {diagnostics:?}"));
+        let ir = compiled.ir().unwrap_or_else(|diagnostics| {
+            panic!("the test script does not compile: {diagnostics:?}")
+        });
         let revision = self
             .store()
             .revisions()
@@ -197,11 +197,11 @@ impl Scenario {
                     actor_id: None,
                 },
             )
-            .expect("publica a revisão");
+            .expect("publishes the revision");
         self.store()
             .flows()
             .release(self.org, self.agente, fluxo.id)
-            .expect("libera o fluxo");
+            .expect("grants the flow");
         (fluxo.id, revision.id)
     }
 
@@ -222,13 +222,13 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("abre a conversa");
+            .expect("opens the conversation");
         let ficha = self
             .store()
             .cases()
             .by_conversation(self.org, conversa.id)
-            .expect("lê a Ficha")
-            .expect("a conversa tem Ficha");
+            .expect("reads the Case")
+            .expect("the conversation has a Case");
         (conversa.id, ficha.id)
     }
 
@@ -262,7 +262,7 @@ impl Scenario {
                     chave_idempotencia: Some(chave),
                 },
             )
-            .expect("abre a execução")
+            .expect("opens the execution")
             .execution
     }
 
@@ -275,9 +275,9 @@ impl Scenario {
         chave: &str,
     ) -> poph_store::StoredExecution {
         let compiled = compile(script, &Limites::default());
-        let ir = compiled
-            .ir()
-            .unwrap_or_else(|diagnostics| panic!("script do teste não compila: {diagnostics:?}"));
+        let ir = compiled.ir().unwrap_or_else(|diagnostics| {
+            panic!("the test script does not compile: {diagnostics:?}")
+        });
         let evaluator = RuleEvaluator::new(script).expect("as regras do script carregam");
         let estado = db_state(execution);
         let mut context = Context::new(&evaluator);
@@ -307,7 +307,7 @@ impl Scenario {
                     ..TransitionExtras::default()
                 },
             )
-            .expect("grava a transição")
+            .expect("writes the transition")
     }
 
     fn counters(&self) -> ExecutionMetrics {
@@ -359,7 +359,7 @@ fn open_counts_once_and_repeat_key_does_not_count_again() {
     assert_eq!(
         scenario.values().0,
         1,
-        "a abertura conta uma execução iniciada"
+        "the opening counts one started execution"
     );
 
     let repeated = scenario
@@ -386,10 +386,14 @@ fn open_counts_once_and_repeat_key_does_not_count_again() {
                 chave_idempotencia: Some("abertura-1"),
             },
         )
-        .expect("repetir a chave devolve a execução");
-    assert!(repeated.repeated, "a segunda abertura é repetição");
+        .expect("repeating the key returns the execution");
+    assert!(repeated.repeated, "the second opening is a repetition");
     assert_eq!(repeated.execution.id, first.id);
-    assert_eq!(scenario.values().0, 1, "repetir não soma outra iniciada");
+    assert_eq!(
+        scenario.values().0,
+        1,
+        "repeating does not add another started one"
+    );
 }
 
 #[test]
@@ -404,7 +408,7 @@ fn completion_counts_completed_and_repeat_key_does_not_add() {
     assert_eq!(
         scenario.values(),
         (1, 1, 0, 0, 0),
-        "iniciada e concluída, nada em abandono nem em falha"
+        "started and finished, nothing in abandonment or failure"
     );
 
     let again = scenario
@@ -427,7 +431,7 @@ fn completion_counts_completed_and_repeat_key_does_not_add() {
             TransitionExtras::default(),
         )
         .expect("repetir devolve o desfecho");
-    assert!(again.repeated, "a repetição é marcada");
+    assert!(again.repeated, "the repetition is marked");
     assert_eq!(scenario.values(), (1, 1, 0, 0, 0), "nada somou");
 }
 
@@ -445,7 +449,7 @@ fn abandon_by_agent_counts_abandoned() {
         ActionActor::Agent,
         Some("ab-1"),
     )
-    .expect("o abandono volta com o desfecho");
+    .expect("the abandonment comes back with the outcome");
     scenario
         .store()
         .executions()
@@ -462,7 +466,7 @@ fn abandon_by_agent_counts_abandoned() {
     assert_eq!(
         scenario.values(),
         (1, 0, 1, 0, 0),
-        "uma iniciada, uma abandonada"
+        "one started, one abandoned"
     );
 }
 
@@ -478,7 +482,7 @@ fn closing_case_with_active_execution_counts_abandon() {
         .store()
         .conversations()
         .get(scenario.org, conversa)
-        .expect("lê a conversa")
+        .expect("reads the conversation")
         .version;
     scenario
         .store()
@@ -494,7 +498,7 @@ fn closing_case_with_active_execution_counts_abandon() {
     assert_eq!(
         scenario.values(),
         (1, 0, 1, 0, 0),
-        "o fechamento abandonou a execução ativa"
+        "the closing abandoned the active execution"
     );
 }
 
@@ -510,7 +514,7 @@ fn rule_failure_counts_failure_and_rule_error() {
     assert_eq!(
         scenario.values(),
         (1, 0, 0, 1, 1),
-        "a falha conta em falhas e a avaliação que não deu conta em erro de regra"
+        "the failure counts in failures and the evaluation that failed counts in rule error"
     );
 }
 
@@ -526,7 +530,7 @@ fn non_rule_failure_does_not_count_rule_error() {
     assert_eq!(
         scenario.values(),
         (1, 0, 0, 1, 0),
-        "falha conta em falhas; erro de regra fica zerado"
+        "failure counts in failures; rule error stays zero"
     );
 }
 
@@ -556,15 +560,15 @@ async fn metrics_publishes_execution_counters() {
         texto.contains("poph_flows_executions_abandoned_total 0\n")
             && texto.contains("poph_flows_executions_failures_total 0\n")
             && texto.contains("poph_flows_rule_errors_total 0\n"),
-        "os contadores sem uso aparecem zerados: {texto}"
+        "the unused counters appear at zero: {texto}"
     );
 }
 
 async fn metrics_http(estado: ServerState) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("address");
     let (disable, signal) = tokio::sync::oneshot::channel::<()>();
     let servidor = tokio::spawn(async move {
         let _ = poph_server::serve_at(listener, estado, async {
@@ -575,7 +579,7 @@ async fn metrics_http(estado: ServerState) -> String {
     let customer = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut body = None;
     for _ in 0..100 {
         if let Ok(reply) = customer
@@ -583,7 +587,7 @@ async fn metrics_http(estado: ServerState) -> String {
             .send()
             .await
         {
-            body = Some(reply.text().await.expect("corpo do /metrics"));
+            body = Some(reply.text().await.expect("/metrics body"));
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

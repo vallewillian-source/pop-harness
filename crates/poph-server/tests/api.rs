@@ -42,7 +42,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(directory.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(directory.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
@@ -55,16 +55,16 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = std::sync::Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
         let server_state =
-            ServerState::new(std::sync::Arc::clone(&store), config).expect("estado do servidor");
+            ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (shutdown, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, server_state, async {
@@ -77,7 +77,7 @@ impl Scenario {
         let client = Client::builder()
             .timeout(Duration::from_secs(20))
             .build()
-            .expect("cliente HTTP");
+            .expect("HTTP client");
 
         let scenario = Self {
             base,
@@ -103,7 +103,7 @@ impl Scenario {
                 _ if started_at.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -134,7 +134,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
         let json = if text.trim().is_empty() {
@@ -154,7 +154,7 @@ impl Scenario {
             .body(bytes.to_vec())
             .send()
             .await
-            .expect("pedido HTTP");
+            .expect("HTTP request");
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
         let json = if text.trim().is_empty() {
@@ -175,7 +175,7 @@ impl Scenario {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body
     }
 
@@ -189,11 +189,11 @@ impl Scenario {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
-        let value = body["value"].as_str().expect("valor do token").to_owned();
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        let value = body["value"].as_str().expect("token value").to_owned();
         assert!(
             value.starts_with("poph_"),
-            "valor fora do formato novo: {value}"
+            "value outside the new format: {value}"
         );
         value
     }
@@ -226,7 +226,7 @@ async fn library_lookup_is_scoped_to_org_and_agent() {
         .create(
             b.parse().unwrap(),
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -240,7 +240,7 @@ async fn library_lookup_is_scoped_to_org_and_agent() {
             poph_store::NewLibraryFile {
                 agent_id: agent.id,
                 name: "Manual".into(),
-                description: "Instruções".into(),
+                description: "Instructions".into(),
                 mime: "application/pdf".into(),
                 size_bytes: 42,
                 sha256: "a".repeat(64),
@@ -278,8 +278,8 @@ async fn library_lookup_is_scoped_to_org_and_agent() {
         .create(
             b.parse().unwrap(),
             poph_store::NewAgent {
-                name: "Outro".into(),
-                slug: "outro".into(),
+                name: "Other".into(),
+                slug: "other".into(),
                 ..Default::default()
             },
         )
@@ -324,7 +324,7 @@ async fn library_lookup_is_scoped_to_org_and_agent() {
     let audit = records
         .iter()
         .find(|r| r.entity_id.as_deref() == Some(&file.id.to_string()) && r.acao == "delete")
-        .expect("exclusão auditada");
+        .expect("deletion audited");
     assert_eq!(audit.ator_tipo, "admin_token");
     assert_eq!(
         audit.actor_id.as_deref(),
@@ -338,7 +338,7 @@ async fn library_lookup_is_scoped_to_org_and_agent() {
 
 #[tokio::test]
 async fn all_admin_routes_require_token() {
-    let c = Scenario::new("sem-token").await;
+    let c = Scenario::new("without-token").await;
     let org = "0197c9a0-0000-7000-8000-000000000000";
     let routes: &[(Method, &str, Option<Value>)] = &[
         (Method::GET, "/admin/v1/orgs", None),
@@ -388,7 +388,7 @@ async fn all_admin_routes_require_token() {
         assert_eq!(code(&response), "unauthorized", "{method} {path}");
     }
 
-    for value in ["sem-prefixo", "poph_nao-e-uuid_segredo", "pophg_errado"] {
+    for value in ["without-prefix", "poph_nao-e-uuid_segredo", "pophg_errado"] {
         let (status, response) = c
             .request(Method::GET, "/admin/v1/orgs", value, None, None)
             .await;
@@ -402,8 +402,8 @@ async fn org_token_cannot_access_other_org_on_any_route() {
     let c = Scenario::new("escopo").await;
     let org_a = c.create_org("Org A", "org-a").await;
     let org_b = c.create_org("Org B", "org-b").await;
-    let id_a = org_a["id"].as_str().expect("id da org A").to_owned();
-    let id_b = org_b["id"].as_str().expect("id da org B").to_owned();
+    let id_a = org_a["id"].as_str().expect("org A id").to_owned();
+    let id_b = org_b["id"].as_str().expect("org B id").to_owned();
     let token_a = c.create_token(&id_a, "token-da-a").await;
 
     let (status, category_b) = c
@@ -416,16 +416,13 @@ async fn org_token_cannot_access_other_org_on_any_route() {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{category_b}");
-    let category_b_id = category_b["id"]
-        .as_str()
-        .expect("id da categoria")
-        .to_owned();
+    let category_b_id = category_b["id"].as_str().expect("category id").to_owned();
     let token_b_id = c.create_token(&id_b, "token-da-b").await;
     let token_b_id = token_b_id
         .strip_prefix("poph_")
         .and_then(|remaining| remaining.split_once('_'))
         .map(|(id, _)| id.to_owned())
-        .expect("id no valor do token");
+        .expect("id in the token value");
 
     let routes: Vec<(Method, String, Option<Value>, Option<u64>)> = vec![
         (Method::GET, format!("/admin/v1/orgs/{id_b}"), None, None),
@@ -523,7 +520,7 @@ async fn org_token_cannot_access_other_org_on_any_route() {
         assert_eq!(
             status,
             StatusCode::FORBIDDEN,
-            "{method} {path} deveria ser barrado por escopo, veio {response}"
+            "{method} {path} should be blocked by scope, got {response}"
         );
         assert_eq!(code(&response), "forbidden", "{method} {path}");
     }
@@ -553,8 +550,8 @@ async fn org_token_lists_only_its_org() {
         .request(Method::GET, "/admin/v1/orgs", &token_a, None, None)
         .await;
     assert_eq!(status, StatusCode::OK, "{page}");
-    let items = page["items"].as_array().expect("lista de orgs");
-    assert_eq!(items.len(), 1, "token de org só vê a própria: {page}");
+    let items = page["items"].as_array().expect("org list");
+    assert_eq!(items.len(), 1, "org token only sees its own: {page}");
     assert_eq!(items[0]["id"].as_str(), Some(id_a.as_str()));
     assert!(items.iter().all(|org| org["id"] != json!(id_b)));
 
@@ -605,18 +602,18 @@ async fn org_token_lists_only_its_org() {
         let items = page["items"].as_array().expect("itens");
         assert!(
             !items.is_empty(),
-            "`{collection}` da própria org veio vazia"
+            "`{collection}` of the own org came empty"
         );
         assert!(
             items.iter().all(|item| item["org_id"] == json!(id_a)),
-            "`{collection}` trouxe item de outra org: {page}"
+            "`{collection}` brought an item from another org: {page}"
         );
     }
 }
 
 #[tokio::test]
 async fn org_token_cannot_create_org_or_token() {
-    let c = Scenario::new("sem-global").await;
+    let c = Scenario::new("without-global").await;
     let org_a = c.create_org("Org A", "org-a").await;
     let id_a = org_a["id"].as_str().expect("id A").to_owned();
     let token_a = c.create_token(&id_a, "token-da-a").await;
@@ -638,7 +635,7 @@ async fn org_token_cannot_create_org_or_token() {
             Method::POST,
             &format!("/admin/v1/orgs/{id_a}/tokens"),
             &token_a,
-            Some(json!({ "label": "outro" })),
+            Some(json!({ "label": "other" })),
             None,
         )
         .await;
@@ -672,7 +669,7 @@ async fn revoked_token_cannot_authenticate() {
         .strip_prefix("poph_")
         .and_then(|remaining| remaining.split_once('_'))
         .map(|(id, _)| id.to_owned())
-        .expect("id no valor");
+        .expect("id in the value");
 
     let (status, _) = c
         .request(
@@ -683,7 +680,7 @@ async fn revoked_token_cannot_authenticate() {
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "token novo deveria autenticar");
+    assert_eq!(status, StatusCode::OK, "a new token should authenticate");
 
     let (status, _) = c
         .request(
@@ -718,9 +715,12 @@ async fn revoked_token_cannot_authenticate() {
         )
         .await;
     let text = list.to_string();
-    assert!(!text.contains(&value), "o valor do token vazou na listagem");
+    assert!(
+        !text.contains(&value),
+        "the token value leaked in the listing"
+    );
     let secret = value.rsplit_once('_').map(|(_, s)| s).unwrap_or("");
-    assert!(!text.contains(secret), "o segredo vazou na listagem");
+    assert!(!text.contains(secret), "the secret leaked in the listing");
 }
 
 #[tokio::test]
@@ -734,7 +734,7 @@ async fn writes_require_current_if_match() {
             Method::PATCH,
             &format!("/admin/v1/orgs/{id}"),
             TOKEN_GLOBAL,
-            Some(json!({ "name": "Novo nome" })),
+            Some(json!({ "name": "New name" })),
             None,
         )
         .await;
@@ -746,7 +746,7 @@ async fn writes_require_current_if_match() {
             Method::PATCH,
             &format!("/admin/v1/orgs/{id}"),
             TOKEN_GLOBAL,
-            Some(json!({ "name": "Novo nome" })),
+            Some(json!({ "name": "New name" })),
             Some(99),
         )
         .await;
@@ -758,12 +758,12 @@ async fn writes_require_current_if_match() {
             Method::PATCH,
             &format!("/admin/v1/orgs/{id}"),
             TOKEN_GLOBAL,
-            Some(json!({ "name": "Novo nome" })),
+            Some(json!({ "name": "New name" })),
             Some(1),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{response}");
-    assert_eq!(response["name"], json!("Novo nome"));
+    assert_eq!(response["name"], json!("New name"));
     assert_eq!(response["version"], json!(2));
 }
 
@@ -859,7 +859,7 @@ async fn deleting_linked_category_requires_force() {
     let product_id = product["id"].as_str().unwrap().to_owned();
     let agent = create(
         format!("{root}/agents"),
-        json!({"name":"Agente", "slug":"agente"}),
+        json!({"name":"Agent", "slug":"agente"}),
     )
     .await;
     let agent_id = agent["id"].as_str().unwrap().to_owned();
@@ -903,7 +903,7 @@ async fn deleting_linked_category_requires_force() {
         .await
         .0,
         StatusCode::OK,
-        "o produto da categoria não pode sumir sem force"
+        "the category product cannot disappear without force"
     );
     let (_, agent_before) = c
         .request(
@@ -1001,7 +1001,7 @@ async fn healthz_and_metrics_are_public() {
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
     assert!(kind.starts_with("text/plain"), "content-type: {kind}");
-    let text = response.text().await.expect("texto das métricas");
+    let text = response.text().await.expect("metrics text");
 
     for display_name in [
         "poph_process_memory_bytes",
@@ -1038,12 +1038,12 @@ async fn wrong_method_and_missing_route_use_error_format() {
         .get(c.url("/admin/v1/nao-existe"))
         .send()
         .await
-        .expect("rota inexistente");
+        .expect("route does not exist");
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert!(response.headers().get("www-authenticate").is_none());
     let body: Value = response.json().await.expect("JSON do 404");
     assert_eq!(code(&body), "not_found");
-    assert!(body["message"].is_string(), "404 sem message: {body}");
+    assert!(body["message"].is_string(), "404 without message: {body}");
     assert_eq!(body["details"]["path"], json!("/admin/v1/nao-existe"));
 
     let response = c
@@ -1051,7 +1051,7 @@ async fn wrong_method_and_missing_route_use_error_format() {
         .put(c.url("/admin/v1/orgs"))
         .send()
         .await
-        .expect("método errado");
+        .expect("wrong method");
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     let body: Value = response.json().await.expect("JSON do 405");
     assert_eq!(code(&body), "method_not_allowed");
@@ -1068,9 +1068,9 @@ async fn openapi_is_valid_and_covers_every_route() {
         .expect("openapi");
     assert_eq!(response.status(), StatusCode::OK);
     let text = response.text().await.expect("texto");
-    let document: Value = serde_json::from_str(&text).expect("JSON válido");
+    let document: Value = serde_json::from_str(&text).expect("Valid JSON");
 
-    oas3::from_json(&text).expect("OpenAPI 3.1 válida");
+    oas3::from_json(&text).expect("Valid OpenAPI 3.1");
 
     let expected: &[(&str, &str)] = &[
         ("/admin/v1/orgs", "get"),
@@ -1157,31 +1157,31 @@ async fn openapi_is_valid_and_covers_every_route() {
         let operation = &document["paths"][path][method];
         assert!(
             !operation.is_null(),
-            "OpenAPI sem {method} {path}: {}",
+            "OpenAPI without {method} {path}: {}",
             document["paths"]
         );
         assert!(
             operation["operationId"].is_string(),
-            "{method} {path} sem operationId"
+            "{method} {path} without operationId"
         );
         assert!(
             operation["responses"].is_object(),
-            "{method} {path} sem responses"
+            "{method} {path} without responses"
         );
     }
 
     assert!(
         document["paths"]["/admin/v1/orgs"]["get"]["security"].is_array(),
-        "rota protegida sem security"
+        "protected route without security"
     );
     assert!(
         document["components"]["securitySchemes"]["bearer"].is_object(),
-        "esquema bearer ausente"
+        "missing bearer scheme"
     );
 
     let mut refs = Vec::new();
     collect_refs(&document, &mut refs);
-    assert!(refs.len() > 10, "poucas referências: {}", refs.len());
+    assert!(refs.len() > 10, "too few references: {}", refs.len());
     for reference in refs {
         let target = reference.trim_start_matches("#/");
         let resolvido = target.split('/').fold(&document, |current, part| {
@@ -1232,7 +1232,7 @@ async fn conversations_messages_and_turns_expose_org_scoped_data() {
         .create(
             org,
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -1260,7 +1260,7 @@ async fn conversations_messages_and_turns_expose_org_scoped_data() {
                 conversation_id: conversation.id,
                 direction: poph_store::Direction::Inbound,
                 role: poph_store::Role::User,
-                texto: "olá".into(),
+                texto: "hello".into(),
                 attachments_json: "[]".into(),
                 external_id: None,
                 turn_id: None,
@@ -1303,7 +1303,7 @@ async fn conversations_messages_and_turns_expose_org_scoped_data() {
             None,
         )
         .await;
-    assert_eq!(body["items"][0]["text"], "olá");
+    assert_eq!(body["items"][0]["text"], "hello");
     let (_, body) = c
         .request(
             Method::GET,
@@ -1389,7 +1389,7 @@ async fn product_queries_are_org_scoped() {
         .create(
             org_b.parse().unwrap(),
             poph_store::NewCategory {
-                name: "Serviços".into(),
+                name: "Services".into(),
                 description: String::new(),
             },
         )
@@ -1511,7 +1511,7 @@ async fn write_audit_identifies_actor_and_redacts_secrets() {
                 .find(|r| {
                     r.entity == entity && r.acao == action && r.entity_id.as_deref() == Some(id)
                 })
-                .expect("registro de auditoria");
+                .expect("audit record");
             assert_eq!(line.ator_tipo, "admin_token");
             assert_eq!(line.actor_id.as_deref(), Some(token_id));
             assert!(!format!("{line:?}").contains(&token));
@@ -1735,7 +1735,7 @@ async fn all_openapi_writes_require_audit_coverage() {
     }
     assert_eq!(
         published, expected,
-        "escrita nova exige teste de auditoria e atualização da cobertura"
+        "a new write requires an audit test and a coverage update"
     );
 }
 
@@ -1751,7 +1751,7 @@ async fn org_deletions_are_audited_globally_with_or_without_force() {
                 .create(
                     id.parse().unwrap(),
                     poph_store::NewAgent {
-                        name: "Agente".into(),
+                        name: "Agent".into(),
                         slug: "agente".into(),
                         ..Default::default()
                     },
@@ -1774,7 +1774,7 @@ async fn org_deletions_are_audited_globally_with_or_without_force() {
         let record = records
             .iter()
             .find(|r| r.entity == "org" && r.acao == action && r.entity_id.as_deref() == Some(id))
-            .expect("auditoria de exclusão");
+            .expect("deletion audit");
         assert_eq!(record.ator_tipo, "admin_token");
         assert_eq!(record.actor_id.as_deref(), Some("global:teste"));
         assert!(!format!("{record:?}").contains(TOKEN_GLOBAL));
@@ -1907,7 +1907,7 @@ async fn agent_cli_api_parity() {
             .args(args)
             .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
-            .expect("executa CLI poph (construída junto com a suíte)");
+            .expect("runs the poph CLI (built with the suite)");
         assert!(
             output.status.success(),
             "CLI: {}",
@@ -2038,7 +2038,7 @@ async fn instructions_api_parity_isolation_and_audit() {
         );
     }
     let file = c.directory.join("instructions.txt");
-    fs::write(&file, "Primeira instrução").unwrap();
+    fs::write(&file, "First instruction").unwrap();
     let exe = cli_poph_exe();
     let cli = |args: &[&str]| -> Value {
         let output = std::process::Command::new(exe)
@@ -2069,7 +2069,7 @@ async fn instructions_api_parity_isolation_and_audit() {
             Method::POST,
             &col,
             &tb,
-            Some(json!({"markdown":"Primeira instrução"})),
+            Some(json!({"markdown":"First instruction"})),
             None,
         )
         .await;
@@ -2077,7 +2077,7 @@ async fn instructions_api_parity_isolation_and_audit() {
     compare(created["instructions"].clone(), api);
     assert_eq!(
         c.request(Method::GET, &col, &tb, None, None).await.1["items"][0]["markdown"],
-        "Primeira instrução"
+        "First instruction"
     );
     assert_eq!(
         c.request(Method::GET, &item, &tb, None, None).await.1["structured"],
@@ -2363,7 +2363,7 @@ async fn knowledge_link_authorization_and_missing_model() {
         .create_group(
             aid.parse().unwrap(),
             poph_store::NewKnowledgeGroup {
-                name: "Grupo".into(),
+                name: "Group".into(),
                 description: String::new(),
             },
         )
@@ -2483,7 +2483,7 @@ async fn reindex_with_real_model_makes_item_searchable_and_preserves_unchanged_i
             poph_store::NewKnowledgeItem {
                 group_id: group.id,
                 title: "Prazo de entrega".into(),
-                content: "Entregamos todos os pedidos em três dias úteis.".into(),
+                content: "We deliver every order in three business days.".into(),
                 tags: vec![],
                 position: 0,
             },
@@ -2512,7 +2512,7 @@ async fn reindex_with_real_model_makes_item_searchable_and_preserves_unchanged_i
         .search_hybrid(
             org_id,
             agent.id,
-            "qual o prazo de entrega?",
+            "what is the delivery deadline?",
             &Default::default(),
         )
         .await
@@ -2543,7 +2543,7 @@ async fn reindex_with_real_model_makes_item_searchable_and_preserves_unchanged_i
         .search_hybrid(
             org_id,
             agent.id,
-            "qual o prazo de entrega?",
+            "what is the delivery deadline?",
             &Default::default(),
         )
         .await
@@ -2577,7 +2577,7 @@ async fn knowledge_cli_api_create_update_delete_parity() {
         "--name",
         "CLI",
         "--description",
-        "descrição",
+        "description",
         "--json",
     ]);
     let coll = format!("/admin/v1/orgs/{oid}/knowledge");
@@ -2586,7 +2586,7 @@ async fn knowledge_cli_api_create_update_delete_parity() {
             Method::POST,
             &coll,
             TOKEN_GLOBAL,
-            Some(json!({"name":"API","description":"descrição"})),
+            Some(json!({"name":"API","description":"description"})),
             None,
         )
         .await;
@@ -2601,7 +2601,7 @@ async fn knowledge_cli_api_create_update_delete_parity() {
         "--if-match",
         "1",
         "--description",
-        "nova descrição",
+        "new description",
         "--json",
     ]);
     let group_path = format!("{coll}/{aid}");
@@ -2610,7 +2610,7 @@ async fn knowledge_cli_api_create_update_delete_parity() {
             Method::PATCH,
             &group_path,
             TOKEN_GLOBAL,
-            Some(json!({"description":"nova descrição"})),
+            Some(json!({"description":"new description"})),
             Some(1),
         )
         .await;
@@ -2697,9 +2697,9 @@ async fn knowledge_cli_api_create_update_delete_parity() {
         "--group",
         cid,
         "--title",
-        "Título",
+        "Title",
         "--content",
-        "conteúdo",
+        "content",
         "--json",
     ]);
     let item_coll = format!("{group_path}/items");
@@ -2708,7 +2708,7 @@ async fn knowledge_cli_api_create_update_delete_parity() {
             Method::POST,
             &item_coll,
             TOKEN_GLOBAL,
-            Some(json!({"title":"Título","content":"conteúdo"})),
+            Some(json!({"title":"Title","content":"content"})),
             None,
         )
         .await;
@@ -2808,7 +2808,7 @@ async fn product_writes_enforce_version_and_isolation() {
         .create(
             org_b.parse().unwrap(),
             poph_store::NewCategory {
-                name: "Serviços".into(),
+                name: "Services".into(),
                 description: String::new(),
             },
         )
@@ -2833,7 +2833,7 @@ async fn product_writes_enforce_version_and_isolation() {
                 method,
                 &item,
                 &token,
-                Some(json!({"name":"Outro"})),
+                Some(json!({"name":"Other"})),
                 Some(1)
             )
             .await
@@ -2955,7 +2955,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
         .with_writer(move || LogCapture(buffer.clone()))
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::warn!("captura de log ativa");
+    tracing::warn!("log capture active");
     let c = Scenario::new("integracoes").await;
     let a = c.create_org("Org A", "org-a").await;
     let b = c.create_org("Org B", "org-b").await;
@@ -2969,7 +2969,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
         .create(
             ob.parse().unwrap(),
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -2989,8 +2989,8 @@ async fn integration_lifecycle_isolation_and_secrets() {
     assert_eq!(code(&error), "manifest_unavailable");
     assert!(!error.to_string().contains("valor-sensivel-teste"));
     for route in [
-        format!("{col}?limit=inválido"),
-        format!("/admin/v1/orgs/{ob}/products?limit=inválido"),
+        format!("{col}?limit=invalid"),
+        format!("/admin/v1/orgs/{ob}/products?limit=invalid"),
     ] {
         let (status, error) = c.request(Method::GET, &route, &token_b, None, None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -3047,8 +3047,8 @@ async fn integration_lifecycle_isolation_and_secrets() {
         .create(
             ob.parse().unwrap(),
             poph_store::NewAgent {
-                name: "Outro agente".into(),
-                slug: "outro-agente".into(),
+                name: "Another agent".into(),
+                slug: "other-agent".into(),
                 ..Default::default()
             },
         )
@@ -3113,7 +3113,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
     let (st, _) = c.request(Method::DELETE, &item, &token_b, None, None).await;
     assert_eq!(st, StatusCode::OK);
     let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
-    assert!(logs.contains("captura de log ativa"));
+    assert!(logs.contains("log capture active"));
     assert!(!logs.contains("valor-sensivel-teste"));
     assert!(!logs.contains(&token_b));
     let records = c
@@ -3147,7 +3147,7 @@ async fn product_cli_api_persistence_parity() {
         .create(
             oid.parse().unwrap(),
             poph_store::NewCategory {
-                name: "Serviços".into(),
+                name: "Services".into(),
                 description: String::new(),
             },
         )
@@ -3170,7 +3170,7 @@ async fn product_cli_api_persistence_parity() {
     let created = cli(&[
         "create",
         "--name",
-        "Visita técnica",
+        "Technical visit",
         "--category",
         &cat,
         "--price",
@@ -3180,7 +3180,7 @@ async fn product_cli_api_persistence_parity() {
         "--json",
     ]);
     let col = format!("/admin/v1/orgs/{oid}/products");
-    let (st,api)=c.request(Method::POST,&col,TOKEN_GLOBAL,Some(json!({"name":"Visita técnica","category_id":cat,"price_cents":12345,"slug":"visita-api"})),None).await;
+    let (st,api)=c.request(Method::POST,&col,TOKEN_GLOBAL,Some(json!({"name":"Technical visit","category_id":cat,"price_cents":12345,"slug":"visita-api"})),None).await;
     assert_eq!(st, StatusCode::CREATED, "{api}");
     let cli_id = created["product"]["id"].as_str().unwrap();
     let api_id = api["id"].as_str().unwrap();
@@ -3265,8 +3265,8 @@ async fn product_cli_api_persistence_parity() {
 async fn org_isolation_covers_all_published_operations() {
     use std::collections::BTreeSet;
     let c = Scenario::new("isolamento-openapi").await;
-    let a = c.create_org("Organização A", "isola-a").await;
-    let b = c.create_org("Organização B", "isola-b").await;
+    let a = c.create_org("Organization A", "isola-a").await;
+    let b = c.create_org("Organization B", "isola-b").await;
     let token = c.create_token(a["id"].as_str().unwrap(), "a").await;
     let org_b = b["id"].as_str().unwrap();
     let (_, doc) = c
@@ -3577,7 +3577,7 @@ async fn org_isolation_covers_all_published_operations() {
     }
     assert_eq!(
         published, expected_set,
-        "rota nova exige teste de isolamento"
+        "a new route requires an isolation test"
     );
     for (method, model) in expected {
         let mut path = model.replace("{org_id}", org_b);
@@ -3623,7 +3623,7 @@ async fn org_isolation_covers_all_published_operations() {
             .await;
         assert!(
             status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
-            "{method} {model}: esperado 403/404, recebido {status}: {response}"
+            "{method} {model}: expected 403/404, got {status}: {response}"
         );
     }
 }
@@ -3638,25 +3638,25 @@ async fn all_updates_reject_stale_version() {
         value
     }
     let c = Scenario::new("versoes-agregado").await;
-    let org = c.create_org("Versões", "versoes-agregado").await;
+    let org = c.create_org("Versions", "versoes-agregado").await;
     let id = org["id"].as_str().unwrap();
     let root = format!("/admin/v1/orgs/{id}");
     let category = create(
         &c,
         &format!("{root}/categories"),
-        json!({"name":"Categoria"}),
+        json!({"name":"Category"}),
     )
     .await;
     let department = create(
         &c,
         &format!("{root}/departments"),
-        json!({"name":"Departamento"}),
+        json!({"name":"Department"}),
     )
     .await;
     let agent = create(
         &c,
         &format!("{root}/agents"),
-        json!({"name":"Agente", "slug":"agente"}),
+        json!({"name":"Agent", "slug":"agente"}),
     )
     .await;
     let agent_id = agent["id"].as_str().unwrap();
@@ -3664,7 +3664,7 @@ async fn all_updates_reject_stale_version() {
     create(
         &c,
         &format!("{agent_path}/instructions"),
-        json!({"markdown":"Instruções"}),
+        json!({"markdown":"Instructions"}),
     )
     .await;
     let integration = create(
@@ -3678,13 +3678,13 @@ async fn all_updates_reject_stale_version() {
     let item = create(
         &c,
         &format!("{group_path}/items"),
-        json!({"title":"Título","content":"Conteúdo"}),
+        json!({"title":"Title","content":"Content"}),
     )
     .await;
     let product = create(
         &c,
         &format!("{root}/products"),
-        json!({"name":"Produto", "category_id":category["id"]}),
+        json!({"name":"Product", "category_id":category["id"]}),
     )
     .await;
     let org_id = id.parse().unwrap();
@@ -4024,7 +4024,7 @@ async fn library_cli_api_lookup_and_delete_parity() {
         .create(
             org_id,
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -4104,7 +4104,7 @@ fn cli_poph_exe() -> &'static std::path::Path {
             .args(["build", "--locked", "-p", "poph"])
             .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
             .output()
-            .expect("compila a CLI para paridade");
+            .expect("compiles the CLI for parity");
         assert!(
             built.status.success(),
             "build CLI: {}",
@@ -4112,13 +4112,9 @@ fn cli_poph_exe() -> &'static std::path::Path {
         );
         let target = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
             .parent()
-            .expect("CARGO_TARGET_TMPDIR fica dentro do target-dir");
+            .expect("CARGO_TARGET_TMPDIR stays inside the target-dir");
         let exe = target.join("debug").join("poph");
-        assert!(
-            exe.is_file(),
-            "binário da CLI não encontrado em {}",
-            exe.display()
-        );
+        assert!(exe.is_file(), "CLI binary not found in {}", exe.display());
         exe
     })
 }
@@ -4149,7 +4145,7 @@ async fn library_cli_api_upload_parity() {
             Method::POST,
             &format!("/admin/v1/orgs/{oid}/agents"),
             TOKEN_GLOBAL,
-            Some(json!({"name":"Agente", "slug":"agente"})),
+            Some(json!({"name":"Agent", "slug":"agente"})),
             None,
         )
         .await;
@@ -4157,7 +4153,7 @@ async fn library_cli_api_upload_parity() {
     let agent_id = agent["id"].as_str().unwrap().to_owned();
 
     let file = c.directory.join("manual.png");
-    fs::write(&file, PNG).expect("arquivo de teste");
+    fs::write(&file, PNG).expect("test file");
     let via_cli = cli_poph(
         &c.directory,
         &[
@@ -4191,7 +4187,7 @@ async fn library_cli_api_upload_parity() {
     ] {
         assert_eq!(
             via_cli["arquivo"][cli_field], via_api[api_field],
-            "campo `{cli_field}` diferente entre CLI e API"
+            "field `{cli_field}` differs between CLI and API"
         );
     }
     let org_id = oid.parse().unwrap();
@@ -4203,30 +4199,30 @@ async fn library_cli_api_upload_parity() {
             agent_id.parse().unwrap(),
             poph_store::Page::default(),
         )
-        .expect("lista da biblioteca");
-    assert_eq!(records.len(), 2, "cada caminho gravou o seu registro");
+        .expect("library list");
+    assert_eq!(records.len(), 2, "each path wrote its own record");
     assert_eq!(records[0].sha256, records[1].sha256);
     assert_eq!(
         records[0].blob_path, records[1].blob_path,
-        "mesmo conteúdo: um blob só, caminho igual"
+        "same content: a single blob, equal path"
     );
     let blob = c
         .directory
         .join("dados")
         .join("blobs")
         .join(&records[1].blob_path);
-    assert!(blob.is_file(), "blob gravado em {}", blob.display());
+    assert!(blob.is_file(), "blob written in {}", blob.display());
 
     let audit = c
         .store()
         .audit()
         .list(org_id, poph_store::Page::default())
-        .expect("auditoria");
+        .expect("audit");
     assert!(
         audit
             .iter()
             .any(|line| line.acao == "create" && line.entity == "file_library"),
-        "criação pela API sem linha de auditoria: {audit:?}"
+        "creation through the API without an audit row: {audit:?}"
     );
 
     let (status, error) = c
@@ -4240,7 +4236,7 @@ async fn library_cli_api_upload_parity() {
     assert_eq!(code(&error), "validation_error", "{error}");
     assert!(
         error["message"].as_str().is_some_and(|m| !m.is_empty()),
-        "recusa sem mensagem: {error}"
+        "refusal without a message: {error}"
     );
 
     let (status, error) = c
@@ -4258,7 +4254,7 @@ async fn library_cli_api_upload_parity() {
             .count_rows(org_id, agent_id.parse().unwrap())
             .unwrap(),
         2,
-        "arquivo recusado não pode virar registro"
+        "a refused file cannot become a record"
     );
 
     let mut large = PNG.to_vec();
@@ -4277,7 +4273,7 @@ async fn library_cli_api_upload_parity() {
 #[tokio::test]
 async fn agent_knowledge_group_link_cli_api_parity() {
     let c = Scenario::new("paridade-vinculo").await;
-    let org = c.create_org("Vínculo", "paridade-vinculo").await;
+    let org = c.create_org("Link", "paridade-vinculo").await;
     let oid = org["id"].as_str().unwrap().to_owned();
     let org_id = oid.parse().unwrap();
     let agent = c
@@ -4286,7 +4282,7 @@ async fn agent_knowledge_group_link_cli_api_parity() {
         .create(
             org_id,
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -4304,7 +4300,7 @@ async fn agent_knowledge_group_link_cli_api_parity() {
             "group",
             "create",
             "--name",
-            "Pela CLI",
+            "Through the CLI",
             "--json",
         ],
     );
@@ -4314,7 +4310,7 @@ async fn agent_knowledge_group_link_cli_api_parity() {
             Method::POST,
             &format!("/admin/v1/orgs/{oid}/knowledge"),
             TOKEN_GLOBAL,
-            Some(json!({"name":"Pela API"})),
+            Some(json!({"name":"Through the API"})),
             None,
         )
         .await;
@@ -4352,7 +4348,7 @@ async fn agent_knowledge_group_link_cli_api_parity() {
             .store()
             .knowledge()
             .agents_from_group(org_id, group.parse().unwrap())
-            .expect("agentes do grupo")
+            .expect("group agents")
             .iter()
             .map(ToString::to_string)
             .collect();
@@ -4393,11 +4389,11 @@ async fn agent_knowledge_group_link_cli_api_parity() {
         .store()
         .audit()
         .list(org_id, poph_store::Page::default())
-        .expect("auditoria");
+        .expect("audit");
     for action in ["link", "unlink"] {
         assert!(
             audit.iter().any(|line| line.acao == action),
-            "sem auditoria de `{action}`: {audit:?}"
+            "without audit of `{action}`: {audit:?}"
         );
     }
 }
@@ -4408,7 +4404,7 @@ async fn reindex_cli_api_parity() {
     let c = Scenario::new("paridade-reindex").await;
     let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/modelos");
     std::os::unix::fs::symlink(&models, c.directory.join("dados").join("modelos"))
-        .expect("link simbólico do modelo");
+        .expect("model symbolic link");
 
     let org = c.create_org("Reindex", "paridade-reindex").await;
     let oid = org["id"].as_str().unwrap().to_owned();
@@ -4419,7 +4415,7 @@ async fn reindex_cli_api_parity() {
         .create(
             org_id,
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -4436,19 +4432,19 @@ async fn reindex_cli_api_parity() {
                 description: String::new(),
             },
         )
-        .expect("grupo");
+        .expect("group");
     c.store()
         .knowledge()
         .link_agent(org_id, agent.id, group.id)
-        .expect("vínculo");
+        .expect("link");
     for (title, content) in [
         (
             "Prazo de entrega",
-            "Entregamos todos os pedidos em três dias úteis.",
+            "We deliver every order in three business days.",
         ),
         (
             "Troca",
-            "A troca é aceita em até sete dias após o recebimento.",
+            "The exchange is accepted within seven days after receipt.",
         ),
     ] {
         c.store()
@@ -4498,12 +4494,12 @@ async fn reindex_cli_api_parity() {
             poph_store::NewKnowledgeItem {
                 group_id: group.id,
                 title: "Frete".into(),
-                content: "O frete é grátis acima de cem reais.".into(),
+                content: "Shipping is free above one hundred reais.".into(),
                 tags: vec![],
                 position: 0,
             },
         )
-        .expect("item novo");
+        .expect("new item");
     let (status, via_api) = c
         .request(Method::POST, &route, TOKEN_GLOBAL, None, None)
         .await;
@@ -4541,7 +4537,7 @@ async fn api_docs_cover_all_published_routes() {
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/API.md");
     let text = fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("leitura de {}: {error}", path.display()));
+        .unwrap_or_else(|error| panic!("read of {}: {error}", path.display()));
     for section in [
         "## Inventory of HR-21",
         "## State of the proof",
@@ -4549,7 +4545,7 @@ async fn api_docs_cover_all_published_routes() {
     ] {
         assert!(
             text.contains(section),
-            "docs/API.md sem a seção `{section}`"
+            "docs/API.md without the `{section}` section"
         );
     }
 
@@ -4587,7 +4583,7 @@ async fn api_docs_cover_all_published_routes() {
     }
     assert!(
         lines.len() >= 60,
-        "a tabela do inventário tem só {} linha(s)",
+        "the inventory table has only {} row(s)",
         lines.len()
     );
     let documentadas: BTreeSet<(String, String)> = lines
@@ -4597,7 +4593,7 @@ async fn api_docs_cover_all_published_routes() {
     assert_eq!(
         documentadas.len(),
         lines.len(),
-        "rota repetida na tabela do inventário"
+        "repeated route in the inventory table"
     );
 
     let mut published: BTreeSet<(String, String)> = BTreeSet::new();
@@ -4613,7 +4609,7 @@ async fn api_docs_cover_all_published_routes() {
     }
     assert_eq!(
         documentadas, published,
-        "docs/API.md e o OpenAPI divergem (documentar rota nova faz parte da entrega)"
+        "docs/API.md and the OpenAPI diverge (documenting a new route is part of the delivery)"
     );
 
     for line in &lines {
@@ -4660,13 +4656,13 @@ async fn api_docs_cover_all_published_routes() {
         assert_eq!(
             line.isolation,
             if instance_global { "n/a" } else { "yes" },
-            "isolamento em `{}`",
+            "isolation in `{}`",
             line.raw_line
         );
 
         assert!(
             line.cli == "yes" || line.cli.starts_with("exception: "),
-            "coluna CLI precisa de `sim` ou `exceção: <motivo>` em `{}`",
+            "the CLI column needs `yes` or `exception: <motivo>` in `{}`",
             line.raw_line
         );
     }
@@ -4688,7 +4684,7 @@ async fn close_conversation_returns_expected_statuses_and_audits_once() {
         .create(
             org,
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -4766,15 +4762,19 @@ async fn close_conversation_returns_expected_statuses_and_audits_once() {
     assert_eq!(body["status"], "closed");
     assert_eq!(body["version"], 2);
     assert_eq!(server_state(&c), ("closed", 2));
-    assert_eq!(close_audits(&c), 1, "uma auditoria `close` por fechamento");
+    assert_eq!(close_audits(&c), 1, "one `close` audit per closing");
     assert_eq!(
         c.request(Method::POST, &route, &token_b, None, Some(2))
             .await
             .0,
         StatusCode::CONFLICT
     );
-    assert_eq!(server_state(&c), ("closed", 2), "409 não sobe a versão");
-    assert_eq!(close_audits(&c), 1, "409 não grava auditoria");
+    assert_eq!(
+        server_state(&c),
+        ("closed", 2),
+        "409 does not raise the version"
+    );
+    assert_eq!(close_audits(&c), 1, "409 does not write audit");
     let record = c
         .store()
         .audit()
@@ -4782,7 +4782,7 @@ async fn close_conversation_returns_expected_statuses_and_audits_once() {
         .unwrap()
         .into_iter()
         .find(|r| r.acao == "close")
-        .expect("fechamento auditado");
+        .expect("audited closing");
     assert_eq!(
         record.actor_id.as_deref(),
         token_b
@@ -4805,7 +4805,7 @@ async fn message_after_closure_opens_new_conversation() {
         .create(
             org,
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -4893,7 +4893,7 @@ async fn reopen_closed_conversation_returns_conflict() {
         .create(
             org,
             poph_store::NewAgent {
-                name: "Agente".into(),
+                name: "Agent".into(),
                 slug: "agente".into(),
                 ..Default::default()
             },
@@ -4943,13 +4943,16 @@ async fn reopen_closed_conversation_returns_conflict() {
 
     let after = c.store().conversations().get(org, conversation.id).unwrap();
     assert_eq!(after.status, poph_store::ConversationStatus::Closed);
-    assert_eq!(after.version, closed.version, "a recusa não muda a versão");
+    assert_eq!(
+        after.version, closed.version,
+        "the refusal does not change the version"
+    );
     let service_case = c
         .store()
         .cases()
         .by_conversation(org, conversation.id)
         .unwrap()
-        .expect("a conversa fechada pelo administrador tem Ficha fechada");
+        .expect("the conversation closed by the administrator has a closed Case");
     assert_eq!(service_case.status, poph_types::RecordStatus::Closed);
     assert_eq!(service_case.fechada_por, Some(poph_types::ClosedBy::Admin));
 }

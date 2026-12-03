@@ -15,9 +15,9 @@ use crate::state::ServerState;
     tag = "cluster",
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "Mapa recarregado: impressão digital antes e depois, resumo dos dois mapas e o que mudou (orgs que trocaram de instância, instâncias adicionadas e removidas)", body = Value),
-        (status = 400, description = "cluster.toml inválido: o mapa anterior continua em uso (detalhe em `details.problemas`)", body = crate::error::ErrorResponse),
-        (status = 403, description = "token de org (a recarga exige token global)", body = crate::error::ErrorResponse)
+        (status = 200, description = "Map reloaded: fingerprint before and after, summary of both maps and what changed (orgs that switched instance, instances added and removed)", body = Value),
+        (status = 400, description = "invalid cluster.toml: the previous map stays in use (detail in `details.problemas`)", body = crate::error::ErrorResponse),
+        (status = 403, description = "org token (the reload requires a global token)", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn reload(
@@ -38,7 +38,7 @@ pub async fn reload(
             Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_cluster",
-                format!("cluster.toml inválido: {first}"),
+                format!("invalid cluster.toml: {first}"),
             )
             .with_details(json!({
                 "file": state.cluster().path.display().to_string(),

@@ -41,14 +41,14 @@ impl Scenario {
         let folder =
             std::env::temp_dir().join(format!("poph-estado-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let clock = Arc::new(TestClock {
             now: AtomicI64::new(1_000_000),
             congelado: std::sync::atomic::AtomicBool::new(false),
         });
         let pulso = Arc::clone(&clock);
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || pulso.now()));
         Self {
             folder,
@@ -94,7 +94,7 @@ fn create_org(store: &Store, slug: &str) -> OrgId {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
@@ -108,7 +108,7 @@ fn create_department(store: &Store, org: OrgId, name: &str) -> DepartmentId {
                 description: String::new(),
             },
         )
-        .expect("cria o departamento")
+        .expect("creates the department")
         .id
 }
 
@@ -129,7 +129,7 @@ fn create_agent(
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
         .id
 }
 
@@ -146,7 +146,7 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
         .id
 }
 
@@ -154,18 +154,18 @@ fn room_ready(store: &Store, org: OrgId, conversation: ConversationId) {
     store
         .matrix()
         .ensure_room(org, conversation, &room_for(conversation), None)
-        .expect("grava a sala");
+        .expect("writes the room");
     store
         .matrix()
         .mark_room_ready(org, conversation)
-        .expect("marca pronta");
+        .expect("marks ready");
 }
 
 fn room_being_created(store: &Store, org: OrgId, conversation: ConversationId) {
     store
         .matrix()
         .ensure_room(org, conversation, &room_for(conversation), None)
-        .expect("grava a sala");
+        .expect("writes the room");
 }
 
 fn room_for(conversation: ConversationId) -> String {
@@ -308,7 +308,7 @@ impl Fake {
                     operation: "send",
                     status: 503,
                     errcode: Some("M_UNKNOWN".to_owned()),
-                    message: "indisponível".to_owned(),
+                    message: "unavailable".to_owned(),
                     retry_after_ms: None,
                 })
             }
@@ -405,7 +405,7 @@ fn state_loop(
     destination: Arc<Fake>,
 ) -> ConversationStates<Signal, StateStorePort> {
     ConversationStates::new(StateStorePort::fresh(store), Signal(destination), &config())
-        .expect("monta o laço")
+        .expect("builds the loop")
 }
 
 struct World {
@@ -414,7 +414,7 @@ struct World {
 }
 
 fn world(store: &Store, org: OrgId) -> World {
-    store.matrix().enable(org).expect("liga o módulo");
+    store.matrix().enable(org).expect("enables the module");
     let agent = create_agent(store, org, "bia", None);
     let conversation = create_conversation(store, org, agent, "5511999990000");
     room_ready(store, org, conversation);
@@ -446,7 +446,7 @@ async fn transfer_notices_and_rewrites_metadata() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].room, room_for(world.conversation));
     assert_eq!(notices[0].agent, world.agent);
-    assert!(notices[0].text.contains("Atendimento humano assumiu"));
+    assert!(notices[0].text.contains("A human took over"));
     let metadatas = destination.metadatas();
     assert_eq!(metadatas.len(), 1);
     assert_eq!(metadatas[0].room, room_for(world.conversation));
@@ -458,8 +458,8 @@ async fn transfer_notices_and_rewrites_metadata() {
     let room = store
         .matrix()
         .room(org, world.conversation)
-        .expect("lê a sala")
-        .expect("sala existe");
+        .expect("reads the room")
+        .expect("room exists");
     assert_eq!(room.last_status, Some(ConversationStatus::Transferred));
 }
 
@@ -478,18 +478,18 @@ async fn reopening_notices_agent_returned() {
         world.conversation,
         ConversationStatus::Transferred,
     );
-    state.cycle().await.expect("primeira passagem");
+    state.cycle().await.expect("first pass");
     assert_eq!(destination.notices().len(), 1);
 
     set_status(&store, org, world.conversation, ConversationStatus::Open);
-    let report = state.cycle().await.expect("segunda passagem");
+    let report = state.cycle().await.expect("second pass");
     assert_eq!(report.notified, 1, "{report:?}");
     let notices = destination.notices();
     assert_eq!(notices.len(), 2);
-    assert!(notices[1].text.contains("retomou o atendimento"));
+    assert!(notices[1].text.contains("resumed the interaction"));
     assert_ne!(
         notices[0].txn, notices[1].txn,
-        "cada transição tem sua chave"
+        "each transition has its key"
     );
     assert_eq!(destination.metadatas().len(), 2);
 }
@@ -509,14 +509,14 @@ async fn closing_notices_and_marks_metadata_closed() {
         world.conversation,
         ConversationStatus::Transferred,
     );
-    state.cycle().await.expect("transferência");
+    state.cycle().await.expect("transfer");
     set_status(&store, org, world.conversation, ConversationStatus::Closed);
     let report = state.cycle().await.expect("encerramento");
 
     assert_eq!(report.notified, 1, "{report:?}");
     let notices = destination.notices();
     assert_eq!(notices.len(), 2);
-    assert!(notices[1].text.contains("Conversa encerrada"));
+    assert!(notices[1].text.contains("Conversation closed"));
     let metadatas = destination.metadatas();
     assert_eq!(metadatas.len(), 2);
     assert_eq!(metadatas[1].body["status"], "closed");
@@ -537,15 +537,15 @@ async fn same_situation_writes_nothing() {
         world.conversation,
         ConversationStatus::Transferred,
     );
-    state.cycle().await.expect("primeira passagem");
+    state.cycle().await.expect("first pass");
     let writes = destination.writes();
-    assert_eq!(writes, 2, "um aviso e um metadata na transição");
+    assert_eq!(writes, 2, "one notice and one metadata in the transition");
 
     store
         .conversations()
         .touch(org, world.conversation, 3_000_000)
-        .expect("toca a conversa");
-    let report = state.cycle().await.expect("segunda passagem");
+        .expect("touches the conversation");
+    let report = state.cycle().await.expect("second pass");
     assert_eq!(report.checked, 1, "{report:?}");
     assert_eq!(report.without_change, 1, "{report:?}");
     assert_eq!(report.notified, 0, "{report:?}");
@@ -573,7 +573,7 @@ async fn conversation_of_disabled_org_makes_no_call() {
 
 #[tokio::test]
 async fn conversation_without_room_does_not_notice_and_cursor_moves() {
-    let scenario = Scenario::new("sem-sala");
+    let scenario = Scenario::new("without-room");
     let store = scenario.store();
     let org = create_org(&store, "a");
     store.matrix().enable(org).expect("liga");
@@ -608,16 +608,19 @@ async fn room_being_created_waits_for_next_pass() {
     assert_eq!(
         destination.writes(),
         0,
-        "nada no Synapse antes da sala pronta"
+        "nothing in Synapse before the room is ready"
     );
     let cursors = store.matrix().read_cursors(org).expect("cursores");
-    assert_eq!(cursors.conversations.updated_at, 0, "cursor não andou");
+    assert_eq!(
+        cursors.conversations.updated_at, 0,
+        "the cursor did not move"
+    );
 
     store
         .matrix()
         .mark_room_ready(org, conversation)
-        .expect("marca pronta");
-    let report = state.cycle().await.expect("segunda passagem");
+        .expect("marks ready");
+    let report = state.cycle().await.expect("second pass");
     assert_eq!(report.notified, 1, "{report:?}");
     assert_eq!(destination.notices().len(), 1);
 }
@@ -638,22 +641,22 @@ async fn transient_failure_does_not_advance_cursor_and_next_pass_applies() {
         world.conversation,
         ConversationStatus::Transferred,
     );
-    let report = state.cycle().await.expect("passagem com falha");
+    let report = state.cycle().await.expect("pass with failure");
     assert_eq!(report.deferred, 1, "{report:?}");
     assert_eq!(destination.notices().len(), 0);
     let cursors = store.matrix().read_cursors(org).expect("cursores");
     assert_eq!(
         cursors.conversations.updated_at, 0,
-        "o cursor não pode consumir a conversa em silêncio"
+        "the cursor may not consume the conversation in silence"
     );
     let room = store
         .matrix()
         .room(org, world.conversation)
-        .expect("lê")
+        .expect("reads")
         .expect("existe");
     assert_eq!(room.last_status, None, "nada espelhado");
 
-    let report = state.cycle().await.expect("passagem seguinte");
+    let report = state.cycle().await.expect("next pass");
     assert_eq!(report.notified, 1, "{report:?}");
     let notices = destination.notices();
     assert_eq!(notices.len(), 1);
@@ -683,19 +686,23 @@ async fn definitive_error_skips_conversation_and_does_not_block_queue() {
     let cursors = store.matrix().read_cursors(org).expect("cursores");
     assert!(
         cursors.conversations.updated_at > 0,
-        "recusa definitiva não pode travar o cursor"
+        "a final refusal may not block the cursor"
     );
     destination.set_mode(Mode::Normal);
     set_status(&store, org, world.conversation, ConversationStatus::Closed);
-    let report = state.cycle().await.expect("segunda passagem");
+    let report = state.cycle().await.expect("second pass");
     assert_eq!(report.notified, 1, "{report:?}");
     assert_eq!(destination.notices().len(), 1);
-    assert!(destination.notices()[0].text.contains("Conversa encerrada"));
+    assert!(
+        destination.notices()[0]
+            .text
+            .contains("Conversation closed")
+    );
 }
 
 #[tokio::test]
 async fn two_conversations_in_same_millisecond_are_not_lost() {
-    let scenario = Scenario::new("mesmo-instante");
+    let scenario = Scenario::new("same-instant");
     let store = scenario.store();
     let org = create_org(&store, "a");
     store.matrix().enable(org).expect("liga");
@@ -730,7 +737,7 @@ async fn two_conversations_in_same_millisecond_are_not_lost() {
         .collect();
     assert_eq!(
         updated_values[0], updated_values[1],
-        "mesmo instante de propósito"
+        "same instant on purpose"
     );
 
     let destination = Fake::new();
@@ -740,11 +747,14 @@ async fn two_conversations_in_same_millisecond_are_not_lost() {
     assert_eq!(
         destination.notices().len(),
         2,
-        "nenhuma conversa ficou de fora"
+        "no conversation was left out"
     );
 
-    let report = state.cycle().await.expect("repetição");
-    assert_eq!(report.notified, 0, "nada novo na repetição: {report:?}");
+    let report = state.cycle().await.expect("retry");
+    assert_eq!(
+        report.notified, 0,
+        "nothing new in the repetition: {report:?}"
+    );
 }
 
 #[tokio::test]
@@ -779,11 +789,11 @@ async fn pages_cover_all_changed_conversations() {
 
 #[tokio::test]
 async fn department_change_moves_room_without_duplicate_notice() {
-    let scenario = Scenario::new("departamento");
+    let scenario = Scenario::new("department");
     let store = scenario.store();
     let org = create_org(&store, "a");
     store.matrix().enable(org).expect("liga");
-    let support_department = create_department(&store, org, "Suporte");
+    let support_department = create_department(&store, org, "Support");
     let commercial = create_department(&store, org, "Comercial");
     let agent = create_agent(&store, org, "bia", Some(support_department));
     let conversation = create_conversation(&store, org, agent, "5511999990000");
@@ -791,7 +801,7 @@ async fn department_change_moves_room_without_duplicate_notice() {
     store
         .matrix()
         .set_space_of_room(org, conversation, Some("!espaco-suporte:matrix-dev.local"))
-        .expect("grava o espaço");
+        .expect("writes the space");
 
     let destination = Fake::new();
     destination.set_space(Espaco::Moveu);
@@ -804,7 +814,7 @@ async fn department_change_moves_room_without_duplicate_notice() {
     let report = state.cycle().await.expect("passagem");
     assert_eq!(report.notified, 1, "{report:?}");
     assert_eq!(report.positioned, 1, "{report:?}");
-    assert_eq!(destination.notices().len(), 1, "um aviso só");
+    assert_eq!(destination.notices().len(), 1, "a single notice");
     let positions = destination.positions();
     assert_eq!(positions.len(), 1);
     assert_eq!(positions[0].conversation, conversation);
@@ -819,7 +829,7 @@ async fn department_change_moves_room_without_duplicate_notice() {
     assert_eq!(metadatas.len(), 1);
     assert_eq!(metadatas[0].body["department_id"], commercial.to_string());
 
-    let report = state.cycle().await.expect("repetição");
+    let report = state.cycle().await.expect("retry");
     assert_eq!(report.notified, 0, "{report:?}");
     assert_eq!(report.positioned, 0, "{report:?}");
     assert_eq!(destination.notices().len(), 1);
@@ -827,7 +837,7 @@ async fn department_change_moves_room_without_duplicate_notice() {
 
 #[tokio::test]
 async fn conversation_without_department_does_not_touch_space() {
-    let scenario = Scenario::new("sem-departamento");
+    let scenario = Scenario::new("without-department");
     let store = scenario.store();
     let org = create_org(&store, "a");
     let world = world(&store, org);
@@ -843,7 +853,7 @@ async fn conversation_without_department_does_not_touch_space() {
     state.cycle().await.expect("passagem");
     assert!(
         destination.positions().is_empty(),
-        "sem departamento, sem espaço"
+        "without a department, without a space"
     );
     assert_eq!(destination.notices().len(), 1);
 }
@@ -854,7 +864,7 @@ async fn space_failure_does_not_undo_mirrored_state() {
     let store = scenario.store();
     let org = create_org(&store, "a");
     store.matrix().enable(org).expect("liga");
-    let support_department = create_department(&store, org, "Suporte");
+    let support_department = create_department(&store, org, "Support");
     let agent = create_agent(&store, org, "bia", Some(support_department));
     let conversation = create_conversation(&store, org, agent, "5511999990000");
     room_ready(&store, org, conversation);
@@ -870,7 +880,7 @@ async fn space_failure_does_not_undo_mirrored_state() {
     let room = store
         .matrix()
         .room(org, conversation)
-        .expect("lê")
+        .expect("reads")
         .expect("existe");
     assert_eq!(room.last_status, Some(ConversationStatus::Transferred));
 }
@@ -980,7 +990,7 @@ async fn conversation_closed_mid_pass_receives_no_reopening_metadata() {
     store
         .matrix()
         .define_last_status(org, world.conversation, ConversationStatus::Transferred)
-        .expect("grava a situação anterior");
+        .expect("writes the previous status");
     let destination = Fake::new();
     let port = LyingPort::fresh(Arc::clone(&store));
     port.lie_on_second(ConversationStatus::Closed);
@@ -991,18 +1001,22 @@ async fn conversation_closed_mid_pass_receives_no_reopening_metadata() {
     assert_eq!(report.deferred, 1, "{report:?}");
     assert!(
         destination.metadatas().is_empty(),
-        "nenhum metadata atrasado: a conversa fechou no meio"
+        "no delayed metadata: the conversation closed in the middle"
     );
     assert!(destination.notices().is_empty(), "nenhum aviso atrasado");
 
     set_status(&store, org, world.conversation, ConversationStatus::Closed);
-    let report = state.cycle().await.expect("segunda passagem");
+    let report = state.cycle().await.expect("second pass");
     assert_eq!(report.notified, 1, "{report:?}");
     let metadatas = destination.metadatas();
     assert_eq!(metadatas.len(), 1);
     assert_eq!(metadatas[0].body["status"], "closed");
     assert_eq!(destination.notices().len(), 1);
-    assert!(destination.notices()[0].text.contains("Conversa encerrada"));
+    assert!(
+        destination.notices()[0]
+            .text
+            .contains("Conversation closed")
+    );
 }
 
 #[tokio::test]
@@ -1046,7 +1060,7 @@ async fn store_port_reads_what_database_wrote() {
 
     port.define_last_status(org, world.conversation, ConversationStatus::Transferred)
         .await
-        .expect("grava situação");
+        .expect("writes status");
     let room = port
         .room(org, world.conversation)
         .await
@@ -1056,7 +1070,7 @@ async fn store_port_reads_what_database_wrote() {
 
     port.advance_conversations(org, 5_000, &world.conversation.to_string())
         .await
-        .expect("avança");
+        .expect("advances");
     let cursors = port.cursors(org).await.expect("cursores");
     assert_eq!(cursors.updated_at, 5_000);
     assert_eq!(cursors.id, Some(world.conversation));
@@ -1083,7 +1097,7 @@ async fn conversation_deleted_between_page_and_read_does_not_break_pass() {
     let cursors = store.matrix().read_cursors(org).expect("cursores");
     assert!(
         cursors.conversations.updated_at >= INVENTED_INSTANT,
-        "conversa que sumiu não prende o cursor"
+        "a conversation that disappeared does not hold the cursor"
     );
     let _ = world;
 }
@@ -1171,7 +1185,7 @@ impl StatePort for DeletingPort {
 
 #[tokio::test]
 async fn response_and_metadata_carry_no_customer_data() {
-    let scenario = Scenario::new("sem-dado");
+    let scenario = Scenario::new("without-data");
     let store = scenario.store();
     let org = create_org(&store, "a");
     let world = world(&store, org);
@@ -1189,7 +1203,7 @@ async fn response_and_metadata_carry_no_customer_data() {
     for notice in destination.notices() {
         assert!(
             !notice.text.contains("5511999990000"),
-            "o aviso não pode ter o telefone: {}",
+            "the notice may not have the phone: {}",
             notice.text
         );
     }
@@ -1204,10 +1218,10 @@ fn set_name(store: &Store, org: OrgId, conversation: ConversationId, name: &str)
     let changed_name = store
         .conversations()
         .set_customer_name(org, conversation, name)
-        .expect("grava o nome do cliente");
+        .expect("writes the customer name");
     assert!(
         changed_name,
-        "o nome precisa ter mudado para o cursor enxergar"
+        "the name must have changed for the cursor to see it"
     );
 }
 
@@ -1215,8 +1229,8 @@ fn mirrored_name(store: &Store, org: OrgId, conversation: ConversationId) -> Opt
     store
         .matrix()
         .room(org, conversation)
-        .expect("lê a sala")
-        .expect("sala existe")
+        .expect("reads the room")
+        .expect("room exists")
         .name_client_mirrored
 }
 
@@ -1230,7 +1244,7 @@ fn touch_conversation(
     store
         .conversations()
         .touch(org, conversation, instant)
-        .expect("toca a conversa");
+        .expect("touches the conversation");
 }
 
 #[tokio::test]
@@ -1244,16 +1258,16 @@ async fn late_name_renames_room_metadata_and_ghost_once_each() {
     assert_eq!(mirrored_name(&store, org, world.conversation), None);
 
     set_name(&store, org, world.conversation, "Ana Souza");
-    let report = state.cycle().await.expect("passagem do nome");
+    let report = state.cycle().await.expect("name pass");
 
     assert_eq!(report.renamed, 1, "{report:?}");
     let renames = destination.renames();
-    assert_eq!(renames.len(), 1, "uma renomeação de sala");
+    assert_eq!(renames.len(), 1, "a room renaming");
     assert_eq!(renames[0].room, room_for(world.conversation));
     assert_eq!(renames[0].name, "Ana Souza");
 
     let metadatas = destination.metadatas();
-    assert_eq!(metadatas.len(), 1, "um metadata com o nome");
+    assert_eq!(metadatas.len(), 1, "one metadata with the name");
     assert_eq!(metadatas[0].body["client_name"], "Ana Souza");
     assert_eq!(metadatas[0].body["status"], "active");
 
@@ -1262,18 +1276,21 @@ async fn late_name_renames_room_metadata_and_ghost_once_each() {
     assert_eq!(ghosts[0].client, "5511999990000");
     assert_eq!(ghosts[0].name, "Ana Souza");
 
-    assert!(destination.notices().is_empty(), "trocar nome não é aviso");
+    assert!(
+        destination.notices().is_empty(),
+        "changing the name is not a notice"
+    );
     assert_eq!(
         mirrored_name(&store, org, world.conversation).as_deref(),
         Some("Ana Souza"),
-        "o nome só é dado como espelhado no fim"
+        "the name is only given as mirrored at the end"
     );
 
     let writes = destination.writes();
     touch_conversation(&scenario, &store, org, world.conversation);
-    let report = state.cycle().await.expect("passagem repetida");
+    let report = state.cycle().await.expect("repeated pass");
     assert_eq!(report.renamed, 0, "{report:?}");
-    assert_eq!(destination.writes(), writes, "repetir não escreve nada");
+    assert_eq!(destination.writes(), writes, "repeating writes nothing");
     assert_eq!(destination.renames().len(), 1);
     assert_eq!(destination.metadatas().len(), 1);
     assert_eq!(destination.ghosts().len(), 1);
@@ -1302,37 +1319,37 @@ async fn failure_between_name_and_metadata_resumes_without_duplicate_room_or_not
 
     set_name(&store, org, world.conversation, "Ana Souza");
     *destination.mode.lock().unwrap() = Mode::FailureOnWrite(2);
-    let report = state.cycle().await.expect("passagem que cai");
+    let report = state.cycle().await.expect("pass that crashes");
 
     assert_eq!(report.deferred, 1, "{report:?}");
     assert_eq!(destination.renames().len(), 1, "a sala foi renomeada");
-    assert!(destination.metadatas().is_empty(), "o metadata não saiu");
+    assert!(
+        destination.metadatas().is_empty(),
+        "the metadata did not go out"
+    );
     assert!(
         destination.ghosts().is_empty(),
-        "o fantasma vem depois do metadata"
+        "the ghost comes after the metadata"
     );
     assert_eq!(
         mirrored_name(&store, org, world.conversation),
         None,
-        "queda no meio não dá o nome como espelhado"
+        "a crash in the middle does not give the name as mirrored"
     );
 
     let report = state.cycle().await.expect("passagem da retomada");
     assert_eq!(report.renamed, 1, "{report:?}");
-    assert_eq!(destination.renames().len(), 2, "a renomeação se repete");
+    assert_eq!(destination.renames().len(), 2, "the renaming repeats");
     assert_eq!(destination.renames()[1].name, "Ana Souza");
-    assert_eq!(destination.metadatas().len(), 1, "um metadata só");
+    assert_eq!(destination.metadatas().len(), 1, "a single metadata");
     assert_eq!(destination.ghosts().len(), 1);
-    assert!(
-        destination.notices().is_empty(),
-        "nenhum aviso de atendimento"
-    );
+    assert!(destination.notices().is_empty(), "no interaction notice");
     assert_eq!(
         store
             .matrix()
             .room(org, world.conversation)
-            .expect("lê a sala")
-            .expect("sala existe")
+            .expect("reads the room")
+            .expect("room exists")
             .room_id,
         room_for(world.conversation)
     );
@@ -1355,26 +1372,26 @@ async fn late_name_does_not_return_closed_conversation_to_active_in_metadata() {
 
     let atrasada = DelayedPort::fresh(Arc::clone(&store));
     let state = ConversationStates::new(atrasada, Signal(Arc::clone(&destination)), &config())
-        .expect("monta o laço");
+        .expect("builds the loop");
 
-    let report = state.cycle().await.expect("passagem do nome");
+    let report = state.cycle().await.expect("name pass");
     assert_eq!(report.renamed, 1, "{report:?}");
     let metadatas = destination.metadatas();
     assert_eq!(metadatas.len(), 1);
     assert_eq!(
         metadatas[0].body["status"], "closed",
-        "o metadata do nome sai com o estado atual da conversa"
+        "the name metadata goes out with the current state of the conversation"
     );
     assert_eq!(metadatas[0].body["client_name"], "Ana Souza");
     assert!(
         destination.notices().is_empty(),
-        "renomear não é aviso e a leitura atrasada não gerou aviso"
+        "renaming is not a notice and the delayed read did not generate a notice"
     );
     assert_eq!(
         store
             .conversations()
             .get(org, world.conversation)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .status,
         ConversationStatus::Closed
     );
@@ -1383,17 +1400,17 @@ async fn late_name_does_not_return_closed_conversation_to_active_in_metadata() {
         store
             .matrix()
             .room(org, world.conversation)
-            .expect("lê a sala")
-            .expect("sala existe")
+            .expect("reads the room")
+            .expect("room exists")
             .last_status,
         None,
-        "renomear não espelha situação"
+        "renaming does not mirror status"
     );
 }
 
 #[tokio::test]
 async fn conversation_without_new_name_and_disabled_org_do_not_talk_to_synapse() {
-    let scenario = Scenario::new("sem-nome-novo");
+    let scenario = Scenario::new("without-new-name");
     let store = scenario.store();
     let org = create_org(&store, "a");
     let world = world(&store, org);
@@ -1401,29 +1418,33 @@ async fn conversation_without_new_name_and_disabled_org_do_not_talk_to_synapse()
     let state = state_loop(Arc::clone(&store), Arc::clone(&destination));
 
     touch_conversation(&scenario, &store, org, world.conversation);
-    let report = state.cycle().await.expect("passagem sem nome");
+    let report = state.cycle().await.expect("pass without a name");
     assert_eq!(report.renamed, 0, "{report:?}");
     assert!(destination.renames().is_empty());
     assert!(destination.metadatas().is_empty());
     assert!(destination.ghosts().is_empty());
 
     set_name(&store, org, world.conversation, "Ana Souza");
-    state.cycle().await.expect("passagem do nome");
+    state.cycle().await.expect("name pass");
     let writes = destination.writes();
     touch_conversation(&scenario, &store, org, world.conversation);
-    state.cycle().await.expect("passagem repetida");
+    state.cycle().await.expect("repeated pass");
     assert_eq!(destination.writes(), writes);
 
     store.matrix().disable(org).expect("desliga a org");
     set_name(&store, org, world.conversation, "Ana Maria");
     let writes = destination.writes();
-    let report = state.cycle().await.expect("passagem com a org desligada");
+    let report = state.cycle().await.expect("pass with the org disabled");
     assert_eq!(report.renamed, 0, "{report:?}");
-    assert_eq!(destination.writes(), writes, "org desligada não escreve");
+    assert_eq!(
+        destination.writes(),
+        writes,
+        "a disabled org does not write"
+    );
     assert_eq!(
         mirrored_name(&store, org, world.conversation).as_deref(),
         Some("Ana Souza"),
-        "o nome espelhado fica como estava"
+        "the mirrored name stays as it was"
     );
 }
 

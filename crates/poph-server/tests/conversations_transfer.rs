@@ -30,13 +30,13 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(dir.join("dados")).expect("data folder");
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
         let clock = Arc::new(AtomicI64::new(1_000_000));
         let store = Store::open(&config)
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || clock.fetch_add(10, Ordering::SeqCst)));
         Self {
             dir,
@@ -46,7 +46,7 @@ impl Scenario {
     }
 
     fn estado(&self) -> ServerState {
-        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("estado do servidor")
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
     }
 
     fn org(&self, slug: &str) -> Org {
@@ -57,7 +57,7 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
     }
 
     fn token(&self, org: OrgId, label: &str) -> String {
@@ -71,7 +71,7 @@ impl Scenario {
             .store
             .tokens()
             .create(Some(org), label, &hash)
-            .expect("cria o token");
+            .expect("creates the token");
         format!("poph_{}_{secret}", created.id)
     }
 
@@ -86,7 +86,7 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
     }
 
     fn departamento(&self, org: &Org, nome: &str) -> poph_types::DepartmentId {
@@ -99,7 +99,7 @@ impl Scenario {
                     description: String::new(),
                 },
             )
-            .expect("cria o departamento")
+            .expect("creates the department")
             .id
     }
 }
@@ -114,8 +114,8 @@ async fn serve(estado: ServerState) -> (String, oneshot::Sender<()>) {
     let app = poph_server::router(estado);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = format!("http://{}", listener.local_addr().expect("endereço"));
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
     let (disable, signal) = oneshot::channel();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
@@ -143,14 +143,14 @@ async fn request(
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut call = client
         .request(method, format!("{base}{path}"))
         .bearer_auth(token);
     if let Some(payload) = body {
         call = call.json(&payload);
     }
-    let response = call.send().await.expect("pedido HTTP");
+    let response = call.send().await.expect("HTTP request");
     let status = response.status();
     let texto = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&texto).unwrap_or(Value::Null);
@@ -174,7 +174,7 @@ fn conversa(c: &Scenario, org: &Org, agente: AgentId, peer: &str) -> Conversa {
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
 }
 
 fn path_for(org: OrgId, conversa: impl std::fmt::Display, acao: &str) -> String {
@@ -211,7 +211,7 @@ async fn transfer_marks_conversation_and_audits_reason() {
         .store
         .conversations()
         .get(org.id, target.id)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(stored.status, poph_store::ConversationStatus::Transferred);
     assert_eq!(stored.target_department, Some(destination));
     assert_eq!(stored.version, target.version + 1);
@@ -220,11 +220,11 @@ async fn transfer_marks_conversation_and_audits_reason() {
         .store
         .audit()
         .list(org.id, poph_store::Page::with_limit(10))
-        .expect("lê a auditoria");
+        .expect("reads the audit");
     let registration = audit
         .iter()
         .find(|registration| registration.acao == "transfer")
-        .expect("a transferência é auditada");
+        .expect("the transfer is audited");
     assert_eq!(registration.entity, "conversation");
     assert_eq!(
         registration.entity_id.as_deref(),
@@ -260,7 +260,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
     c.store
         .conversations()
         .close_by_agent(org.id, closed_conversation.id, agente.id, "fim".to_owned())
-        .expect("fecha a conversa");
+        .expect("closes the conversation");
     let (base, disable) = serve(c.estado()).await;
 
     let body = json!({ "department_id": destination.to_string(), "reason": "rotina" });
@@ -298,7 +298,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
 
     for (label, bad_body) in [
         (
-            "sem motivo",
+            "without reason",
             json!({ "department_id": destination.to_string() }),
         ),
         (
@@ -347,7 +347,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
         .store
         .conversations()
         .get(org.id, target.id)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(stored.status, poph_store::ConversationStatus::Open);
     assert_eq!(stored.version, target.version);
 

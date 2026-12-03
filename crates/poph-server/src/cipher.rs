@@ -20,11 +20,11 @@ pub enum CipherFailure {
 impl std::fmt::Display for CipherFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::MissingKey => write!(f, "`{KEY_VAR}` não está definida neste processo"),
-            Self::InvalidBlob => write!(f, "o segredo gravado não tem o formato esperado"),
+            Self::MissingKey => write!(f, "`{KEY_VAR}` is not defined in this process"),
+            Self::InvalidBlob => write!(f, "the stored secret does not have the expected format"),
             Self::CannotDecipher => write!(
                 f,
-                "o segredo gravado não abre com a chave atual (`{KEY_VAR}` mudou?)"
+                "the stored secret does not open with the current key (`{KEY_VAR}` changed?)"
             ),
         }
     }
@@ -76,7 +76,7 @@ impl CipherKey {
         match Self::derive(&value) {
             Ok(chave) => Some(chave),
             Err(failure) => {
-                tracing::warn!("failure" = %failure, "chave de cifra ignorada: segredos de integração não poderão ser gravados");
+                tracing::warn!("failure" = %failure, "cipher key ignored: integration secrets cannot be written");
                 None
             }
         }
@@ -136,31 +136,31 @@ mod tests {
 
     #[test]
     fn cipher_round_trip_keeps_map_without_plaintext() {
-        let chave = CipherKey::derive("chave-de-teste-da-hr44c").expect("chave");
-        let original = map(&[("token", "SEGREDO-QUE-NAO-PODE-VAZAR")]);
-        let blob = chave.cifrar(&original).expect("cifra");
+        let chave = CipherKey::derive("test-key-of-hr44c").expect("chave");
+        let original = map(&[("token", "SECRET-THAT-CANNOT-LEAK")]);
+        let blob = chave.cifrar(&original).expect("cipher");
         assert!(
-            !String::from_utf8_lossy(&blob).contains("SEGREDO-QUE-NAO-PODE-VAZAR"),
-            "o blob não pode conter o texto em claro"
+            !String::from_utf8_lossy(&blob).contains("SECRET-THAT-CANNOT-LEAK"),
+            "the blob may not contain the clear text"
         );
         assert_eq!(chave.decifrar(&blob).expect("decifra"), original);
     }
 
     #[test]
     fn nonce_differs_per_write() {
-        let chave = CipherKey::derive("chave-de-teste-da-hr44c").expect("chave");
-        let segredos = map(&[("token", "mesmo-valor")]);
-        let um = chave.cifrar(&segredos).expect("primeira");
-        let two = chave.cifrar(&segredos).expect("segunda");
-        assert_ne!(um, two, "dois blobs iguais revelariam valor repetido");
+        let chave = CipherKey::derive("test-key-of-hr44c").expect("chave");
+        let segredos = map(&[("token", "same-value")]);
+        let um = chave.cifrar(&segredos).expect("first");
+        let two = chave.cifrar(&segredos).expect("second");
+        assert_ne!(um, two, "two equal blobs would reveal a repeated value");
         assert_eq!(chave.decifrar(&um).unwrap(), chave.decifrar(&two).unwrap());
     }
 
     #[test]
     fn other_key_cannot_open() {
-        let um = CipherKey::derive("chave-um").expect("chave");
-        let other = CipherKey::derive("chave-dois").expect("chave");
-        let blob = um.cifrar(&map(&[("token", "x")])).expect("cifra");
+        let um = CipherKey::derive("key-one").expect("chave");
+        let other = CipherKey::derive("key-two").expect("chave");
+        let blob = um.cifrar(&map(&[("token", "x")])).expect("cipher");
         assert_eq!(other.decifrar(&blob), Err(CipherFailure::CannotDecipher));
     }
 
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn debug_of_key_shows_nothing() {
-        let chave = CipherKey::derive("SENTINELA-CHAVE-123").expect("chave");
+        let chave = CipherKey::derive("KEY-SENTINEL-123").expect("chave");
         assert!(!format!("{chave:?}").contains("SENTINELA"));
     }
 }

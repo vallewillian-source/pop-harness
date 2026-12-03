@@ -16,11 +16,11 @@ pub fn read_limit(folder_blobs: &Path) -> u64 {
 
 pub fn read_blob(folder_blobs: &Path, org: OrgId, sha256: &str) -> Result<Vec<u8>, ApiError> {
     poph_files::blob::read(folder_blobs, org, sha256, read_limit(folder_blobs)).map_err(|error| {
-        tracing::warn!(org = %org, reason = %error, "conteúdo de arquivo indisponível");
+        tracing::warn!(org = %org, reason = %error, "file content unavailable");
         ApiError::new(
             StatusCode::NOT_FOUND,
             "not_found",
-            "o conteúdo deste arquivo não está disponível",
+            "the content of this file is not available",
         )
     })
 }
@@ -87,13 +87,13 @@ fn header_name(name: &str) -> (String, String) {
         .collect();
     let ascii = ascii.trim().trim_matches('.').trim().to_owned();
     let ascii = if ascii.is_empty() {
-        "arquivo".to_owned()
+        "file".to_owned()
     } else {
         ascii
     };
     let utf8 = percent_encoding(cut.trim());
     let utf8 = if utf8.is_empty() {
-        "arquivo".to_owned()
+        "file".to_owned()
     } else {
         utf8
     };
@@ -123,19 +123,19 @@ mod tests {
 
     #[test]
     fn quoted_name_with_newline_does_not_leak_into_header() {
-        let (ascii, utf8) = header_name("relatório \"final\"\r\n.zip");
+        let (ascii, utf8) = header_name("report \"final\"\r\n.zip");
         assert!(!ascii.contains('"'), "{ascii}");
         assert!(!ascii.contains('\n') && !ascii.contains('\r'), "{ascii}");
-        assert!(ascii.starts_with("relat_rio"), "{ascii}");
+        assert!(ascii.starts_with("report"), "{ascii}");
         assert!(!utf8.contains('"') && !utf8.contains('\n'), "{utf8}");
         let value = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{utf8}");
-        assert!(HeaderValue::from_str(&value).is_ok(), "cabeçalho válido");
+        assert!(HeaderValue::from_str(&value).is_ok(), "valid header");
     }
 
     #[test]
     fn empty_name_becomes_file() {
-        assert_eq!(header_name("").0, "arquivo");
-        assert_eq!(header_name("...").0, "arquivo");
+        assert_eq!(header_name("").0, "file");
+        assert_eq!(header_name("...").0, "file");
         let (ascii, utf8) = header_name("../../etc/passwd");
         assert!(
             !ascii.contains('/') && !utf8.contains('/'),
@@ -145,8 +145,8 @@ mod tests {
 
     #[test]
     fn accented_name_gets_percent_encoding() {
-        let (_, utf8) = header_name("procedimento técnico.pdf");
-        assert_eq!(utf8, "procedimento%20t%C3%A9cnico.pdf");
+        let (_, utf8) = header_name(&format!("technical procedure{}.pdf", '\u{e9}'));
+        assert_eq!(utf8, "technical%20procedure%C3%A9.pdf");
     }
 
     #[test]
@@ -160,7 +160,7 @@ mod tests {
             ),
             ("application/octet-stream", "attachment"),
         ] {
-            let value = disposition(mime, "arquivo");
+            let value = disposition(mime, "file");
             let text = value.to_str().unwrap();
             assert!(text.starts_with(expected), "{mime}: {text}");
         }
