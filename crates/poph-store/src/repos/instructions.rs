@@ -25,7 +25,7 @@ impl InstructionsRepo<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(found_many, "instruções do agente", &agent.to_string())
+        super::require(found_many, "agent instructions", &agent.to_string())
     }
 
     pub fn version(&self, org: OrgId, agent: AgentId) -> Resultado<Option<u64>> {
@@ -71,7 +71,7 @@ impl InstructionsRepo<'_> {
                     if current.max(0) as u64 != expected {
                         return Err(StoreError::Domain(
                             poph_types::DomainError::VersionConflict {
-                                entity: "instruções do agente",
+                                entity: "agent instructions",
                                 id: text_agent,
                                 expected,
                                 current: current.max(0) as u64,
@@ -98,7 +98,7 @@ impl InstructionsRepo<'_> {
                     if expected != 0 {
                         return Err(StoreError::Domain(
                             poph_types::DomainError::VersionConflict {
-                                entity: "instruções do agente",
+                                entity: "agent instructions",
                                 id: text_agent,
                                 expected,
                                 current: 0,
@@ -117,7 +117,7 @@ impl InstructionsRepo<'_> {
                         return Err(conflict_or_missing(
                             conn,
                             "agents",
-                            "agente",
+                            "agent",
                             &text_agent,
                             &text_org,
                             0,
@@ -176,7 +176,7 @@ impl InstructionsRepo<'_> {
         })?;
         if deleted == 0 {
             return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                entity: "instruções do agente",
+                entity: "agent instructions",
                 id: agent.to_string(),
             }));
         }

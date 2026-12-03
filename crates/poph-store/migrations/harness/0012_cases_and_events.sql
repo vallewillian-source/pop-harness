@@ -73,7 +73,7 @@ SELECT
     CASE WHEN c.status = 'closed' THEN c.updated_at END,
     CASE WHEN c.status = 'closed' THEN 'migracao' END,
     CASE WHEN c.status = 'closed'
-         THEN 'conversa já estava fechada quando a Ficha foi criada' END,
+         THEN 'the conversation was already closed when the case was created' END,
     1
   FROM conversations c
  WHERE NOT EXISTS (SELECT 1 FROM cases f WHERE f.conversation_id = c.id);

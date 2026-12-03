@@ -88,8 +88,7 @@ impl Inbox<'_> {
                 return match existing {
                     Some(item) => Ok((Received::Duplicate, item)),
                     None => Err(StoreError::Internal(
-                        "inserção da entrada ignorada, mas a original não foi encontrada"
-                            .to_owned(),
+                        "inbox insert ignored, but the original was not found".to_owned(),
                     )),
                 };
             }
@@ -196,7 +195,7 @@ impl Inbox<'_> {
                 .map_err(StoreError::from)?
                 .ok_or_else(|| {
                     StoreError::Internal(
-                        "mensagem recém-gravada não encontrada na mesma transação".to_owned(),
+                        "newly written message not found in the same transaction".to_owned(),
                     )
                 })?;
 
@@ -214,8 +213,7 @@ impl Inbox<'_> {
                     .map_err(StoreError::from)?
                     .ok_or_else(|| {
                         StoreError::Internal(
-                            "inserção da entrada ignorada, mas a original não foi encontrada"
-                                .to_owned(),
+                            "inbox insert ignored, but the original was not found".to_owned(),
                         )
                     })?;
                 return Ok(ReceivedWithMessage {
@@ -323,7 +321,7 @@ impl Inbox<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "item de entrada", &id.to_string())
+        super::require(located, "inbox item", &id.to_string())
     }
 }
 
@@ -390,7 +388,7 @@ impl Outbox<'_> {
                 return match existing {
                     Some(item) => Ok((false, item)),
                     None => Err(StoreError::Internal(
-                        "inserção da saída ignorada, mas a original não foi encontrada".to_owned(),
+                        "outbox insert ignored, but the original was not found".to_owned(),
                     )),
                 };
             }
@@ -455,7 +453,7 @@ impl Outbox<'_> {
                 .map_err(StoreError::from)?
                 .ok_or_else(|| {
                     StoreError::Internal(format!(
-                        "item de saída `{text_id}` não estava aguardando envio"
+                        "outbox item `{text_id}` was not waiting to be sent"
                     ))
                 })?;
             Ok(attempts.max(0) as u32)
@@ -618,7 +616,7 @@ impl Outbox<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "item de saída", &id.to_string())
+        super::require(located, "outbox item", &id.to_string())
     }
 }
 
@@ -745,7 +743,7 @@ impl Inbox<'_> {
                 let mensagem = delivery_message(conn, &text_integration, &external_id)?
                     .ok_or_else(|| {
                         StoreError::Internal(
-                            "entrada já gravada sem a mensagem correspondente".to_owned(),
+                            "inbox already recorded without the matching message".to_owned(),
                         )
                     })?;
                 return Ok(ReceivedWithMessage {
@@ -821,7 +819,7 @@ impl Inbox<'_> {
                 attachment_ids.push(attachment_id);
             }
             let attachments_json = serde_json::to_string(&attachment_ids).map_err(|error| {
-                StoreError::Internal(format!("lista de anexos não serializa: {error}"))
+                StoreError::Internal(format!("attachment list does not serialize: {error}"))
             })?;
             conn.execute(
                 "UPDATE messages SET attachments_json = ?2 WHERE id = ?1",
@@ -1041,7 +1039,7 @@ fn conversation_from_contact(
 fn conversation_of_text(value: &str) -> Resultado<ConversationId> {
     value
         .parse()
-        .map_err(|_| StoreError::Internal("conversa gravada sem id válido".to_owned()))
+        .map_err(|_| StoreError::Internal("conversation recorded without a valid id".to_owned()))
 }
 
 fn write_name_without_dropping(
@@ -1051,31 +1049,31 @@ fn write_name_without_dropping(
     nome: &str,
     now: i64,
 ) {
-    if let Err(error) = conn.execute_batch("SAVEPOINT nome_cliente") {
+    if let Err(error) = conn.execute_batch("SAVEPOINT client_name") {
         let code = error_code_name(&StoreError::Sqlite(error));
-        tracing::warn!(target: "poph_store", org, conversation, code, "não consegui abrir o savepoint do nome do cliente; a mensagem segue");
+        tracing::warn!(target: "poph_store", org, conversation, code, "could not open the client name savepoint; the message continues");
         return;
     }
     match write_name_client(conn, org, conversation, nome, now) {
         Ok(_) => {
-            if let Err(error) = conn.execute_batch("RELEASE nome_cliente") {
+            if let Err(error) = conn.execute_batch("RELEASE client_name") {
                 let code = error_code_name(&StoreError::Sqlite(error));
-                tracing::warn!(target: "poph_store", org, conversation, code, "não consegui fechar o savepoint do nome do cliente; a mensagem segue");
+                tracing::warn!(target: "poph_store", org, conversation, code, "could not release the client name savepoint; the message continues");
             }
         }
         Err(error) => {
             let code = error_code_name(&error);
-            let _ = conn.execute_batch("ROLLBACK TO nome_cliente; RELEASE nome_cliente");
-            tracing::warn!(target: "poph_store", org, conversation, code, "não consegui gravar o nome do cliente; a mensagem segue");
+            let _ = conn.execute_batch("ROLLBACK TO client_name; RELEASE client_name");
+            tracing::warn!(target: "poph_store", org, conversation, code, "could not record the client name; the message continues");
         }
     }
 }
 
 fn error_code_name(error: &StoreError) -> &'static str {
     match error {
-        StoreError::Domain(_) => "dominio",
-        StoreError::Sqlite(_) => "banco",
-        StoreError::WriterClosed => "escritor_encerrado",
+        StoreError::Domain(_) => "domain",
+        StoreError::Sqlite(_) => "database",
+        StoreError::WriterClosed => "writer_closed",
         _ => "armazenamento",
     }
 }
@@ -1086,14 +1084,14 @@ fn payload_of_channel_entry(
     event_json: &str,
 ) -> Resultado<String> {
     let canal: serde_json::Value = serde_json::from_str(event_json).map_err(|error| {
-        StoreError::Internal(format!("evento do canal não lê como JSON: {error}"))
+        StoreError::Internal(format!("channel event does not read as JSON: {error}"))
     })?;
     serde_json::to_string(&serde_json::json!({
         "conversa": conversation,
         "mensagem": mensagem,
         "canal": canal,
     }))
-    .map_err(|error| StoreError::Internal(format!("payload da entrada não serializa: {error}")))
+    .map_err(|error| StoreError::Internal(format!("inbox payload does not serialize: {error}")))
 }
 
 fn delivery_message(

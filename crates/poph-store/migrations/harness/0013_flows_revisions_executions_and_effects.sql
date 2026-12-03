@@ -39,7 +39,7 @@ CREATE TRIGGER tr_flow_revisions_without_update
 BEFORE UPDATE ON flow_revisions
 BEGIN
     SELECT RAISE(ABORT,
-        'revisão publicada é imutável: publique uma revisão nova em vez de alterar esta');
+        'a published revision is immutable: publish a new revision instead of changing this one');
 END;
 
 CREATE TRIGGER tr_flow_revisions_without_delete
@@ -48,7 +48,7 @@ WHEN EXISTS (SELECT 1 FROM flows WHERE id = OLD.flow_id)
  AND EXISTS (SELECT 1 FROM orgs WHERE id = OLD.org_id)
 BEGIN
     SELECT RAISE(ABORT,
-        'revisão publicada é imutável: apague o fluxo (com force) em vez da revisão');
+        'a published revision is immutable: delete the flow (with force) instead of the revision');
 END;
 
 

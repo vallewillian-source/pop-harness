@@ -41,11 +41,11 @@ impl Scenario {
         let folder =
             std::env::temp_dir().join(format!("poph-matrix-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let harness = folder.join("harness.db");
         let rag = folder.join("rag.db");
         if let Some(until) = until {
-            let conn = rusqlite::Connection::open(&harness).expect("abre o banco antigo");
+            let conn = rusqlite::Connection::open(&harness).expect("opens the old database");
             migrate(
                 &conn,
                 "harness.db",
@@ -53,12 +53,12 @@ impl Scenario {
                 &HARNESS_MIGRATIONS[..until],
                 1,
             )
-            .expect("migra até a versão antiga");
+            .expect("migrates up to the old version");
         }
         let clock = Clock::new(1_000);
         let now = Arc::clone(&clock.0);
         let store = Store::open_at(&harness, &rag)
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || now.load(Ordering::SeqCst)));
         Self {
             folder,
@@ -68,7 +68,7 @@ impl Scenario {
     }
 
     fn store(&self) -> &Store {
-        self.store.as_deref().expect("store viva")
+        self.store.as_deref().expect("live store")
     }
 
     fn path(&self) -> PathBuf {
@@ -91,7 +91,7 @@ fn create_org(store: &Store, slug: &str) -> Org {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
 }
 
 fn create_agent(store: &Store, org: &Org, slug: &str) -> Agente {
@@ -100,12 +100,12 @@ fn create_agent(store: &Store, org: &Org, slug: &str) -> Agente {
         .create(
             org.id,
             NewAgent {
-                name: format!("Agente {slug}"),
+                name: format!("Agent {slug}"),
                 slug: slug.to_owned(),
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
 }
 
 fn create_conversation(store: &Store, org: &Org, agent: &Agente) -> Conversa {
@@ -117,11 +117,11 @@ fn create_conversation(store: &Store, org: &Org, agent: &Agente) -> Conversa {
                 agent_id: agent.id,
                 integration_id: None,
                 canal: "cli".to_owned(),
-                peer_externo: Some("teste".to_owned()),
+                peer_externo: Some("test".to_owned()),
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
 }
 
 fn create_department(store: &Store, org: &Org, nome: &str) -> Departamento {
@@ -134,7 +134,7 @@ fn create_department(store: &Store, org: &Org, nome: &str) -> Departamento {
                 description: String::new(),
             },
         )
-        .expect("cria o departamento")
+        .expect("creates the department")
 }
 
 fn write_message(store: &Store, org: &Org, conversation: &Conversa, texto: &str) -> MessageId {
@@ -154,26 +154,26 @@ fn write_message(store: &Store, org: &Org, conversation: &Conversa, texto: &str)
                 author_name: None,
             },
         )
-        .expect("grava a mensagem")
+        .expect("records the message")
         .id
 }
 
 fn table_rows(path: &PathBuf, table: &str, org: OrgId) -> i64 {
-    let conn = rusqlite::Connection::open(path).expect("abre para conferir");
+    let conn = rusqlite::Connection::open(path).expect("opens to check");
     conn.query_row(
         &format!("SELECT count(*) FROM {table} WHERE org_id = ?1"),
         rusqlite::params![org.to_string()],
         |row| row.get(0),
     )
-    .expect("conta as linhas")
+    .expect("counts the rows")
 }
 
 #[test]
 fn migration_creates_five_tables_of_module() {
-    let scenario = Scenario::new("esquema");
+    let scenario = Scenario::new("schema");
     let store = scenario.store();
 
-    let tabelas = store.tables().expect("lista tabelas");
+    let tabelas = store.tables().expect("lists tables");
     for expected in [
         "matrix_orgs",
         "matrix_rooms",
@@ -183,11 +183,11 @@ fn migration_creates_five_tables_of_module() {
     ] {
         assert!(
             tabelas.iter().any(|table| table == expected),
-            "tabela {expected} não criada; existem: {tabelas:?}"
+            "table {expected} not created; existing: {tabelas:?}"
         );
     }
     assert_eq!(
-        file_version(&scenario.path()).expect("lê versão"),
+        file_version(&scenario.path()).expect("reads version"),
         Some(poph_store::harness_target_version())
     );
     assert!(store.broken_foreign_keys().expect("fk check").is_empty());
@@ -195,51 +195,51 @@ fn migration_creates_five_tables_of_module() {
 
 #[test]
 fn migration_applies_to_database_that_already_had_data() {
-    let scenario = Scenario::with_version("com-dados", Some(4));
+    let scenario = Scenario::with_version("with-data", Some(4));
     let org_id = uuid::Uuid::now_v7();
     let agent_id = uuid::Uuid::now_v7();
     let conversation_id = uuid::Uuid::now_v7();
     let message_id = uuid::Uuid::now_v7();
     {
-        let conn = rusqlite::Connection::open(scenario.path()).expect("abre o banco antigo");
+        let conn = rusqlite::Connection::open(scenario.path()).expect("opens the old database");
         conn.execute_batch(&format!(
             "INSERT INTO orgs (id, name, slug, created_at, updated_at)
-                VALUES ('{org_id}', 'Org antiga', 'org-antiga', 1, 1);
+                VALUES ('{org_id}', 'Old org', 'old-org', 1, 1);
              INSERT INTO agents (id, org_id, name, slug, provider, model, created_at, updated_at)
-                VALUES ('{agent_id}', '{org_id}', 'Agente', 'agente', 'antigravity2api',
+                VALUES ('{agent_id}', '{org_id}', 'Agent', 'agent', 'antigravity2api',
                         'gemini', 1, 1);
              INSERT INTO conversations (id, org_id, agent_id, channel, created_at, updated_at)
                 VALUES ('{conversation_id}', '{org_id}', '{agent_id}', 'cli', 1, 1);
              INSERT INTO messages (id, org_id, conversation_id, direction, role, text, created_at)
                 VALUES ('{message_id}', '{org_id}', '{conversation_id}', 'in', 'user',
-                        'mensagem antiga', 1);"
+                        'old message', 1);"
         ))
-        .expect("grava dados na versão anterior");
+        .expect("writes data in the previous version");
     }
 
     let store = scenario.store();
     assert_eq!(
-        file_version(&scenario.path()).expect("lê versão"),
+        file_version(&scenario.path()).expect("reads version"),
         Some(poph_store::harness_target_version())
     );
     assert!(store.broken_foreign_keys().expect("fk check").is_empty());
 
-    let org: OrgId = org_id.to_string().parse().expect("org válida");
+    let org: OrgId = org_id.to_string().parse().expect("valid org");
     let conversation: ConversationId = conversation_id
         .to_string()
         .parse()
-        .expect("conversa válida");
+        .expect("valid conversation");
     store
         .conversations()
         .get(org, conversation)
-        .expect("a conversa antiga continua no banco");
+        .expect("the old conversation remains in the database");
 
-    let state = store.matrix().enable(org).expect("liga o módulo");
+    let state = store.matrix().enable(org).expect("enables the module");
     assert!(state.linked);
     let room = store
         .matrix()
-        .ensure_room(org, conversation, "!antiga:teste", None)
-        .expect("sala da conversa antiga");
+        .ensure_room(org, conversation, "!old:test", None)
+        .expect("old conversation room");
     assert_eq!(room.state, StateRoom::Creating);
     assert_eq!(room.conversation, conversation);
 }
@@ -254,32 +254,32 @@ fn deleting_org_deletes_rows_of_five_tables() {
         let org = create_org(store, slug);
         let agent = create_agent(store, &org, slug);
         let conversation = create_conversation(store, &org, &agent);
-        let departamento = create_department(store, &org, "Comercial");
+        let departamento = create_department(store, &org, "Sales");
         let mensagem = write_message(store, &org, &conversation, "oi");
 
-        store.matrix().enable(org.id).expect("liga");
+        store.matrix().enable(org.id).expect("enables");
         store
             .matrix()
-            .ensure_room(org.id, conversation.id, &format!("!{slug}:teste"), None)
-            .expect("sala");
+            .ensure_room(org.id, conversation.id, &format!("!{slug}:test"), None)
+            .expect("room");
         store
             .matrix()
             .ensure_space(
                 org.id,
                 departamento.id,
-                &format!("!espaco-{slug}:teste"),
-                &format!("#espaco-{slug}:teste"),
+                &format!("!space-{slug}:test"),
+                &format!("#space-{slug}:test"),
                 SpaceOrigin::Automatic,
             )
-            .expect("espaço");
+            .expect("space");
         store
             .matrix()
             .advance_messages(org.id, 10)
-            .expect("cursor de mensagens");
+            .expect("message cursor");
         store
             .matrix()
             .register_failure(org.id, mensagem, "M_UNKNOWN", 1)
-            .expect("falha");
+            .expect("failure");
         orgs.push(org);
     }
 
@@ -295,16 +295,16 @@ fn deleting_org_deletes_rows_of_five_tables() {
         assert_eq!(
             table_rows(&path, table, org_a.id),
             1,
-            "{table} da org A antes da exclusão"
+            "{table} of org A before the deletion"
         );
         assert_eq!(
             table_rows(&path, table, org_b.id),
             1,
-            "{table} da org B antes da exclusão"
+            "{table} of org B before the deletion"
         );
     }
 
-    store.orgs().delete_forced(org_b.id).expect("apaga a org B");
+    store.orgs().delete_forced(org_b.id).expect("deletes org B");
 
     for table in [
         "matrix_orgs",
@@ -316,12 +316,12 @@ fn deleting_org_deletes_rows_of_five_tables() {
         assert_eq!(
             table_rows(&path, table, org_b.id),
             0,
-            "{table} da org excluída ficou para trás"
+            "{table} of the deleted org was left behind"
         );
         assert_eq!(
             table_rows(&path, table, org_a.id),
             1,
-            "{table} da outra org não podia ser apagada"
+            "{table} of the other org could not be deleted"
         );
     }
     assert!(store.broken_foreign_keys().expect("fk check").is_empty());
@@ -329,30 +329,30 @@ fn deleting_org_deletes_rows_of_five_tables() {
 
 #[test]
 fn org_isolation_in_all_tables_of_module() {
-    let scenario = Scenario::new("isolamento");
+    let scenario = Scenario::new("isolation");
     let store = scenario.store();
     let org_a = create_org(store, "org-a");
     let org_b = create_org(store, "org-b");
-    let agent_a = create_agent(store, &org_a, "agente-a");
+    let agent_a = create_agent(store, &org_a, "agent-a");
     let conversation_a = create_conversation(store, &org_a, &agent_a);
-    let department_a = create_department(store, &org_a, "Comercial");
+    let department_a = create_department(store, &org_a, "Sales");
     let message_a = write_message(store, &org_a, &conversation_a, "oi");
 
-    store.matrix().enable(org_a.id).expect("liga A");
+    store.matrix().enable(org_a.id).expect("enables A");
     store
         .matrix()
-        .ensure_room(org_a.id, conversation_a.id, "!sala-a:teste", None)
-        .expect("sala A");
+        .ensure_room(org_a.id, conversation_a.id, "!room-a:test", None)
+        .expect("room A");
     store
         .matrix()
         .ensure_space(
             org_a.id,
             department_a.id,
-            "!espaco-a:teste",
-            "#espaco-a:teste",
+            "!space-a:test",
+            "#space-a:test",
             SpaceOrigin::Automatic,
         )
-        .expect("espaço A");
+        .expect("space A");
     store
         .matrix()
         .advance_messages(org_a.id, 7)
@@ -360,20 +360,20 @@ fn org_isolation_in_all_tables_of_module() {
     store
         .matrix()
         .advance_conversations(org_a.id, 500, &conversation_a.id.to_string())
-        .expect("cursor de conversas A");
+        .expect("conversation cursor A");
     store
         .matrix()
         .register_failure(org_a.id, message_a, "M_UNKNOWN", 1)
-        .expect("falha A");
+        .expect("failure A");
 
-    let state_b = store.matrix().state(org_b.id).expect("estado B");
+    let state_b = store.matrix().state(org_b.id).expect("state B");
     assert!(!state_b.linked);
     assert_eq!(state_b.updated_at, 0);
     assert!(
         store
             .matrix()
             .linked_orgs()
-            .expect("orgs ligadas")
+            .expect("linked orgs")
             .iter()
             .all(|state| state.org_id != org_b.id)
     );
@@ -382,131 +382,121 @@ fn org_isolation_in_all_tables_of_module() {
         store
             .matrix()
             .room(org_b.id, conversation_a.id)
-            .expect("sala B")
+            .expect("room B")
             .is_none(),
-        "a sala da org A não pode ser lida pela org B"
+        "the room of org A cannot be read by org B"
     );
     assert!(
         store
             .matrix()
-            .room_by_room_id(org_b.id, "!sala-a:teste")
-            .expect("sala por id B")
+            .room_by_room_id(org_b.id, "!room-a:test")
+            .expect("room by id B")
             .is_none(),
-        "o id de sala da org A não resolve na org B"
+        "the room id of org A does not resolve in org B"
     );
     assert!(
         store
             .matrix()
             .space(org_b.id, department_a.id)
-            .expect("espaço B")
+            .expect("space B")
             .is_none()
     );
     assert!(
         store
             .matrix()
             .list_spaces(org_b.id)
-            .expect("espaços B")
+            .expect("spaces B")
             .is_empty()
     );
-    let cursors_b = store.matrix().read_cursors(org_b.id).expect("cursores B");
+    let cursors_b = store.matrix().read_cursors(org_b.id).expect("cursors B");
     assert_eq!(cursors_b.messages, 0);
     assert_eq!(cursors_b.conversations.updated_at, 0);
     assert_eq!(cursors_b.version, 0);
     assert_eq!(
-        store.matrix().count_failures(org_b.id).expect("falhas B"),
+        store.matrix().count_failures(org_b.id).expect("failures B"),
         0
     );
 
     let error = store
         .matrix()
-        .ensure_room(org_b.id, conversation_a.id, "!sala-invasora:teste", None)
-        .expect_err("conversa de outra org tem que ser recusada");
+        .ensure_room(org_b.id, conversation_a.id, "!intruder-room:test", None)
+        .expect_err("conversation from another org must be refused");
     assert!(
         matches!(
             error,
             StoreError::Domain(DomainError::Validation { .. })
                 | StoreError::Domain(DomainError::NotFound { .. })
         ),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
 
-    let cursors_a = store.matrix().read_cursors(org_a.id).expect("cursores A");
+    let cursors_a = store.matrix().read_cursors(org_a.id).expect("cursors A");
     assert_eq!(cursors_a.messages, 7);
     assert_eq!(cursors_a.conversations.updated_at, 500);
     assert_eq!(
-        store.matrix().count_failures(org_a.id).expect("falhas A"),
+        store.matrix().count_failures(org_a.id).expect("failures A"),
         1
     );
 }
 
 #[test]
 fn ensure_room_twice_is_idempotent_and_refuses_room_of_another_conversation() {
-    let scenario = Scenario::new("sala-idempotente");
+    let scenario = Scenario::new("idempotent-room");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let agent = create_agent(store, &org, "agente");
+    let agent = create_agent(store, &org, "agent");
     let conversation = create_conversation(store, &org, &agent);
     let other = create_conversation(store, &org, &agent);
 
     let first = store
         .matrix()
-        .ensure_room(
-            org.id,
-            conversation.id,
-            "!sala:teste",
-            Some("!espaco:teste"),
-        )
-        .expect("primeira");
+        .ensure_room(org.id, conversation.id, "!room:test", Some("!space:test"))
+        .expect("first");
     let second = store
         .matrix()
-        .ensure_room(
-            org.id,
-            conversation.id,
-            "!sala:teste",
-            Some("!espaco:teste"),
-        )
-        .expect("segunda");
-    assert_eq!(first, second, "a segunda chamada devolve a mesma linha");
+        .ensure_room(org.id, conversation.id, "!room:test", Some("!space:test"))
+        .expect("second");
+    assert_eq!(first, second, "the second call returns the same row");
     assert_eq!(table_rows(&scenario.path(), "matrix_rooms", org.id), 1);
 
     let third = store
         .matrix()
-        .ensure_room(org.id, conversation.id, "!outra-sala:teste", None)
-        .expect("terceira");
-    assert_eq!(third.room_id, "!sala:teste");
-    assert_eq!(third.space.as_deref(), Some("!espaco:teste"));
+        .ensure_room(org.id, conversation.id, "!other-room:test", None)
+        .expect("third");
+    assert_eq!(third.room_id, "!room:test");
+    assert_eq!(third.space.as_deref(), Some("!space:test"));
 
     let error = store
         .matrix()
-        .ensure_room(org.id, other.id, "!sala:teste", None)
-        .expect_err("sala de outra conversa tem que ser recusada");
+        .ensure_room(org.id, other.id, "!room:test", None)
+        .expect_err("room of another conversation must be refused");
     assert!(
         matches!(error, StoreError::Domain(DomainError::Conflict { .. })),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
     assert_eq!(table_rows(&scenario.path(), "matrix_rooms", org.id), 1);
 }
 
 #[test]
 fn mark_room_ready_is_idempotent() {
-    let scenario = Scenario::new("pronta");
+    let scenario = Scenario::new("ready");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let agent = create_agent(store, &org, "agente");
+    let agent = create_agent(store, &org, "agent");
     let conversation = create_conversation(store, &org, &agent);
     let ghost = create_conversation(store, &org, &agent);
 
     let room = store
         .matrix()
-        .ensure_room(org.id, conversation.id, "!sala:teste", None)
-        .expect("sala");
+        .ensure_room(org.id, conversation.id, "!room:test", None)
+        .expect("room");
     assert_eq!(room.state, StateRoom::Creating);
 
     scenario.clock.define(2_000);
     let ready = store
         .matrix()
         .mark_room_ready(org.id, conversation.id)
-        .expect("pronta");
+        .expect("ready");
     assert_eq!(ready.state, StateRoom::Ready);
     assert_eq!(ready.updated_at, 2_000);
 
@@ -514,42 +504,42 @@ fn mark_room_ready_is_idempotent() {
     let from_new = store
         .matrix()
         .mark_room_ready(org.id, conversation.id)
-        .expect("pronta de novo");
+        .expect("ready again");
     assert_eq!(from_new.state, StateRoom::Ready);
-    assert_eq!(from_new.updated_at, 2_000, "já pronta não é reescrita");
+    assert_eq!(from_new.updated_at, 2_000, "already ready is not rewritten");
 
     let error = store
         .matrix()
         .mark_room_ready(org.id, ghost.id)
-        .expect_err("conversa sem sala");
-    assert!(error.is_not_found(), "erro inesperado: {error:?}");
+        .expect_err("conversation without a room");
+    assert!(error.is_not_found(), "unexpected error: {error:?}");
 }
 
 #[test]
 fn marking_room_ready_writes_customer_name_that_room_uses() {
-    let scenario = Scenario::new("pronta-com-nome");
+    let scenario = Scenario::new("ready-with-name");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let agent = create_agent(store, &org, "agente");
+    let agent = create_agent(store, &org, "agent");
     let conversation = create_conversation(store, &org, &agent);
     let without_name = create_conversation(store, &org, &agent);
 
     store
         .matrix()
-        .ensure_room(org.id, conversation.id, "!sala:teste", None)
-        .expect("sala");
+        .ensure_room(org.id, conversation.id, "!room:test", None)
+        .expect("room");
     let creating = store
         .matrix()
         .room(org.id, conversation.id)
-        .expect("lê a sala")
-        .expect("sala existe");
-    assert_eq!(creating.name_client_mirrored, None, "nasce sem nome");
+        .expect("reads the room")
+        .expect("room exists");
+    assert_eq!(creating.name_client_mirrored, None, "born without a name");
 
     scenario.clock.define(2_000);
     let ready = store
         .matrix()
         .mark_room_ready_with_name(org.id, conversation.id, Some("Maria"))
-        .expect("pronta com nome");
+        .expect("ready with name");
     assert_eq!(ready.state, StateRoom::Ready);
     assert_eq!(ready.name_client_mirrored.as_deref(), Some("Maria"));
     assert_eq!(ready.updated_at, 2_000);
@@ -557,44 +547,44 @@ fn marking_room_ready_writes_customer_name_that_room_uses() {
     scenario.clock.define(3_000);
     let from_new = store
         .matrix()
-        .mark_room_ready_with_name(org.id, conversation.id, Some("Outro"))
-        .expect("pronta de novo");
+        .mark_room_ready_with_name(org.id, conversation.id, Some("Other"))
+        .expect("ready again");
     assert_eq!(from_new.name_client_mirrored.as_deref(), Some("Maria"));
     assert_eq!(from_new.updated_at, 2_000);
 
     store
         .matrix()
-        .ensure_room(org.id, without_name.id, "!sala-sem-nome:teste", None)
-        .expect("sala sem nome");
+        .ensure_room(org.id, without_name.id, "!room-without-name:test", None)
+        .expect("room without a name");
     let ready = store
         .matrix()
         .mark_room_ready(org.id, without_name.id)
-        .expect("pronta sem nome");
+        .expect("ready without name");
     assert_eq!(ready.name_client_mirrored, None);
 }
 
 #[test]
 fn setting_mirrored_customer_name_is_idempotent_and_filtered_by_org() {
-    let scenario = Scenario::new("nome-espelhado");
+    let scenario = Scenario::new("mirrored-name");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let other_org = create_org(store, "outra-org");
-    let agent = create_agent(store, &org, "agente");
+    let other_org = create_org(store, "other-org");
+    let agent = create_agent(store, &org, "agent");
     let conversation = create_conversation(store, &org, &agent);
     store
         .matrix()
-        .ensure_room(org.id, conversation.id, "!sala:teste", None)
-        .expect("sala");
+        .ensure_room(org.id, conversation.id, "!room:test", None)
+        .expect("room");
     store
         .matrix()
         .mark_room_ready(org.id, conversation.id)
-        .expect("pronta");
+        .expect("ready");
 
     scenario.clock.define(2_000);
     let with_name = store
         .matrix()
         .set_mirrored_customer_name(org.id, conversation.id, "Ana")
-        .expect("grava o nome");
+        .expect("records the name");
     assert_eq!(with_name.name_client_mirrored.as_deref(), Some("Ana"));
     assert_eq!(with_name.updated_at, 2_000);
 
@@ -602,138 +592,141 @@ fn setting_mirrored_customer_name_is_idempotent_and_filtered_by_org() {
     let from_new = store
         .matrix()
         .set_mirrored_customer_name(org.id, conversation.id, "Ana")
-        .expect("grava de novo");
-    assert_eq!(from_new.updated_at, 2_000, "o mesmo nome não reescreve");
+        .expect("records again");
+    assert_eq!(from_new.updated_at, 2_000, "the same name does not rewrite");
 
     let swapped = store
         .matrix()
         .set_mirrored_customer_name(org.id, conversation.id, "Ana Maria")
-        .expect("nome novo");
+        .expect("new name");
     assert_eq!(swapped.name_client_mirrored.as_deref(), Some("Ana Maria"));
 
     let error = store
         .matrix()
         .set_mirrored_customer_name(other_org.id, conversation.id, "Invasora")
-        .expect_err("sala de outra org");
-    assert!(error.is_not_found(), "erro inesperado: {error:?}");
+        .expect_err("room of another org");
+    assert!(error.is_not_found(), "unexpected error: {error:?}");
     assert!(
         store
             .matrix()
             .room(other_org.id, conversation.id)
-            .expect("lê pela outra org")
+            .expect("reads through the other org")
             .is_none()
     );
 
     let empty = store
         .matrix()
         .set_mirrored_customer_name(org.id, conversation.id, "   ")
-        .expect_err("nome vazio");
+        .expect_err("empty name");
     assert!(
         matches!(empty, StoreError::Domain(DomainError::Validation { .. })),
-        "erro inesperado: {empty:?}"
+        "unexpected error: {empty:?}"
     );
 }
 
 #[test]
 fn mirrored_name_migration_keeps_existing_room_with_empty_column() {
-    let scenario = Scenario::with_version("nome-espelhado-antigo", Some(9));
+    let scenario = Scenario::with_version("old-mirrored-name", Some(9));
     let org_id = uuid::Uuid::now_v7();
     let agent_id = uuid::Uuid::now_v7();
     let conversation_id = uuid::Uuid::now_v7();
     {
-        let conn = rusqlite::Connection::open(scenario.path()).expect("abre o banco antigo");
+        let conn = rusqlite::Connection::open(scenario.path()).expect("opens the old database");
         conn.execute_batch(&format!(
             "INSERT INTO orgs (id, name, slug, created_at, updated_at)
-                VALUES ('{org_id}', 'Org antiga', 'org-antiga', 1, 1);
+                VALUES ('{org_id}', 'Old org', 'old-org', 1, 1);
              INSERT INTO agents (id, org_id, name, slug, provider, model, created_at, updated_at)
-                VALUES ('{agent_id}', '{org_id}', 'Agente', 'agente', 'antigravity2api',
+                VALUES ('{agent_id}', '{org_id}', 'Agent', 'agent', 'antigravity2api',
                         'gemini', 1, 1);
              INSERT INTO conversations (id, org_id, agent_id, channel, created_at, updated_at)
                 VALUES ('{conversation_id}', '{org_id}', '{agent_id}', 'whatsapp', 1, 1);
              INSERT INTO matrix_rooms
                 (conversation_id, org_id, room_id, state, created_at, updated_at)
-                VALUES ('{conversation_id}', '{org_id}', '!sala-antiga:teste', 'ready', 1, 1);"
+                VALUES ('{conversation_id}', '{org_id}', '!old-room:test', 'ready', 1, 1);"
         ))
-        .expect("grava a sala na versão anterior");
+        .expect("writes the room in the previous version");
     }
 
     let store = scenario.store();
     assert_eq!(
-        file_version(&scenario.path()).expect("lê versão"),
+        file_version(&scenario.path()).expect("reads version"),
         Some(poph_store::harness_target_version())
     );
-    let org: OrgId = org_id.to_string().parse().expect("org válida");
+    let org: OrgId = org_id.to_string().parse().expect("valid org");
     let conversation: ConversationId = conversation_id
         .to_string()
         .parse()
-        .expect("conversa válida");
+        .expect("valid conversation");
     let room = store
         .matrix()
         .room(org, conversation)
-        .expect("lê a sala")
-        .expect("a sala antiga continua no banco");
-    assert_eq!(room.room_id, "!sala-antiga:teste");
+        .expect("reads the room")
+        .expect("the old room remains in the database");
+    assert_eq!(room.room_id, "!old-room:test");
     assert_eq!(room.state, StateRoom::Ready);
     assert_eq!(room.name_client_mirrored, None);
 }
 
 #[test]
 fn setting_room_space_is_idempotent_and_accepts_removing_room_from_space() {
-    let scenario = Scenario::new("espaco-da-sala");
+    let scenario = Scenario::new("room-space");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let agent = create_agent(store, &org, "agente");
+    let agent = create_agent(store, &org, "agent");
     let conversation = create_conversation(store, &org, &agent);
-    let other_org = create_org(store, "outra-org");
+    let other_org = create_org(store, "other-org");
 
     store
         .matrix()
-        .ensure_room(org.id, conversation.id, "!sala:teste", None)
-        .expect("sala");
+        .ensure_room(org.id, conversation.id, "!room:test", None)
+        .expect("room");
 
     scenario.clock.define(2_000);
     let posta = store
         .matrix()
-        .set_space_of_room(org.id, conversation.id, Some("!espaco:teste"))
-        .expect("põe no espaço");
-    assert_eq!(posta.space.as_deref(), Some("!espaco:teste"));
+        .set_space_of_room(org.id, conversation.id, Some("!space:test"))
+        .expect("puts in the space");
+    assert_eq!(posta.space.as_deref(), Some("!space:test"));
     assert_eq!(posta.updated_at, 2_000);
 
     scenario.clock.define(3_000);
     let from_new = store
         .matrix()
-        .set_space_of_room(org.id, conversation.id, Some("!espaco:teste"))
-        .expect("põe de novo");
-    assert_eq!(from_new.space.as_deref(), Some("!espaco:teste"));
-    assert_eq!(from_new.updated_at, 2_000, "o mesmo espaço não reescreve");
+        .set_space_of_room(org.id, conversation.id, Some("!space:test"))
+        .expect("puts again");
+    assert_eq!(from_new.space.as_deref(), Some("!space:test"));
+    assert_eq!(
+        from_new.updated_at, 2_000,
+        "the same space does not rewrite"
+    );
 
     let moved = store
         .matrix()
-        .set_space_of_room(org.id, conversation.id, Some("!outro-espaco:teste"))
-        .expect("move de espaço");
-    assert_eq!(moved.space.as_deref(), Some("!outro-espaco:teste"));
+        .set_space_of_room(org.id, conversation.id, Some("!other-space:test"))
+        .expect("moves space");
+    assert_eq!(moved.space.as_deref(), Some("!other-space:test"));
     assert_eq!(moved.updated_at, 3_000);
 
     let without_space = store
         .matrix()
         .set_space_of_room(org.id, conversation.id, None)
-        .expect("tira do espaço");
+        .expect("removes from the space");
     assert_eq!(without_space.space, None);
 
     let error = store
         .matrix()
-        .set_space_of_room(other_org.id, conversation.id, Some("!espaco:teste"))
-        .expect_err("sala de outra org");
-    assert!(error.is_not_found(), "erro inesperado: {error:?}");
+        .set_space_of_room(other_org.id, conversation.id, Some("!space:test"))
+        .expect_err("room of another org");
+    assert!(error.is_not_found(), "unexpected error: {error:?}");
     assert_eq!(
         store
             .matrix()
             .room(org.id, conversation.id)
-            .expect("sala")
-            .expect("existe")
+            .expect("room")
+            .expect("exists")
             .space,
         None,
-        "a tentativa de outra org não pode mexer na sala"
+        "the attempt from another org cannot touch the room"
     );
 }
 
@@ -743,33 +736,33 @@ fn linking_and_unlinking_are_idempotent_and_backfill_cutoff_follows_last_link() 
     let store = scenario.store();
     let org = create_org(store, "org");
 
-    let initial = store.matrix().state(org.id).expect("estado inicial");
+    let initial = store.matrix().state(org.id).expect("initial state");
     assert!(!initial.linked);
     assert_eq!(initial.linked_at, None);
     assert_eq!(initial.updated_at, 0);
 
     scenario.clock.define(1_000);
-    let linked = store.matrix().enable(org.id).expect("liga");
+    let linked = store.matrix().enable(org.id).expect("enables");
     assert!(linked.linked);
     assert_eq!(linked.linked_at, Some(1_000));
-    assert_eq!(store.matrix().linked_orgs().expect("ligadas").len(), 1);
+    assert_eq!(store.matrix().linked_orgs().expect("linked").len(), 1);
 
     scenario.clock.define(2_000);
-    let repeated_item = store.matrix().enable(org.id).expect("liga de novo");
-    assert_eq!(repeated_item, linked, "a segunda ligação é um no-op");
+    let repeated_item = store.matrix().enable(org.id).expect("enables again");
+    assert_eq!(repeated_item, linked, "the second enablement is a no-op");
 
     scenario.clock.define(3_000);
-    let disabled = store.matrix().disable(org.id).expect("desliga");
+    let disabled = store.matrix().disable(org.id).expect("disables");
     assert!(!disabled.linked);
-    assert_eq!(disabled.linked_at, Some(1_000), "o corte não é apagado");
+    assert_eq!(disabled.linked_at, Some(1_000), "the cutoff is not erased");
     assert_eq!(disabled.updated_at, 3_000);
 
     scenario.clock.define(4_000);
-    let disabled_again = store.matrix().disable(org.id).expect("desliga de novo");
+    let disabled_again = store.matrix().disable(org.id).expect("disables again");
     assert_eq!(disabled_again, disabled);
     assert!(
-        store.matrix().linked_orgs().expect("ligadas").is_empty(),
-        "org desligada não aparece para o laço"
+        store.matrix().linked_orgs().expect("linked").is_empty(),
+        "a disabled org does not appear to the loop"
     );
 
     scenario.clock.define(5_000);
@@ -780,11 +773,11 @@ fn linking_and_unlinking_are_idempotent_and_backfill_cutoff_follows_last_link() 
 
 #[test]
 fn cursors_only_advance() {
-    let scenario = Scenario::new("cursores");
+    let scenario = Scenario::new("cursors");
     let store = scenario.store();
     let org = create_org(store, "org");
 
-    let zero = store.matrix().read_cursors(org.id).expect("cursores");
+    let zero = store.matrix().read_cursors(org.id).expect("cursors");
     assert_eq!(zero.messages, 0);
     assert_eq!(zero.version, 0);
 
@@ -793,14 +786,17 @@ fn cursors_only_advance() {
     assert_eq!(andou.version, 1);
 
     let returned = store.matrix().advance_messages(org.id, 5).expect("5");
-    assert_eq!(returned.messages, 10, "o cursor não volta");
-    assert_eq!(returned.version, 1, "nem a versão sobe à toa");
+    assert_eq!(returned.messages, 10, "the cursor does not go back");
+    assert_eq!(
+        returned.version, 1,
+        "nor does the version go up for nothing"
+    );
 
     let same = store
         .matrix()
         .advance_messages(org.id, 10)
-        .expect("10 de novo");
-    assert_eq!(same, returned, "repetir o mesmo lote é no-op");
+        .expect("10 again");
+    assert_eq!(same, returned, "repeating the same batch is a no-op");
 
     let forward = store.matrix().advance_messages(org.id, 12).expect("12");
     assert_eq!(forward.messages, 12);
@@ -809,28 +805,28 @@ fn cursors_only_advance() {
     let conversations = store
         .matrix()
         .advance_conversations(org.id, 500, "conv-b")
-        .expect("conversas");
+        .expect("conversations");
     assert_eq!(conversations.conversations.updated_at, 500);
     assert_eq!(conversations.conversations.id, "conv-b");
 
     let atras = store
         .matrix()
         .advance_conversations(org.id, 500, "conv-a")
-        .expect("conversas atrás");
+        .expect("conversations behind");
     assert_eq!(atras.conversations.id, "conv-b");
     assert_eq!(atras.conversations.updated_at, 500);
 
     let advanced = store
         .matrix()
         .advance_conversations(org.id, 501, "conv-a")
-        .expect("conversas à frente");
+        .expect("conversations ahead");
     assert_eq!(advanced.conversations.updated_at, 501);
     assert_eq!(advanced.conversations.id, "conv-a");
 }
 
 #[test]
 fn failure_of_same_message_updates_instead_of_duplicating() {
-    let scenario = Scenario::new("falhas");
+    let scenario = Scenario::new("failures");
     let store = scenario.store();
     let org = create_org(store, "org");
     let mensagem = MessageId::generate();
@@ -839,7 +835,7 @@ fn failure_of_same_message_updates_instead_of_duplicating() {
     let first = store
         .matrix()
         .register_failure(org.id, mensagem, "M_UNKNOWN", 1)
-        .expect("primeira falha");
+        .expect("first failure");
     assert_eq!(first.motivo, "M_UNKNOWN");
     assert_eq!(first.attempts, 1);
     assert_eq!(first.created_at, 1_000);
@@ -848,15 +844,15 @@ fn failure_of_same_message_updates_instead_of_duplicating() {
     let second = store
         .matrix()
         .register_failure(org.id, mensagem, "timeout", 3)
-        .expect("segunda falha");
-    assert_eq!(second.id, first.id, "é a mesma linha");
+        .expect("second failure");
+    assert_eq!(second.id, first.id, "it is the same row");
     assert_eq!(second.motivo, "timeout");
     assert_eq!(second.attempts, 3);
-    assert_eq!(second.created_at, 1_000, "a criação fica");
+    assert_eq!(second.created_at, 1_000, "the creation stays");
     assert_eq!(second.updated_at, 2_000);
-    assert_eq!(store.matrix().count_failures(org.id).expect("conta"), 1);
+    assert_eq!(store.matrix().count_failures(org.id).expect("counts"), 1);
 
-    let listed = store.matrix().list_failures(org.id, 50).expect("lista");
+    let listed = store.matrix().list_failures(org.id, 50).expect("lists");
     assert_eq!(listed.len(), 1);
 
     assert!(
@@ -869,14 +865,14 @@ fn failure_of_same_message_updates_instead_of_duplicating() {
         !store
             .matrix()
             .remove_failure(org.id, mensagem)
-            .expect("remove de novo")
+            .expect("removes again")
     );
-    assert_eq!(store.matrix().count_failures(org.id).expect("conta"), 0);
+    assert_eq!(store.matrix().count_failures(org.id).expect("counts"), 0);
 
     let empty = store
         .matrix()
         .register_failure(org.id, mensagem, "  ", 1)
-        .expect_err("motivo vazio");
+        .expect_err("empty reason");
     assert!(matches!(
         empty,
         StoreError::Domain(DomainError::Validation { .. })
@@ -884,7 +880,7 @@ fn failure_of_same_message_updates_instead_of_duplicating() {
     let long = store
         .matrix()
         .register_failure(org.id, mensagem, &"x".repeat(65), 1)
-        .expect_err("motivo longo");
+        .expect_err("long reason");
     assert!(matches!(
         long,
         StoreError::Domain(DomainError::Validation { .. })
@@ -893,56 +889,56 @@ fn failure_of_same_message_updates_instead_of_duplicating() {
 
 #[test]
 fn ensure_space_is_idempotent_per_department_and_refuses_space_of_another() {
-    let scenario = Scenario::new("espacos");
+    let scenario = Scenario::new("spaces");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let commercial = create_department(store, &org, "Comercial");
-    let support = create_department(store, &org, "Suporte");
+    let commercial = create_department(store, &org, "Sales");
+    let support = create_department(store, &org, "Support");
 
     let first_value = store
         .matrix()
         .ensure_space(
             org.id,
             commercial.id,
-            "!espaco:teste",
-            "#espaco:teste",
+            "!space:test",
+            "#space:test",
             SpaceOrigin::Automatic,
         )
-        .expect("primeiro");
+        .expect("first");
     let second_value = store
         .matrix()
         .ensure_space(
             org.id,
             commercial.id,
-            "!espaco:teste",
-            "#espaco:teste",
+            "!space:test",
+            "#space:test",
             SpaceOrigin::Linked,
         )
-        .expect("segundo");
+        .expect("second");
     assert_eq!(
         first_value, second_value,
-        "a segunda chamada devolve o mesmo espaço"
+        "the second call returns the same space"
     );
     assert_eq!(
         second_value.origin,
         SpaceOrigin::Automatic,
-        "a primeira ganha"
+        "the first one wins"
     );
-    assert_eq!(store.matrix().list_spaces(org.id).expect("lista").len(), 1);
+    assert_eq!(store.matrix().list_spaces(org.id).expect("lists").len(), 1);
 
     let error = store
         .matrix()
         .ensure_space(
             org.id,
             support.id,
-            "!espaco:teste",
-            "#outro-alias:teste",
+            "!space:test",
+            "#other-alias:test",
             SpaceOrigin::Linked,
         )
-        .expect_err("espaço de outro departamento");
+        .expect_err("space of another department");
     assert!(
         matches!(error, StoreError::Domain(DomainError::Conflict { .. })),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
 
     let another = store
@@ -950,18 +946,18 @@ fn ensure_space_is_idempotent_per_department_and_refuses_space_of_another() {
         .ensure_space(
             org.id,
             support.id,
-            "!espaco-suporte:teste",
-            "#espaco-suporte:teste",
+            "!support-space:test",
+            "#support-space:test",
             SpaceOrigin::Linked,
         )
-        .expect("espaço do suporte");
+        .expect("support space");
     assert_eq!(another.departamento, support.id);
-    assert_eq!(store.matrix().list_spaces(org.id).expect("lista").len(), 2);
+    assert_eq!(store.matrix().list_spaces(org.id).expect("lists").len(), 2);
 }
 
 #[test]
 fn no_column_of_module_tables_stores_customer_text_phone_or_token() {
-    let scenario = Scenario::new("colunas");
+    let scenario = Scenario::new("columns");
     let store = scenario.store();
 
     let expected_value: [(&str, &[&str]); 5] = [
@@ -1023,44 +1019,44 @@ fn no_column_of_module_tables_stores_customer_text_phone_or_token() {
     ];
 
     for (table, columns_expected) in expected_value {
-        let columns = store.columns(table).expect("lê colunas");
+        let columns = store.columns(table).expect("reads columns");
         let mut columns_sorted = columns.clone();
         columns_sorted.sort();
         let mut expected_sorted = columns_expected.to_vec();
         expected_sorted.sort();
         assert_eq!(
             columns_sorted, expected_sorted,
-            "colunas de {table} mudaram: fora `client_name_mirrored` (MX-33), nenhuma coluna do \
-             módulo guarda texto de cliente"
+            "columns of {table} changed: apart from `client_name_mirrored` (MX-33), no column of the \
+             module stores customer text"
         );
         assert!(
             columns.iter().any(|column| column == "org_id"),
-            "tabela {table} sem org_id"
+            "table {table} without org_id"
         );
     }
 }
 
 #[test]
 fn message_delay_counts_only_what_still_needs_mirroring() {
-    let scenario = Scenario::new("atraso");
+    let scenario = Scenario::new("delay");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let agent = create_agent(store, &org, "agente");
+    let agent = create_agent(store, &org, "agent");
     let conversation = create_conversation(store, &org, &agent);
-    let other_org = create_org(store, "outra-org");
-    let other_agent = create_agent(store, &other_org, "agente");
+    let other_org = create_org(store, "other-org");
+    let other_agent = create_agent(store, &other_org, "agent");
     let other_conversation = create_conversation(store, &other_org, &other_agent);
 
     assert_eq!(
-        store.matrix().delay_of_messages(org.id, 0).expect("vazio"),
+        store.matrix().delay_of_messages(org.id, 0).expect("empty"),
         poph_store::DelayMatrix::default(),
-        "sem mensagem, o atraso é zero e não há a mais antiga"
+        "with no message the delay is zero and there is no oldest one"
     );
 
     scenario.clock.define(5_000);
-    let first = write_message(store, &org, &conversation, "primeira");
+    let first = write_message(store, &org, &conversation, "first");
     scenario.clock.define(6_000);
-    write_message(store, &org, &conversation, "segunda");
+    write_message(store, &org, &conversation, "second");
     store
         .messages()
         .write(
@@ -1069,7 +1065,7 @@ fn message_delay_counts_only_what_still_needs_mirroring() {
                 conversation_id: conversation.id,
                 direction: Direction::Outbound,
                 role: Role::Tool,
-                texto: "chamada de ferramenta".to_owned(),
+                texto: "tool call".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -1077,28 +1073,28 @@ fn message_delay_counts_only_what_still_needs_mirroring() {
                 author_name: None,
             },
         )
-        .expect("mensagem de ferramenta");
-    write_message(store, &other_org, &other_conversation, "da outra org");
+        .expect("tool message");
+    write_message(store, &other_org, &other_conversation, "from the other org");
 
     let delay = store
         .matrix()
         .delay_of_messages(org.id, 0)
-        .expect("atraso da org");
-    assert_eq!(delay.pending, 2, "só as duas mensagens espelháveis");
+        .expect("org delay");
+    assert_eq!(delay.pending, 2, "only the two mirrorable messages");
     assert_eq!(delay.oldest_at, Some(5_000));
 
     let rowid = store
         .messages()
         .since(0, 10)
-        .expect("lê as mensagens")
+        .expect("reads the messages")
         .into_iter()
         .find(|mensagem| mensagem.id == first)
-        .expect("primeira mensagem na leitura incremental")
+        .expect("first message in the incremental read")
         .rowid;
     let later = store
         .matrix()
         .delay_of_messages(org.id, rowid)
-        .expect("atraso depois do cursor");
+        .expect("delay after the cursor");
     assert_eq!(later.pending, 1);
     assert_eq!(later.oldest_at, Some(6_000));
 
@@ -1106,7 +1102,7 @@ fn message_delay_counts_only_what_still_needs_mirroring() {
         store
             .matrix()
             .delay_of_messages(other_org.id, 0)
-            .expect("atraso da outra org")
+            .expect("delay of the other org")
             .pending,
         1
     );
@@ -1114,148 +1110,146 @@ fn message_delay_counts_only_what_still_needs_mirroring() {
 
 #[test]
 fn disabling_space_deletes_row_and_forgets_rooms_without_touching_rest() {
-    let scenario = Scenario::new("desliga-espaco");
+    let scenario = Scenario::new("disable-space");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let agent = create_agent(store, &org, "agente");
+    let agent = create_agent(store, &org, "agent");
     let conversation = create_conversation(store, &org, &agent);
     let other_conversation = create_conversation(store, &org, &agent);
-    let commercial = create_department(store, &org, "Comercial");
-    let support = create_department(store, &org, "Suporte");
-    let other_org = create_org(store, "outra-org");
-    let other_agent = create_agent(store, &other_org, "agente");
+    let commercial = create_department(store, &org, "Sales");
+    let support = create_department(store, &org, "Support");
+    let other_org = create_org(store, "other-org");
+    let other_agent = create_agent(store, &other_org, "agent");
     let conversation_of_other = create_conversation(store, &other_org, &other_agent);
-    let department_of_other = create_department(store, &other_org, "Comercial");
+    let department_of_other = create_department(store, &other_org, "Sales");
 
     store
         .matrix()
         .ensure_space(
             org.id,
             commercial.id,
-            "!espaco:teste",
-            "#dep_comercial:teste",
+            "!space:test",
+            "#dep_sales:test",
             SpaceOrigin::Automatic,
         )
-        .expect("espaço do comercial");
+        .expect("sales space");
     store
         .matrix()
         .ensure_space(
             org.id,
             support.id,
-            "!suporte:teste",
-            "#dep_suporte:teste",
+            "!support:test",
+            "#dep_support:test",
             SpaceOrigin::Linked,
         )
-        .expect("espaço do suporte");
+        .expect("support space");
     store
         .matrix()
-        .ensure_room(
-            org.id,
-            conversation.id,
-            "!sala:teste",
-            Some("!espaco:teste"),
-        )
-        .expect("sala no espaço");
+        .ensure_room(org.id, conversation.id, "!room:test", Some("!space:test"))
+        .expect("room in the space");
     store
         .matrix()
         .ensure_room(
             org.id,
             other_conversation.id,
-            "!sala-2:teste",
-            Some("!suporte:teste"),
+            "!room-2:test",
+            Some("!support:test"),
         )
-        .expect("outra sala no espaço do suporte");
+        .expect("another room in the support space");
     store
         .matrix()
         .ensure_space(
             other_org.id,
             department_of_other.id,
-            "!espaco-da-outra:teste",
-            "#dep_da_outra:teste",
+            "!other-org-space:test",
+            "#dep_other_org:test",
             SpaceOrigin::Automatic,
         )
-        .expect("espaço da outra org");
+        .expect("space of the other org");
     store
         .matrix()
         .ensure_room(
             other_org.id,
             conversation_of_other.id,
-            "!sala-da-outra:teste",
-            Some("!espaco-da-outra:teste"),
+            "!other-org-room:test",
+            Some("!other-org-space:test"),
         )
-        .expect("sala da outra org");
+        .expect("room of the other org");
 
     scenario.clock.define(9_000);
     let switched_off = store
         .matrix()
         .disable_space(org.id, commercial.id)
-        .expect("desliga o espaço");
-    assert!(switched_off.removed, "a linha do espaço saiu");
-    assert_eq!(switched_off.rooms_forgotten, 1, "só a sala daquele espaço");
+        .expect("disables the space");
+    assert!(switched_off.removed, "the space row is gone");
+    assert_eq!(
+        switched_off.rooms_forgotten, 1,
+        "only the room of that space"
+    );
 
     assert_eq!(
-        store.matrix().space(org.id, commercial.id).expect("lê"),
+        store.matrix().space(org.id, commercial.id).expect("reads"),
         None,
-        "o departamento ficou sem espaço gravado"
+        "the department is left without a recorded space"
     );
     assert_eq!(
         store
             .matrix()
             .room(org.id, conversation.id)
-            .expect("sala")
-            .expect("existe")
+            .expect("room")
+            .expect("exists")
             .space,
         None,
-        "a sala deixou de estar registrada no espaço"
+        "the room is no longer registered in the space"
     );
     assert_eq!(
         store
             .matrix()
             .room(org.id, other_conversation.id)
-            .expect("sala do suporte")
-            .expect("existe")
+            .expect("support room")
+            .expect("exists")
             .space
             .as_deref(),
-        Some("!suporte:teste"),
-        "o outro espaço não foi tocado"
+        Some("!support:test"),
+        "the other space was not touched"
     );
     assert!(
         store
             .matrix()
             .space(org.id, support.id)
-            .expect("lê")
+            .expect("reads")
             .is_some(),
-        "o espaço do suporte continua gravado"
+        "the support space remains recorded"
     );
     assert_eq!(
         store
             .matrix()
             .room(other_org.id, conversation_of_other.id)
-            .expect("sala da outra org")
-            .expect("existe")
+            .expect("room of the other org")
+            .expect("exists")
             .space
             .as_deref(),
-        Some("!espaco-da-outra:teste"),
-        "a outra org não é afetada"
+        Some("!other-org-space:test"),
+        "the other org is not affected"
     );
     assert_eq!(
         store
             .matrix()
             .room(org.id, conversation.id)
-            .expect("sala")
-            .expect("existe")
+            .expect("room")
+            .expect("exists")
             .state,
         StateRoom::Creating,
-        "a linha da sala continua lá (a da MX-08 fica em `creating` até ficar pronta)"
+        "the room row remains there (the MX-08 one stays in `creating` until it is ready)"
     );
 
     let from_new = store
         .matrix()
         .disable_space(org.id, commercial.id)
-        .expect("desliga de novo");
+        .expect("disables again");
     assert_eq!(
         from_new,
         poph_store::SpaceDisabled::default(),
-        "sem espaço gravado, nada acontece"
+        "without a recorded space, nothing happens"
     );
 }

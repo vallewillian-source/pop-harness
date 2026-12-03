@@ -160,7 +160,7 @@ impl MigrationReport {
     pub fn summary(&self) -> String {
         if self.already_up_to_date() {
             format!(
-                "{}: já estava na versão {} ({})",
+                "{}: already at version {} ({})",
                 self.database,
                 self.version_after,
                 self.path.display()
@@ -173,7 +173,7 @@ impl MigrationReport {
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
-                "{}: versão {} → {}; aplicadas: {} ({})",
+                "{}: version {} → {}; applied: {} ({})",
                 self.database,
                 self.version_before,
                 self.version_after,

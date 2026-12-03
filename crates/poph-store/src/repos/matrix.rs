@@ -30,7 +30,7 @@ impl StateRoom {
                 0,
                 rusqlite::types::Type::Text,
                 Box::new(std::io::Error::other(format!(
-                    "estado de sala do Matrix desconhecido no banco: `{another}`"
+                    "unknown Matrix room state in the database: `{another}`"
                 ))),
             )),
         }
@@ -59,7 +59,7 @@ impl SpaceOrigin {
                 0,
                 rusqlite::types::Type::Text,
                 Box::new(std::io::Error::other(format!(
-                    "origem de espaço do Matrix desconhecida no banco: `{another}`"
+                    "unknown Matrix space origin in the database: `{another}`"
                 ))),
             )),
         }
@@ -231,9 +231,9 @@ impl Matrix<'_> {
         room_id: &str,
         space: Option<&str>,
     ) -> Resultado<RoomMatrix> {
-        require_text("sala", "room_id", room_id, 255)?;
+        require_text("room", "room_id", room_id, 255)?;
         if let Some(space) = space {
-            require_text("espaço", "space_room_id", space, 255)?;
+            require_text("space", "space_room_id", space, 255)?;
         }
         let now = self.0.now();
         let text_org = org.to_string();
@@ -251,9 +251,9 @@ impl Matrix<'_> {
                 .map_err(StoreError::from)?;
             if let Some(fem_owner) = fem_owner.filter(|fem_owner| *fem_owner != text_conversation) {
                 return Err(StoreError::Domain(DomainError::Conflict {
-                    entity: "sala do Matrix",
+                    entity: "Matrix room",
                     id: room.clone(),
-                    reason: format!("esta sala já está ligada à conversa {fem_owner}"),
+                    reason: format!("this room is already linked to conversation {fem_owner}"),
                 }));
             }
             conn.execute(
@@ -263,7 +263,7 @@ impl Matrix<'_> {
                  ON CONFLICT (conversation_id) DO NOTHING",
                 params![text_conversation, text_org, room, space, now],
             )
-            .map_err(|error| StoreError::from_write("sala", error))?;
+            .map_err(|error| StoreError::from_write("room", error))?;
             room_at(conn, &text_org, &text_conversation)
         })?;
         stored.ok_or_else(|| room_missing(&conversation.to_string()))
@@ -285,8 +285,8 @@ impl Matrix<'_> {
     ) -> Resultado<RoomMatrix> {
         if let Some(nome) = name_mirrored {
             require_text(
-                "nome do cliente",
-                "client_name_espelhado",
+                "client name",
+                "client_name_mirrored",
                 nome,
                 LIMIT_NAME_CLIENT,
             )?;
@@ -301,7 +301,7 @@ impl Matrix<'_> {
                   WHERE org_id = ?1 AND conversation_id = ?2 AND state = 'creating'",
                 params![text_org, text_conversation, nome, now],
             )
-            .map_err(|error| StoreError::from_write("sala", error))?;
+            .map_err(|error| StoreError::from_write("room", error))?;
             room_at(conn, &text_org, &text_conversation)
         })?;
         stored.ok_or_else(|| room_missing(&conversation.to_string()))
@@ -314,8 +314,8 @@ impl Matrix<'_> {
         nome: &str,
     ) -> Resultado<RoomMatrix> {
         require_text(
-            "nome do cliente",
-            "client_name_espelhado",
+            "client name",
+            "client_name_mirrored",
             nome,
             LIMIT_NAME_CLIENT,
         )?;
@@ -329,7 +329,7 @@ impl Matrix<'_> {
                   WHERE org_id = ?1 AND conversation_id = ?2 AND client_name_mirrored IS NOT ?3",
                 params![text_org, text_conversation, nome, now],
             )
-            .map_err(|error| StoreError::from_write("nome da sala", error))?;
+            .map_err(|error| StoreError::from_write("room name", error))?;
             room_at(conn, &text_org, &text_conversation)
         })?;
         stored.ok_or_else(|| room_missing(&conversation.to_string()))
@@ -410,7 +410,7 @@ impl Matrix<'_> {
                   WHERE org_id = ?1 AND conversation_id = ?2",
                 params![text_org, text_conversation, status.as_text(), now],
             )
-            .map_err(|error| StoreError::from_write("sala", error))?;
+            .map_err(|error| StoreError::from_write("room", error))?;
             room_at(conn, &text_org, &text_conversation)
         })?;
         stored.ok_or_else(|| room_missing(&conversation.to_string()))
@@ -423,7 +423,7 @@ impl Matrix<'_> {
         space: Option<&str>,
     ) -> Resultado<RoomMatrix> {
         if let Some(space) = space {
-            require_text("espaço", "space_room_id", space, 255)?;
+            require_text("space", "space_room_id", space, 255)?;
         }
         let now = self.0.now();
         let text_org = org.to_string();
@@ -435,7 +435,7 @@ impl Matrix<'_> {
                   WHERE org_id = ?1 AND conversation_id = ?2 AND space_room_id IS NOT ?3",
                 params![text_org, text_conversation, space, now],
             )
-            .map_err(|error| StoreError::from_write("espaço da sala", error))?;
+            .map_err(|error| StoreError::from_write("room space", error))?;
             room_at(conn, &text_org, &text_conversation)
         })?;
         stored.ok_or_else(|| room_missing(&conversation.to_string()))
@@ -449,8 +449,8 @@ impl Matrix<'_> {
         alias: &str,
         origin: SpaceOrigin,
     ) -> Resultado<SpaceMatrix> {
-        require_text("espaço", "space_room_id", room_id, 255)?;
-        require_text("espaço", "alias", alias, 255)?;
+        require_text("space", "space_room_id", room_id, 255)?;
+        require_text("space", "alias", alias, 255)?;
         let now = self.0.now();
         let text_org = org.to_string();
         let text_department = departamento.to_string();
@@ -468,9 +468,9 @@ impl Matrix<'_> {
                 .map_err(StoreError::from)?;
             if let Some(owner) = owner.filter(|owner| *owner != text_department) {
                 return Err(StoreError::Domain(DomainError::Conflict {
-                    entity: "espaço do Matrix",
+                    entity: "Matrix space",
                     id: room.clone(),
-                    reason: format!("este espaço já está ligado ao departamento {owner}"),
+                    reason: format!("this space is already linked to department {owner}"),
                 }));
             }
             conn.execute(
@@ -488,12 +488,12 @@ impl Matrix<'_> {
                     now
                 ],
             )
-            .map_err(|error| StoreError::from_write("espaço", error))?;
+            .map_err(|error| StoreError::from_write("space", error))?;
             space_at(conn, &text_org, &text_department)
         })?;
         recorded.ok_or_else(|| {
             StoreError::Domain(DomainError::NotFound {
-                entity: "espaço do Matrix",
+                entity: "Matrix space",
                 id: departamento.to_string(),
             })
         })
@@ -546,14 +546,14 @@ impl Matrix<'_> {
                 "DELETE FROM matrix_spaces WHERE org_id = ?1 AND department_id = ?2",
                 params![text_org, text_department],
             )
-            .map_err(|error| StoreError::from_write("espaço", error))?;
+            .map_err(|error| StoreError::from_write("space", error))?;
             let esquecidas = conn
                 .execute(
                     "UPDATE matrix_rooms SET space_room_id = NULL, updated_at = ?3
                       WHERE org_id = ?1 AND space_room_id = ?2",
                     params![text_org, space, now],
                 )
-                .map_err(|error| StoreError::from_write("espaço da sala", error))?;
+                .map_err(|error| StoreError::from_write("room space", error))?;
             Ok(SpaceDisabled {
                 removed: true,
                 rooms_forgotten: u64::try_from(esquecidas).unwrap_or(u64::MAX),
@@ -597,7 +597,7 @@ impl Matrix<'_> {
         if rowid > i64::MAX as u64 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "messages_cursor",
-                reason: "cursor de mensagens fora da faixa".to_owned(),
+                reason: "message cursor out of range".to_owned(),
             }));
         }
         let now = self.0.now();
@@ -629,7 +629,7 @@ impl Matrix<'_> {
         if rowid > i64::MAX as u64 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "messages_cursor",
-                reason: "cursor de mensagens fora da faixa".to_owned(),
+                reason: "message cursor out of range".to_owned(),
             }));
         }
         let now = self.0.now();
@@ -663,7 +663,7 @@ impl Matrix<'_> {
         if rowid > i64::MAX as u64 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "messages_cursor",
-                reason: "cursor de mensagens fora da faixa".to_owned(),
+                reason: "message cursor out of range".to_owned(),
             }));
         }
         let now = self.0.now();
@@ -696,7 +696,7 @@ impl Matrix<'_> {
         if updated_at < 0 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "conversations_cursor_at",
-                reason: "instante do cursor de conversas não pode ser negativo".to_owned(),
+                reason: "conversation cursor instant cannot be negative".to_owned(),
             }));
         }
         let now = self.0.now();
@@ -730,7 +730,7 @@ impl Matrix<'_> {
         motivo: &str,
         attempts: u32,
     ) -> Resultado<FailureMatrix> {
-        require_text("motivo", "motivo", motivo, LIMIT_REASON_FAILURE)?;
+        require_text("reason", "reason", motivo, LIMIT_REASON_FAILURE)?;
         let now = self.0.now();
         let text_org = org.to_string();
         let text_message = mensagem.to_string();
@@ -754,12 +754,12 @@ impl Matrix<'_> {
                     now
                 ],
             )
-            .map_err(|error| StoreError::from_write("motivo", error))?;
+            .map_err(|error| StoreError::from_write("reason", error))?;
             failure_at(conn, &text_org, &text_message)
         })?;
         stored.ok_or_else(|| {
             StoreError::Domain(DomainError::NotFound {
-                entity: "falha do Matrix",
+                entity: "Matrix failure",
                 id: mensagem.to_string(),
             })
         })
@@ -961,7 +961,7 @@ fn cursors_at(conn: &Connection, text_org: &str) -> Resultado<Option<CursorsMatr
 
 fn room_missing(text_conversation: &str) -> StoreError {
     StoreError::Domain(DomainError::NotFound {
-        entity: "sala do Matrix",
+        entity: "Matrix room",
         id: text_conversation.to_owned(),
     })
 }
@@ -976,13 +976,13 @@ fn require_text(
     if value.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
             field: campo,
-            reason: format!("{entity} não pode ficar vazia"),
+            reason: format!("{entity} cannot be empty"),
         }));
     }
     if size > cap {
         return Err(StoreError::Domain(DomainError::Validation {
             field: campo,
-            reason: format!("{entity} passa de {cap} caracteres ({size})"),
+            reason: format!("{entity} exceeds {cap} characters ({size})"),
         }));
     }
     Ok(())
@@ -1055,7 +1055,7 @@ impl Matrix<'_> {
         outcome: OutcomeNotice,
         motivo: &str,
     ) -> Resultado<bool> {
-        require_text("motivo do aviso", "motivo", motivo, 64)?;
+        require_text("notice reason", "reason", motivo, 64)?;
         let now = self.0.now();
         let text_org = org.to_string();
         let text_failure = failure.to_string();

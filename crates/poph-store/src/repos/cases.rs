@@ -41,7 +41,7 @@ impl Fichas<'_> {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, NULL, NULL, NULL, 1)",
                 params![text_id, text_org, conversation, agent, canal, peer, now],
             )
-            .map_err(|error| StoreError::from_write("conversa", error))?;
+            .map_err(|error| StoreError::from_write("conversation", error))?;
             register_event_conn(
                 conn,
                 &text_org,
@@ -73,7 +73,7 @@ impl Fichas<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        require(found, "ficha", &id.to_string())
+        require(found, "case", &id.to_string())
     }
 
     pub fn by_conversation(
@@ -186,7 +186,7 @@ impl Fichas<'_> {
                 .map_err(StoreError::from)?;
             let Some((status, conversation, version)) = row else {
                 return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                    entity: "ficha",
+                    entity: "case",
                     id: text_case.clone(),
                 }));
             };
@@ -197,9 +197,9 @@ impl Fichas<'_> {
             }
             if conversation.is_some() {
                 return Err(StoreError::Domain(poph_types::DomainError::Conflict {
-                    entity: "ficha",
+                    entity: "case",
                     id: text_case.clone(),
-                    reason: "a Ficha tem conversa ligada: feche o atendimento pela conversa"
+                    reason: "the case has a linked conversation: close the interaction through the conversation"
                         .to_owned(),
                 }));
             }
@@ -207,7 +207,7 @@ impl Fichas<'_> {
             if current != expected {
                 return Err(StoreError::Domain(
                     poph_types::DomainError::VersionConflict {
-                        entity: "ficha",
+                        entity: "case",
                         id: text_case.clone(),
                         expected,
                         current,
@@ -246,7 +246,7 @@ impl Fichas<'_> {
             let situation = case_situation(conn, &text_org, &text_case)?;
             if situation.is_none() {
                 return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                    entity: "ficha",
+                    entity: "case",
                     id: text_case.clone(),
                 }));
             }
@@ -288,7 +288,9 @@ impl Fichas<'_> {
             .optional()
             .map_err(StoreError::from)?
             .ok_or_else(|| {
-                StoreError::Internal("o evento foi gravado mas não voltou na leitura".to_owned())
+                StoreError::Internal(
+                    "the event was written but did not come back on read".to_owned(),
+                )
             })
         })
     }
@@ -375,7 +377,7 @@ pub(crate) fn create_case_for_conversation(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, NULL, NULL, NULL, 1)",
         params![case, org, conversation, agent_id, canal, peer, now],
     )
-    .map_err(|error| StoreError::from_write("conversa", error))?;
+    .map_err(|error| StoreError::from_write("conversation", error))?;
     register_event_conn(
         conn,
         org,
@@ -440,7 +442,7 @@ pub(crate) fn close_case_for_conversation(
                        FROM conversations WHERE org_id = ?2 AND id = ?6",
                     params![case, org, now, by.as_text(), motivo, conversation],
                 )
-                .map_err(|error| StoreError::from_write("conversa", error))?;
+                .map_err(|error| StoreError::from_write("conversation", error))?;
             if inserted == 0 {
                 return Ok(false);
             }
@@ -471,7 +473,7 @@ pub(crate) fn close_case_by_id(
         .map_err(StoreError::from)?;
     let Some(situation) = situation else {
         return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-            entity: "ficha",
+            entity: "case",
             id: case.to_owned(),
         }));
     };
@@ -518,7 +520,7 @@ pub(crate) fn close_case_by_id(
               WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
             params![org, case, now, by.as_text(), motivo],
         )
-        .map_err(|error| StoreError::from_write("fechada_por", error))?;
+        .map_err(|error| StoreError::from_write("closed_by", error))?;
     Ok(changed > 0)
 }
 
@@ -606,7 +608,7 @@ pub(crate) fn register_event_conn(
             now
         ],
     )
-    .map_err(|error| StoreError::from_write("tipo", error))?;
+    .map_err(|error| StoreError::from_write("kind", error))?;
     Ok(id)
 }
 
@@ -622,7 +624,7 @@ fn belongs_to_case(conn: &Connection, org: &str, case: &str, execution: &str) ->
     match exists {
         Some(_) => Ok(()),
         None => Err(StoreError::Domain(poph_types::DomainError::NotFound {
-            entity: "execução de fluxo",
+            entity: "flow execution",
             id: execution.to_owned(),
         })),
     }

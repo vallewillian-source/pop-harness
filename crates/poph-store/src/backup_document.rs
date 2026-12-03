@@ -23,11 +23,11 @@ pub enum DocumentError {
 impl fmt::Display for DocumentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DocumentError::Json(reason) => write!(f, "JSON inválido: {reason}"),
+            DocumentError::Json(reason) => write!(f, "invalid JSON: {reason}"),
             DocumentError::Formato(reason) => write!(f, "{reason}"),
             DocumentError::Versao { read, entendida } => write!(
                 f,
-                "versão de formato desconhecida: {read}; esta instalação entende a {entendida}"
+                "unknown format version: {read}; this installation understands {entendida}"
             ),
         }
     }
@@ -83,7 +83,7 @@ pub fn document_snapshot(document: &Value) -> Result<OrgSnapshot, DocumentError>
     let formato = document.get("format").and_then(Value::as_str).unwrap_or("");
     if formato != BACKUP_FORMAT {
         return Err(DocumentError::Formato(format!(
-            "este arquivo não é um backup do POP Harness (formato `{formato}`)"
+            "this file is not a POP Harness backup (format `{formato}`)"
         )));
     }
     let version = document
@@ -100,15 +100,17 @@ pub fn document_snapshot(document: &Value) -> Result<OrgSnapshot, DocumentError>
         .get("org")
         .cloned()
         .filter(Value::is_object)
-        .ok_or_else(|| DocumentError::Formato("o arquivo não traz a linha da org".to_owned()))?;
+        .ok_or_else(|| DocumentError::Formato("the file does not carry the org row".to_owned()))?;
     let tables = document
         .get("tables")
         .and_then(Value::as_object)
-        .ok_or_else(|| DocumentError::Formato("o arquivo não traz as tabelas da org".to_owned()))?;
+        .ok_or_else(|| {
+            DocumentError::Formato("the file does not carry the org tables".to_owned())
+        })?;
     let mut snapshot = BTreeMap::new();
     for (name, rows) in tables {
         let rows = rows.as_array().ok_or_else(|| {
-            DocumentError::Formato(format!("a tabela `{name}` do arquivo não é uma lista"))
+            DocumentError::Formato(format!("table `{name}` in the file is not a list"))
         })?;
         snapshot.insert(name.clone(), rows.clone());
     }
@@ -123,37 +125,39 @@ pub fn document_blobs(document: &Value) -> Result<BTreeMap<String, Vec<u8>>, Doc
     let list = document
         .get("blobs")
         .and_then(Value::as_array)
-        .ok_or_else(|| DocumentError::Formato("o arquivo não traz a lista de blobs".to_owned()))?;
+        .ok_or_else(|| {
+            DocumentError::Formato("the file does not carry the blob list".to_owned())
+        })?;
     let mut blobs = BTreeMap::new();
     for item in list {
         let sha = item
             .get("sha256")
             .and_then(Value::as_str)
-            .ok_or_else(|| DocumentError::Formato("blob do arquivo sem sha256".to_owned()))?;
+            .ok_or_else(|| DocumentError::Formato("file blob without sha256".to_owned()))?;
         if sha.len() != 64
             || !sha
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         {
             return Err(DocumentError::Formato(format!(
-                "o sha256 `{sha}` do arquivo não é válido"
+                "the sha256 `{sha}` in the file is not valid"
             )));
         }
         let texto = item
             .get("content_base64")
             .and_then(Value::as_str)
             .ok_or_else(|| {
-                DocumentError::Formato(format!("o blob {sha} do arquivo não tem conteúdo"))
+                DocumentError::Formato(format!("blob {sha} in the file has no content"))
             })?;
         let bytes = descodificar(texto).map_err(|error| {
             DocumentError::Formato(format!(
-                "o conteúdo do blob {sha} do arquivo não abre: {error}"
+                "the content of blob {sha} in the file does not open: {error}"
             ))
         })?;
         if sha256_hex(&bytes) != sha {
             return Err(DocumentError::Formato(format!(
-                "o conteúdo de um arquivo do backup não confere com o sha256 gravado ({sha}); \
-                 o arquivo está corrompido ou foi alterado"
+                "the content of a backup file does not match the recorded sha256 ({sha}); \
+                 the file is corrupt or was changed"
             )));
         }
         blobs.insert(sha.to_owned(), bytes);
@@ -223,7 +227,7 @@ pub fn encode(bytes: &[u8]) -> String {
 pub fn descodificar(texto: &str) -> Result<Vec<u8>, String> {
     let clean = texto.trim().as_bytes();
     if !clean.len().is_multiple_of(4) {
-        return Err("tamanho de base64 inválido".to_owned());
+        return Err("invalid base64 length".to_owned());
     }
     let blocks = clean.len() / 4;
     let mut saida = Vec::with_capacity(blocks * 3);
@@ -234,13 +238,13 @@ pub fn descodificar(texto: &str) -> Result<Vec<u8>, String> {
         for (position, byte) in block.iter().enumerate() {
             if *byte == b'=' {
                 if !last || position < 2 {
-                    return Err("preenchimento de base64 fora do fim".to_owned());
+                    return Err("base64 padding outside the end".to_owned());
                 }
                 preenchimento += 1;
                 continue;
             }
             if preenchimento > 0 {
-                return Err("base64 com caractere depois do preenchimento".to_owned());
+                return Err("base64 with a character after the padding".to_owned());
             }
             values[position] = base64_value(*byte)?;
         }
@@ -266,7 +270,7 @@ fn base64_value(byte: u8) -> Result<u8, String> {
         b'0'..=b'9' => byte - b'0' + 52,
         b'+' => 62,
         b'/' => 63,
-        _ => return Err("caractere inválido em base64".to_owned()),
+        _ => return Err("invalid character in base64".to_owned()),
     })
 }
 
@@ -287,8 +291,8 @@ mod tests {
         OrgSnapshot {
             org: json!({
                 "id": "0192f4b0-0000-7000-8000-0000000000aa",
-                "slug": "org-teste",
-                "name": "Org de teste",
+                "slug": "test-org",
+                "name": "Test org",
             }),
             tables,
             encrypted_secrets: BTreeMap::from([("integ-1".to_owned(), b"cifrado".to_vec())]),
@@ -298,12 +302,12 @@ mod tests {
     #[test]
     fn document_carries_format_version_org_and_secret_names() {
         let snapshot = test_snapshot();
-        let blobs = BTreeMap::from([("a".repeat(64), b"conteudo".to_vec())]);
+        let blobs = BTreeMap::from([("a".repeat(64), b"content".to_vec())]);
         let names = |_blob: &[u8]| Some(vec!["token".to_owned()]);
         let doc = document(&snapshot, true, 1_700_000_000_000, &blobs, &names);
         assert_eq!(doc["format"], BACKUP_FORMAT);
         assert_eq!(doc["format_version"], VERSAO_FORMATO);
-        assert_eq!(doc["source_org"]["slug"], "org-teste");
+        assert_eq!(doc["source_org"]["slug"], "test-org");
         assert_eq!(doc["with_conversations"], true);
         assert_eq!(
             doc["tables"]["integrations"][0]["secret_fields"],
@@ -314,26 +318,26 @@ mod tests {
 
     #[test]
     fn read_document_rejects_json_version_and_tampered_content() {
-        let error = read_document(b"nao e json").expect_err("json invalido");
+        let error = read_document(b"not json").expect_err("invalid json");
         assert!(matches!(error, DocumentError::Json(_)), "{error}");
 
-        let doc = json!({"format": "outra-coisa", "format_version": 1});
+        let doc = json!({"format": "other-thing", "format_version": 1});
         let error = read_document(doc.to_string().as_bytes()).expect_err("format");
         assert!(matches!(error, DocumentError::Formato(_)), "{error}");
 
         let doc = json!({"format": BACKUP_FORMAT, "format_version": 99, "org": {}});
-        let error = read_document(doc.to_string().as_bytes()).expect_err("versao");
-        assert!(error.to_string().contains("versão de formato"), "{error}");
+        let error = read_document(doc.to_string().as_bytes()).expect_err("version");
+        assert!(error.to_string().contains("format version"), "{error}");
 
         let doc = json!({
             "format": BACKUP_FORMAT,
             "format_version": VERSAO_FORMATO,
             "org": {"id": "0192f4b0-0000-7000-8000-0000000000aa"},
             "tables": {},
-            "blobs": [{"sha256": "0".repeat(64), "content_base64": encode(b"conteudo")}],
+            "blobs": [{"sha256": "0".repeat(64), "content_base64": encode(b"content")}],
         });
         let error = read_document(doc.to_string().as_bytes()).expect_err("blob adulterado");
-        assert!(error.to_string().contains("não confere"), "{error}");
+        assert!(error.to_string().contains("does not match"), "{error}");
     }
 
     #[test]
@@ -342,7 +346,7 @@ mod tests {
         let blobs = BTreeMap::from([
             (
                 "a".repeat(64),
-                "conteudo com acentos: ação".as_bytes().to_vec(),
+                "content with accents: action".as_bytes().to_vec(),
             ),
             ("b".repeat(64), Vec::new()),
         ]);
@@ -352,7 +356,7 @@ mod tests {
             .map(|bytes| (sha256_hex(bytes), bytes.clone()))
             .collect::<BTreeMap<_, _>>();
         let doc = document(&snapshot, false, 1_700_000_000_000, &real_blobs, &names);
-        let read = read_document(doc.to_string().as_bytes()).expect("ler o que acabou de montar");
+        let read = read_document(doc.to_string().as_bytes()).expect("read what was just assembled");
         assert_eq!(read.blobs, real_blobs);
         assert!(!read.com_conversas);
         assert_eq!(read.snapshot.tables["agents"], snapshot.tables["agents"]);
@@ -369,19 +373,19 @@ mod tests {
             b"f",
             b"fo",
             b"foo",
-            b"conteudo maior, com acentos: acao",
+            b"longer content, with accents: action",
         ];
         for case in cases {
             let texto = encode(case);
-            let returned = descodificar(&texto).expect("decodifica");
-            assert_eq!(&returned, case, "base64 de {:?}", case);
+            let returned = descodificar(&texto).expect("decodes");
+            assert_eq!(&returned, case, "base64 of {:?}", case);
         }
     }
 
     #[test]
     fn base64_rejects_invalid_input() {
         for texto in ["Zm9vYg", "Zm9v-YI==", "Zg==Zg==", "Zm9=v"] {
-            assert!(descodificar(texto).is_err(), "{texto} devia ser recusado");
+            assert!(descodificar(texto).is_err(), "{texto} should be refused");
         }
     }
 }

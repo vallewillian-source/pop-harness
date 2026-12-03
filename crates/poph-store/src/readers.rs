@@ -43,8 +43,8 @@ impl std::fmt::Debug for ReaderPool {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let quantity = self.free.lock().map(|free| free.len()).unwrap_or(0);
         f.debug_struct("ReaderPool")
-            .field("caminho", &self.path)
-            .field("livres", &quantity)
+            .field("path", &self.path)
+            .field("free", &quantity)
             .finish()
     }
 }

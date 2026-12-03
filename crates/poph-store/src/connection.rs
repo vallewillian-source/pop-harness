@@ -28,7 +28,7 @@ pub(crate) fn open_for_write(path: &Path) -> Resultado<Connection> {
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(StoreError::OpenFailed {
             path: path.display().to_string(),
-            reason: format!("não consegui ativar WAL (modo atual: {mode})"),
+            reason: format!("could not enable WAL (current mode: {mode})"),
         });
     }
     Ok(conn)

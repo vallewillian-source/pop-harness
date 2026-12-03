@@ -247,13 +247,13 @@ fn line_product(summary: &CartSummary, product: ProductId) -> Option<&poph_store
 fn text_error(error: StoreError) -> String {
     match error {
         StoreError::Domain(DomainError::NotFound {
-            entity: "produto disponível para este agente",
+            entity: "product available for this agent",
             ..
         }) => "erro: este produto não está disponível para este atendimento (inativo ou fora das \
                categorias do agente). Confira o id com buscar_produto."
             .to_owned(),
         StoreError::Domain(DomainError::NotFound {
-            entity: "item do carrinho",
+            entity: "cart item",
             ..
         }) => "erro: este produto não está no carrinho desta conversa.".to_owned(),
         StoreError::Domain(DomainError::NotFound { .. }) => {

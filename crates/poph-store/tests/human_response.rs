@@ -20,11 +20,11 @@ impl Scenario {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let folder =
-            std::env::temp_dir().join(format!("poph-resposta-{label}-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-response-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         Self {
             folder,
             store: Some(store),
@@ -32,7 +32,7 @@ impl Scenario {
     }
 
     fn store(&self) -> &Store {
-        self.store.as_ref().expect("store viva")
+        self.store.as_ref().expect("live store")
     }
 }
 
@@ -51,7 +51,7 @@ fn create_org(store: &Store, slug: &str) -> Org {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
 }
 
 fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
@@ -66,7 +66,7 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente");
+        .expect("creates the agent");
     let conversation = store
         .conversations()
         .create(
@@ -75,25 +75,25 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
                 agent_id: agent.id,
                 integration_id: None,
                 canal: "matrix".to_owned(),
-                peer_externo: Some("!sala:matrix-dev.local".to_owned()),
+                peer_externo: Some("!room:matrix-dev.local".to_owned()),
                 target_department: None,
             },
         )
-        .expect("cria a conversa");
+        .expect("creates the conversation");
     (org, conversation)
 }
 
 fn connection(store: &Store) -> Connection {
-    Connection::open(store.harness_path()).expect("abre o banco para conferir")
+    Connection::open(store.harness_path()).expect("opens the database to check")
 }
 
 fn count_rows(store: &Store, sql: &str, parametro: &str) -> i64 {
     let conn = connection(store);
     if parametro.is_empty() {
-        conn.query_row(sql, [], |row| row.get(0)).expect("conta")
+        conn.query_row(sql, [], |row| row.get(0)).expect("counts")
     } else {
         conn.query_row(sql, [parametro], |row| row.get(0))
-            .expect("conta")
+            .expect("counts")
     }
 }
 
@@ -125,10 +125,10 @@ fn happy_recording_writes_message_output_passage_and_audit() {
     let (org, conversation) = org_and_conversation(store, "feliz");
     assert_eq!(conversation.version, 1);
 
-    let response = write(store, org.id, conversation.id, "$evento-1", "oi, sou a Ana")
-        .expect("registra a resposta");
+    let response = write(store, org.id, conversation.id, "$event-1", "hi, I am Ana")
+        .expect("records the response");
     let HumanResponse::Stored(recording) = response else {
-        panic!("esperava Gravada, veio {response:?}");
+        panic!("expected Stored, got {response:?}");
     };
     let HumanRecording {
         mensagem,
@@ -138,25 +138,25 @@ fn happy_recording_writes_message_output_passage_and_audit() {
 
     assert_eq!(mensagem.origin, Origin::Human);
     assert_eq!(mensagem.author_name.as_deref(), Some("Ana"));
-    assert_eq!(mensagem.external_id.as_deref(), Some("$evento-1"));
-    assert_eq!(mensagem.texto, "oi, sou a Ana");
+    assert_eq!(mensagem.external_id.as_deref(), Some("$event-1"));
+    assert_eq!(mensagem.texto, "hi, I am Ana");
     assert_eq!(
         mensagem.turn_id,
         Some(saida.turn_id),
-        "mensagem e saída ligadas pelo turno"
+        "message and outbox linked by the turn"
     );
 
     assert_eq!(saida.seq, 0);
     assert_eq!(saida.tipo, "text");
     let content: serde_json::Value =
-        serde_json::from_str(&saida.content_json).expect("payload é JSON");
-    assert_eq!(content["texto"], "*[Ana]*:\noi, sou a Ana");
+        serde_json::from_str(&saida.content_json).expect("payload is JSON");
+    assert_eq!(content["texto"], "*[Ana]*:\nhi, I am Ana");
 
     assert!(just_transferred);
     let later = store
         .conversations()
         .get(org.id, conversation.id)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(later.status, ConversationStatus::Transferred);
     assert_eq!(later.version, 2);
 
@@ -166,7 +166,7 @@ fn happy_recording_writes_message_output_passage_and_audit() {
             [mensagem.id.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .expect("lê a mensagem");
+        .expect("reads the message");
     assert_eq!((origin.as_str(), author.as_deref()), ("human", Some("Ana")));
     assert_eq!(
         count_rows(
@@ -184,7 +184,7 @@ fn happy_recording_writes_message_output_passage_and_audit() {
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
-            .expect("lê a auditoria");
+            .expect("reads the audit");
     assert_eq!(actor_kind, "matrix_user");
     assert_eq!(actor_identifier, "@ph_ana:matrix-dev.local");
     assert_eq!(acao, "human_takeover");
@@ -193,15 +193,15 @@ fn happy_recording_writes_message_output_passage_and_audit() {
 
 #[test]
 fn repeated_event_returns_duplicate_without_second_output() {
-    let scenario = Scenario::new("duplicada");
+    let scenario = Scenario::new("duplicate");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "duplicada");
+    let (org, conversation) = org_and_conversation(store, "duplicate");
 
-    let first = write(store, org.id, conversation.id, "$evento-2", "primeira vez").expect("grava");
+    let first = write(store, org.id, conversation.id, "$event-2", "first time").expect("records");
     assert!(matches!(first, HumanResponse::Stored(_)));
 
     let repeated_item =
-        write(store, org.id, conversation.id, "$evento-2", "outro texto").expect("repete");
+        write(store, org.id, conversation.id, "$event-2", "other text").expect("repeats");
     assert_eq!(repeated_item, HumanResponse::Duplicate);
 
     let conversation_id = conversation.id.to_string();
@@ -212,7 +212,7 @@ fn repeated_event_returns_duplicate_without_second_output() {
             &conversation_id
         ),
         1,
-        "a segunda chamada não cria segunda linha de saída"
+        "the second call does not create a second outbox row"
     );
     assert_eq!(
         count_rows(
@@ -229,15 +229,15 @@ fn repeated_event_returns_duplicate_without_second_output() {
             &conversation_id
         ),
         1,
-        "a duplicada não grava auditoria de novo"
+        "the duplicate does not record the audit again"
     );
 }
 
 #[test]
 fn closed_conversation_writes_nothing() {
-    let scenario = Scenario::new("fechada");
+    let scenario = Scenario::new("closed");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "fechada");
+    let (org, conversation) = org_and_conversation(store, "closed");
     store
         .conversations()
         .change_status(
@@ -247,10 +247,9 @@ fn closed_conversation_writes_nothing() {
             ConversationStatus::Closed,
             None,
         )
-        .expect("fecha a conversa");
+        .expect("closes the conversation");
 
-    let response =
-        write(store, org.id, conversation.id, "$evento-3", "tarde demais").expect("chama");
+    let response = write(store, org.id, conversation.id, "$event-3", "too late").expect("calls");
     assert_eq!(response, HumanResponse::ConversationClosed);
 
     let conversation_id = conversation.id.to_string();
@@ -258,7 +257,7 @@ fn closed_conversation_writes_nothing() {
         store
             .messages()
             .count_rows(org.id, conversation.id)
-            .expect("conta"),
+            .expect("counts"),
         0
     );
     assert_eq!(
@@ -281,19 +280,12 @@ fn closed_conversation_writes_nothing() {
 
 #[test]
 fn conversation_from_other_org_returns_missing() {
-    let scenario = Scenario::new("outra-org");
+    let scenario = Scenario::new("other-org");
     let store = scenario.store();
     let (org_a, conversation_a) = org_and_conversation(store, "org-a");
     let org_b = create_org(store, "org-b");
 
-    let response = write(
-        store,
-        org_b.id,
-        conversation_a.id,
-        "$evento-4",
-        "vazamento?",
-    )
-    .expect("chama");
+    let response = write(store, org_b.id, conversation_a.id, "$event-4", "leak?").expect("calls");
     assert_eq!(response, HumanResponse::ConversationMissing);
 
     let conversation_id = conversation_a.id.to_string();
@@ -301,7 +293,7 @@ fn conversation_from_other_org_returns_missing() {
         store
             .messages()
             .count_rows(org_a.id, conversation_a.id)
-            .expect("conta"),
+            .expect("counts"),
         0
     );
     assert_eq!(
@@ -315,39 +307,39 @@ fn conversation_from_other_org_returns_missing() {
     let later = store
         .conversations()
         .get(org_a.id, conversation_a.id)
-        .expect("lê");
+        .expect("reads");
     assert_eq!(later.status, ConversationStatus::Open);
     assert_eq!(later.version, 1);
 }
 
 #[test]
 fn failure_in_audit_undoes_message_output_and_passage() {
-    let scenario = Scenario::new("falha");
+    let scenario = Scenario::new("failure");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "falha");
+    let (org, conversation) = org_and_conversation(store, "failure");
 
     connection(store)
         .execute_batch(
-            "CREATE TRIGGER recusa_takeover BEFORE INSERT ON audit_log
+            "CREATE TRIGGER refuses_takeover BEFORE INSERT ON audit_log
                WHEN NEW.action = 'human_takeover'
              BEGIN
-               SELECT RAISE(ABORT, 'falha forçada no teste');
+               SELECT RAISE(ABORT, 'forced failure in the test');
              END;",
         )
-        .expect("cria o gatilho");
+        .expect("creates the trigger");
 
-    let resultado = write(store, org.id, conversation.id, "$evento-5", "vai falhar");
-    assert!(resultado.is_err(), "a falha da auditoria precisa aparecer");
+    let resultado = write(store, org.id, conversation.id, "$event-5", "will fail");
+    assert!(resultado.is_err(), "the audit failure must surface");
 
     let conversation_id = conversation.id.to_string();
     assert_eq!(
         count_rows(
             store,
-            "SELECT count(*) FROM messages WHERE external_id = '$evento-5'",
+            "SELECT count(*) FROM messages WHERE external_id = '$event-5'",
             ""
         ),
         0,
-        "sem mensagem gravada"
+        "without a recorded message"
     );
     assert_eq!(
         count_rows(
@@ -356,63 +348,70 @@ fn failure_in_audit_undoes_message_output_and_passage() {
             &conversation_id
         ),
         0,
-        "sem linha de saída"
+        "without an outbox row"
     );
     let later = store
         .conversations()
         .get(org.id, conversation.id)
-        .expect("lê");
-    assert_eq!(later.status, ConversationStatus::Open, "status não trocou");
-    assert_eq!(later.version, 1, "versão não subiu");
+        .expect("reads");
+    assert_eq!(
+        later.status,
+        ConversationStatus::Open,
+        "status did not change"
+    );
+    assert_eq!(later.version, 1, "version did not go up");
 
     connection(store)
-        .execute_batch("DROP TRIGGER recusa_takeover")
-        .expect("remove o gatilho");
-    let after_trigger = write(store, org.id, conversation.id, "$evento-5", "agora vai");
+        .execute_batch("DROP TRIGGER refuses_takeover")
+        .expect("removes the trigger");
+    let after_trigger = write(store, org.id, conversation.id, "$event-5", "now it goes");
     assert!(matches!(after_trigger, Ok(HumanResponse::Stored(_))));
 }
 
 #[test]
 fn already_transferred_conversation_stays_transferred_without_raising_version() {
-    let scenario = Scenario::new("transferida");
+    let scenario = Scenario::new("transferred");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "transferida");
+    let (org, conversation) = org_and_conversation(store, "transferred");
     store
         .conversations()
         .transfer(
             org.id,
             conversation.id,
             None,
-            Some("sistema".to_owned()),
+            Some("system".to_owned()),
             "{}".to_owned(),
         )
         .expect("transfere");
     let before = store
         .conversations()
         .get(org.id, conversation.id)
-        .expect("lê");
+        .expect("reads");
     assert_eq!(before.status, ConversationStatus::Transferred);
     assert_eq!(before.version, 2);
 
-    let first = write(store, org.id, conversation.id, "$evento-6", "primeira").expect("grava");
+    let first = write(store, org.id, conversation.id, "$event-6", "first").expect("records");
     let HumanResponse::Stored(recording) = first else {
-        panic!("esperava Gravada, veio {first:?}");
+        panic!("expected Stored, got {first:?}");
     };
     let just_transferred = recording.just_transferred;
     assert!(
         !just_transferred,
-        "já estava transferida: esta resposta não transfere"
+        "it was already transferred: this response does not transfer"
     );
 
-    let second = write(store, org.id, conversation.id, "$evento-7", "segunda").expect("grava");
+    let second = write(store, org.id, conversation.id, "$event-7", "second").expect("records");
     assert!(matches!(second, HumanResponse::Stored(_)));
 
     let later = store
         .conversations()
         .get(org.id, conversation.id)
-        .expect("lê");
+        .expect("reads");
     assert_eq!(later.status, ConversationStatus::Transferred);
-    assert_eq!(later.version, 2, "a versão não sobe a cada resposta");
+    assert_eq!(
+        later.version, 2,
+        "the version does not go up on every response"
+    );
     assert_eq!(
         count_rows(
             store,
@@ -420,7 +419,7 @@ fn already_transferred_conversation_stays_transferred_without_raising_version() 
             &conversation.id.to_string()
         ),
         2,
-        "cada resposta nova entra na fila"
+        "each new response enters the queue"
     );
 }
 
@@ -428,39 +427,39 @@ fn already_transferred_conversation_stays_transferred_without_raising_version() 
 fn audit_migration_keeps_rows_and_accepts_matrix_user() {
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let folder = std::env::temp_dir().join(format!("poph-resposta-mig-{}-{n}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("poph-response-mig-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("cria a pasta");
+    fs::create_dir_all(&folder).expect("creates the folder");
     let path = folder.join("harness.db");
 
     {
         let conn = Connection::open(&path).expect("abre");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("pragma");
-        migrate(&conn, "harness.db", &path, &HARNESS_MIGRATIONS[..3], 1).expect("migra até a 3");
+        migrate(&conn, "harness.db", &path, &HARNESS_MIGRATIONS[..3], 1).expect("migrates up to 3");
         for index in 0..3 {
             conn.execute(
                 "INSERT INTO audit_log (id, org_id, actor_kind, actor_id, action, entity, entity_id,
                                         detail_json, created_at)
-                 VALUES (?1, NULL, 'cli', NULL, 'antiga', 'agent', ?2, '{}', ?3)",
+                 VALUES (?1, NULL, 'cli', NULL, 'old', 'agent', ?2, '{}', ?3)",
                 params![format!("aud-{index}"), format!("ent-{index}"), 10 + index],
             )
-            .expect("insere auditoria antiga");
+            .expect("inserts the old audit");
         }
     }
 
     let conn = Connection::open(&path).expect("reabre");
-    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migra");
+    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
     assert_eq!(report.version_after, poph_store::harness_target_version());
 
     let total: i64 = conn
         .query_row(
-            "SELECT count(*) FROM audit_log WHERE action = 'antiga'",
+            "SELECT count(*) FROM audit_log WHERE action = 'old'",
             [],
             |l| l.get(0),
         )
-        .expect("conta");
-    assert_eq!(total, 3, "nenhuma linha de auditoria perdida");
+        .expect("counts");
+    assert_eq!(total, 3, "no audit row was lost");
     let integridade: String = conn
         .query_row("PRAGMA integrity_check", [], |l| l.get(0))
         .expect("integridade");
@@ -469,21 +468,21 @@ fn audit_migration_keeps_rows_and_accepts_matrix_user() {
     conn.execute(
         "INSERT INTO audit_log (id, org_id, actor_kind, actor_id, action, entity, entity_id,
                                 detail_json, created_at)
-         VALUES ('aud-novo', NULL, 'matrix_user', '@ph_ana:x', 'human_takeover', 'conversation',
+         VALUES ('aud-new', NULL, 'matrix_user', '@ph_ana:x', 'human_takeover', 'conversation',
                  'c', '{}', 20)",
         [],
     )
-    .expect("matrix_user é aceito");
+    .expect("matrix_user is accepted");
 
     let refused = conn.execute(
         "INSERT INTO audit_log (id, org_id, actor_kind, actor_id, action, entity, entity_id,
                                 detail_json, created_at)
-         VALUES ('aud-ruim', NULL, 'engine', NULL, 'x', 'y', NULL, '{}', 21)",
+         VALUES ('aud-bad', NULL, 'engine', NULL, 'x', 'y', NULL, '{}', 21)",
         [],
     );
     assert!(
         refused.is_err(),
-        "actor_kind fora da lista continua recusado"
+        "actor_kind outside the list remains refused"
     );
 
     let indexes: i64 = conn
@@ -493,7 +492,7 @@ fn audit_migration_keeps_rows_and_accepts_matrix_user() {
             [],
             |l| l.get(0),
         )
-        .expect("índices");
+        .expect("indexes");
     assert_eq!(indexes, 2);
 
     drop(conn);
@@ -514,7 +513,7 @@ fn write_file(
             author_id: "@ph_ana:matrix-dev.local",
             author_name: "Ana",
             file: poph_store::ResponseFile {
-                name: "laudo.pdf",
+                name: "report.pdf",
                 mime: "application/pdf",
                 size_bytes: 1_024,
                 sha256: &"a".repeat(64),
@@ -528,19 +527,19 @@ fn write_file(
 
 #[test]
 fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
-    let scenario = Scenario::new("arquivo-feliz");
+    let scenario = Scenario::new("file-happy");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "arquivo");
+    let (org, conversation) = org_and_conversation(store, "file");
 
     let resultado = write_file(
         store,
         org.id,
         conversation.id,
-        "$evento-arquivo:matrix-dev.local",
+        "$event-file:matrix-dev.local",
     )
-    .expect("grava");
+    .expect("records");
     let HumanResponse::Stored(recording) = resultado else {
-        panic!("esperava gravada, veio {resultado:?}");
+        panic!("expected stored, got {resultado:?}");
     };
 
     assert_eq!(
@@ -551,16 +550,16 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
     assert_eq!(recording.mensagem.texto, "");
     assert_eq!(
         recording.mensagem.external_id.as_deref(),
-        Some("$evento-arquivo:matrix-dev.local")
+        Some("$event-file:matrix-dev.local")
     );
     assert_eq!(recording.mensagem.author_name.as_deref(), Some("Ana"));
 
     let attachments = store
         .messages()
         .attachments(org.id, recording.mensagem.id)
-        .expect("lista os anexos");
+        .expect("lists the attachments");
     assert_eq!(attachments.len(), 1);
-    assert_eq!(attachments[0].name, "laudo.pdf");
+    assert_eq!(attachments[0].name, "report.pdf");
     assert_eq!(attachments[0].mime, "application/pdf");
     assert_eq!(attachments[0].size_bytes, 1_024);
     assert_eq!(attachments[0].blob_path, "org/sha");
@@ -572,9 +571,9 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
 
     assert_eq!(recording.saida.tipo, "file");
     let payload: serde_json::Value =
-        serde_json::from_str(&recording.saida.content_json).expect("payload em JSON");
+        serde_json::from_str(&recording.saida.content_json).expect("payload in JSON");
     assert_eq!(payload["blob_ref"], "org/sha");
-    assert_eq!(payload["nome"], "laudo.pdf");
+    assert_eq!(payload["nome"], "report.pdf");
     assert_eq!(payload["mime"], "application/pdf");
     assert_eq!(payload["tamanho_bytes"], 1_024);
     assert_eq!(payload["sha256"], "a".repeat(64));
@@ -585,7 +584,7 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
     let conversation_read = store
         .conversations()
         .get(org.id, conversation.id)
-        .expect("lê");
+        .expect("reads");
     assert_eq!(conversation_read.status, ConversationStatus::Transferred);
     assert_eq!(
         count_rows(
@@ -599,49 +598,49 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
 
 #[test]
 fn redelivery_of_same_file_returns_duplicate_without_second_attachment_nor_output() {
-    let scenario = Scenario::new("arquivo-duplicado");
+    let scenario = Scenario::new("file-duplicate");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "arquivo-dup");
+    let (org, conversation) = org_and_conversation(store, "file-dup");
 
-    write_file(store, org.id, conversation.id, "$evento:matrix-dev.local").expect("primeira");
-    let second = write_file(store, org.id, conversation.id, "$evento:matrix-dev.local")
-        .expect("segunda não falha");
+    write_file(store, org.id, conversation.id, "$event:matrix-dev.local").expect("first");
+    let second = write_file(store, org.id, conversation.id, "$event:matrix-dev.local")
+        .expect("the second one does not fail");
     assert_eq!(second, HumanResponse::Duplicate);
 
     assert_eq!(
         count_rows(store, "SELECT count(*) FROM messages", ""),
         1,
-        "uma mensagem só"
+        "only one message"
     );
     assert_eq!(
         count_rows(store, "SELECT count(*) FROM attachments", ""),
         1,
-        "um anexo só"
+        "only one attachment"
     );
     assert_eq!(
         count_rows(store, "SELECT count(*) FROM outbox WHERE kind = 'file'", ""),
         1,
-        "um item de arquivo só"
+        "only one file item"
     );
 }
 
 #[test]
 fn closed_conversation_writes_no_file_nor_attachment() {
-    let scenario = Scenario::new("arquivo-fechada");
+    let scenario = Scenario::new("file-closed");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "arquivo-fechada");
+    let (org, conversation) = org_and_conversation(store, "file-closed");
     let version = store
         .conversations()
         .get(org.id, conversation.id)
-        .expect("lê")
+        .expect("reads")
         .version;
     store
         .conversations()
-        .close_audited(org.id, conversation.id, version, "teste".to_owned())
-        .expect("encerra");
+        .close_audited(org.id, conversation.id, version, "test".to_owned())
+        .expect("closes");
 
     let resultado =
-        write_file(store, org.id, conversation.id, "$evento:matrix-dev.local").expect("responde");
+        write_file(store, org.id, conversation.id, "$event:matrix-dev.local").expect("responds");
     assert_eq!(resultado, HumanResponse::ConversationClosed);
     assert_eq!(count_rows(store, "SELECT count(*) FROM messages", ""), 0);
     assert_eq!(count_rows(store, "SELECT count(*) FROM attachments", ""), 0);

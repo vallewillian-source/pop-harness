@@ -34,8 +34,8 @@ impl Products<'_> {
         validate_price(new.price_cents)?;
         let Some(category_id) = new.category_id else {
             return Err(StoreError::Domain(poph_types::DomainError::Validation {
-                field: "categoria do produto",
-                reason: "informe a categoria (--category)".to_owned(),
+                field: "product category",
+                reason: "provide the category (--category)".to_owned(),
             }));
         };
         let aliases = list_json(&new.aliases);
@@ -49,7 +49,7 @@ impl Products<'_> {
             belongs(
                 conn,
                 "product_categories",
-                "categoria de produto",
+                "product category",
                 &text_org,
                 &category,
             )?;
@@ -96,7 +96,7 @@ impl Products<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "produto", &id.to_string())
+        super::require(located, "product", &id.to_string())
     }
 
     pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Product> {
@@ -112,7 +112,7 @@ impl Products<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "produto", &slug_error)
+        super::require(located, "product", &slug_error)
     }
 
     pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Product>> {
@@ -159,7 +159,7 @@ impl Products<'_> {
             None => None,
         };
         let slug = match &change.slug {
-            Some(slug) => Some(validate_slug(slug, nome.as_deref().unwrap_or("produto"))?),
+            Some(slug) => Some(validate_slug(slug, nome.as_deref().unwrap_or("product"))?),
             None => None,
         };
         if let Some(cents) = change.price_cents {
@@ -178,7 +178,7 @@ impl Products<'_> {
                 belongs(
                     conn,
                     "product_categories",
-                    "categoria de produto",
+                    "product category",
                     &text_org,
                     category,
                 )?;
@@ -412,7 +412,7 @@ impl Products<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        Ok(nome.unwrap_or_else(|| "sem categoria".to_owned()))
+        Ok(nome.unwrap_or_else(|| "no category".to_owned()))
     }
 
     fn conflict(&self, org: OrgId, id: ProductId, expected: u64) -> StoreError {
@@ -421,7 +421,7 @@ impl Products<'_> {
                 Ok(conflict_or_missing(
                     conn,
                     "products",
-                    "produto",
+                    "product",
                     &id.to_string(),
                     &org.to_string(),
                     expected,
@@ -434,10 +434,10 @@ impl Products<'_> {
 pub fn index_text(nome: &str, aliases: &[String], descricao: &str, tags: &[String]) -> String {
     let mut texto = nome.to_owned();
     if !aliases.is_empty() {
-        texto.push_str(&format!("\nTambém chamado de: {}", aliases.join(", ")));
+        texto.push_str(&format!("\nAlso known as: {}", aliases.join(", ")));
     }
     if !descricao.trim().is_empty() {
-        texto.push_str(&format!("\nDescrição: {}", descricao.trim()));
+        texto.push_str(&format!("\nDescription: {}", descricao.trim()));
     }
     if !tags.is_empty() {
         texto.push_str(&format!("\nTags: {}", tags.join(", ")));
@@ -449,15 +449,15 @@ fn validate_name(nome: &str) -> Resultado<String> {
     let clean_value = nome.trim();
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: "nome do produto",
-            reason: "não pode ficar em branco".to_owned(),
+            field: "product name",
+            reason: "cannot be blank".to_owned(),
         }));
     }
     if clean_value.chars().count() > LIMIT_NAME {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: "nome do produto",
+            field: "product name",
             reason: format!(
-                "até {LIMIT_NAME} caracteres; vieram {}",
+                "up to {LIMIT_NAME} characters; got {}",
                 clean_value.chars().count()
             ),
         }));
@@ -474,10 +474,10 @@ fn validate_slug(slug: &str, nome: &str) -> Resultado<String> {
     let size = derived.chars().count();
     if !(3..=64).contains(&size) {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: "slug do produto",
+            field: "product slug",
             reason: format!(
-                "precisa de 3 a 64 caracteres (letras sem acento, números e hífen); o derivado \
-                 ficou com {size}"
+                "must be 3 to 64 characters (letters without accents, digits and hyphen); the derived \
+                 value had {size}"
             ),
         }));
     }
@@ -487,8 +487,8 @@ fn validate_slug(slug: &str, nome: &str) -> Resultado<String> {
 fn validate_price(cents: i64) -> Resultado<()> {
     if cents < 0 {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: "preço do produto",
-            reason: "não pode ser negativo (o valor é em centavos)".to_owned(),
+            field: "product price",
+            reason: "cannot be negative (the value is in cents)".to_owned(),
         }));
     }
     Ok(())
@@ -510,7 +510,7 @@ fn text_or_null(texto: &str) -> Option<String> {
 
 fn not_found(id: &str) -> StoreError {
     StoreError::Domain(poph_types::DomainError::NotFound {
-        entity: "produto",
+        entity: "product",
         id: id.to_owned(),
     })
 }

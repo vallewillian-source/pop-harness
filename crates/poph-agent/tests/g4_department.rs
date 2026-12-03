@@ -510,7 +510,7 @@ fn database_not_leaves_two_departments_with_same_name() {
         )
         .expect_err("nome repetido (sem diferenciar maiúsculas) devia ser recusado");
     assert!(
-        error.to_string().contains("já existe"),
+        error.to_string().contains("already exists"),
         "erro inesperado: {error}"
     );
 }

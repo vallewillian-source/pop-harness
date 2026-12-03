@@ -27,23 +27,23 @@ impl Revisions<'_> {
     ) -> Resultado<FlowRevision> {
         if publication.fonte.trim().is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
-                field: "fonte",
-                reason: "o texto publicado não pode ficar vazio: é a origem que a revisão guarda"
+                field: "source",
+                reason: "the published text cannot be empty: it is the source the revision keeps"
                     .to_owned(),
             }));
         }
         let Some(schema_versao) = publication.schema_versao else {
             return Err(StoreError::Domain(DomainError::Validation {
-                field: "schema_versao",
-                reason: "informe a versão do esquema da IR (`docs/FLOW_LANGUAGE.md` §8): revisão \
-                         sem ela não entra"
+                field: "schema_version",
+                reason: "provide the IR schema version (`docs/FLOW_LANGUAGE.md` §8): a revision \
+                         without it does not enter"
                     .to_owned(),
             }));
         };
         if schema_versao == 0 {
             return Err(StoreError::Domain(DomainError::Validation {
-                field: "schema_versao",
-                reason: "a versão do esquema começa em 1".to_owned(),
+                field: "schema_version",
+                reason: "the schema version starts at 1".to_owned(),
             }));
         }
         let definicao_json = check_ir(&publication.definicao_json, schema_versao)?;
@@ -72,10 +72,10 @@ impl Revisions<'_> {
                       WHERE org_id = ?1 AND id = ?2 AND version = ?3",
                     params![text_org, text_flow, expected_i64, fonte],
                 )
-                .map_err(|error| StoreError::from_write("rascunho_fonte", error))?;
+                .map_err(|error| StoreError::from_write("draft_source", error))?;
             if advanced == 0 {
                 return Err(conflict_or_missing(
-                    conn, "flows", "fluxo", &text_flow, &text_org, expected,
+                    conn, "flows", "flow", &text_flow, &text_org, expected,
                 ));
             }
             let numero: i64 = conn
@@ -110,7 +110,7 @@ impl Revisions<'_> {
                 ],
             )
             .map_err(|error| {
-                StoreError::from_write_with("ator_tipo", &[("actor_kind", "ator_tipo")], error)
+                StoreError::from_write_with("actor_kind", &[("actor_kind", "actor_kind")], error)
             })?;
 
             conn.execute(
@@ -132,10 +132,12 @@ impl Revisions<'_> {
                     resolucoes_json
                 ],
             )
-            .map_err(|error| StoreError::from_write("numero", error))?;
+            .map_err(|error| StoreError::from_write("number", error))?;
 
             read_by_number(conn, &text_org, &text_flow, numero)?.ok_or_else(|| {
-                StoreError::Internal("a revisão foi gravada e não voltou na leitura".to_owned())
+                StoreError::Internal(
+                    "the revision was written and did not come back on read".to_owned(),
+                )
             })
         })
     }
@@ -145,10 +147,10 @@ impl Revisions<'_> {
         let text_flow = flow.to_string();
         let number_i64 = i64::try_from(numero).unwrap_or(i64::MAX);
         let found = self.0.read(move |conn| {
-            belongs(conn, "flows", "fluxo", &text_org, &text_flow)?;
+            belongs(conn, "flows", "flow", &text_org, &text_flow)?;
             read_by_number(conn, &text_org, &text_flow, number_i64)
         })?;
-        require(found, "revisão de fluxo", &numero.to_string())
+        require(found, "flow revision", &numero.to_string())
     }
 
     pub fn get_by_id(&self, org: OrgId, revision: RevisionId) -> Resultado<FlowRevision> {
@@ -163,7 +165,7 @@ impl Revisions<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        require(found, "revisão de fluxo", &revision.to_string())
+        require(found, "flow revision", &revision.to_string())
     }
 
     pub fn current(&self, org: OrgId, flow: FlowId) -> Resultado<Option<FlowRevision>> {
@@ -180,7 +182,7 @@ impl Revisions<'_> {
                 .map_err(StoreError::from)?;
             match numero {
                 None => Err(StoreError::Domain(DomainError::NotFound {
-                    entity: "fluxo",
+                    entity: "flow",
                     id: text_flow.clone(),
                 })),
                 Some(None) => Ok(None),
@@ -188,8 +190,8 @@ impl Revisions<'_> {
                     .map_or_else(
                         || {
                             Err(StoreError::Internal(format!(
-                                "o fluxo {text_flow} aponta para a revisão {numero}, que não \
-                                 existe"
+                                "the flow {text_flow} points to revision {numero}, which does not \
+                                 exist"
                             )))
                         },
                         |revision| Ok(Some(revision)),
@@ -210,7 +212,7 @@ impl Revisions<'_> {
         let after = after.map(|numero| i64::try_from(numero).unwrap_or(i64::MAX));
         let limit = i64::from(limit.clamp(1, 500));
         self.0.read(move |conn| {
-            belongs(conn, "flows", "fluxo", &text_org, &text_flow)?;
+            belongs(conn, "flows", "flow", &text_org, &text_flow)?;
             let mut statement = conn
                 .prepare(&format!(
                     "SELECT {COLUMNS} FROM flow_revisions
@@ -251,18 +253,18 @@ fn read_by_number(
 fn check_ir(definicao_json: &str, schema_versao: u32) -> Resultado<String> {
     let Ok(serde_json::Value::Object(map)) = serde_json::from_str(definicao_json) else {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: "definicao_json",
-            reason: "a IR entra como objeto JSON já validado por quem chama".to_owned(),
+            field: "definition_json",
+            reason: "the IR enters as a JSON object already validated by the caller".to_owned(),
         }));
     };
     if let Some(declared) = map.get("schema_versao") {
         let declared = declared.as_u64();
         if declared != Some(u64::from(schema_versao)) {
             return Err(StoreError::Domain(DomainError::Validation {
-                field: "schema_versao",
+                field: "schema_version",
                 reason: format!(
-                    "a IR declara {declared:?} e a publicação informa {schema_versao}: os dois têm \
-                     de ser a mesma versão"
+                    "the IR declares {declared:?} and the publication reports {schema_versao}: both \
+                     must be the same version"
                 ),
             }));
         }
@@ -280,9 +282,8 @@ fn check_resolutions(resolucoes_json: &str) -> Resultado<String> {
         Ok(serde_json::Value::Object(_))
     ) {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: "resolucoes_json",
-            reason: "as resoluções entram como objeto JSON (ex.: nome de departamento → id)"
-                .to_owned(),
+            field: "resolutions_json",
+            reason: "the resolutions enter as a JSON object (e.g. department name → id)".to_owned(),
         }));
     }
     Ok(texto.to_owned())
@@ -294,9 +295,9 @@ fn check_actor(ator_tipo: &str) -> Resultado<String> {
         return Ok(actor.to_owned());
     }
     Err(StoreError::Domain(DomainError::Validation {
-        field: "ator_tipo",
+        field: "actor_kind",
         reason: format!(
-            "use um destes tipos de ator: {}",
+            "use one of these actor kinds: {}",
             ACTORS_OF_AUDIT.join(", ")
         ),
     }))

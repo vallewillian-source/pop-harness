@@ -6,7 +6,7 @@ use rusqlite::{Connection, params};
 use crate::Store;
 use crate::error::{Resultado, StoreError};
 
-const SAVEPOINT: &str = "poph_retencao";
+const SAVEPOINT: &str = "poph_retention";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScanRetention {

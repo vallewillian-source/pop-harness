@@ -15,13 +15,13 @@ impl Scenario {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let folder = std::env::temp_dir().join(format!(
-            "poph-agentes-provedor-{label}-{}-{n}",
+            "poph-agents-provider-{label}-{}-{n}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         Self {
             folder,
             store: Some(store),
@@ -29,18 +29,18 @@ impl Scenario {
     }
 
     fn store(&self) -> &Store {
-        self.store.as_ref().expect("banco aberto")
+        self.store.as_ref().expect("database open")
     }
 
     fn org(&self) -> OrgId {
         self.store()
             .orgs()
             .create(NewOrg {
-                name: "Org provedores".to_owned(),
-                slug: format!("org-provedores-{}", std::process::id()),
+                name: "Providers org".to_owned(),
+                slug: format!("providers-org-{}", std::process::id()),
                 config_json: "{}".to_owned(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id
     }
 
@@ -55,12 +55,12 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id
     }
 
     fn swap_provider(&self, org: OrgId, id: poph_types::AgentId, provider: &str) {
-        let agent = self.store().agents().get(org, id).expect("lê o agente");
+        let agent = self.store().agents().get(org, id).expect("reads the agent");
         self.store()
             .agents()
             .update(
@@ -72,7 +72,7 @@ impl Scenario {
                     ..AgentChange::default()
                 },
             )
-            .expect("troca o provedor");
+            .expect("swaps the provider");
     }
 }
 
@@ -85,7 +85,7 @@ impl Drop for Scenario {
 
 #[test]
 fn counts_agents_by_provider_without_creating_anything() {
-    let scenario = Scenario::new("contagem");
+    let scenario = Scenario::new("count");
     let org = scenario.org();
     let first_value = scenario.agent(org, "Ana");
     let second_value = scenario.agent(org, "Bruno");
@@ -94,7 +94,7 @@ fn counts_agents_by_provider_without_creating_anything() {
     scenario.swap_provider(org, third_value, "openai-forte");
 
     let path = scenario.folder.join("harness.db");
-    let count = agents_by_provider_at(&path).expect("conta os agentes");
+    let count = agents_by_provider_at(&path).expect("counts the agents");
     assert_eq!(
         count,
         vec![
@@ -107,7 +107,7 @@ fn counts_agents_by_provider_without_creating_anything() {
             .store()
             .agents()
             .get(org, first_value)
-            .expect("o agente continua lá")
+            .expect("the agent is still there")
             .provider,
         "antigravity2api"
     );
@@ -116,13 +116,13 @@ fn counts_agents_by_provider_without_creating_anything() {
 #[test]
 fn missing_database_is_error_and_creates_no_file() {
     let folder = std::env::temp_dir().join(format!(
-        "poph-agentes-provedor-sem-banco-{}",
+        "poph-agents-provider-without-database-{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("cria a pasta do teste");
+    fs::create_dir_all(&folder).expect("creates the test folder");
     let path = folder.join("harness.db");
     assert!(agents_by_provider_at(&path).is_err());
-    assert!(!path.exists(), "não pode criar o banco");
+    assert!(!path.exists(), "it cannot create the database");
     let _ = fs::remove_dir_all(&folder);
 }

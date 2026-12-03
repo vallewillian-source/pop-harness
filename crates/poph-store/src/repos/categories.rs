@@ -23,7 +23,7 @@ impl Categories<'_> {
                  VALUES (?1, ?2, ?3, ?4, 'active', 1, ?5, ?5)",
                 params![text_id, text_org, fresh.name, fresh.description, now],
             )
-            .map_err(|error| StoreError::from_write("nome", error))?;
+            .map_err(|error| StoreError::from_write("name", error))?;
             Ok(())
         })?;
         self.get(org, id)
@@ -41,7 +41,7 @@ impl Categories<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(found, "categoria de produto", &id.to_string())
+        super::require(found, "product category", &id.to_string())
     }
 
     pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<ProductCategory>> {
@@ -94,7 +94,7 @@ impl Categories<'_> {
                     expected_i64
                 ],
             )
-            .map_err(|error| StoreError::from_write("nome", error))
+            .map_err(|error| StoreError::from_write("name", error))
         })?;
         if effect == 0 {
             return Err(self.conflict(org, id, expected));
@@ -124,7 +124,7 @@ impl Categories<'_> {
                 Ok(conflict_or_missing(
                     conn,
                     "product_categories",
-                    "categoria de produto",
+                    "product category",
                     &id.to_string(),
                     &org.to_string(),
                     expected,
@@ -137,7 +137,7 @@ impl Categories<'_> {
 fn not_found(org: OrgId, id: ProductCategoryId) -> StoreError {
     let _ = org;
     StoreError::Domain(poph_types::DomainError::NotFound {
-        entity: "categoria de produto",
+        entity: "product category",
         id: id.to_string(),
     })
 }

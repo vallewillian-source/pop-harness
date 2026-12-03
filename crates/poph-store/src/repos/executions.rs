@@ -53,9 +53,9 @@ impl Executions<'_> {
             None => None,
             Some("") => {
                 return Err(StoreError::Domain(DomainError::Validation {
-                    field: "chave_idempotencia",
-                    reason: "a abertura precisa de uma chave: repetir a mesma tem de devolver a \
-                             mesma execução"
+                    field: "idempotency_key",
+                    reason: "the opening needs a key: repeating the same one must return the \
+                             same execution"
                         .to_owned(),
                 }));
             }
@@ -68,18 +68,20 @@ impl Executions<'_> {
             {
                 let Some(execucao_id) = evento.execucao_id else {
                     return Err(StoreError::Internal(
-                        "a abertura marcada não tem execução ligada".to_owned(),
+                        "the marked opening has no execution linked".to_owned(),
                     ));
                 };
                 let execution = read_execution(conn, &text_org, &execucao_id.to_string())?
                     .ok_or_else(|| {
-                        StoreError::Internal("a execução da abertura marcada sumiu".to_owned())
+                        StoreError::Internal(
+                            "the execution of the marked opening disappeared".to_owned(),
+                        )
                     })?;
                 if execution.fluxo_id.to_string() != text_flow {
                     return Err(StoreError::Domain(DomainError::Conflict {
-                        entity: "execução de fluxo",
+                        entity: "flow execution",
                         id: execution.id.to_string(),
-                        reason: "esta chave de idempotência já abriu outro fluxo nesta Ficha"
+                        reason: "this idempotency key already opened another flow in this case"
                             .to_owned(),
                     }));
                 }
@@ -101,7 +103,7 @@ impl Executions<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             let Some((situation_case, agent_id)) = case_row else {
-                return Err(not_found("ficha", &text_case));
+                return Err(not_found("case", &text_case));
             };
             if RecordStatus::from_text(&situation_case).map_err(StoreError::from)?
                 == RecordStatus::Closed
@@ -120,13 +122,13 @@ impl Executions<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             let Some((situation_flow, slug)) = flow_row else {
-                return Err(not_found("fluxo", &text_flow));
+                return Err(not_found("flow", &text_flow));
             };
             if situation_flow != "active" {
                 return Err(StoreError::Domain(DomainError::Conflict {
-                    entity: "fluxo",
+                    entity: "flow",
                     id: text_flow.clone(),
-                    reason: "o fluxo está inativo: não inicia execução nova".to_owned(),
+                    reason: "the flow is inactive: it does not start a new execution".to_owned(),
                 }));
             }
 
@@ -171,13 +173,13 @@ impl Executions<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             if revision_from_flow.is_none() {
-                return Err(not_found("revisão de fluxo", &text_revision));
+                return Err(not_found("flow revision", &text_revision));
             }
 
             if state_initial.status != ExecutionStatus::Active {
                 return Err(StoreError::Domain(DomainError::Validation {
-                    field: "estado_inicial",
-                    reason: "a execução nasce `ativa`; estado de abertura recusado".to_owned(),
+                    field: "initial_state",
+                    reason: "an execution is born `active`; opening state refused".to_owned(),
                 }));
             }
 
@@ -262,7 +264,7 @@ impl Executions<'_> {
                 write_effects(conn, &text_org, &text_case, &execution, &effects_entry, now)?;
 
             let stored = read_execution(conn, &text_org, &execution)?.ok_or_else(|| {
-                StoreError::Internal("a execução foi gravada e não voltou".to_owned())
+                StoreError::Internal("the execution was written and did not come back".to_owned())
             })?;
             Ok(StoredExecution {
                 execution: stored,
@@ -287,8 +289,8 @@ impl Executions<'_> {
         let chave = chave_idempotencia.trim();
         if chave.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
-                field: "chave_idempotencia",
-                reason: "informe a chave de idempotência da operação".to_owned(),
+                field: "idempotency_key",
+                reason: "provide the idempotency key of the operation".to_owned(),
             }));
         }
         let marker = event_key(&execution.to_string(), chave, 0);
@@ -316,8 +318,8 @@ impl Executions<'_> {
         let chave = chave_idempotencia.trim();
         if chave.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
-                field: "chave_idempotencia",
-                reason: "a abertura precisa de uma chave".to_owned(),
+                field: "idempotency_key",
+                reason: "the opening needs a key".to_owned(),
             }));
         }
         let marker = format!("inicio:{chave}");
@@ -330,18 +332,20 @@ impl Executions<'_> {
             };
             let Some(execucao_id) = evento.execucao_id else {
                 return Err(StoreError::Internal(
-                    "a abertura marcada não tem execução ligada".to_owned(),
+                    "the marked opening has no execution linked".to_owned(),
                 ));
             };
             let execution =
                 read_execution(conn, &text_org, &execucao_id.to_string())?.ok_or_else(|| {
-                    StoreError::Internal("a execução da abertura marcada sumiu".to_owned())
+                    StoreError::Internal(
+                        "the execution of the marked opening disappeared".to_owned(),
+                    )
                 })?;
             if execution.fluxo_id.to_string() != text_flow {
                 return Err(StoreError::Domain(DomainError::Conflict {
-                    entity: "execução de fluxo",
+                    entity: "flow execution",
                     id: execution.id.to_string(),
-                    reason: "esta chave de idempotência já abriu outro fluxo nesta Ficha"
+                    reason: "this idempotency key already opened another flow in this case"
                         .to_owned(),
                 }));
             }
@@ -361,11 +365,10 @@ impl Executions<'_> {
         let chave = chave_idempotencia.trim();
         if chave.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
-                field: "chave_idempotencia",
-                reason:
-                    "a transição precisa de uma chave: repetir a mesma tem de devolver o mesmo \
-                         desfecho, não gravar outra coisa"
-                        .to_owned(),
+                field: "idempotency_key",
+                reason: "the transition needs a key: repeating the same one must return the same \
+                         outcome, not record something else"
+                    .to_owned(),
             }));
         }
         let now = self.0.now();
@@ -382,7 +385,7 @@ impl Executions<'_> {
 
         let stored = self.0.write(move |conn| {
             let Some(current) = read_execution(conn, &text_org, &text_execution)? else {
-                return Err(not_found("execução de fluxo", &text_execution));
+                return Err(not_found("flow execution", &text_execution));
             };
             let text_case = current.ficha_id.to_string();
             let new = &transition.new_state;
@@ -418,7 +421,7 @@ impl Executions<'_> {
 
             if current.version != expected {
                 return Err(StoreError::Domain(DomainError::VersionConflict {
-                    entity: "execução de fluxo",
+                    entity: "flow execution",
                     id: text_execution.clone(),
                     expected,
                     current: current.version,
@@ -427,9 +430,12 @@ impl Executions<'_> {
 
             if current.status != ExecutionStatus::Active {
                 return Err(StoreError::Domain(DomainError::Conflict {
-                    entity: "execução de fluxo",
+                    entity: "flow execution",
                     id: text_execution.clone(),
-                    reason: format!("a execução está {} e não aceita transição", current.status),
+                    reason: format!(
+                        "the execution is {} and does not accept a transition",
+                        current.status
+                    ),
                 }));
             }
 
@@ -442,7 +448,7 @@ impl Executions<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             let Some((situation_case, conversation)) = case_row else {
-                return Err(not_found("ficha", &text_case));
+                return Err(not_found("case", &text_case));
             };
             if RecordStatus::from_text(&situation_case).map_err(StoreError::from)?
                 == RecordStatus::Closed
@@ -454,8 +460,8 @@ impl Executions<'_> {
 
             if transition.closes_service && new.status != ExecutionStatus::Completed {
                 return Err(StoreError::Domain(DomainError::Validation {
-                    field: "encerra_atendimento",
-                    reason: "só execução concluída num fim pode encerrar o atendimento".to_owned(),
+                    field: "closes_case",
+                    reason: "only an execution completed at an end may close the case".to_owned(),
                 }));
             }
 
@@ -486,7 +492,7 @@ impl Executions<'_> {
                 return Err(conflict_or_missing(
                     conn,
                     "flow_executions",
-                    "execução de fluxo",
+                    "flow execution",
                     &text_execution,
                     &text_org,
                     expected,
@@ -539,11 +545,11 @@ impl Executions<'_> {
                           WHERE org_id = ?1 AND id = ?2 AND status <> 'closed'",
                         params![text_org, conversation, now],
                     )
-                    .map_err(|error| StoreError::from_write("conversa", error))?;
+                    .map_err(|error| StoreError::from_write("conversation", error))?;
                 }
                 let motivo = request_reason
                     .or_else(|| new.result.clone())
-                    .unwrap_or_else(|| "fim do fluxo".to_owned());
+                    .unwrap_or_else(|| "end of the flow".to_owned());
                 closed = close_case_by_id(
                     conn,
                     &text_org,
@@ -556,7 +562,7 @@ impl Executions<'_> {
             }
 
             let stored = read_execution(conn, &text_org, &text_execution)?.ok_or_else(|| {
-                StoreError::Internal("a execução foi gravada e não voltou".to_owned())
+                StoreError::Internal("the execution was written and did not come back".to_owned())
             })?;
             Ok(StoredExecution {
                 execution: stored,
@@ -583,7 +589,7 @@ impl Executions<'_> {
             .read(move |conn| read_execution(conn, &text_org, &text_id))?;
         match found {
             Some(execution) => Ok(execution),
-            None => Err(not_found("execução de fluxo", &id.to_string())),
+            None => Err(not_found("flow execution", &id.to_string())),
         }
     }
 

@@ -126,7 +126,7 @@ impl Orgs<'_> {
                     entity: "org",
                     id: checked.clone(),
                     reason: format!(
-                        "{agents} agente(s) na org; exclua os agentes antes, ou confirme com --force"
+                        "{agents} agent(s) in the org; delete the agents first, or confirm with --force"
                     ),
                 }));
             }

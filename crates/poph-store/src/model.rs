@@ -29,7 +29,7 @@ impl Status {
             "inactive" => Ok(Status::Inactive),
             "archived" => Ok(Status::Archived),
             other => Err(StoreError::Internal(format!(
-                "status desconhecido no banco: `{other}`"
+                "unknown status in the database: `{other}`"
             ))),
         }
     }
@@ -383,7 +383,7 @@ impl ConversationStatus {
             "transferred" => Ok(ConversationStatus::Transferred),
             "closed" => Ok(ConversationStatus::Closed),
             other => Err(StoreError::Internal(format!(
-                "status de conversa desconhecido no banco: `{other}`"
+                "unknown conversation status in the database: `{other}`"
             ))),
         }
     }
@@ -456,7 +456,7 @@ impl Role {
             "tool" => Ok(Role::Tool),
             "system" => Ok(Role::System),
             other => Err(StoreError::Internal(format!(
-                "papel de mensagem desconhecido no banco: `{other}`"
+                "unknown message role in the database: `{other}`"
             ))),
         }
     }
@@ -484,7 +484,7 @@ impl Origin {
             "human" => Ok(Origin::Human),
             "device" => Ok(Origin::Device),
             other => Err(StoreError::Internal(format!(
-                "origem de mensagem desconhecida no banco: `{other}`"
+                "unknown message origin in the database: `{other}`"
             ))),
         }
     }
@@ -865,7 +865,7 @@ impl OutboxState {
             "sent" => Ok(OutboxState::Sent),
             "failed" => Ok(OutboxState::Failed),
             other => Err(StoreError::Internal(format!(
-                "estado de saída desconhecido no banco: `{other}`"
+                "unknown outbox state in the database: `{other}`"
             ))),
         }
     }
@@ -921,7 +921,7 @@ impl TurnState {
             "failed" => Ok(TurnState::Failed),
             "skipped" => Ok(TurnState::Skipped),
             other => Err(StoreError::Internal(format!(
-                "estado de turno desconhecido no banco: `{other}`"
+                "unknown turn state in the database: `{other}`"
             ))),
         }
     }

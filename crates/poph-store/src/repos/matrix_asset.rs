@@ -31,7 +31,7 @@ impl CategoryAsset {
                 0,
                 rusqlite::types::Type::Text,
                 Box::new(std::io::Error::other(format!(
-                    "categoria de mídia do Matrix desconhecida no banco: `{another}`"
+                    "unknown Matrix media category in the database: `{another}`"
                 ))),
             )),
         }
@@ -88,10 +88,10 @@ pub struct MatrixAsset<'a>(pub(crate) &'a Store);
 
 impl MatrixAsset<'_> {
     pub fn register(&self, org: OrgId, asset: &NewAsset) -> Resultado<bool> {
-        require_text("mídia da sala", "sala", &asset.room, 255)?;
-        require_text("mídia da sala", "evento", &asset.evento, 255)?;
-        require_text("mídia da sala", "agente", &asset.agent, 64)?;
-        require_text("mídia da sala", "mxc", &asset.mxc, 512)?;
+        require_text("room media", "room", &asset.room, 255)?;
+        require_text("room media", "event", &asset.evento, 255)?;
+        require_text("room media", "agent", &asset.agent, 64)?;
+        require_text("room media", "mxc", &asset.mxc, 512)?;
         let now = self.0.now();
         let text_org = org.to_string();
         let id = asset.id.to_string();
@@ -129,7 +129,7 @@ impl MatrixAsset<'_> {
                         now,
                     ],
                 )
-                .map_err(|error| StoreError::from_write("mídia da sala", error))?;
+                .map_err(|error| StoreError::from_write("room media", error))?;
             Ok(inserted == 1)
         })
     }
@@ -180,7 +180,7 @@ impl MatrixAsset<'_> {
                 params![text_org, text_id, now],
             )
             .map(|_| ())
-            .map_err(|error| StoreError::from_write("mídia da sala", error))
+            .map_err(|error| StoreError::from_write("room media", error))
         })
     }
 
@@ -199,7 +199,7 @@ impl MatrixAsset<'_> {
                 params![text_org, text_id, now],
             )
             .map(|_| ())
-            .map_err(|error| StoreError::from_write("mídia da sala", error))
+            .map_err(|error| StoreError::from_write("room media", error))
         })
     }
 
@@ -224,7 +224,7 @@ impl MatrixAsset<'_> {
                   WHERE org_id = ?1 AND id = ?2",
                 params![text_org, text_id, next_attempt_at, code, now],
             )
-            .map_err(|error| StoreError::from_write("mídia da sala", error))?;
+            .map_err(|error| StoreError::from_write("room media", error))?;
             let attempts: i64 = conn
                 .query_row(
                     "SELECT attempts FROM matrix_media WHERE org_id = ?1 AND id = ?2",
@@ -285,14 +285,14 @@ fn require_text(
     if value.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
             field: campo,
-            reason: format!("{entity} não pode ficar vazia"),
+            reason: format!("{entity} cannot be empty"),
         }));
     }
     let size = value.chars().count();
     if size > cap {
         return Err(StoreError::Domain(DomainError::Validation {
             field: campo,
-            reason: format!("{entity} passa de {cap} caracteres ({size})"),
+            reason: format!("{entity} exceeds {cap} characters ({size})"),
         }));
     }
     Ok(())

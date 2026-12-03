@@ -65,7 +65,7 @@ impl Agents<'_> {
                 belongs(
                     conn,
                     "departments",
-                    "departamento",
+                    "department",
                     &text_org,
                     &departamento.to_string(),
                 )?;
@@ -126,7 +126,7 @@ impl Agents<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "agente", &id.to_string())
+        super::require(located, "agent", &id.to_string())
     }
 
     pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Agente> {
@@ -142,7 +142,7 @@ impl Agents<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "agente", &format!("slug `{label}`"))
+        super::require(located, "agent", &format!("slug `{label}`"))
     }
 
     pub fn version(&self, org: OrgId, id: AgentId) -> Resultado<u64> {
@@ -157,7 +157,7 @@ impl Agents<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(found, "agente", &id.to_string())
+        super::require(found, "agent", &id.to_string())
     }
 
     pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Agente>> {
@@ -278,55 +278,55 @@ impl Agents<'_> {
                 belongs(
                     conn,
                     "departments",
-                    "departamento",
+                    "department",
                     &text_org,
                     &departamento.to_string(),
                 )?;
             }
             conn.execute(
                 "UPDATE agents SET
-                    name = COALESCE(:nome, name),
-                    description = COALESCE(:descricao, description),
+                    name = COALESCE(:name, name),
+                    description = COALESCE(:description, description),
                     status = COALESCE(:status, status),
-                    default_department_id = COALESCE(:departamento_padrao, default_department_id),
-                    human_handoff_enabled = COALESCE(:handoff_ativo, human_handoff_enabled),
-                    human_handoff_department_id = COALESCE(:handoff_departamento, human_handoff_department_id),
-                    provider = COALESCE(:provedor, provider),
-                    model = COALESCE(:modelo, model),
-                    temperature = COALESCE(:temperatura, temperature),
-                    max_output_tokens = COALESCE(:max_tokens_saida, max_output_tokens),
+                    default_department_id = COALESCE(:default_department, default_department_id),
+                    human_handoff_enabled = COALESCE(:handoff_active, human_handoff_enabled),
+                    human_handoff_department_id = COALESCE(:handoff_department, human_handoff_department_id),
+                    provider = COALESCE(:provider, provider),
+                    model = COALESCE(:model, model),
+                    temperature = COALESCE(:temperature, temperature),
+                    max_output_tokens = COALESCE(:max_output_tokens, max_output_tokens),
                     max_context_tokens = COALESCE(:max_context_tokens, max_context_tokens),
-                    grouping_window_ms = COALESCE(:janela, grouping_window_ms),
-                    max_tool_rounds = COALESCE(:rodadas, max_tool_rounds),
+                    grouping_window_ms = COALESCE(:window, grouping_window_ms),
+                    max_tool_rounds = COALESCE(:rounds, max_tool_rounds),
                     max_tool_calls_per_message = COALESCE(:calls, max_tool_calls_per_message),
                     rag_top_k = COALESCE(:top_k, rag_top_k),
-                    rag_min_score = COALESCE(:corte, rag_min_score),
+                    rag_min_score = COALESCE(:cutoff, rag_min_score),
                     jev_json = COALESCE(:jev, jev_json),
                     version = version + 1,
-                    updated_at = :agora
-                  WHERE id = :id AND org_id = :org AND version = :esperada",
+                    updated_at = :now
+                  WHERE id = :id AND org_id = :org AND version = :expected",
                 named_params! {
-                    ":nome": change.name,
-                    ":descricao": change.description,
+                    ":name": change.name,
+                    ":description": change.description,
                     ":status": status,
-                    ":departamento_padrao": change.default_department.map(|dep| dep.to_string()),
-                    ":handoff_ativo": handoff_active,
-                    ":handoff_departamento": change.handoff_department.map(|dep| dep.to_string()),
-                    ":provedor": change.provider,
-                    ":modelo": change.modelo,
-                    ":temperatura": change.temperature,
-                    ":max_tokens_saida": change.max_output_tokens,
+                    ":default_department": change.default_department.map(|dep| dep.to_string()),
+                    ":handoff_active": handoff_active,
+                    ":handoff_department": change.handoff_department.map(|dep| dep.to_string()),
+                    ":provider": change.provider,
+                    ":model": change.modelo,
+                    ":temperature": change.temperature,
+                    ":max_output_tokens": change.max_output_tokens,
                     ":max_context_tokens": change.max_context_tokens.map(i64::from),
-                    ":janela": change.grouping_window_ms.map(i64::from),
-                    ":rodadas": change.max_tool_rounds.map(i64::from),
+                    ":window": change.grouping_window_ms.map(i64::from),
+                    ":rounds": change.max_tool_rounds.map(i64::from),
                     ":calls": change.max_tools_per_message.map(i64::from),
                     ":top_k": change.rag_top_k.map(i64::from),
-                    ":corte": change.rag_cutoff,
+                    ":cutoff": change.rag_cutoff,
                     ":jev": change.jev_json,
-                    ":agora": now,
+                    ":now": now,
                     ":id": text_id,
                     ":org": text_org,
-                    ":esperada": expected_i64,
+                    ":expected": expected_i64,
                 },
             )
             .map_err(|error| StoreError::from_write_with("slug", FIELDS_AGENT, error))
@@ -370,7 +370,7 @@ impl Agents<'_> {
                 belongs(
                     conn,
                     "product_categories",
-                    "categoria de produto",
+                    "product category",
                     &text_org,
                     category,
                 )?;
@@ -384,7 +384,7 @@ impl Agents<'_> {
                 .map_err(StoreError::from)?;
             if effect == 0 {
                 return Err(conflict_or_missing(
-                    conn, "agents", "agente", &text_id, &text_org, expected,
+                    conn, "agents", "agent", &text_id, &text_org, expected,
                 ));
             }
             conn.execute(
@@ -430,7 +430,7 @@ impl Agents<'_> {
         self.0
             .read(move |conn| {
                 Ok(conflict_or_missing(
-                    conn, "agents", "agente", &text_id, &text_org, expected,
+                    conn, "agents", "agent", &text_id, &text_org, expected,
                 ))
             })
             .unwrap_or_else(|error| error)
@@ -439,7 +439,7 @@ impl Agents<'_> {
 
 fn not_found(id: AgentId) -> StoreError {
     StoreError::Domain(poph_types::DomainError::NotFound {
-        entity: "agente",
+        entity: "agent",
         id: id.to_string(),
     })
 }

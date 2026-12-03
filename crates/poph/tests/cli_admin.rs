@@ -552,7 +552,7 @@ fn error_messages_are_readable() {
     ]);
     assert_eq!(exit_code(&repeated), 1);
     assert!(
-        text(&repeated.stderr).contains("já existe um registro"),
+        text(&repeated.stderr).contains("already exists in this org"),
         "{}",
         text(&repeated.stderr)
     );

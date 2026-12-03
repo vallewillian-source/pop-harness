@@ -78,8 +78,7 @@ impl Messages<'_> {
                     .map_err(StoreError::from)?;
                 return existing.ok_or_else(|| {
                     StoreError::Internal(
-                        "a inserção da mensagem foi ignorada, mas a original não foi encontrada"
-                            .to_owned(),
+                        "the message insert was ignored, but the original was not found".to_owned(),
                     )
                 });
             }
@@ -160,8 +159,7 @@ impl Messages<'_> {
                     .map_err(StoreError::from)?;
                 return existing.ok_or_else(|| {
                     StoreError::Internal(
-                        "a inserção da mensagem foi ignorada, mas a original não foi encontrada"
-                            .to_owned(),
+                        "the message insert was ignored, but the original was not found".to_owned(),
                     )
                 });
             }
@@ -195,7 +193,7 @@ impl Messages<'_> {
                 "[]".to_owned()
             } else {
                 serde_json::to_string(&ids).map_err(|error| {
-                    StoreError::Internal(format!("lista de anexos não serializa: {error}"))
+                    StoreError::Internal(format!("attachment list does not serialize: {error}"))
                 })?
             };
             conn.execute(
@@ -257,7 +255,7 @@ impl Messages<'_> {
             } = saida;
             if conversation_of_output != conversation_id || turn_id != Some(output_turn) {
                 return Err(StoreError::Internal(
-                    "a resposta e o item de saída precisam ser da mesma conversa e do mesmo turno"
+                    "the reply and the outbox item must belong to the same conversation and the same turn"
                         .to_owned(),
                 ));
             }
@@ -314,7 +312,7 @@ impl Messages<'_> {
                 .map_err(StoreError::from)?
                 .ok_or_else(|| {
                     StoreError::Internal(
-                        "inserção da saída ignorada, mas a original não foi encontrada".to_owned(),
+                        "outbox insert ignored, but the original was not found".to_owned(),
                     )
                 })?
             } else {
@@ -673,7 +671,7 @@ impl Messages<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(found, "mensagem", &id.to_string())
+        super::require(found, "message", &id.to_string())
     }
 
     pub fn had_messages_before(
@@ -711,7 +709,7 @@ impl Messages<'_> {
                     let id: MessageId = id.parse().map_err(|_| {
                         StoreError::Domain(poph_types::DomainError::Validation {
                             field: "messages.id",
-                            reason: "id de mensagem inválido no banco".to_owned(),
+                            reason: "invalid message id in the database".to_owned(),
                         })
                     })?;
                     Ok(Some((u64::try_from(rowid).unwrap_or(0), id)))
@@ -782,7 +780,7 @@ fn since_row(row: &Row<'_>) -> rusqlite::Result<MessageSince> {
             return Err(rusqlite::Error::FromSqlConversionFailure(
                 4,
                 rusqlite::types::Type::Text,
-                format!("direção desconhecida: `{another}`").into(),
+                format!("unknown direction: `{another}`").into(),
             ));
         }
     };
@@ -816,7 +814,7 @@ pub(crate) fn row(row: &Row<'_>) -> rusqlite::Result<Mensagem> {
             return Err(rusqlite::Error::FromSqlConversionFailure(
                 3,
                 rusqlite::types::Type::Text,
-                format!("direção desconhecida: `{another}`").into(),
+                format!("unknown direction: `{another}`").into(),
             ));
         }
     };
