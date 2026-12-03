@@ -92,7 +92,7 @@ fn show_json_has_stable_format_and_no_secret() {
     let stdout = text(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     assert!(!stdout.contains(SECRET));
-    let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout é JSON");
+    let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout is JSON");
     assert_eq!(json["versao_relatorio"], 1);
     assert_eq!(json["mapa"]["mode"], "cluster");
     assert_eq!(json["mapa"]["instance_id"], "a");
@@ -124,7 +124,7 @@ fn invalid_map_fails_check_pointing_at_key() {
     assert_eq!(
         show.status.code(),
         Some(1),
-        "mapa inválido não é mostrado como bom"
+        "an invalid map is not shown as good"
     );
 }
 
@@ -145,7 +145,7 @@ fn broken_toml_fails_with_source() {
 
 #[test]
 fn cluster_without_secret_in_environment_is_refused() {
-    let dir = test_dir("sem-segredo");
+    let dir = test_dir("without-secret");
     fs::write(dir.join("cluster.toml"), MAP).expect("cluster.toml");
     let output = poph(&dir, &["cluster", "check"], &[]);
     let stderr = text(&output.stderr);
@@ -157,7 +157,7 @@ fn cluster_without_secret_in_environment_is_refused() {
 fn poph_cluster_points_at_file_outside_poph_toml_dir() {
     let dir = test_dir("override");
     fs::write(dir.join("poph.toml"), "[server]\nport = 7499\n").expect("poph.toml");
-    let other = dir.join("outro-lugar.toml");
+    let other = dir.join("other-place.toml");
     fs::write(&other, MAP).expect("cluster alternativo");
     let variables = [
         ("POPH_CLUSTER_SECRET", SECRET),
@@ -167,7 +167,7 @@ fn poph_cluster_points_at_file_outside_poph_toml_dir() {
     let stdout = text(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     assert!(
-        stdout.contains("outro-lugar.toml"),
+        stdout.contains("other-place.toml"),
         "o caminho de POPH_CLUSTER aparece: {stdout}"
     );
     assert!(stdout.contains("mode: cluster"), "stdout: {stdout}");
@@ -254,7 +254,7 @@ org_01 = "b"
 fn remote_check_approves_equal_map_across_instances() {
     let dir = test_dir("remoto-ok");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("porta livre");
-    let url_b = format!("http://{}", listener.local_addr().expect("endereço"));
+    let url_b = format!("http://{}", listener.local_addr().expect("address"));
     fs::write(dir.join("cluster.toml"), map_with_neighbor(&url_b)).expect("mapa");
 
     let show = poph(
@@ -291,16 +291,16 @@ fn remote_check_approves_equal_map_across_instances() {
         stdout.contains("answers with the same map"),
         "stdout: {stdout}"
     );
-    assert!(!stdout.contains(SECRET), "segredo na saída: {stdout}");
+    assert!(!stdout.contains(SECRET), "secret in the output: {stdout}");
 }
 
 #[test]
 fn remote_check_fails_divergent_map_and_instance_down() {
     let dir = test_dir("remoto-divergente");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("porta livre");
-    let url_b = format!("http://{}", listener.local_addr().expect("endereço"));
+    let url_b = format!("http://{}", listener.local_addr().expect("address"));
     let down = std::net::TcpListener::bind("127.0.0.1:0").expect("porta livre");
-    let url_c = format!("http://{}", down.local_addr().expect("endereço"));
+    let url_c = format!("http://{}", down.local_addr().expect("address"));
     drop(down);
 
     let map = format!(
@@ -326,7 +326,7 @@ org_01 = "b"
     );
     fs::write(dir.join("cluster.toml"), map).expect("mapa");
 
-    let body = r#"{"status":"ok","version":"0.1.0","uptime_seconds":1,"databases":{"harness":1,"rag":0},"instance_id":"b","cluster_map_fingerprint":"outro-mapa-qualquer"}"#.to_owned();
+    let body = r#"{"status":"ok","version":"0.1.0","uptime_seconds":1,"databases":{"harness":1,"rag":0},"instance_id":"b","cluster_map_fingerprint":"other-map"}"#.to_owned();
     let _server = serve_healthz(listener, body);
 
     let check = poph(
@@ -361,12 +361,12 @@ org_01 = "b"
         Some(2),
         "{output}"
     );
-    assert!(!output.contains(SECRET), "segredo na saída: {output}");
+    assert!(!output.contains(SECRET), "secret in the output: {output}");
 }
 
 #[test]
 fn remote_check_without_cluster_consults_nothing() {
-    let dir = test_dir("remoto-sem-cluster");
+    let dir = test_dir("remote-without-cluster");
     let check = poph(&dir, &["cluster", "check", "--remote"], &[]);
     let stdout = text(&check.stdout);
     assert_eq!(check.status.code(), Some(0), "stdout: {stdout}");

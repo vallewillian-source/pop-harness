@@ -25,7 +25,7 @@ fn config(dir: &Path, prefix: &str) -> PathBuf {
             dir.join("dados").display()
         ),
     )
-    .expect("escreve a configuração");
+    .expect("writes the configuration");
     file
 }
 
@@ -50,7 +50,10 @@ fn text(saida: &[u8]) -> String {
 
 fn without_tokens(saida: &str) {
     for canary in [AS_CANARY, HS_CANARY] {
-        assert!(!saida.contains(canary), "token vazou na saída: {saida}");
+        assert!(
+            !saida.contains(canary),
+            "token leaked in the output: {saida}"
+        );
     }
 }
 
@@ -92,9 +95,9 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
     without_tokens(&stdout);
     without_tokens(&text(&saida.stderr));
 
-    assert_eq!(mode(&registration), 0o600, "o registro tem que ser 0600");
+    assert_eq!(mode(&registration), 0o600, "the record must be 0600");
 
-    let content = fs::read_to_string(&registration).expect("lê o registro");
+    let content = fs::read_to_string(&registration).expect("reads the record");
     assert!(content.contains(AS_CANARY));
     assert!(content.contains(&format!("url: \"{HARNESS_URL}\"")));
     assert!(content.contains("sender_localpart: \"ph_as_bot\""));
@@ -134,7 +137,7 @@ fn refuses_overwrite_without_force_and_overwrites_with_force() {
     );
     let registration = dir.join("registro.yaml");
     fs::write(&registration, "id: antigo\n").expect("escreve o arquivo antigo");
-    fs::set_permissions(&registration, fs::Permissions::from_mode(0o644)).expect("permissão 0644");
+    fs::set_permissions(&registration, fs::Permissions::from_mode(0o644)).expect("permission 0644");
 
     let args = |extra: &'static str| {
         let mut args = vec![
@@ -157,9 +160,9 @@ fn refuses_overwrite_without_force_and_overwrites_with_force() {
     assert!(stderr.contains("already exists"), "stderr: {stderr}");
     assert!(stderr.contains("--force"), "stderr: {stderr}");
     assert_eq!(
-        fs::read_to_string(&registration).expect("lê"),
+        fs::read_to_string(&registration).expect("reads"),
         "id: antigo\n",
-        "o arquivo não pode ter sido tocado"
+        "the file cannot have been touched"
     );
 
     let forced = poph(&dir, &args("--force"), &env_vars);
@@ -172,14 +175,14 @@ fn refuses_overwrite_without_force_and_overwrites_with_force() {
     assert_eq!(mode(&registration), 0o600);
     assert!(
         fs::read_to_string(&registration)
-            .expect("lê")
+            .expect("reads")
             .contains("id: \"poph-matrix\"")
     );
 }
 
 #[test]
 fn missing_token_names_the_variable_without_showing_the_other() {
-    let dir = test_dir("sem-token");
+    let dir = test_dir("without-token");
     let config = config(&dir, "ph");
     let env_vars = environment(&config, &[("POPH_MATRIX_AS_TOKEN", AS_CANARY)]);
     let registration = dir.join("registro.yaml");
@@ -203,13 +206,13 @@ fn missing_token_names_the_variable_without_showing_the_other() {
     without_tokens(&text(&saida.stdout));
     assert!(
         !registration.exists(),
-        "nada pode ser gravado sem os dois tokens"
+        "nothing can be recorded without both tokens"
     );
 }
 
 #[test]
 fn without_url_the_error_explains_what_is_missing() {
-    let dir = test_dir("sem-url");
+    let dir = test_dir("without-url");
     let config = config(&dir, "ph");
     let env_vars = environment(
         &config,
@@ -266,7 +269,7 @@ fn url_from_environment_variable_works() {
     );
     assert!(
         fs::read_to_string(&registration)
-            .expect("lê")
+            .expect("reads")
             .contains(&format!("url: \"{HARNESS_URL}\""))
     );
 }
@@ -421,7 +424,7 @@ fn verify_refuses_token_different_from_environment_without_showing_value() {
         &environment(
             &config,
             &[
-                ("POPH_MATRIX_AS_TOKEN", "outro-token-qualquer"),
+                ("POPH_MATRIX_AS_TOKEN", "some-other-token"),
                 ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
             ],
         ),
@@ -432,16 +435,16 @@ fn verify_refuses_token_different_from_environment_without_showing_value() {
     assert!(stderr.contains("POPH_MATRIX_AS_TOKEN"), "stderr: {stderr}");
     without_tokens(&stderr);
     assert!(
-        !stderr.contains("outro-token-qualquer"),
-        "o valor do token não pode aparecer: {stderr}"
+        !stderr.contains("some-other-token"),
+        "the token value cannot appear: {stderr}"
     );
 }
 
 #[test]
 fn without_matrix_section_the_error_says_what_is_missing() {
-    let dir = test_dir("sem-secao");
+    let dir = test_dir("without-section");
     let file = dir.join("poph.toml");
-    fs::write(&file, "[data]\ndirectory = \"dados\"\n").expect("escreve a configuração");
+    fs::write(&file, "[data]\ndirectory = \"dados\"\n").expect("writes the configuration");
     let env_vars = environment(
         &file,
         &[

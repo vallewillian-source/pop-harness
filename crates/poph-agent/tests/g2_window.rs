@@ -65,10 +65,10 @@ impl PauseVirtual {
     }
 
     fn advance(&self, duration: Duration) {
-        let mut now = self.now_ms.lock().expect("relógio");
+        let mut now = self.now_ms.lock().expect("clock");
         *now = now.saturating_add(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
         let now = *now;
-        let mut continuations = self.continuations.lock().expect("continuações");
+        let mut continuations = self.continuations.lock().expect("continuations");
         let mut pending = Vec::new();
         for continuation in continuations.drain(..) {
             if continuation.instant_ms <= now {
@@ -88,7 +88,7 @@ impl PauseVirtual {
                             author_name: None,
                         },
                     )
-                    .expect("grava a continuação do cliente");
+                    .expect("records the client continuation");
             } else {
                 pending.push(continuation);
             }
@@ -153,10 +153,10 @@ impl Scenario {
                 agente,
                 0,
                 "{}",
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         store
             .agents()
             .update(
@@ -266,7 +266,7 @@ impl Drop for Scenario {
 
 fn provider() -> Arc<FakeProvider> {
     Arc::new(FakeProvider::with_scripts(vec![Script::Events(vec![
-        LlmEvent::Texto("Claro, como posso ajudar?".to_owned()),
+        LlmEvent::Texto("Sure, how can I help?".to_owned()),
         LlmEvent::Usage(Usage {
             input: 10,
             saida: 5,
@@ -310,7 +310,7 @@ async fn wait_more_stretches_window_groups_message_next() {
         scenario.org,
         conversa,
     ));
-    pause.schedule(3000, "Rua das Flores, 120 — apto 3");
+    pause.schedule(3000, "120 Flower Street — apt 3");
 
     let jev = Arc::new(FakeJev::with_choices(choice("g2_esperar", G2_WAIT)));
     let provider = provider();
@@ -320,13 +320,13 @@ async fn wait_more_stretches_window_groups_message_next() {
         Arc::clone(&provider),
     );
 
-    let gatilho = scenario.say(conversa, "vou te passar meu endereço");
+    let gatilho = scenario.say(conversa, "I will give you my address");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert!(
         close_to(pause.wait_total(), Duration::from_secs(4)),
-        "espera devia ser uma janela esticada (4 s), foi {:?}",
+        "the wait should have been a stretched window (4 s), it was {:?}",
         pause.wait_total()
     );
     assert_eq!(
@@ -334,7 +334,7 @@ async fn wait_more_stretches_window_groups_message_next() {
         2,
         "a mensagem seguinte entra na mesma janela"
     );
-    assert_eq!(provider.received().len(), 1, "uma chamada ao modelo");
+    assert_eq!(provider.received().len(), 1, "one call to the model");
     let request = &provider.received()[0];
     let client = request
         .messages
@@ -343,7 +343,7 @@ async fn wait_more_stretches_window_groups_message_next() {
         .count();
     assert_eq!(
         client, 2,
-        "o prompt leva as duas mensagens do cliente no mesmo turno"
+        "the prompt carries both client messages in the same turn"
     );
     assert_eq!(
         summary.jev.as_ref().and_then(|jev| jev.choice(IdGate::G2)),
@@ -360,7 +360,7 @@ async fn message_new_during_wait_redoes_batch() {
         scenario.org,
         conversa,
     ));
-    pause.schedule(3000, "o produto que eu quero é o azul");
+    pause.schedule(3000, "the product I want is the blue one");
 
     let jev = Arc::new(FakeJev::with_choices(choice("g2_esperar", G2_WAIT)));
     let engine = scenario.engine(
@@ -377,12 +377,12 @@ async fn message_new_during_wait_redoes_batch() {
     assert_eq!(
         jev.calls(),
         2,
-        "o lote é refeito quando o cliente fala durante a espera"
+        "the batch is redone when the client speaks during the wait"
     );
-    let last = jev.requests().pop().expect("há pedido");
+    let last = jev.requests().pop().expect("there is a request");
     assert_eq!(
         last.estado["conversa"]["mensagens"][1]["texto"],
-        "o produto que eu quero é o azul"
+        "the product I want is the blue one"
     );
 }
 
@@ -402,22 +402,22 @@ async fn process_now_shortens_wait() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "vocês atendem no domingo?");
+    let gatilho = scenario.say(conversa, "do you serve on Sunday?");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert!(
         pause.wait_total() < WINDOW,
-        "processar agora tem de esperar menos que a janela fixa, esperou {:?}",
+        "processing now must wait less than the fixed window, it waited {:?}",
         pause.wait_total()
     );
     assert!(
         pause.wait_total() <= CONFIRMATION_WINDOW
             && pause.wait_total() + TOLERANCIA >= CONFIRMATION_WINDOW,
-        "a espera devia ser a confirmação curta, foi {:?}",
+        "the wait should have been the short confirmation, it was {:?}",
         pause.wait_total()
     );
-    assert_eq!(jev.calls(), 1, "sem mensagem nova, um lote só");
+    assert_eq!(jev.calls(), 1, "with no new message, a single batch");
     assert_eq!(summary.messages.len(), 1);
 }
 
@@ -451,13 +451,13 @@ async fn gate_disabled_keeps_window_fixed() {
         "{:?}",
         pause.wait_total()
     );
-    assert_eq!(jev.calls(), 1, "o G1 continua sendo consultado");
+    assert_eq!(jev.calls(), 1, "the G1 is still consulted");
     assert!(summary.jev.is_some());
 }
 
 #[tokio::test]
 async fn without_judge_window_today() {
-    let scenario = Scenario::new("sem-jev");
+    let scenario = Scenario::new("without-jev");
     let conversa = scenario.conversa();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
@@ -579,7 +579,7 @@ async fn confidence_low_keeps_window_fixed() {
     assert_eq!(summary.estado, TurnState::Completed);
     assert!(
         close_to(pause.wait_total(), WINDOW),
-        "confiança 0,4 é fallback: janela fixa, foi {:?}",
+        "confidence 0.4 is fallback: fixed window, it was {:?}",
         pause.wait_total()
     );
 }
@@ -606,7 +606,7 @@ async fn deadline_judge_keeps_window_fixed() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "peraí");
+    let gatilho = scenario.say(conversa, "hold on");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Completed);
@@ -648,19 +648,25 @@ async fn conversation_transferred_not_answers_nor_query_judge() {
         Arc::clone(&provider),
     );
 
-    let gatilho = scenario.say(conversa, "oi, ainda estou aqui");
+    let gatilho = scenario.say(conversa, "hi, I am still here");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Skipped);
     assert!(summary.texto.is_empty());
-    assert_eq!(jev.calls(), 0, "nem consulta o Jev");
-    assert!(provider.received().is_empty(), "nem chama o modelo");
-    assert!(pause.waits().is_empty(), "nem espera a janela");
+    assert_eq!(jev.calls(), 0, "does not even consult the Jev");
+    assert!(
+        provider.received().is_empty(),
+        "does not even call the model"
+    );
+    assert!(
+        pause.waits().is_empty(),
+        "does not even wait for the window"
+    );
     let messages = scenario
         .store
         .messages()
         .last_set(scenario.org, conversa, 10)
-        .expect("lê as mensagens");
+        .expect("reads the messages");
     assert!(messages.iter().any(|mensagem| mensagem.id == gatilho));
 }
 
@@ -709,7 +715,7 @@ struct ContinuationSet {
 
 fn read_set() -> Vec<CaseSet> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/jev/g2.jsonl");
-    let texto = std::fs::read_to_string(&path).expect("lê tests/jev/g2.jsonl");
+    let texto = std::fs::read_to_string(&path).expect("reads tests/jev/g2.jsonl");
     texto
         .lines()
         .map(str::trim)
@@ -762,7 +768,7 @@ async fn latency_smaller_complete_without_split_more_sentences() {
     let cases = read_set();
     assert!(
         cases.len() >= 60,
-        "o conjunto do G2 precisa de pelo menos 60 casos (tem {})",
+        "the G2 set needs at least 60 cases (it has {})",
         cases.len()
     );
     let scenario = Scenario::new("latencia");
@@ -792,14 +798,14 @@ async fn latency_smaller_complete_without_split_more_sentences() {
     let average_with = sum_with / u32::try_from(completas.len()).expect("casos");
     let average_without = sum_without / u32::try_from(completas.len()).expect("casos");
     println!(
-        "mensagens completas ({}): espera média com G2 {:.0} ms × sem G2 {:.0} ms",
+        "complete messages ({}): average wait with G2 {:.0} ms × without G2 {:.0} ms",
         completas.len(),
         average_with.as_secs_f64() * 1000.0,
         average_without.as_secs_f64() * 1000.0
     );
     assert!(
         average_with < WINDOW,
-        "com o G2 a espera devia ser menor que a janela fixa ({:?}), foi {:?}",
+        "with the G2 the wait should be shorter than the fixed window ({:?}), it was {:?}",
         WINDOW,
         average_with
     );
@@ -811,7 +817,7 @@ async fn latency_smaller_complete_without_split_more_sentences() {
         .collect();
     assert!(
         with_continuation.len() >= 10,
-        "casos com continuação: {}",
+        "cases with continuation: {}",
         with_continuation.len()
     );
     let mut starts_with = 0;
@@ -831,7 +837,7 @@ async fn latency_smaller_complete_without_split_more_sentences() {
     }
     let total = with_continuation.len() as f64;
     println!(
-        "frases partidas: com G2 {}/{} ({:.0}%) × sem G2 {}/{} ({:.0}%)",
+        "split sentences: with G2 {}/{} ({:.0}%) × without G2 {}/{} ({:.0}%)",
         starts_with,
         with_continuation.len(),
         100.0 * f64::from(starts_with) / total,
@@ -841,6 +847,6 @@ async fn latency_smaller_complete_without_split_more_sentences() {
     );
     assert!(
         starts_with <= starts_without,
-        "o G2 não pode partir mais frases: {starts_with} × {starts_without}"
+        "the G2 cannot split more sentences: {starts_with} × {starts_without}"
     );
 }

@@ -106,10 +106,10 @@ impl Scenario {
                 agente.id,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da loja.",
+                "# Bia\n\nYou are the store attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         let conversa = store
             .conversations()
             .create(
@@ -179,7 +179,7 @@ impl Scenario {
                 },
                 &lines,
             )
-            .expect("grava a mensagem com anexos")
+            .expect("writes the message with attachments")
             .id
     }
 

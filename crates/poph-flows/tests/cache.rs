@@ -16,7 +16,7 @@ fn script(flow: &str, steps: usize, enchimento: usize) -> String {
         let target = if index + 1 < steps {
             format!("\"e{}\"", index + 1)
         } else {
-            "end(\"pronto\", result = \"Feito\")".to_owned()
+            "end(\"ready\", result = \"Done\")".to_owned()
         };
         text.push_str(&format!(
             "step(\n    id = \"e{index}\",\n    name = \"Etapa {index}\",\n    instruction = \"{recheio}\",\n    actions = [action(\"seguir\", \"Seguir\", goes_to = {target})],\n)\n\n"
@@ -29,7 +29,7 @@ fn ir_do_script(source: &str) -> Ir {
     let compiled = compile(source, &limites());
     compiled
         .ir()
-        .unwrap_or_else(|diagnostics| panic!("script do teste não compila: {diagnostics:?}"))
+        .unwrap_or_else(|diagnostics| panic!("the test script does not compile: {diagnostics:?}"))
         .clone()
 }
 
@@ -49,14 +49,14 @@ fn hit_second_access_compiles_time_only() {
     let first_pass = load(&cache, &key, &ir, &source);
     let second_pass = load(&cache, &key, &ir, &source);
 
-    assert_eq!(*first_pass, ir, "a IR devolvida é a gravada");
+    assert_eq!(*first_pass, ir, "the returned IR is the stored one");
     assert!(
         Arc::ptr_eq(&first_pass, &second_pass),
-        "o segundo acesso devolve a mesma IR em memória, não uma cópia"
+        "the second access returns the same IR in memory, not a copy"
     );
     let metrics = cache.metrics();
-    assert_eq!(metrics.loads, 1, "uma compilação to duas consultas");
-    assert_eq!(metrics.misses, 1, "só a primeira consulta foi erro");
+    assert_eq!(metrics.loads, 1, "one compilation to two queries");
+    assert_eq!(metrics.misses, 1, "only the first query was an error");
     assert_eq!(metrics.hits, 1);
     assert_eq!(metrics.waits, 0);
     assert_eq!(metrics.entries, 1);
@@ -73,7 +73,7 @@ fn key_separates_flow_number_and_text() {
 
     let base = RevisionKey::new("pedido", 1, &source);
     let by_number = RevisionKey::new("pedido", 2, &source);
-    let by_flow = RevisionKey::new("outro_pedido", 1, &source);
+    let by_flow = RevisionKey::new("other_request", 1, &source);
     let by_hash = RevisionKey::with_hash("pedido", 1, "0000");
     let other_text = RevisionKey::new("pedido", 1, &other_source);
 
@@ -84,7 +84,7 @@ fn key_separates_flow_number_and_text() {
     assert_eq!(
         base,
         RevisionKey::new("pedido", 1, &source),
-        "a chave é estável"
+        "the key is stable"
     );
 
     for key in [&base, &by_number, &by_flow, &by_hash] {
@@ -113,7 +113,7 @@ fn cap_respected_with_more_flows_than_fit() {
         let metrics = cache.metrics();
         assert!(
             metrics.bytes <= cap,
-            "depois de {loaded_count} revisões o cache está com {} bytes e o teto é {cap}",
+            "after {loaded_count} revisions the cache holds {} bytes and the cap is {cap}",
             metrics.bytes
         );
     }
@@ -122,9 +122,9 @@ fn cap_respected_with_more_flows_than_fit() {
     assert_eq!(metrics.loads, 12);
     assert_eq!(
         metrics.entries, 3,
-        "só três revisões cabem no teto de {cap} bytes (peso {weight})"
+        "only three revisions fit in the {cap} byte cap (weight {weight})"
     );
-    assert_eq!(metrics.evictions, 9, "as outras nove saíram");
+    assert_eq!(metrics.evictions, 9, "the other nine left");
     assert!(metrics.bytes <= cap);
 }
 
@@ -144,7 +144,7 @@ fn least_used_leaves_first() {
 
     load(&cache, &key_a, &ir_a, &source_a);
     load(&cache, &key_b, &ir_b, &source_b);
-    assert!(cache.get(&key_a).is_some(), "a está no cache");
+    assert!(cache.get(&key_a).is_some(), "a is in the cache");
 
     load(&cache, &key_c, &ir_c, &source_c);
 
@@ -152,7 +152,7 @@ fn least_used_leaves_first() {
     assert_eq!(metrics.evictions, 1);
     assert!(cache.contains(&key_a), "a mais usada ficou");
     assert!(!cache.contains(&key_b), "a menos usada saiu");
-    assert!(cache.contains(&key_c), "a recém-carregada entrou");
+    assert!(cache.contains(&key_c), "the freshly loaded one entered");
     assert!(metrics.bytes <= cap);
 }
 
@@ -174,15 +174,18 @@ fn revision_in_use_is_not_evicted() {
     let in_use_b = load(&cache, &key_b, &ir_b, &source_b);
 
     let third = load(&cache, &key_c, &ir_c, &source_c);
-    assert_eq!(*third, ir_c, "a execução recebe a IR do mesmo jeito");
+    assert_eq!(*third, ir_c, "the execution receives the IR the same way");
 
     let metrics = cache.metrics();
     assert!(cache.contains(&key_a) && cache.contains(&key_b));
-    assert!(!cache.contains(&key_c), "c não entra com o teto ocupado");
+    assert!(
+        !cache.contains(&key_c),
+        "c does not enter with the cap full"
+    );
     assert_eq!(metrics.not_cached, 1);
     assert_eq!(
         metrics.evictions, 0,
-        "nada é expulso to não guardar nada no lugar"
+        "nothing is evicted to keep nothing in its place"
     );
     assert_eq!(metrics.in_use, 2);
     assert!(metrics.bytes <= cap);
@@ -190,14 +193,14 @@ fn revision_in_use_is_not_evicted() {
     drop(in_use_b);
     load(&cache, &key_c, &ir_c, &source_c);
     assert!(cache.contains(&key_c));
-    assert!(!cache.contains(&key_b), "b, agora livre, saiu");
+    assert!(!cache.contains(&key_b), "b, now free, left");
     assert!(cache.contains(&key_a), "a continua em uso");
     assert_eq!(*in_use_a, ir_a);
     let metrics = cache.metrics();
     assert_eq!(metrics.evictions, 1);
     assert!(
         metrics.in_use_spared >= 1,
-        "a entrada em uso foi poupada da expulsão"
+        "the entry in use was spared from eviction"
     );
     assert!(metrics.bytes <= cap);
 }
@@ -233,7 +236,7 @@ fn clear_empties_cache_without_losing_metrics() {
     let metrics = cache.metrics();
     assert_eq!(metrics.entries, 0);
     assert_eq!(metrics.bytes, 0);
-    assert_eq!(metrics.loads, 2, "o histórico de cargas continua");
+    assert_eq!(metrics.loads, 2, "the load history continues");
     assert!(!cache.contains(&key_1));
 
     load(&cache, &key_1, &ir, &source);
@@ -281,23 +284,23 @@ fn load_concurrent_same_revision_compiles_time_only() {
         let metrics = cache.metrics();
         assert_eq!(
             metrics.loads, 1,
-            "rodada {round}: uma compilação por revisão"
+            "round {round}: one compilation per revision"
         );
         assert_eq!(metrics.entries, 1, "rodada {round}");
         assert_eq!(
             metrics.hits + metrics.waits,
             (THREADS - 1) as u64,
-            "rodada {round}: as outras sete foram servidas pela carga da primeira"
+            "round {round}: the other seven were served by the first load"
         );
         waits += metrics.waits;
     }
 
     println!(
-        "{ROUNDS} rodadas de {THREADS} threads: {ROUNDS} compilações, {waits} esperas pelo lote"
+        "{ROUNDS} rounds of {THREADS} threads: {ROUNDS} compilations, {waits} waits for the batch"
     );
     assert!(
         waits >= 1,
-        "nenhuma chamada esperou a carga da outra em {ROUNDS} rodadas: o lote não foi exercitado"
+        "no call waited for the other load in {ROUNDS} rounds: the batch was not exercised"
     );
 }
 
@@ -325,7 +328,7 @@ fn cache_is_shared_between_threads_and_by_clone() {
 
     assert!(
         original.contains(&key),
-        "o clone e o original são o mesmo cache"
+        "the clone and the original are the same cache"
     );
     assert_eq!(clone.metrics().loads, 1);
 }
@@ -341,7 +344,7 @@ fn load_failure_is_typed_and_cache_remains_usable() {
     let key_tampered = RevisionKey::new("pedido", 2, &adulterada);
     let failure = cache
         .load(&key_tampered, &ir, &adulterada, &limites())
-        .expect_err("a IR gravada não corresponde ao text adulterado");
+        .expect_err("the stored IR does not match the tampered text");
     assert!(
         matches!(failure, LoadFailure::Divergent { .. }),
         "{failure:?}"
@@ -349,14 +352,14 @@ fn load_failure_is_typed_and_cache_remains_usable() {
     assert_eq!(failure.code(), "ir_divergent");
     assert!(
         !cache.contains(&key_tampered),
-        "o que diverge não entra no cache"
+        "what diverges does not enter the cache"
     );
 
     let quebrada = "flow(id = \"pedido\",\n";
     let key_broken = RevisionKey::new("pedido", 3, quebrada);
     let failure = cache
         .load(&key_broken, &ir, quebrada, &limites())
-        .expect_err("text quebrado não carrega");
+        .expect_err("broken text does not load");
     assert!(matches!(failure, LoadFailure::Form(_)), "{failure:?}");
     assert_eq!(failure.code(), "invalid_flow");
     assert!(!cache.contains(&key_broken));
@@ -365,8 +368,8 @@ fn load_failure_is_typed_and_cache_remains_usable() {
     let loaded = load(&cache, &key, &ir, &source);
     assert_eq!(*loaded, ir);
     let metrics = cache.metrics();
-    assert_eq!(metrics.loads, 3, "três cargas tentadas");
-    assert_eq!(metrics.entries, 1, "só a que deu certo ficou");
+    assert_eq!(metrics.loads, 3, "three loads attempted");
+    assert_eq!(metrics.entries, 1, "only the one that worked stayed");
     assert_eq!(load(&cache, &key, &ir, &source).as_ref(), &ir);
     assert_eq!(cache.metrics().hits, 1);
 }
@@ -378,12 +381,12 @@ fn rss_kb() -> u64 {
         .nth(1)
         .expect("segundo field do statm")
         .parse()
-        .expect("páginas residentes");
+        .expect("resident pages");
     pages * 4
 }
 
 #[test]
-#[ignore = "mede RSS real (/proc/self/statm): rodar à mão com --ignored"]
+#[ignore = "measures real RSS (/proc/self/statm): run by hand with --ignored"]
 fn ram_per_revision_measured() {
     const REVISIONS: usize = 200;
     let source = script("pedido", 8, 200);
@@ -400,7 +403,7 @@ fn ram_per_revision_measured() {
     let cresceu_kb = after.saturating_sub(before);
     let by_revision = cresceu_kb * 1024 / REVISIONS as u64;
     println!(
-        "RSS: {before} KB → {after} KB com {REVISIONS} revisões (+{cresceu_kb} KB); \\n         por revisão ≈ {by_revision} B; peso estimado {weight} B; fator ≈ {:.2}",
+        "RSS: {before} KB → {after} KB with {REVISIONS} revisions (+{cresceu_kb} KB); \\n         per revision ≈ {by_revision} B; estimated weight {weight} B; factor ≈ {:.2}",
         by_revision as f64 / weight as f64
     );
 
@@ -410,6 +413,6 @@ fn ram_per_revision_measured() {
 
     assert!(
         by_revision < 300 * 1024,
-        "a revisão de 8 steps ocupou {by_revision} B e a meta da FX-01 é 300 KB"
+        "the 8-step revision took {by_revision} B and the FX-01 target is 300 KB"
     );
 }

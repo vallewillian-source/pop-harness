@@ -60,7 +60,7 @@ async fn turn_ignored_records_audit_with_actor_system() {
     let versao = store
         .conversations()
         .get(org, conversa)
-        .expect("lê")
+        .expect("reads")
         .version;
     store
         .conversations()
@@ -110,7 +110,7 @@ async fn turn_ignored_records_audit_with_actor_system() {
     let records = store
         .audit()
         .list(org, Page::with_limit(50))
-        .expect("lê a auditoria");
+        .expect("reads the audit");
     let turn_ignored = records
         .iter()
         .find(|registration| registration.acao == "skip")

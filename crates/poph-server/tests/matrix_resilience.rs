@@ -919,10 +919,10 @@ impl Servidor {
             "event": "messages.upsert",
             "instance": INSTANCIA,
             "apikey": EVO_KEY,
-            "destination": "http://harness.teste/webhook/evolution/x/loja",
+            "destination": "http://harness.test/webhook/evolution/x/store",
             "data": {
                 "key": {"id": id, "remoteJid": JID, "fromMe": false},
-                "pushName": "Cliente Teste",
+                "pushName": "Test Customer",
                 "messageType": "conversation",
                 "message": {"conversation": text},
                 "messageTimestamp": 1795177000
@@ -1550,7 +1550,7 @@ impl Mode {
 
     fn label(self) -> &'static str {
         match self {
-            Mode::NoModule => "sem_modulo",
+            Mode::NoModule => "without_module",
             Mode::SynapseDown => "modulo_synapse_fora",
             Mode::SynapseLento => "modulo_synapse_lento_5s",
             Mode::SynapseNoAr => "modulo_synapse_no_ar",

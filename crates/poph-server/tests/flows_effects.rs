@@ -990,7 +990,7 @@ async fn customer_message_with_closed_conversation_becomes_failed() {
             scenario.org,
             scenario.conversa,
             scenario.conversa().version,
-            "atendente-de-teste".to_owned(),
+            "test-attendant".to_owned(),
         )
         .expect("closes the conversation");
 

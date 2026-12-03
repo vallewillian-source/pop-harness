@@ -184,24 +184,24 @@ fn migrate_creates_databases_and_is_idempotent() {
 
     let first = poph(&dir, &["migrate"], &as_refs(&environment));
     let output = text(&first.stdout);
-    assert_eq!(first.status.code(), Some(0), "saída: {output}");
+    assert_eq!(first.status.code(), Some(0), "output: {output}");
     let target = poph_store::harness_target_version();
     assert!(
         output.contains(&format!("version 0 → {target}")),
-        "saída: {output}"
+        "output: {output}"
     );
-    assert!(output.contains("0001_schema_initial"), "saída: {output}");
+    assert!(output.contains("0001_schema_initial"), "output: {output}");
     assert!(
         output.contains("0003_message_origin_author"),
-        "saída: {output}"
+        "output: {output}"
     );
     assert!(
         output.contains("0002_inbox_next_attempt"),
-        "saída: {output}"
+        "output: {output}"
     );
     assert!(
         dir.join("data").join("harness.db").is_file(),
-        "harness.db não foi criado"
+        "harness.db was not created"
     );
     without_sentinels(&output);
 
@@ -212,10 +212,10 @@ fn migrate_creates_databases_and_is_idempotent() {
     assert_eq!(json["ja_estava_em_dia"], true);
     let schema_version = poph_store::harness_target_version();
     assert_eq!(
-        json["harness"]["versao_depois"].as_u64(),
+        json["harness"]["version_after"].as_u64(),
         Some(u64::from(schema_version))
     );
-    assert_eq!(json["rag"]["versao_depois"], 0);
+    assert_eq!(json["rag"]["version_after"], 0);
     assert_eq!(
         json["harness"]["aplicadas"].as_array().map(Vec::len),
         Some(0)
@@ -223,10 +223,10 @@ fn migrate_creates_databases_and_is_idempotent() {
 
     let doctor = poph(&dir, &["doctor"], &as_refs(&environment));
     let output = text(&doctor.stdout);
-    assert_eq!(doctor.status.code(), Some(0), "saída: {output}");
+    assert_eq!(doctor.status.code(), Some(0), "output: {output}");
     assert!(
         output.contains(&format!("schema version {schema_version}")),
-        "saída: {output}"
+        "output: {output}"
     );
     without_sentinels(&output);
 }

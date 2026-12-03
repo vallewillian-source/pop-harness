@@ -134,7 +134,7 @@ fn normalization_refuses_empty_name_and_cuts_at_hundred_characters() {
     let cut = normalise_name_client(&long).expect("name not empty");
     assert_eq!(cut.chars().count(), LIMIT_NAME_CLIENT);
 
-    let acentuado = "é".repeat(120);
+    let acentuado = "is".repeat(120);
     let cut = normalise_name_client(&acentuado).expect("name not empty");
     assert_eq!(cut.chars().count(), LIMIT_NAME_CLIENT);
 

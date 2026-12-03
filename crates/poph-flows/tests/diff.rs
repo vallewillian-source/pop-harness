@@ -10,7 +10,7 @@ fn base() -> Ir {
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
-    Ir::from_json(&text).expect("a IR dourada é JSON válido")
+    Ir::from_json(&text).expect("the golden IR is valid JSON")
 }
 
 fn with(ir: &Ir, modify: impl FnOnce(&mut Ir)) -> Ir {
@@ -31,7 +31,7 @@ fn in_action<'a>(ir: &'a mut Ir, step: &str, action: &str) -> &'a mut Action {
         .actions
         .iter_mut()
         .find(|candidate| candidate.id == action)
-        .expect("a ação existe na base")
+        .expect("the action exists in the base")
 }
 
 fn field(id: &str, label: &str, kind: FieldKind, required: bool, options: &[&str]) -> Field {
@@ -112,11 +112,7 @@ fn equal(field: &str, value: &str) -> Rule {
 
 fn single(list: &[Change], kind: ChangeType) -> &Change {
     let found: Vec<&Change> = list.iter().filter(|change| change.kind == kind).collect();
-    assert_eq!(
-        found.len(),
-        1,
-        "esperava uma mudança {kind:?}; veio {list:#?}"
-    );
+    assert_eq!(found.len(), 1, "expected a change {kind:?}; got {list:#?}");
     found[0]
 }
 
@@ -174,7 +170,7 @@ fn same_input_always_same_list_in_same_order() {
         in_step(ir, "coleta").name = "Colher dados".to_owned();
         in_action(ir, "coleta", "confirmar").goes_to =
             end("concluida", Some("Visita agendada"), false);
-        ir.trigger.when = "Quando o client pedir remarcação.".to_owned();
+        ir.trigger.when = "When the client asks to reschedule.".to_owned();
     });
     let first_pass = diff(&a, &b);
     let second_pass = diff(&a, &b);
@@ -288,7 +284,7 @@ fn removed_step_without_arrival_does_not_change_conversation() {
 fn instruction_changed_applies_only_to_new_conversations() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").instruction = Some("Pergunte só o endereço.".to_owned());
+        in_step(ir, "coleta").instruction = Some("Ask only for the address.".to_owned());
     });
     let list = diff(&a, &b);
     let changed = single(&list, ChangeType::InstructionChanged);
@@ -296,7 +292,7 @@ fn instruction_changed_applies_only_to_new_conversations() {
     assert_eq!(changed.target, "step:coleta");
     assert_eq!(
         changed.text,
-        "the instruction of step `coleta` changed from \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\" to \"Pergunte só o endereço.\": it applies to new conversations."
+        "the instruction of step `coleta` changed from \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\" to \"Ask only for the address.\": it applies to new conversations."
     );
 }
 
@@ -320,7 +316,7 @@ fn renaming_step_and_field_does_not_change_conversation() {
     let a = base();
     let b = with(&a, |ir| {
         in_step(ir, "coleta").name = "Colher dados".to_owned();
-        in_step(ir, "coleta").fields[0].label = "Endereço".to_owned();
+        in_step(ir, "coleta").fields[0].label = "Address".to_owned();
     });
     let list = diff(&a, &b);
     assert_eq!(list.len(), 2, "{list:#?}");
@@ -338,11 +334,11 @@ fn renaming_step_and_field_does_not_change_conversation() {
     let label = list
         .iter()
         .find(|m| m.target == "step:coleta/field:endereco")
-        .expect("o rótulo do field aparece");
+        .expect("the field label appears");
     assert_eq!(label.kind, ChangeType::TextChanged);
     assert_eq!(
         label.text,
-        "the label of field `endereco` in step `coleta` changed from \"Endereço completo\" to \"Endereço\": the agent now uses the new name when asking."
+        "the label of field `endereco` in step `coleta` changed from \"Endereço completo\" to \"Address\": the agent now uses the new name when asking."
     );
 }
 
@@ -576,10 +572,10 @@ fn rule_decision_changed_changes_route() {
             ));
         })
     };
-    let a = with_decision(equal("coleta.periodo", "manhã"));
+    let a = with_decision(equal("coleta.periodo", "morning"));
     let b = with_decision(Rule::Different {
         field: "coleta.periodo".to_owned(),
-        value: "manhã".to_owned(),
+        value: "morning".to_owned(),
     });
     let list = diff(&a, &b);
     let rule = single(&list, ChangeType::RuleChanged);
@@ -587,7 +583,7 @@ fn rule_decision_changed_changes_route() {
     assert_eq!(rule.target, "decision:classificar");
     assert_eq!(
         rule.text,
-        "the condition of decision `classificar` changed: it is now true when `coleta.periodo` is different from \"manhã\"."
+        "the condition of decision `classificar` changed: it is now true when `coleta.periodo` is different from \"morning\"."
     );
 }
 
@@ -597,7 +593,7 @@ fn branch_decision_that_changes_target_changes_route() {
         with(&base(), |ir| {
             ir.decisions.push(decision(
                 "classificar",
-                equal("coleta.periodo", "manhã"),
+                equal("coleta.periodo", "morning"),
                 step("confirmacao"),
                 r#else,
             ));
@@ -621,7 +617,7 @@ fn branch_true_decision_that_changes_target_changes_route() {
         with(&base(), |ir| {
             ir.decisions.push(decision(
                 "classificar",
-                equal("coleta.periodo", "manhã"),
+                equal("coleta.periodo", "morning"),
                 then,
                 end("desistencia", Some("Cliente desistiu"), false),
             ));
@@ -645,7 +641,7 @@ fn new_decision_without_arrival_does_not_change_conversation() {
     let b = with(&a, |ir| {
         ir.decisions.push(decision(
             "classificar",
-            equal("coleta.periodo", "manhã"),
+            equal("coleta.periodo", "morning"),
             step("confirmacao"),
             end("desistencia", Some("Cliente desistiu"), false),
         ));
@@ -666,7 +662,7 @@ fn new_decision_receiving_arrival_changes_route() {
     let b = with(&a, |ir| {
         ir.decisions.push(decision(
             "classificar",
-            equal("coleta.periodo", "manhã"),
+            equal("coleta.periodo", "morning"),
             step("confirmacao"),
             end("desistencia", Some("Cliente desistiu"), false),
         ));
@@ -688,7 +684,7 @@ fn removed_decision_without_arrival_does_not_change_conversation() {
     let a = with(&base(), |ir| {
         ir.decisions.push(decision(
             "classificar",
-            equal("coleta.periodo", "manhã"),
+            equal("coleta.periodo", "morning"),
             step("confirmacao"),
             end("desistencia", Some("Cliente desistiu"), false),
         ));
@@ -804,17 +800,17 @@ fn new_special_rule_unused_does_not_change_conversation() {
     let a = base();
     let b = with(&a, |ir| {
         ir.defs.push(Def {
-            name: "sem_uso".to_owned(),
-            source: "def sem_uso(dados):\n    return True\n".to_owned(),
+            name: "unused".to_owned(),
+            source: "def unused(dados):\n    return True\n".to_owned(),
         });
     });
     let list = diff(&a, &b);
     let new_stage = single(&list, ChangeType::RuleChanged);
     assert_eq!(new_stage.impact, Impact::None);
-    assert_eq!(new_stage.target, "def:sem_uso");
+    assert_eq!(new_stage.target, "def:unused");
     assert_eq!(
         new_stage.text,
-        "special rule `sem_uso` is new, but no decision uses it: nothing changes in the conversation."
+        "special rule `unused` is new, but no decision uses it: nothing changes in the conversation."
     );
 }
 
@@ -932,7 +928,7 @@ fn trigger_changed_applies_to_new_conversations() {
     let a = base();
     let b = with(&a, |ir| {
         ir.trigger = Trigger {
-            when: "Quando o client pedir remarcação.".to_owned(),
+            when: "When the client asks to reschedule.".to_owned(),
             not_when: None,
             examples: Vec::new(),
         };
@@ -1009,5 +1005,5 @@ fn list_order_in_large_change_is_always_same() {
             ChangeType::RemovedStage,
         ]
     );
-    assert_eq!(list, diff(&a, &b), "duas chamadas dão a mesma lista");
+    assert_eq!(list, diff(&a, &b), "two calls give the same list");
 }

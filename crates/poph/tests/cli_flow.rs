@@ -8,45 +8,45 @@ use serde_json::Value;
 
 const SCRIPT_V1: &str = r#"flow(
     id = "agendar_visita",
-    name = "Agendar visita",
-    description = "Marca uma visita técnica no endereço do cliente.",
+    name = "Schedule visit",
+    description = "Schedules a technical visit at the client address.",
     start = "coleta",
     trigger = trigger(
-        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
-        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+        when = "The client wants to schedule, reschedule or cancel a technical visit.",
+        not_when = "They only want to know the price or deadline, without asking for a visit.",
+        examples = ["I wanted to schedule a visit", "can you come here tomorrow?"],
     ),
 )
 
 step(
     id = "coleta",
-    name = "Coletar dados",
-    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    name = "Collect data",
+    instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Endereço completo", kind = "texto", required = True),
-        field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True),
+        field("endereco", "Full address", kind = "texto", required = True),
+        field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu")),
+        action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
+        action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up")),
     ],
 )
 
 step(
     id = "confirmacao",
-    name = "Confirmar visita",
-    instruction = "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+    name = "Confirm visit",
+    instruction = "Repeat the agreed address and period and ask the client to confirm.",
     actions = [
-        action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada")),
+        action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled")),
     ],
 )
 "#;
 
-const SCRIPT_V2: &str = r#"flow(id = "agendar_visita", name = "Agendar visita", description = "Marca uma visita técnica no endereço do cliente.", start = "coleta", trigger = trigger(when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.", not_when = "Só quer saber preço ou prazo, sem pedir visita.", examples = ["queria agendar uma visita", "pode vir aqui amanhã?"]))
+const SCRIPT_V2: &str = r#"flow(id = "agendar_visita", name = "Schedule visit", description = "Schedules a technical visit at the client address.", start = "coleta", trigger = trigger(when = "The client wants to schedule, reschedule or cancel a technical visit.", not_when = "They only want to know the price or deadline, without asking for a visit.", examples = ["I wanted to schedule a visit", "can you come here tomorrow?"]))
 
-step(id = "coleta", name = "Coletar dados", instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.", fields = [field("endereco", "Endereço completo", kind = "texto", required = True), field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True)], actions = [action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu"))])
+step(id = "coleta", name = "Collect data", instruction = "Ask for the address and the preferred period. One question at a time.", fields = [field("endereco", "Full address", kind = "texto", required = True), field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True)], actions = [action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up"))])
 
-step(id = "confirmacao", name = "Confirmar visita", instruction = "Confirme o horário e o endereço com o cliente antes de fechar.", actions = [action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada"))])
+step(id = "confirmacao", name = "Confirm visit", instruction = "Confirm the time and address with the client before closing.", actions = [action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled"))])
 "#;
 
 const BROKEN_SCRIPT: &str = "flow(\n    id = \"quebrado\",\n    name = ,\n)\n";
@@ -136,7 +136,7 @@ fn texto(bytes: &[u8]) -> String {
 
 fn json(saida: &Output) -> Value {
     serde_json::from_str(&texto(&saida.stdout))
-        .unwrap_or_else(|error| panic!("saída não é JSON ({error}): {}", texto(&saida.stdout)))
+        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", texto(&saida.stdout)))
 }
 
 fn keys(value: &Value) -> Vec<String> {
@@ -242,7 +242,7 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
     let org = scenario.create_org("clinica-norte");
     publish_ok(&scenario, &org, "v1.fluxo", SCRIPT_V1);
     let shown = scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]);
-    let versao = json(&shown)["version"].as_u64().expect("versão do fluxo");
+    let versao = json(&shown)["version"].as_u64().expect("flow version");
     let v2_file = scenario.write_file("v2.fluxo", SCRIPT_V2);
     let v2_path = v2_file.to_str().expect("caminho");
 
@@ -294,12 +294,12 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
     let revision_1 = store
         .revisions()
         .get(org_id(&org), fluxo, 1)
-        .expect("revisão 1");
+        .expect("revision 1");
     assert_eq!(revision_1.fonte, SCRIPT_V1);
     let revision_2 = store
         .revisions()
         .get(org_id(&org), fluxo, 2)
-        .expect("revisão 2");
+        .expect("revision 2");
     assert_eq!(revision_2.fonte, SCRIPT_V2);
 }
 
@@ -333,9 +333,9 @@ fn format_is_idempotent_and_writes_to_the_same_file() {
     let file = scenario.write_file("feio.fluxo", SCRIPT_V2);
     let path = file.to_str().expect("caminho");
     assert_ne!(
-        fs::read_to_string(&file).expect("lê o arquivo"),
+        fs::read_to_string(&file).expect("reads the file"),
         SCRIPT_V1,
-        "a entrada do teste precisa estar fora da forma canônica"
+        "the test input must be outside the canonical form"
     );
 
     let first = scenario.poph(&["flow", "format", path]);
@@ -343,15 +343,15 @@ fn format_is_idempotent_and_writes_to_the_same_file() {
     let canonical_form = texto(&first.stdout);
     assert!(!canonical_form.is_empty());
     assert_ne!(
-        fs::read_to_string(&file).expect("lê o arquivo"),
+        fs::read_to_string(&file).expect("reads the file"),
         canonical_form,
-        "formatar sem --escrever não pode tocar no arquivo"
+        "formatting without --write cannot touch the file"
     );
 
     let written = scenario.poph(&["flow", "format", path, "--write"]);
     assert_eq!(exit_code(&written), 0, "{}", texto(&written.stderr));
     assert_eq!(
-        fs::read_to_string(&file).expect("lê o arquivo"),
+        fs::read_to_string(&file).expect("reads the file"),
         canonical_form
     );
 
@@ -363,15 +363,15 @@ fn format_is_idempotent_and_writes_to_the_same_file() {
 fn format_script_that_does_not_compile_exits_one() {
     let scenario = Scenario::new("formatar-ruim");
     let file = scenario.write_file("ruim.fluxo", BROKEN_SCRIPT);
-    let before = fs::read_to_string(&file).expect("lê");
+    let before = fs::read_to_string(&file).expect("reads");
 
     let saida = scenario.poph(&["flow", "format", file.to_str().expect("caminho"), "--write"]);
 
     assert_eq!(exit_code(&saida), 1);
     assert_eq!(
-        fs::read_to_string(&file).expect("lê"),
+        fs::read_to_string(&file).expect("reads"),
         before,
-        "não grava script ruim"
+        "does not write a bad script"
     );
 }
 
@@ -383,7 +383,7 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
     let versao = json(&scenario.poph(&["--org", &org, "flow", "show", "agendar_visita", "--json"]))
         ["version"]
         .as_u64()
-        .expect("versão");
+        .expect("version");
     let v2 = scenario.write_file("v2.fluxo", SCRIPT_V2);
     let published = scenario.poph(&[
         "--org",
@@ -403,8 +403,8 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
     assert_eq!(value["to"]["revision"], 2);
     assert_eq!(value["from"]["active_runs"], 0);
     assert_eq!(value["to"]["active_runs"], 0);
-    let changes = value["changes"].as_array().expect("mudanças");
-    assert!(!changes.is_empty(), "a instrução mudou");
+    let changes = value["changes"].as_array().expect("changes");
+    assert!(!changes.is_empty(), "the instruction changed");
 
     let text_mode = scenario.poph(&["--org", &org, "flow", "diff", "agendar_visita"]);
     assert!(texto(&text_mode.stdout).contains("revision 1 → revision 2"));
@@ -456,7 +456,7 @@ fn release_and_withdraw_change_agent_permission() {
         &org,
         "flow",
         "release",
-        "agente-que-nao-existe",
+        "agent-that-does-not-exist",
         "--flow",
         "agendar_visita",
     ]);
@@ -479,7 +479,7 @@ fn exit_codes_for_usage_and_error() {
     let bad_status = scenario.poph(&["--org", &org, "flow", "list", "--status", "ligado"]);
     assert_eq!(exit_code(&bad_status), 1);
 
-    let usage = scenario.poph(&["flow", "apagar-tudo"]);
+    let usage = scenario.poph(&["flow", "delete-all"]);
     assert_eq!(exit_code(&usage), 2);
 }
 

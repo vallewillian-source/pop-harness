@@ -1255,7 +1255,7 @@ mod tests {
     fn step_data_ignores_non_objects() {
         let mut data = Data::new();
         data.insert("coleta".to_owned(), json!({ "cep": "20000-000" }));
-        data.insert("quebrada".to_owned(), json!("não é mapa"));
+        data.insert("quebrada".to_owned(), json!("not a map"));
         assert_eq!(
             step_data(&data, "coleta").get("cep"),
             Some(&json!("20000-000"))

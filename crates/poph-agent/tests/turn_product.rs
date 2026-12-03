@@ -82,10 +82,10 @@ impl Scenario {
                 agente,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da FixProLar. Nunca invente preço.",
+                "# Bia\n\nYou are the FixProLar attendant. Never invent a price.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         let category = store
             .categories()
             .create(
@@ -103,21 +103,20 @@ impl Scenario {
                 org,
                 NewProduct {
                     category_id: Some(category),
-                    name: "Dedetização de baratas".to_owned(),
+                    name: "Cockroach disinfestation".to_owned(),
                     aliases: vec!["baratas".to_owned(), "barata".to_owned()],
-                    description: "Tratamento com gel e pulverização para eliminar baratas."
-                        .to_owned(),
+                    description: "Gel treatment and spraying to eliminate cockroaches.".to_owned(),
                     price_text: "R$ 320,00".to_owned(),
                     price_cents: 32_000,
                     unit: "por visita".to_owned(),
-                    conditions: "Pagamento em até 3x".to_owned(),
+                    conditions: "Payment in up to 3 instalments".to_owned(),
                     ..NewProduct::default()
                 },
             )
             .expect("cria o produto");
         let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
-        let (index, _) =
-            Index::open(store.rag_path(), embedder, IndexConfig::default()).expect("abre o índice");
+        let (index, _) = Index::open(store.rag_path(), embedder, IndexConfig::default())
+            .expect("opens the index");
         let catalog = ProductCatalog::new(Arc::clone(&store), Arc::new(index));
         let conversa = store
             .conversations()
@@ -217,7 +216,7 @@ async fn turn_records_product_used_with_price_record() {
         .catalog
         .synchronise_agent(scenario.org, scenario.agente)
         .await
-        .expect("sincroniza o índice");
+        .expect("synchronises the index");
 
     let call = Script::Events(vec![
         LlmEvent::Tool(ToolCall {
@@ -227,9 +226,10 @@ async fn turn_records_product_used_with_price_record() {
         }),
         LlmEvent::Fim(FinishReason::ToolCalls),
     ]);
-    let (engine, fake) = scenario.engine(vec![call, response("A dedetização custa R$ 320,00.")]);
+    let (engine, fake) =
+        scenario.engine(vec![call, response("The disinfestation costs R$ 320.00.")]);
 
-    let mensagem = scenario.say("quanto custa a dedetização de baratas?");
+    let mensagem = scenario.say("how much does the cockroach disinfestation cost?");
     let summary = engine
         .run(
             poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
@@ -238,14 +238,10 @@ async fn turn_records_product_used_with_price_record() {
         .await
         .expect("o turno roda");
     assert_eq!(summary.estado.as_text(), "done");
-    assert_eq!(summary.texto, "A dedetização custa R$ 320,00.");
+    assert_eq!(summary.texto, "The disinfestation costs R$ 320.00.");
 
     let requests = fake.received();
-    assert_eq!(
-        requests.len(),
-        2,
-        "uma rodada de ferramenta e o fecho em texto"
-    );
+    assert_eq!(requests.len(), 2, "one tool round and the closing in text");
     let names: Vec<String> = requests[0]
         .tools
         .iter()
@@ -261,8 +257,8 @@ async fn turn_records_product_used_with_price_record() {
     let product = items
         .iter()
         .find(|item| item["tipo"] == "produto")
-        .expect("o produto usado está no registro");
-    assert_eq!(product["nome"], "Dedetização de baratas");
+        .expect("the product used is in the record");
+    assert_eq!(product["nome"], "Cockroach disinfestation");
     assert_eq!(product["preco_centavos"], 32_000);
     assert_eq!(product["preco_texto"], "R$ 320,00");
     assert_eq!(product["unidade"], "por visita");
@@ -271,7 +267,7 @@ async fn turn_records_product_used_with_price_record() {
 #[tokio::test]
 async fn turn_without_product_keeps_record_empty() {
     let scenario = Scenario::new("vazio");
-    let (engine, _) = scenario.engine(vec![response("Olá! Como posso ajudar?")]);
+    let (engine, _) = scenario.engine(vec![response("Hello! How can I help?")]);
     let mensagem = scenario.say("oi");
     engine
         .run(

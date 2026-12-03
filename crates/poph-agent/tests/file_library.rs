@@ -67,7 +67,7 @@ impl Scenario {
             .id;
         let agente = Self::create_agent(&store, org, label, tools);
         let other_agent = Self::create_agent(&store, org, &format!("{label}-2"), &[]);
-        let catalog = Self::file(&store, org, agente, "catalogo.pdf", "catálogo de serviços");
+        let catalog = Self::file(&store, org, agente, "catalogo.pdf", "service catalog");
         let proposta = Self::file(&store, org, agente, "proposta.pdf", "modelo de proposta");
         let conversa = Self::open_conversation(&store, org, agente);
         Self {
@@ -115,10 +115,10 @@ impl Scenario {
                 agente,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         agente
     }
 
@@ -137,7 +137,7 @@ impl Scenario {
                     blob_path: format!("{org}/{nome}"),
                 },
             )
-            .expect("põe o arquivo na biblioteca")
+            .expect("puts the file in the library")
             .id
     }
 
@@ -186,7 +186,7 @@ impl Scenario {
         self.store
             .outbox()
             .list_pending(self.org, 50)
-            .expect("lê a outbox")
+            .expect("reads the outbox")
             .into_iter()
             .filter(|item| item.turn_id == turno)
             .collect()
@@ -236,7 +236,7 @@ impl Scenario {
     }
 
     async fn run_turn(&self, engine: &TurnEngine) -> poph_agent::turn::TurnSummary {
-        let mensagem = self.say("manda o catálogo por favor");
+        let mensagem = self.say("please send the catalog");
         engine
             .run(
                 poph_agent::turn::TurnInput::new(self.org, self.conversa, mensagem),
@@ -277,7 +277,7 @@ fn file_item(item: &OutboxItem) -> Option<Value> {
 
 #[tokio::test]
 async fn id_other_agent_same_org_refused() {
-    let scenario = Scenario::new("outro-agente", &[NAME_TOOL]);
+    let scenario = Scenario::new("other-agent", &[NAME_TOOL]);
     let foreign = Scenario::file(
         &scenario.store,
         scenario.org,
@@ -289,36 +289,36 @@ async fn id_other_agent_same_org_refused() {
     let error = scenario
         .invoke(turno, json!({"id": foreign.to_string()}))
         .await
-        .expect_err("id de outro agente é recusado");
+        .expect_err("another agent id is refused");
     assert!(error.contains("there is no file"), "{error}");
     assert!(scenario.outputs(turno).is_empty(), "nada foi enfileirado");
 }
 
 #[tokio::test]
 async fn id_other_org_refused_same_with_org_forged() {
-    let scenario = Scenario::new("outra-org", &[NAME_TOOL]);
+    let scenario = Scenario::new("other-org", &[NAME_TOOL]);
     let other_org = scenario
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra".to_owned(),
-            slug: format!("outra-{}", AgentId::generate()),
+            name: "Other".to_owned(),
+            slug: format!("other-{}", AgentId::generate()),
             config_json: "{}".to_owned(),
         })
-        .expect("cria a outra org");
+        .expect("creates the other org");
     let agent_foreign = Scenario::create_agent(&scenario.store, other_org.id, "fora", &[]);
     let file_foreign = Scenario::file(
         &scenario.store,
         other_org.id,
         agent_foreign,
         "segredo.pdf",
-        "não é desta org",
+        "is not from this org",
     );
 
     let error = scenario
         .invoke(TurnId::generate(), json!({"id": file_foreign.to_string()}))
         .await
-        .expect_err("arquivo de outra org é recusado");
+        .expect_err("a file from another org is refused");
     assert!(error.contains("there is no file"), "{error}");
 
     let turno = TurnId::generate();
@@ -328,7 +328,7 @@ async fn id_other_org_refused_same_with_org_forged() {
     let error = tool
         .run(context, json!({"id": scenario.catalog.to_string()}))
         .await
-        .expect_err("id do próprio agente não vale com a org trocada");
+        .expect_err("the own agent id does not count with the org swapped");
     assert!(error.contains("there is no file"), "{error}");
     assert!(scenario.outputs(turno).is_empty());
 }
@@ -342,16 +342,16 @@ async fn id_missing_returns_error_readable_turn_follows() {
             json!({"id": FileId::generate().to_string()}),
         )
         .await
-        .expect_err("id inexistente é recusado");
+        .expect_err("a missing id is refused");
     assert!(error.starts_with("error:"), "{error}");
     assert!(error.contains("list of available files"), "{error}");
 
     let (engine, _fake) = scenario.engine(vec![
         call("c1", json!({"id": FileId::generate().to_string()})),
-        response("Não achei esse arquivo; posso te mandar o catálogo."),
+        response("I did not find that file; I can send you the catalog."),
     ]);
     let summary = scenario.run_turn(&engine).await;
-    assert!(summary.texto.contains("catálogo"), "{}", summary.texto);
+    assert!(summary.texto.contains("catalog"), "{}", summary.texto);
     let outputs = scenario.outputs(summary.turno);
     assert!(
         outputs.iter().all(|item| item.tipo == "text"),
@@ -373,7 +373,7 @@ async fn send_enqueues_file_outbox_repeat_not_duplicates() {
     assert_eq!(outputs.len(), 1);
     let item = &outputs[0];
     assert_eq!(item.tipo, "file");
-    let payload = file_item(item).expect("conteúdo em JSON");
+    let payload = file_item(item).expect("content in JSON");
     assert_eq!(
         payload["blob_ref"],
         json!(format!("{}/catalogo.pdf", scenario.org))
@@ -384,7 +384,7 @@ async fn send_enqueues_file_outbox_repeat_not_duplicates() {
     let second = scenario
         .invoke(turno, json!({"id": scenario.catalog.to_string()}))
         .await
-        .expect("repetição é aceita");
+        .expect("repetition is accepted");
     assert!(second.contains("was already queued"), "{second}");
     assert_eq!(scenario.outputs(turno).len(), 1);
 
@@ -400,7 +400,7 @@ async fn turn_complete_sends_file_answers() {
     let scenario = Scenario::new("turno", &[NAME_TOOL]);
     let (engine, _fake) = scenario.engine(vec![
         call("c1", json!({"id": scenario.catalog.to_string()})),
-        response("Estou enviando o catálogo."),
+        response("I am sending the catalog."),
     ]);
     let summary = scenario.run_turn(&engine).await;
     let outputs = scenario.outputs(summary.turno);
@@ -411,7 +411,7 @@ async fn turn_complete_sends_file_answers() {
 
 #[tokio::test]
 async fn agent_without_tool_not_receives() {
-    let scenario = Scenario::new("sem-ferramenta", &[]);
+    let scenario = Scenario::new("without-tool", &[]);
     let (engine, fake) = scenario.engine(vec![response("ok")]);
     scenario.run_turn(&engine).await;
     let names: Vec<String> = fake.received()[0]
@@ -424,7 +424,7 @@ async fn agent_without_tool_not_receives() {
 
 #[tokio::test]
 async fn agent_with_tool_sees_description_files() {
-    let scenario = Scenario::new("com-ferramenta", &[NAME_TOOL]);
+    let scenario = Scenario::new("with-tool", &[NAME_TOOL]);
     let (engine, fake) = scenario.engine(vec![response("ok")]);
     scenario.run_turn(&engine).await;
     let request = &fake.received()[0];
@@ -435,11 +435,11 @@ async fn agent_with_tool_sees_description_files() {
         .expect("a ferramenta vai no pedido");
     assert!(
         tool.descricao.contains(&scenario.catalog.to_string()),
-        "a descrição traz o id do arquivo: {}",
+        "the description brings the file id: {}",
         tool.descricao
     );
     assert!(
-        tool.descricao.contains("catálogo de serviços"),
+        tool.descricao.contains("service catalog"),
         "{}",
         tool.descricao
     );
@@ -491,7 +491,7 @@ async fn argument_beyond_id_refused() {
             json!({"id": scenario.catalog.to_string(), "caminho": "/etc/passwd"}),
         )
         .await
-        .expect_err("caminho não é aceito");
+        .expect_err("path is not accepted");
     assert!(error.contains("does not exist in this tool"), "{error}");
     assert!(scenario.outputs(turno).is_empty());
     assert!(scenario.invoke(turno, json!({"id": "  "})).await.is_err());
@@ -524,7 +524,7 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
     let (engine, fake) = scenario.engine(vec![
         call("c1", json!({"id": scenario.catalog.to_string()})),
         failure,
-        response("não deveria sair"),
+        response("should not leave"),
     ]);
     let engine = Arc::new(engine);
     let processor = Arc::new(TurnProcessor::new(Arc::clone(&engine)));
@@ -548,11 +548,11 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
                 integration_id: poph_types::IntegrationId::generate(),
                 id_externo: "ext-arquivo-falha-1".to_owned(),
                 conversa: scenario.conversa,
-                texto: "manda o catálogo".to_owned(),
+                texto: "send the catalog".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("grava a entrada");
+        .expect("records the entry");
     fluxo.dispatch(scenario.org).expect("despacha");
 
     for _ in 0..500 {
@@ -578,10 +578,10 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     tokio::time::sleep(Duration::from_millis(150)).await;
-    fluxo.dispatch(scenario.org).expect("despacha de novo");
+    fluxo.dispatch(scenario.org).expect("dispatches again");
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    assert_eq!(fake.received().len(), 2, "sem repetição do turno");
+    assert_eq!(fake.received().len(), 2, "without repeating the turn");
     let turns = scenario
         .store
         .turns()
@@ -591,14 +591,14 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
             poph_store::Page::with_limit(10),
         )
         .expect("turnos");
-    assert_eq!(turns.len(), 1, "um turno só");
+    assert_eq!(turns.len(), 1, "a single turn");
     let outputs = scenario
         .store
         .outbox()
         .list_pending(scenario.org, 50)
-        .expect("saída");
+        .expect("output");
     let files = outputs.iter().filter(|item| item.tipo == "file").count();
-    assert_eq!(files, 1, "o arquivo sai uma vez");
+    assert_eq!(files, 1, "the file leaves once");
     assert_eq!(
         scenario
             .store
@@ -606,6 +606,6 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
             .count_pending(scenario.org)
             .expect("pendentes"),
         0,
-        "a entrada saiu da fila (concluída com o motivo)"
+        "the entry left the queue (finished with the reason)"
     );
 }

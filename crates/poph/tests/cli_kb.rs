@@ -21,7 +21,7 @@ impl Scenario {
     fn new(label: &str) -> Option<Self> {
         let models = repo_models_dir();
         if !models.join("model_int8.onnx").is_file() || !models.join("tokenizer.json").is_file() {
-            eprintln!("PULADO ({label}): modelo não instalado; rode `poph model install`");
+            eprintln!("SKIPPED ({label}): model not installed; run `poph model install`");
             return None;
         }
         let dir = std::env::temp_dir().join(format!("poph-cli-kb-{label}-{}", std::process::id()));
@@ -83,7 +83,7 @@ impl Scenario {
         let texto = String::from_utf8_lossy(&saida.stdout);
         assert!(!texto.contains(CIPHER_SENTINEL) && !texto.contains(LLM_SENTINEL));
         serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("saída não é JSON ({error}): {texto}");
+            panic!("output is not JSON ({error}): {texto}");
         })
     }
 }
@@ -109,7 +109,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         "group",
         "create",
         "--name",
-        "Políticas",
+        "Policies",
         "--json",
     ]);
     let group_id = group["group"]["id"]
@@ -129,7 +129,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         "--title",
         "Prazo de agendamento",
         "--content",
-        "O prazo para agendar a dedetização é de 48 horas úteis.",
+        "The deadline to schedule the disinfestation is 48 business hours.",
         "--json",
     ]);
     let item_id = item["item"]["id"].as_str().expect("id do item").to_owned();
@@ -165,16 +165,16 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         &org,
         "kb",
         "search",
-        "quanto tempo leva para agendar",
+        "how long does it take to schedule",
         "--agent",
         "bia",
         "--json",
     ]);
     assert_eq!(found["total"], 1, "{found}");
     assert_eq!(found["chunks"][0]["titulo"], "Prazo de agendamento");
-    assert_eq!(found["chunks"][0]["grupo"], "Políticas");
+    assert_eq!(found["chunks"][0]["grupo"], "Policies");
 
-    let versao = item["item"]["version"].as_u64().expect("versão");
+    let versao = item["item"]["version"].as_u64().expect("version");
     let edited = scenario.ok(&[
         "--offline",
         "--org",
@@ -186,7 +186,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         "--if-match",
         &versao.to_string(),
         "--content",
-        "O agendamento agora é imediato pelo aplicativo.",
+        "Scheduling is now immediate through the app.",
         "--json",
     ]);
     assert_eq!(edited["item"]["index"], "indexado", "{edited}");
@@ -196,7 +196,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         &org,
         "kb",
         "search",
-        "agendamento pelo aplicativo",
+        "scheduling through the app",
         "--agent",
         "bia",
         "--json",
@@ -272,7 +272,7 @@ fn cli_kb_refuses_item_above_one_thousand_characters() {
 fn repo_models_dir_exists() {
     let models: &Path = &repo_models_dir();
     if !models.is_dir() {
-        eprintln!("modelo não instalado em {}", models.display());
+        eprintln!("model not installed in {}", models.display());
     }
 }
 
@@ -306,7 +306,7 @@ fn cli_rag_reindex_is_idempotent() {
         "--title",
         "Prazo de agendamento",
         "--content",
-        "O prazo para agendar a dedetização é de 48 horas úteis.",
+        "The deadline to schedule the disinfestation is 48 business hours.",
         "--json",
     ]);
     scenario.ok(&[
@@ -349,7 +349,7 @@ fn cli_rag_reindex_is_idempotent() {
         &org,
         "kb",
         "search",
-        "quanto tempo para agendar",
+        "how long to schedule",
         "--agent",
         "bia",
         "--json",

@@ -1,14 +1,14 @@
 
 ## Non-negotiable principles
 
-1. **Nunca prometer prazo.**
+1. **Never promise a deadline.**
    - If you do not know, say that you do not know and record the question.
-2. **Encaminhar reclamação grave.**
+2. **Forward a serious complaint.**
    - Let the system decide the routing; you only welcome the customer.
-3. **Registrar caso de saúde.**
+3. **Record a health case.**
    - Record the need for supervision in an internal comment.
-4. **Regra sem ação de contingência.**
-5. **Regra com ação desconhecida.**
+4. **Rule without a fallback action.**
+5. **Rule with an unknown action.**
 
 ## Tone and Communication
 

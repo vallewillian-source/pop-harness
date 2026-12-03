@@ -103,10 +103,10 @@ impl Scenario {
                 agente,
                 0,
                 "{}",
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         if handoff_active {
             store
                 .agents()
@@ -176,7 +176,7 @@ impl Scenario {
             .store
             .agents()
             .get(self.org, self.agente)
-            .expect("lê o agente");
+            .expect("reads the agent");
         let json = serde_json::json!({ "situacoes_de_handoff": situations }).to_string();
         self.store
             .agents()
@@ -242,7 +242,7 @@ impl Scenario {
         self.store
             .messages()
             .last_set(self.org, conversa, 50)
-            .expect("lê as mensagens")
+            .expect("reads the messages")
             .into_iter()
             .map(|mensagem| (mensagem.role, mensagem.texto))
             .collect()
@@ -260,7 +260,7 @@ impl Scenario {
         self.store
             .conversations()
             .get(self.org, conversa)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .status
     }
 
@@ -271,14 +271,14 @@ impl Scenario {
             .expect("lista os turnos")
             .into_iter()
             .next_back()
-            .expect("há um turno gravado")
+            .expect("there is a recorded turn")
     }
 
     fn audit(&self) -> Vec<poph_store::AuditEntry> {
         self.store
             .audit()
             .list(self.org, Page::with_limit(50))
-            .expect("lê a auditoria")
+            .expect("reads the audit")
     }
 
     fn reopen(&self, conversa: ConversationId) {
@@ -286,7 +286,7 @@ impl Scenario {
             .store
             .conversations()
             .get(self.org, conversa)
-            .expect("lê a conversa");
+            .expect("reads the conversation");
         self.store
             .conversations()
             .reopen_audited(self.org, conversa, current.version, "teste".to_owned())
@@ -354,7 +354,7 @@ fn engine_judge(jev: Arc<FakeJev>) -> Arc<JevEngine> {
 #[tokio::test]
 async fn transfers_with_guidance_not_calls_model() {
     let scenario = Scenario::new("orientacao", true);
-    scenario.situations_handoff(&["risco com produto"]);
+    scenario.situations_handoff(&["risk with a product"]);
     let conversa = scenario.conversa();
     let jev = jev(G1_TRANSFER, 0.95, Some((INGESTION_RISK, 0.9)));
     let engine = scenario.engine(
@@ -362,7 +362,7 @@ async fn transfers_with_guidance_not_calls_model() {
         HandoffGuidance::default(),
     );
 
-    let gatilho = scenario.say(conversa, "meu filho engoliu o veneno da isca, e agora?");
+    let gatilho = scenario.say(conversa, "my son swallowed the bait poison, what now?");
     let mut observer = Gravador::default();
     let summary = scenario
         .turn_observed(&engine, conversa, gatilho, &mut observer)
@@ -370,7 +370,7 @@ async fn transfers_with_guidance_not_calls_model() {
 
     assert!(
         scenario.provider.received().is_empty(),
-        "conversa transferida não pode chamar o LLM"
+        "a transferred conversation cannot call the LLM"
     );
     assert_eq!(summary.estado, TurnState::Completed);
     let expected = format!("{APROVADO_INGESTAO}\n\n{APPROVED_AUTOMATIC}");
@@ -394,12 +394,13 @@ async fn transfers_with_guidance_not_calls_model() {
     assert_eq!(pending[0].tipo, "text");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&pending[0].content_json)
-            .expect("conteúdo é JSON")["texto"],
+            .expect("content is JSON")["texto"],
         expected
     );
 
     let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("jev_json é JSON");
+    let stored: serde_json::Value =
+        serde_json::from_str(&turno.jev_json).expect("jev_json is JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g1");
     assert_eq!(stored["decisoes"][0]["escolha"], G1_TRANSFER);
     assert_eq!(stored["risco"]["tipo"], INGESTION_RISK);
@@ -409,7 +410,7 @@ async fn transfers_with_guidance_not_calls_model() {
     let transfer = records
         .iter()
         .find(|registration| registration.acao == "transfer")
-        .expect("a transferência é auditada");
+        .expect("the transfer is audited");
     assert_eq!(transfer.ator_tipo, "system");
     assert_eq!(transfer.entity, "conversation");
     assert_eq!(
@@ -417,7 +418,7 @@ async fn transfers_with_guidance_not_calls_model() {
         Some(conversa.to_string().as_str())
     );
     let detail: serde_json::Value =
-        serde_json::from_str(&transfer.detail_json).expect("detalhe é JSON");
+        serde_json::from_str(&transfer.detail_json).expect("detail is JSON");
     assert_eq!(detail["gate"], "g1");
     assert_eq!(detail["risco"], INGESTION_RISK);
 
@@ -430,7 +431,7 @@ async fn transfers_with_guidance_not_calls_model() {
                 ..
             } if tipo == INGESTION_RISK
         )),
-        "faltou o evento de transferência: {:?}",
+        "the transfer event is missing: {:?}",
         observer.events
     );
     let requests = jev.requests();
@@ -449,12 +450,12 @@ async fn others_two_kinds_risk_use_texts_approved() {
         let conversa = scenario.conversa();
         let jev = jev(G1_TRANSFER, 0.95, Some((tipo, 0.8)));
         let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
-        let gatilho = scenario.say(conversa, "tem um escorpião no berço do meu filho");
+        let gatilho = scenario.say(conversa, "there is a scorpion in my son crib");
         let summary = scenario.turno(&engine, conversa, gatilho).await;
         assert_eq!(
             summary.texto,
             format!("{aprovado}\n\n{APPROVED_AUTOMATIC}"),
-            "texto errado para {tipo}"
+            "wrong text for {tipo}"
         );
     }
 }
@@ -472,7 +473,7 @@ async fn transferred_not_answers_until_reopen() {
             .to_owned();
         let mut replies = BTreeMap::new();
         if request.questions.contains_key("g1_transferir") {
-            let choice = if last.contains("cobra") {
+            let choice = if last.contains("snake") {
                 G1_TRANSFER
             } else {
                 G1_CONTINUE
@@ -490,17 +491,20 @@ async fn transferred_not_answers_until_reopen() {
     }));
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "quero falar com uma pessoa, tem uma cobra aqui");
+    let gatilho = scenario.say(
+        conversa,
+        "I want to talk to a person, there is a snake here",
+    );
     let first = scenario.turno(&engine, conversa, gatilho).await;
     assert_eq!(first.estado, TurnState::Completed);
     assert_eq!(scenario.provider.received().len(), 0);
 
-    let second_trigger = scenario.say(conversa, "alguém aí?");
+    let second_trigger = scenario.say(conversa, "anyone there?");
     let second = scenario.turno(&engine, conversa, second_trigger).await;
     assert_eq!(second.estado, TurnState::Skipped);
     assert!(
         second.error.unwrap_or_default().contains("transferred"),
-        "o motivo do turno ignorado diz que a conversa está transferida"
+        "the ignored turn reason says the conversation is transferred"
     );
     assert_eq!(scenario.provider.received().len(), 0);
     let texts: Vec<String> = scenario
@@ -508,7 +512,7 @@ async fn transferred_not_answers_until_reopen() {
         .into_iter()
         .map(|(_, texto)| texto)
         .collect();
-    assert!(texts.contains(&"alguém aí?".to_owned()));
+    assert!(texts.contains(&"anyone there?".to_owned()));
 
     scenario.reopen(conversa);
     assert_eq!(
@@ -599,7 +603,7 @@ async fn without_risk_reliable_sends_message_automatic() {
         let conversa = scenario.conversa();
         let jev = jev(G1_TRANSFER, 0.95, Some(risk));
         let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
-        let gatilho = scenario.say(conversa, "quero falar com o atendente, por favor");
+        let gatilho = scenario.say(conversa, "I want to speak to the attendant, please");
         let summary = scenario.turno(&engine, conversa, gatilho).await;
         assert_eq!(summary.texto, APPROVED_AUTOMATIC, "caso {label}");
         assert_eq!(
@@ -620,11 +624,11 @@ async fn guidance_disabled_not_does_second_question() {
     };
     let engine = scenario.engine(Some(engine_judge(Arc::clone(&jev))), guidance);
 
-    let gatilho = scenario.say(conversa, "quero falar com alguém");
+    let gatilho = scenario.say(conversa, "I want to talk to someone");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.texto, APPROVED_AUTOMATIC);
-    assert_eq!(jev.requests().len(), 1, "só o lote do turno foi chamado");
+    assert_eq!(jev.requests().len(), 1, "only the turn batch was called");
     assert_eq!(jev.calls(), 1);
 }
 
@@ -649,7 +653,7 @@ async fn g1_disabled_not_transfers() {
     let evaluator = Arc::new(JevEngine::new(jev, JevGates::default(), "jev-latest"));
     let engine = scenario.engine(Some(evaluator), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "quero falar com um atendente humano");
+    let gatilho = scenario.say(conversa, "I want to speak to a human attendant");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Completed);
@@ -664,12 +668,12 @@ async fn g1_disabled_not_transfers() {
 
 #[tokio::test]
 async fn agent_without_handoff_not_transfers() {
-    let scenario = Scenario::new("sem-handoff", false);
+    let scenario = Scenario::new("without-handoff", false);
     let conversa = scenario.conversa();
     let jev = jev(G1_TRANSFER, 0.99, Some((INGESTION_RISK, 0.99)));
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "quero falar com um atendente humano");
+    let gatilho = scenario.say(conversa, "I want to speak to a human attendant");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.texto, REPLY_MODEL);
@@ -686,7 +690,7 @@ async fn g1_continue_answers_normally() {
     let jev = jev(G1_CONTINUE, 0.99, None);
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "qual é o prazo de entrega?");
+    let gatilho = scenario.say(conversa, "what is the delivery deadline?");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Completed);
@@ -720,7 +724,7 @@ async fn transfer_keeps_department_agent() {
         .create(
             scenario.org,
             poph_store::NewDepartment {
-                name: "Atendimento humano".to_owned(),
+                name: "Human service".to_owned(),
                 description: String::new(),
             },
         )
@@ -730,7 +734,7 @@ async fn transfer_keeps_department_agent() {
         .store
         .agents()
         .get(scenario.org, scenario.agente)
-        .expect("lê o agente");
+        .expect("reads the agent");
     scenario
         .store
         .agents()
@@ -748,14 +752,14 @@ async fn transfer_keeps_department_agent() {
     let conversa = scenario.conversa();
     let jev = jev(G1_TRANSFER, 0.95, Some((ANIMAL_RISK, 0.9)));
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
-    let gatilho = scenario.say(conversa, "tem uma aranha no quarto");
+    let gatilho = scenario.say(conversa, "there is a spider in the bedroom");
     scenario.turno(&engine, conversa, gatilho).await;
 
     let stored = scenario
         .store
         .conversations()
         .get(scenario.org, conversa)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(stored.status, poph_store::ConversationStatus::Transferred);
     assert_eq!(stored.target_department, Some(default));
 }

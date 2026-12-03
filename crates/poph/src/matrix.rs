@@ -786,7 +786,7 @@ mod tests {
                 "id: x\nnamespaces:\n  users:\n    - regex: \"@ph_.*\"\n",
                 "without `exclusive`",
             ),
-            ("id: x\nnamespaces:\n  outro: []\n", "unknown namespaces"),
+            ("id: x\nnamespaces:\n  other: []\n", "unknown namespaces"),
             (
                 "id: x\nnamespaces:\n  users:\n    - exclusive: talvez\n",
                 "expected true or false",

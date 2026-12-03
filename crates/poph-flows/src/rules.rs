@@ -603,7 +603,7 @@ mod tests {
     #[test]
     fn snapshot_from_json_rejects_non_object() {
         assert!(snapshot_from_json("[]").is_err());
-        assert!(snapshot_from_json("nao é json").is_err());
+        assert!(snapshot_from_json("not json").is_err());
         assert!(snapshot_from_json("{\"step\": {\"field\": \"x\"}}").is_ok());
     }
 }

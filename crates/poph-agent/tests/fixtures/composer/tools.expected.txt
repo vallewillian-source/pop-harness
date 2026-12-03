@@ -8,5 +8,5 @@
 
 ## Available Tools
 
-- `consultar_base` — dúvidas
+- `consultar_base` — questions
 - `buscar_produto`

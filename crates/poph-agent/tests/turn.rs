@@ -140,10 +140,10 @@ impl Scenario {
                 agente.id,
                 0,
                 "{}",
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         let conversa = Self::open_conversation(&store, org, agente.id, "cli");
         Self {
             folder,
@@ -309,25 +309,25 @@ async fn five_messages_record_stream_messages_turn() {
                 &mut collector,
             )
             .await
-            .expect("turno roda");
+            .expect("turn runs");
         assert_eq!(summary.estado, TurnState::Completed, "{:?}", summary.error);
         assert_eq!(summary.texto, format!("resposta {n}"));
         assert_eq!(
             collector.texto(),
             summary.texto,
-            "o stream é a resposta final"
+            "the stream is the final answer"
         );
         assert!(
             collector
                 .events
                 .iter()
                 .any(|evento| matches!(evento, TurnEvent::Started { .. })),
-            "o turno avisa o início"
+            "the turn announces the beginning"
         );
         texts.push(summary);
     }
 
-    assert_eq!(fake.received().len(), 5, "uma chamada ao modelo por turno");
+    assert_eq!(fake.received().len(), 5, "one call to the model per turn");
 
     let messages = scenario.messages();
     assert_eq!(messages.len(), 10);
@@ -366,7 +366,7 @@ async fn five_messages_record_stream_messages_turn() {
         .store
         .outbox()
         .list_pending(scenario.org, 10)
-        .expect("lista a saída");
+        .expect("lists the output");
     assert_eq!(saida.len(), 5);
     assert_eq!(
         saida[0].content_json,
@@ -379,7 +379,7 @@ async fn prefix_identical_three_turns() {
     let scenario = Scenario::new("prefixo");
     let pause = scenario.pause();
     let (engine, fake) = scenario.engine(
-        vec![response("um"), response("dois"), response("três")],
+        vec![response("um"), response("dois"), response("three")],
         pause,
     );
 
@@ -392,7 +392,7 @@ async fn prefix_identical_three_turns() {
                 &mut NoopObserver,
             )
             .await
-            .expect("turno roda");
+            .expect("turn runs");
     }
 
     let requests = fake.received();
@@ -404,12 +404,12 @@ async fn prefix_identical_three_turns() {
     let first = prefix(&requests[0]);
     assert!(first.contains("FixProLar"), "{first}");
     for request in &requests[1..] {
-        assert_eq!(prefix(request), first, "prefixo mudou entre turnos");
+        assert_eq!(prefix(request), first, "prefix changed between turns");
     }
 
     let volatile = |request: &poph_core::llm::Request| match &request.messages[1] {
         poph_core::llm::Message::System(texto) => texto.clone(),
-        other => panic!("a segunda mensagem devia ser o bloco volátil: {other:?}"),
+        other => panic!("the second message should be the volatile block: {other:?}"),
     };
     assert!(volatile(&requests[0]).contains("time:"));
     assert_ne!(volatile(&requests[0]), volatile(&requests[1]));
@@ -422,8 +422,8 @@ async fn two_orgs_not_mix() {
     let (engine_alpha, fake_alpha) = alpha.engine(vec![response("sou a alfa")], alpha.pause());
     let (engine_beta, fake_beta) = beta.engine(vec![response("sou a beta")], beta.pause());
 
-    let trigger_alpha = alpha.say("quem é você?");
-    let trigger_beta = beta.say("e você?");
+    let trigger_alpha = alpha.say("who are you?");
+    let trigger_beta = beta.say("and you?");
     let (mut obs_alpha, mut obs_beta) = (NoopObserver, NoopObserver);
     let (summary_alpha, summary_beta) = tokio::join!(
         engine_alpha.run(
@@ -460,7 +460,7 @@ async fn two_orgs_not_mix() {
 async fn window_grouping_joins_two_separates_after_cap() {
     let scenario = Scenario::new("janela");
     let second_one: Arc<Mutex<Option<String>>> = Arc::default();
-    let second_text = "queria um orçamento";
+    let second_text = "I wanted a quote";
     let write = {
         let second_one = Arc::clone(&second_one);
         let scenario_folder = scenario.folder.clone();
@@ -486,7 +486,7 @@ async fn window_grouping_joins_two_separates_after_cap() {
                             author_name: None,
                         },
                     )
-                    .expect("grava a mensagem que chega na janela");
+                    .expect("records the message that arrives in the window");
                 *guard = Some(mensagem.id.to_string());
                 let _ = scenario_folder;
             }
@@ -505,7 +505,7 @@ async fn window_grouping_joins_two_separates_after_cap() {
             &mut NoopObserver,
         )
         .await
-        .expect("turno roda");
+        .expect("turn runs");
     assert_eq!(summary.estado, TurnState::Completed);
     let second_id: MessageId = second_one
         .lock()
@@ -517,9 +517,9 @@ async fn window_grouping_joins_two_separates_after_cap() {
     assert_eq!(
         summary.messages,
         vec![first, second_id],
-        "as duas mensagens da janela entraram no mesmo turno"
+        "both window messages entered the same turn"
     );
-    assert_eq!(fake.received().len(), 1, "um turno, uma chamada ao modelo");
+    assert_eq!(fake.received().len(), 1, "one turn, one call to the model");
 
     let requests = pause.requests();
     assert_eq!(requests, vec![Duration::from_millis(2_000)]);
@@ -534,7 +534,7 @@ async fn window_grouping_joins_two_separates_after_cap() {
         .await
         .expect("segundo turno roda");
     assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.messages, vec![third], "turno novo, uma mensagem");
+    assert_eq!(summary.messages, vec![third], "new turn, one message");
     assert_eq!(fake.received().len(), 2);
 
     let messages = scenario.messages();
@@ -605,7 +605,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
         .store
         .instructions()
         .get(scenario.org, scenario.agente)
-        .expect("lê as instruções");
+        .expect("reads the instructions");
     let structured = poph_types::StructuredInstructions {
         tools: vec![
             ToolConfig {
@@ -650,14 +650,14 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
     let (engine, fake) = scenario.engine(vec![two_calls, response("pronto")], scenario.pause());
     let engine = engine.with_tools(Arc::new(TwoRecords));
 
-    let gatilho = scenario.say("quanto custa a dedetização?");
+    let gatilho = scenario.say("how much does the disinfestation cost?");
     let summary = engine
         .run(
             TurnInput::new(scenario.org, scenario.conversa, gatilho),
             &mut NoopObserver,
         )
         .await
-        .expect("turno roda");
+        .expect("turn runs");
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, "pronto");
 
@@ -665,7 +665,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
     assert_eq!(
         requests.len(),
         2,
-        "uma rodada de ferramenta (o limite) e o fecho em texto"
+        "one tool round (the limit) and the closing in text"
     );
 
     let names: Vec<String> = requests[0]
@@ -715,11 +715,11 @@ async fn cancellation_ends_turn_concludes_entry() {
                 integration_id: scenario.integracao,
                 id_externo: "ext-cancel-1".to_owned(),
                 conversa: scenario.conversa,
-                texto: "me conta tudo, com detalhes".to_owned(),
+                texto: "tell me everything, in detail".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("grava a entrada");
+        .expect("records the entry");
     fluxo.dispatch(scenario.org).expect("despacha");
 
     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -745,16 +745,16 @@ async fn cancellation_ends_turn_concludes_entry() {
         .inbox()
         .count_pending(scenario.org)
         .expect("conta a entrada");
-    assert_eq!(pending, 0, "a entrada foi concluída mesmo no cancelamento");
+    assert_eq!(pending, 0, "the entry was finished even on cancellation");
 
     let saida = scenario
         .store
         .outbox()
         .list_pending(scenario.org, 10)
-        .expect("lista a saída");
+        .expect("lists the output");
     assert!(saida.is_empty(), "nada de resposta parcial na outbox");
     let messages = scenario.messages();
-    assert_eq!(messages.len(), 1, "só a mensagem do cliente");
+    assert_eq!(messages.len(), 1, "only the client message");
     assert_eq!(messages[0].role, Role::User);
 }
 
@@ -781,7 +781,7 @@ async fn error_provider_records_turn_not_leaves_item_stuck() {
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("grava a entrada");
+        .expect("records the entry");
     assert_eq!(incoming.situation, poph_store::Received::New);
     fluxo.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, incoming.item.id, 1).await;
@@ -809,7 +809,7 @@ async fn error_provider_records_turn_not_leaves_item_stuck() {
         .inbox()
         .count_pending(scenario.org)
         .expect("conta a entrada");
-    assert_eq!(pending, 1, "a entrada fica para nova tentativa");
+    assert_eq!(pending, 1, "the entry stays for a new attempt");
     let tentativas = scenario
         .store
         .inbox()
@@ -820,9 +820,9 @@ async fn error_provider_records_turn_not_leaves_item_stuck() {
         .store
         .outbox()
         .count_by_state(scenario.org, OutboxState::Sending)
-        .expect("conta a saída");
+        .expect("counts the output");
     assert_eq!(sending, 0);
-    assert!(transport.sent().is_empty(), "não há resposta para enviar");
+    assert!(transport.sent().is_empty(), "there is no answer to send");
     let messages = scenario.messages();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].role, Role::User);
@@ -830,9 +830,8 @@ async fn error_provider_records_turn_not_leaves_item_stuck() {
 
 #[tokio::test]
 async fn without_slot_leaves_entry_pending_for_new_attempt() {
-    let scenario = Scenario::new("sem-vaga");
-    let (engine, fake) =
-        scenario.engine(vec![response("não deveria ser chamada")], scenario.pause());
+    let scenario = Scenario::new("without-slot");
+    let (engine, fake) = scenario.engine(vec![response("should not be called")], scenario.pause());
     let _ = &engine;
     let provider: Arc<dyn LlmProvider> = fake.clone();
     let limiter = Arc::new(Limiter::new(
@@ -849,7 +848,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
     let slot = limiter
         .acquire_turn(scenario.org, scenario.agente, Duration::from_millis(10))
         .await
-        .expect("pega a única vaga");
+        .expect("takes the only slot");
     let config = ConfigHot::new(
         Arc::clone(&scenario.store),
         HotConfigOptions::default(),
@@ -880,7 +879,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("grava a entrada");
+        .expect("records the entry");
     fluxo.dispatch(scenario.org).expect("despacha");
     wait_turn_closed(&scenario).await;
 
@@ -903,7 +902,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
         .expect("conta a entrada");
     assert_eq!(
         pending, 1,
-        "a entrada fica adiada e pendente quando a falta de vaga é transitória"
+        "the entry stays deferred and pending when the lack of a slot is transient"
     );
     drop(slot);
 }
@@ -958,10 +957,10 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
     let _busy = limiter
         .acquire_turn(scenario.org, scenario.agente, Duration::from_millis(10))
         .await
-        .expect("ocupa a vaga da instância");
+        .expect("occupies the instance slot");
     let (engine, fake) = engine_with_limiter(
         &scenario,
-        vec![response("não deveria ser chamada")],
+        vec![response("should not be called")],
         Arc::clone(&limiter),
     );
     let engine = Arc::new(engine);
@@ -978,7 +977,7 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
             .store
             .outbox()
             .list_pending(scenario.org, 10)
-            .expect("saída")
+            .expect("output")
             .is_empty()
     );
     scenario.advance(1_000);
@@ -1001,10 +1000,7 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
         .inbox()
         .get(scenario.org, item)
         .expect("item");
-    assert!(
-        finished.processed_at.is_some(),
-        "concluída depois do limite"
-    );
+    assert!(finished.processed_at.is_some(), "finished after the limit");
     assert!(
         finished
             .ultimo_erro
@@ -1014,16 +1010,12 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
         "{:?}",
         finished.ultimo_erro
     );
-    assert_eq!(scenario.messages().len(), 1, "só a mensagem do cliente");
+    assert_eq!(scenario.messages().len(), 1, "only the client message");
 
     scenario.advance(3_600_000);
-    fluxo.dispatch(scenario.org).expect("despacha de novo");
+    fluxo.dispatch(scenario.org).expect("dispatches again");
     leave_pass(60).await;
-    assert_eq!(
-        scenario.turns().len(),
-        3,
-        "nenhuma repetição depois do limite"
-    );
+    assert_eq!(scenario.turns().len(), 3, "no repetition after the limit");
     assert_eq!(fake.received().len(), 0);
 
     let metrics = engine.metrics();
@@ -1039,10 +1031,10 @@ async fn missing_slot_turn_first_attempt_reply_second() {
     let busy = limiter
         .acquire_turn(scenario.org, scenario.agente, Duration::from_millis(10))
         .await
-        .expect("ocupa a vaga da instância");
+        .expect("occupies the instance slot");
     let (engine, fake) = engine_with_limiter(
         &scenario,
-        vec![response("bom dia, em que posso ajudar")],
+        vec![response("good morning, how can I help")],
         Arc::clone(&limiter),
     );
     let engine = Arc::new(engine);
@@ -1071,7 +1063,7 @@ async fn missing_slot_turn_first_attempt_reply_second() {
             .store
             .outbox()
             .list_pending(scenario.org, 10)
-            .expect("saída")
+            .expect("output")
             .len(),
         1
     );
@@ -1092,7 +1084,7 @@ async fn missing_slot_provider_enters_ladder_not_calls_model() {
     );
     let (engine, fake) = engine_with_limiter(
         &scenario,
-        vec![response("bom dia, em que posso ajudar")],
+        vec![response("good morning, how can I help")],
         Arc::clone(&limiter),
     );
     let engine = Arc::new(engine);
@@ -1110,7 +1102,7 @@ async fn missing_slot_provider_enters_ladder_not_calls_model() {
             .store
             .outbox()
             .list_pending(scenario.org, 10)
-            .expect("saída")
+            .expect("output")
             .is_empty()
     );
     drop(busy.take());
@@ -1118,7 +1110,7 @@ async fn missing_slot_provider_enters_ladder_not_calls_model() {
     fluxo.dispatch(scenario.org).expect("despacha 2");
     wait_queue_empty(&fluxo, &scenario).await;
 
-    assert_eq!(fake.received().len(), 1, "uma única chamada ao provedor");
+    assert_eq!(fake.received().len(), 1, "a single call to the provider");
     assert_eq!(scenario.turns().len(), 2);
     let metrics = engine.metrics();
     assert_eq!(metrics.failures_model_deferred.value(), 1);
@@ -1156,7 +1148,7 @@ async fn provider_refusal_key_not_spends_ladder() {
         .expect("item");
     assert!(
         finished.processed_at.is_some(),
-        "concluída na primeira tentativa"
+        "finished on the first attempt"
     );
     assert!(
         finished
@@ -1172,12 +1164,12 @@ async fn provider_refusal_key_not_spends_ladder() {
             .store
             .outbox()
             .list_pending(scenario.org, 10)
-            .expect("saída")
+            .expect("output")
             .is_empty()
     );
 
     scenario.advance(3_600_000);
-    fluxo.dispatch(scenario.org).expect("despacha de novo");
+    fluxo.dispatch(scenario.org).expect("dispatches again");
     leave_pass(60).await;
     assert_eq!(fake.received().len(), 1);
 
@@ -1237,7 +1229,7 @@ async fn flow_complete_inbox_until_outbox_delivers_reply() {
     assert_eq!(
         second_one.situation,
         poph_store::Received::Duplicate,
-        "a segunda entrega é duplicata, não erro"
+        "the second delivery is a duplicate, not an error"
     );
 
     fluxo.dispatch(scenario.org).expect("despacha");
@@ -1257,15 +1249,19 @@ async fn flow_complete_inbox_until_outbox_delivers_reply() {
     );
     assert_eq!(
         sent[0].conversation_id, scenario.conversa,
-        "o item de saída é da conversa do turno"
+        "the output item is from the turn conversation"
     );
 
-    assert_eq!(fake.received().len(), 1, "a duplicata não abre turno");
+    assert_eq!(
+        fake.received().len(),
+        1,
+        "the duplicate does not open a turn"
+    );
     let turns = scenario.turns();
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].state, TurnState::Completed);
     let messages = scenario.messages();
-    assert_eq!(messages.len(), 2, "uma fala do cliente e uma do agente");
+    assert_eq!(messages.len(), 2, "one client speech and one agent speech");
 }
 
 async fn wait_turn_closed(scenario: &Scenario) {
@@ -1279,14 +1275,14 @@ async fn wait_turn_closed(scenario: &Scenario) {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("o turno não fechou a tempo");
+    panic!("the turn did not close in time");
 }
 
 async fn wait_queue_empty(fluxo: &Fluxo, scenario: &Scenario) {
     for _ in 0..300 {
         let pending = fluxo
             .statistics(scenario.org)
-            .expect("lê as estatísticas")
+            .expect("reads the statistics")
             .entry_pending;
         let turn_running = scenario
             .turns()
@@ -1297,13 +1293,13 @@ async fn wait_queue_empty(fluxo: &Fluxo, scenario: &Scenario) {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("a fila não esvaziou a tempo");
+    panic!("the queue did not empty in time");
 }
 
 fn failure_provider() -> Script {
     Script::Failure(LlmError::Unavailable {
         tentativas: 3,
-        last_error: "503 indisponível".to_owned(),
+        last_error: "503 unavailable".to_owned(),
     })
 }
 
@@ -1324,7 +1320,7 @@ fn deliver(
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("grava a entrada")
+        .expect("records the entry")
         .item
         .id
 }
@@ -1341,7 +1337,7 @@ async fn wait_attempts(scenario: &Scenario, id: poph_types::InboxId, minimum: u3
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("a tentativa {minimum} do item não foi registrada a tempo");
+    panic!("attempt {minimum} of the item was not recorded in time");
 }
 
 async fn leave_pass(ms: u64) {
@@ -1355,7 +1351,7 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
         vec![
             failure_provider(),
             failure_provider(),
-            response("bom dia, em que posso ajudar"),
+            response("good morning, how can I help"),
         ],
         scenario.pause(),
     );
@@ -1383,9 +1379,9 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
             .store
             .outbox()
             .list_pending(scenario.org, 10)
-            .expect("saída")
+            .expect("output")
             .is_empty(),
-        "nada foi para a saída por causa da falha"
+        "nothing went to the output because of the failure"
     );
 
     fluxo
@@ -1405,11 +1401,7 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
         .dispatch(scenario.org)
         .expect("despacha antes da segunda espera");
     leave_pass(60).await;
-    assert_eq!(
-        fake.received().len(),
-        2,
-        "espera crescente: ainda não venceu"
-    );
+    assert_eq!(fake.received().len(), 2, "growing wait: not due yet");
     scenario.advance(1_000);
     fluxo.dispatch(scenario.org).expect("despacha vencido 2");
     wait_queue_empty(&fluxo, &scenario).await;
@@ -1433,13 +1425,13 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
         .iter()
         .filter(|m| m.role == Role::Assistant)
         .collect();
-    assert_eq!(replies.len(), 1, "uma resposta do agente");
+    assert_eq!(replies.len(), 1, "one agent answer");
     let saida = scenario
         .store
         .outbox()
         .list_pending(scenario.org, 10)
-        .expect("saída");
-    assert_eq!(saida.len(), 1, "uma mensagem na outbox");
+        .expect("output");
+    assert_eq!(saida.len(), 1, "one message in the outbox");
     assert_eq!(
         scenario
             .store
@@ -1487,7 +1479,7 @@ async fn failure_model_always_exhausts_three_attempts_concludes_without_reply() 
         .inbox()
         .get(scenario.org, item)
         .expect("item");
-    assert!(finished.processed_at.is_some(), "a entrada foi concluída");
+    assert!(finished.processed_at.is_some(), "the entry was finished");
     assert!(
         finished
             .ultimo_erro
@@ -1502,13 +1494,13 @@ async fn failure_model_always_exhausts_three_attempts_concludes_without_reply() 
             .store
             .outbox()
             .list_pending(scenario.org, 10)
-            .expect("saída")
+            .expect("output")
             .is_empty()
     );
-    assert_eq!(scenario.messages().len(), 1, "só a mensagem do cliente");
+    assert_eq!(scenario.messages().len(), 1, "only the client message");
 
     scenario.advance(3_600_000);
-    fluxo.dispatch(scenario.org).expect("despacha de novo");
+    fluxo.dispatch(scenario.org).expect("dispatches again");
     leave_pass(60).await;
     assert_eq!(scenario.turns().len(), 3);
     assert_eq!(fake.received().len(), 3);
@@ -1520,14 +1512,14 @@ async fn failure_model_always_exhausts_three_attempts_concludes_without_reply() 
 
 #[tokio::test]
 async fn with_limit_attempt_first_failure_definitive() {
-    let scenario = Scenario::new("falha-uma");
+    let scenario = Scenario::new("fail-one");
     let (engine, fake) = scenario.engine(vec![failure_provider()], scenario.pause());
     let engine = Arc::new(engine);
     let fluxo = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(1, Duration::from_millis(1_000)),
     );
-    deliver(&fluxo, &scenario, "ext-uma-1", "oi");
+    deliver(&fluxo, &scenario, "ext-one-1", "oi");
     fluxo.dispatch(scenario.org).expect("despacha");
     wait_queue_empty(&fluxo, &scenario).await;
     assert_eq!(fake.received().len(), 1);
@@ -1592,7 +1584,7 @@ async fn time_maximum_turn_counts_as_failure_model_enters_ladder() {
 async fn repeat_after_reply_recorded_not_calls_model() {
     let scenario = Scenario::new("ja-respondida");
     let (engine, fake) = scenario.engine(
-        vec![failure_provider(), response("não deveria ser usada")],
+        vec![failure_provider(), response("should not be used")],
         scenario.pause(),
     );
     let engine = Arc::new(engine);
@@ -1614,7 +1606,7 @@ async fn repeat_after_reply_recorded_not_calls_model() {
                 conversation_id: scenario.conversa,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: "resposta que já saiu".to_owned(),
+                texto: "answer that already left".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -1625,10 +1617,10 @@ async fn repeat_after_reply_recorded_not_calls_model() {
         .expect("grava a resposta anterior");
 
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("despacha de novo");
+    fluxo.dispatch(scenario.org).expect("dispatches again");
     wait_queue_empty(&fluxo, &scenario).await;
 
-    assert_eq!(fake.received().len(), 1, "o modelo não foi chamado de novo");
+    assert_eq!(fake.received().len(), 1, "the model was not called again");
     assert_eq!(
         scenario
             .store
@@ -1642,7 +1634,7 @@ async fn repeat_after_reply_recorded_not_calls_model() {
             .store
             .outbox()
             .list_pending(scenario.org, 10)
-            .expect("saída")
+            .expect("output")
             .is_empty(),
         "nenhuma resposta nova"
     );
@@ -1650,7 +1642,7 @@ async fn repeat_after_reply_recorded_not_calls_model() {
 
 #[tokio::test]
 async fn item_deferred_return_together_with_message_new_not_before_instant() {
-    let scenario = Scenario::new("adiado-com-nova");
+    let scenario = Scenario::new("deferred-with-new");
     let (engine, fake) = scenario.engine(
         vec![failure_provider(), response("respondi as duas")],
         scenario.pause(),
@@ -1664,9 +1656,15 @@ async fn item_deferred_return_together_with_message_new_not_before_instant() {
     wait_attempts(&scenario, first, 1).await;
     assert_eq!(scenario.turns().len(), 1);
 
-    fluxo.dispatch(scenario.org).expect("despacha sem vencer");
+    fluxo
+        .dispatch(scenario.org)
+        .expect("dispatches without being due");
     leave_pass(60).await;
-    assert_eq!(scenario.turns().len(), 1, "o adiado não roda antes da hora");
+    assert_eq!(
+        scenario.turns().len(),
+        1,
+        "the deferred one does not run early"
+    );
     assert_eq!(fake.received().len(), 1);
 
     deliver(&fluxo, &scenario, "ext-antecipa-2", "segunda");
@@ -1679,7 +1677,7 @@ async fn item_deferred_return_together_with_message_new_not_before_instant() {
         .iter()
         .filter(|m| m.role == Role::Assistant)
         .count();
-    assert_eq!(replies, 1, "uma resposta para as duas mensagens");
+    assert_eq!(replies, 1, "one answer for both messages");
     assert_eq!(
         scenario
             .store

@@ -117,7 +117,11 @@ impl Processor for Serializador {
         Box::pin(async move {
             let current = dados.executing.fetch_add(1, Ordering::SeqCst) + 1;
             dados.maximum.fetch_max(current, Ordering::SeqCst);
-            dados.ordem.lock().expect("sem veneno").push(task.mensagem);
+            dados
+                .ordem
+                .lock()
+                .expect("without poison")
+                .push(task.mensagem);
             tokio::time::sleep(dados.delay).await;
             dados.executing.fetch_sub(1, Ordering::SeqCst);
             Ok(())
@@ -161,9 +165,9 @@ async fn two_events_same_conversation_never_run_parallel() {
     assert_eq!(
         dados.maximum.load(Ordering::SeqCst),
         1,
-        "nunca pode haver dois turnos na mesma conversa"
+        "there can never be two turns in the same conversation"
     );
-    assert_eq!(*dados.ordem.lock().expect("sem veneno"), sent);
+    assert_eq!(*dados.ordem.lock().expect("without poison"), sent);
     assert_eq!(actors.actors_live(), 1);
 }
 
@@ -213,7 +217,7 @@ impl Processor for EcoCounter {
             store
                 .messages()
                 .last_set(org, conversa, 10)
-                .expect("lê o histórico ao acordar");
+                .expect("reads the history on waking");
             acordadas.fetch_add(1, Ordering::SeqCst);
             Ok(())
         })
@@ -259,7 +263,7 @@ async fn conversation_idle_evicted_reloaded_without_lose_message() {
         actors.wait_despejo(Duration::from_secs(5)).await,
         "o ator ocioso devia ser despejado"
     );
-    assert_eq!(acordadas.load(Ordering::SeqCst), 1, "acordou uma vez");
+    assert_eq!(acordadas.load(Ordering::SeqCst), 1, "woke up once");
 
     for _ in 0..3 {
         actors
@@ -276,10 +280,7 @@ async fn conversation_idle_evicted_reloaded_without_lose_message() {
 
     let texts = scenario.texts();
     let expected: Vec<String> = (1..=8).map(|numero| format!("eco {numero}")).collect();
-    assert_eq!(
-        texts, expected,
-        "nenhuma mensagem pode faltar nem trocar de ordem"
-    );
+    assert_eq!(texts, expected, "no message may be missing or change order");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -297,7 +298,7 @@ async fn change_version_invalid_cache() {
             "v1 do prompt",
             true,
         )
-        .expect("grava as instruções");
+        .expect("writes the instructions");
 
     let metrics = MetricsMemory::own();
     let cache = ConfigHot::new(
@@ -321,7 +322,7 @@ async fn change_version_invalid_cache() {
         .store
         .instructions()
         .get(scenario.org, agente)
-        .expect("lê as instruções");
+        .expect("reads the instructions");
     scenario
         .store
         .instructions()
@@ -333,7 +334,7 @@ async fn change_version_invalid_cache() {
             "v2 do prompt",
             true,
         )
-        .expect("regrava as instruções");
+        .expect("rewrites the instructions");
 
     let third = cache.load_verify(scenario.org, agente).expect("recarrega");
     assert_eq!(third.markdown, "v2 do prompt");
@@ -343,7 +344,7 @@ async fn change_version_invalid_cache() {
         .store
         .agents()
         .get(scenario.org, agente)
-        .expect("lê o agente");
+        .expect("reads the agent");
     scenario
         .store
         .agents()
@@ -367,15 +368,15 @@ async fn change_version_invalid_cache() {
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra".to_owned(),
-            slug: "outra-org".to_owned(),
+            name: "Other".to_owned(),
+            slug: "other-org".to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a outra org")
+        .expect("creates the other org")
         .id;
     assert!(
         cache.load_verify(other_org, agente).is_err(),
-        "agente não existe na outra org"
+        "the agent does not exist in the other org"
     );
 }
 
@@ -416,7 +417,7 @@ async fn org_saturated_not_delays_other_org() {
     safe.await.expect("tarefa de apoio");
     assert!(
         waited < Duration::from_millis(150),
-        "org B esperou {waited:?}: a saturação da org A vazou para ela"
+        "org B waited {waited:?}: the saturation of org A leaked to it"
     );
 
     let first = limiter
@@ -428,7 +429,7 @@ async fn org_saturated_not_delays_other_org() {
         .await;
     assert!(
         second_one.is_err(),
-        "org A não pode ter duas vagas com limite 1"
+        "org A cannot have two slots with limit 1"
     );
     drop(first);
 }
@@ -475,7 +476,7 @@ async fn cache_respects_cap_memory_with_ten_thousand_agents() {
                 NewAgent {
                     name: format!("Agente de carga {index}"),
                     slug: format!("carga-{index}"),
-                    description: "config sintética para medir o teto do cache".repeat(4),
+                    description: "synthetic config to measure the cache cap".repeat(4),
                     ..NewAgent::default()
                 },
             )
@@ -493,7 +494,7 @@ async fn cache_respects_cap_memory_with_ten_thousand_agents() {
     );
     assert!(
         cache.size() < 10_000,
-        "o cache guardou tudo ({} entradas): o teto não foi aplicado",
+        "the cache kept everything ({} entries): the cap was not applied",
         cache.size()
     );
     assert!(cache.load(scenario.org, last).is_ok());
@@ -526,8 +527,8 @@ fn window_respects_budget_keeps_recent() {
     let window = build(messages, 300, 0);
     assert_eq!(window.messages.len(), 2);
     assert_eq!(window.discarded, 8);
-    assert_eq!(window.messages.last().expect("última").texto, last_text);
-    assert!(window.tokens_estimate <= 300, "estourou o orçamento");
+    assert_eq!(window.messages.last().expect("last").texto, last_text);
+    assert!(window.tokens_estimate <= 300, "blew the budget");
     assert!(!window.last_truncate);
 }
 
@@ -567,7 +568,7 @@ impl Processor for NoCost {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "mede o custo; rodar com --ignored --nocapture"]
+#[ignore = "measures the cost; run with --ignored --nocapture"]
 async fn cost_by_event_by_read_cache() {
     const EVENTS: usize = 8_000;
     let scenario = Scenario::new("custo");
@@ -595,7 +596,7 @@ async fn cost_by_event_by_read_cache() {
     assert!(actors.wait_queues_empty(Duration::from_secs(60)).await);
     let total = beginning.elapsed();
     println!(
-        "ator: {EVENTS} eventos; enfileirar {:.3} µs/evento; laço completo {:.3} µs/evento",
+        "actor: {EVENTS} events; enqueue {:.3} µs/event; full loop {:.3} µs/event",
         enqueue.as_secs_f64() * 1e6 / EVENTS as f64,
         total.as_secs_f64() * 1e6 / EVENTS as f64
     );

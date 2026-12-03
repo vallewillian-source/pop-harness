@@ -89,7 +89,7 @@ fn write_plugin(folder: &std::path::Path) -> PathBuf {
     let code = format!(
         r#"import io, json, sys
 with io.open({counter:?}, "a", encoding="utf-8") as registro:
-    registro.write("subiu\n")
+    registro.write("started\n")
 manifesto = json.loads({manifesto:?})
 for linha in sys.stdin:
     linha = linha.strip()
@@ -100,7 +100,7 @@ for linha in sys.stdin:
         print(json.dumps({{"tipo": "handshake_ok", "protocolo": 1, "manifesto": manifesto}}), flush=True)
     elif mensagem.get("tipo") == "encerrar":
         sys.exit(0)
-    # Qualquer outra mensagem é ignorada: este falso só serve para o manifesto.
+    # Any other message is ignored: this fake only serves the manifest.
 "#,
         counter = counter.display().to_string(),
         manifesto = manifesto,

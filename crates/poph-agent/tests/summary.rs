@@ -82,7 +82,7 @@ impl LlmProvider for ProviderSlow {
             tokio::time::sleep(self.latency).await;
             self.calls.fetch_add(1, Ordering::SeqCst);
             let texto = if is_summary_request(&request) {
-                "Resumo: cliente pediu orçamento e prazo.".to_owned()
+                "Summary: client asked for a quote and a deadline.".to_owned()
             } else {
                 format!("[#zz] {ENCHIMENTO}")
             };
@@ -109,7 +109,7 @@ fn response(texto: &str) -> Script {
 
 fn failure() -> Script {
     Script::Failure(LlmError::Configuracao(
-        "modelo indisponível neste teste".to_owned(),
+        "model unavailable in this test".to_owned(),
     ))
 }
 
@@ -169,10 +169,10 @@ impl Scenario {
                 agente,
                 0,
                 "{}",
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         Self {
             folder,
             store,
@@ -249,7 +249,7 @@ impl Scenario {
             .store
             .conversations()
             .get(self.org, conversa)
-            .expect("lê a conversa");
+            .expect("reads the conversation");
         Summary::decode(registration.summary.as_deref())
     }
 
@@ -303,9 +303,9 @@ async fn window_fits_budget_summary_used_turn_next() {
 
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         response(&texto(60)),
-        response("Resumo: cliente pediu orçamento de produto."),
+        response("Summary: client asked for a product quote."),
         response(&texto(62)),
-        response("Resumo atualizado: cliente pediu orçamento e prazo."),
+        response("Updated summary: client asked for a quote and a deadline."),
     ]));
     let engine = scenario.engine(fake.clone(), SummaryOptions::default());
 
@@ -313,31 +313,36 @@ async fn window_fits_budget_summary_used_turn_next() {
     assert_eq!(first.estado, TurnState::Completed);
     assert!(
         engine.wait_for_summaries(Duration::from_secs(10)).await,
-        "o resumo não terminou a tempo"
+        "the summary did not finish in time"
     );
 
     let requests = fake.received();
     assert_eq!(requests.len(), 2, "um pedido do turno e um do resumo");
     let hist1 = history(&requests[0]);
-    assert!(hist1.len() < 60, "a janela não pode ser a conversa inteira");
+    assert!(
+        hist1.len() < 60,
+        "the window cannot be the whole conversation"
+    );
     assert_eq!(hist1.last().map(String::as_str), Some(texto(59).as_str()));
-    assert!(tokens(&hist1) <= 1_000, "janela estourou o orçamento");
-    assert!(block_volatile(&requests[0]).is_none_or(|block| !block.contains("resumo da conversa")));
+    assert!(tokens(&hist1) <= 1_000, "the window blew the budget");
+    assert!(
+        block_volatile(&requests[0]).is_none_or(|block| !block.contains("conversation summary"))
+    );
 
     let n = hist1.len();
     let cutoff = 60 - n;
     let summary = scenario.summary_conversation(conversa);
-    assert_eq!(summary.texto, "Resumo: cliente pediu orçamento de produto.");
+    assert_eq!(summary.texto, "Summary: client asked for a product quote.");
     let until = summary.until.expect("o resumo tem ponto de corte");
     let until_text = scenario
         .store
         .messages()
         .get(scenario.org, conversa, until)
-        .expect("lê a última mensagem coberta")
+        .expect("reads the last covered message")
         .texto;
     assert!(
         until_text.starts_with(&format!("[#{cutoff:02}]")),
-        "o resumo deve parar na última mensagem que saiu da janela, veio {}",
+        "the summary must stop at the last message that left the window, got {}",
         &until_text[..8]
     );
     let summary_request = &requests[1];
@@ -352,7 +357,7 @@ async fn window_fits_budget_summary_used_turn_next() {
     assert!(body.contains(&format!("[#{cutoff:02}]")));
     assert!(
         !body.contains(&format!("[#{:02}]", cutoff + 1)),
-        "não resumir o que ainda está na janela"
+        "do not summarise what is still in the window"
     );
 
     let trigger2 = scenario.say(conversa, texto(61));
@@ -363,20 +368,20 @@ async fn window_fits_budget_summary_used_turn_next() {
     let requests = fake.received();
     let request_turn2 = &requests[2];
     let hist2 = history(request_turn2);
-    let block = block_volatile(request_turn2).expect("o turno leva o bloco volátil");
+    let block = block_volatile(request_turn2).expect("the turn carries the volatile block");
     assert!(
-        block.contains("Resumo: cliente pediu orçamento de produto."),
-        "resumo não chegou ao turno"
+        block.contains("Summary: client asked for a product quote."),
+        "the summary did not reach the turn"
     );
-    let cost_summary = estimate_tokens("Resumo: cliente pediu orçamento de produto.") + 30;
+    let cost_summary = estimate_tokens("Summary: client asked for a product quote.") + 30;
     assert!(
         tokens(&hist2) + cost_summary <= 1_000,
-        "janela do segundo turno estourou o orçamento"
+        "the second turn window blew the budget"
     );
     assert_eq!(hist2.last().map(String::as_str), Some(texto(61).as_str()));
     assert!(
         hist2[0].starts_with(&format!("[#{:02}]", cutoff + 1)),
-        "a mensagem logo após o resumo deveria estar no prompt, veio {}",
+        "the message right after the summary should be in the prompt, got {}",
         &hist2[0][..hist2[0].len().min(8)]
     );
 }
@@ -400,12 +405,12 @@ async fn failure_summary_not_crashes_turn() {
     assert_eq!(first.estado, TurnState::Completed);
     assert!(
         !first.texto.is_empty(),
-        "a resposta saiu mesmo com o resumo falhando"
+        "the answer left even with the summary failing"
     );
     assert!(engine.wait_for_summaries(Duration::from_secs(10)).await);
     assert!(
         scenario.summary_conversation(conversa).vazio(),
-        "falha não grava resumo"
+        "a failure does not record a summary"
     );
 
     let trigger2 = scenario.say(conversa, texto(42));
@@ -418,7 +423,7 @@ async fn failure_summary_not_crashes_turn() {
         .store
         .audit()
         .list(scenario.org, Page::with_limit(50))
-        .expect("lê a auditoria");
+        .expect("reads the audit");
     let failures = records
         .iter()
         .filter(|registration| registration.acao == "resumo_falhou")
@@ -437,7 +442,7 @@ async fn conversation_new_not_inherits_summary() {
     let gatilho = scenario.say(previous, texto(40));
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         response(&texto(41)),
-        response("Resumo: cliente da conversa antiga pediu orçamento."),
+        response("Summary: client of the old conversation asked for a quote."),
     ]));
     let engine = scenario.engine(fake.clone(), SummaryOptions::default());
     scenario.turno(&engine, previous, gatilho).await;
@@ -450,19 +455,19 @@ async fn conversation_new_not_inherits_summary() {
     let new = scenario.conversa();
     let trigger_new = scenario.say(new, "oi, sou um cliente novo".to_owned());
     let fake2 = Arc::new(FakeProvider::with_scripts(vec![response(
-        "Olá! Como posso ajudar?",
+        "Hello! How can I help?",
     )]));
     let engine2 = scenario.engine(fake2.clone(), SummaryOptions::default());
     let resultado = scenario.turno(&engine2, new, trigger_new).await;
     assert_eq!(resultado.estado, TurnState::Completed);
 
     let request = &fake2.received()[0];
-    let block = block_volatile(request).expect("o turno leva o bloco volátil");
+    let block = block_volatile(request).expect("the turn carries the volatile block");
     assert!(
-        !block.contains("resumo da conversa"),
-        "conversa nova não tem resumo"
+        !block.contains("conversation summary"),
+        "a new conversation has no summary"
     );
-    assert!(!block.contains("cliente da conversa antiga"));
+    assert!(!block.contains("client of the old conversation"));
     assert!(scenario.summary_conversation(new).vazio());
 }
 
@@ -500,7 +505,7 @@ async fn summary_not_increases_time_turn() {
             if linked {
                 assert!(
                     !scenario.summary_conversation(conversa).vazio(),
-                    "com o resumo ligado, a conversa tem resumo"
+                    "with the summary enabled, the conversation has a summary"
                 );
                 with_summary.extend(times);
             } else {
@@ -512,8 +517,8 @@ async fn summary_not_increases_time_turn() {
     let median_without = median(&mut without_summary);
     let median_with = median(&mut with_summary);
     eprintln!(
-        "medição HR-14 (latência simulada de {} ms por chamada): turno sem resumo mediana {:.1} ms; \
-         turno com resumo mediana {:.1} ms; {} turnos em cada lado",
+        "HR-14 measurement (simulated latency of {} ms per call): turn without a summary median {:.1} ms; \
+         turn with a summary median {:.1} ms; {} turns on each side",
         LATENCY.as_millis(),
         median_without,
         median_with,
@@ -521,7 +526,7 @@ async fn summary_not_increases_time_turn() {
     );
     assert!(
         median_with <= median_without + 50.0,
-        "o resumo não pode atrasar o turno: sem {median_without:.1} ms, com {median_with:.1} ms"
+        "the summary cannot delay the turn: without {median_without:.1} ms, with {median_with:.1} ms"
     );
 }
 
@@ -545,22 +550,22 @@ async fn conversation_long_without_summary_reaches_window() {
         .store
         .messages()
         .last_set(scenario.org, conversa, 200)
-        .expect("lê as últimas mensagens");
+        .expect("reads the last messages");
     let summary = scenario.summary_conversation(conversa);
     let until = summary.until.expect("o resumo tem ponto de corte");
     let after_until = all
         .iter()
         .position(|mensagem| mensagem.id == until)
-        .expect("a mensagem coberta está entre as últimas");
+        .expect("the covered message is among the last");
     let assembly = summary::build(&all, &summary, 1_000, 30);
     let first = assembly.messages[0].id;
     let after_first = all
         .iter()
         .position(|mensagem| mensagem.id == first)
-        .expect("a primeira mensagem do prompt está entre as últimas");
+        .expect("the first message of the prompt is among the last");
     assert!(
         after_first <= after_until + 1,
-        "buraco entre o resumo e a janela: o prompt começa em {after_first}, o resumo cobre até {after_until}"
+        "gap between the summary and the window: the prompt starts at {after_first}, the summary covers up to {after_until}"
     );
     let cutoff = all.len()
         - summary::build(&all, &Summary::default(), 1_000, 30)
@@ -568,7 +573,7 @@ async fn conversation_long_without_summary_reaches_window() {
             .len();
     assert!(
         after_until + 5 >= cutoff && after_until < cutoff + 5,
-        "o resumo deve chegar perto do corte da janela (corte {cutoff}, coberto até {after_until})"
+        "the summary must get close to the window cutoff (cutoff {cutoff}, covered up to {after_until})"
     );
     assert!(!scenario.summary_conversation(conversa).vazio());
 }

@@ -74,13 +74,13 @@ impl Scenario {
     async fn start_server(&self) -> (String, oneshot::Sender<()>) {
         let mut config = HarnessConfig::default();
         config.data.directory = self.dados.clone();
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
         let estado = ServerState::new(store, config).expect("estado do servidor");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, shutdown) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -97,7 +97,7 @@ impl Scenario {
                 _ if started.elapsed() < std::time::Duration::from_secs(10) => {
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
         (base, disable)
@@ -120,7 +120,7 @@ fn texto(bytes: &[u8]) -> String {
 
 fn json(saida: &Output) -> Value {
     serde_json::from_str(&texto(&saida.stdout))
-        .unwrap_or_else(|error| panic!("saída não é JSON ({error}): {}", texto(&saida.stdout)))
+        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", texto(&saida.stdout)))
 }
 
 async fn request(client: &reqwest::Client, url: &str, token: &str) -> (StatusCode, Value) {
@@ -138,9 +138,9 @@ async fn request(client: &reqwest::Client, url: &str, token: &str) -> (StatusCod
 #[tokio::test(flavor = "multi_thread")]
 async fn token_created_by_cli_authenticates_against_api() {
     let scenario = Scenario::new("e2e");
-    let org_id = scenario.create_org("loja-teste");
-    let other_org = scenario.create_org("outra-loja");
-    let token = scenario.create_token("loja-teste");
+    let org_id = scenario.create_org("test-store");
+    let other_org = scenario.create_org("other-store");
+    let token = scenario.create_token("test-store");
 
     let rest = token.strip_prefix("poph_").expect("prefixo poph_");
     let (id, secret) = rest.split_once('_').expect("uuid e segredo");
@@ -153,7 +153,7 @@ async fn token_created_by_cli_authenticates_against_api() {
     let (status, body) = request(&client, &format!("{base}/admin/v1/orgs"), &token).await;
     assert_eq!(status, StatusCode::OK, "listar orgs: {body}");
     let orgs = body["items"].as_array().expect("lista de orgs");
-    assert_eq!(orgs.len(), 1, "token de org viu mais de uma org: {body}");
+    assert_eq!(orgs.len(), 1, "an org token saw more than one org: {body}");
     assert_eq!(orgs[0]["id"].as_str(), Some(org_id.as_str()));
 
     let (status, _) = request(&client, &format!("{base}/admin/v1/orgs/{org_id}"), &token).await;
@@ -164,9 +164,9 @@ async fn token_created_by_cli_authenticates_against_api() {
         &token,
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "outra org: {body}");
+    assert_eq!(status, StatusCode::FORBIDDEN, "other org: {body}");
 
-    let wrong = format!("poph_{id}_segredo-errado-que-nao-e-o-certo");
+    let wrong = format!("poph_{id}_wrong-secret-not-the-right-one");
     let (status, _) = request(&client, &format!("{base}/admin/v1/orgs"), &wrong).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let missing = format!("poph_01920000-0000-7000-8000-000000000000_{secret}");
@@ -176,7 +176,7 @@ async fn token_created_by_cli_authenticates_against_api() {
     let listar = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "token",
         "list",
         "--json",
@@ -190,7 +190,7 @@ async fn token_created_by_cli_authenticates_against_api() {
     let mostrar = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "token",
         "show",
         id,

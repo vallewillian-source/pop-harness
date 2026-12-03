@@ -12,8 +12,8 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-const AS_TOKEN: &str = "CANARIO-AS-mx23-nao-pode-vazar";
-const HS_TOKEN: &str = "CANARIO-HS-mx23-nao-pode-vazar";
+const AS_TOKEN: &str = "CANARY-AS-mx23-cannot-leak";
+const HS_TOKEN: &str = "CANARY-HS-mx23-cannot-leak";
 const SERVIDOR: &str = "matrix-dev.local";
 
 #[derive(Default, Clone)]
@@ -36,7 +36,7 @@ struct FakeState {
 
 fn respond(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -87,7 +87,7 @@ async fn handle(
     if authorization != format!("Bearer {AS_TOKEN}") {
         return respond(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         );
     }
     if uri.path() == "/_matrix/client/versions" {
@@ -127,7 +127,7 @@ async fn handle(
             }
             None => respond(
                 404,
-                json!({ "errcode": "M_NOT_FOUND", "error": "Usuário não existe" }),
+                json!({ "errcode": "M_NOT_FOUND", "error": "User does not exist" }),
             ),
         },
         ("PUT", [profile, id, campo]) if profile == "profile" && campo == "displayname" => {
@@ -172,7 +172,7 @@ async fn handle(
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias não encontrado" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias not found" }),
                 ),
             }
         }
@@ -187,7 +187,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -206,7 +206,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -222,7 +222,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -235,7 +235,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -246,12 +246,12 @@ async fn handle(
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
-                        json!({ "errcode": "M_NOT_FOUND", "error": "Evento não existe" }),
+                        json!({ "errcode": "M_NOT_FOUND", "error": "Event does not exist" }),
                     ),
                 },
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -265,13 +265,13 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
         _ => respond(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     }
 }
@@ -376,7 +376,7 @@ fn text(bytes: &[u8]) -> String {
 
 fn json_output(saida: &Output) -> Value {
     serde_json::from_slice(&saida.stdout)
-        .unwrap_or_else(|error| panic!("a saída não é JSON ({error}): {}", text(&saida.stdout)))
+        .unwrap_or_else(|error| panic!("the output is not JSON ({error}): {}", text(&saida.stdout)))
 }
 
 fn without_tokens(saida: &Output) {
@@ -427,11 +427,11 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
     assert!(before["corte_do_backfill_ms"].is_null());
     assert!(
         before["conectado"].is_null(),
-        "a CLI não sabe se o Synapse responde"
+        "the CLI does not know whether Synapse answers"
     );
     assert!(
         before["versao"].is_i64(),
-        "a versão é o updated_at (o ETag da API)"
+        "the version is updated_at (the API ETag)"
     );
 
     let turned_on = scenario.poph(
@@ -494,9 +494,9 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
     let saida = text(&state_text.stdout);
     assert!(
         saida.contains("enabled:                no"),
-        "saída: {saida}"
+        "output: {saida}"
     );
-    assert!(saida.contains("unknown to the CLI"), "saída: {saida}");
+    assert!(saida.contains("unknown to the CLI"), "output: {saida}");
     without_tokens(&state_text);
 }
 
@@ -561,8 +561,8 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     assert_eq!(code(&created), 0, "{}", text(&created.stderr));
     without_tokens(&created);
     let created = json_output(&created);
-    let space = created["espaco"].as_str().expect("id do espaço").to_owned();
-    assert!(space.starts_with('!'), "o espaço é um id de sala: {space}");
+    let space = created["espaco"].as_str().expect("space id").to_owned();
+    assert!(space.starts_with('!'), "the space is a room id: {space}");
     assert_eq!(created["origem"], "auto");
     assert_eq!(spaces_in_synapse(&synapse), 1);
 
@@ -584,7 +584,7 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     assert_eq!(
         spaces_in_synapse(&synapse),
         1,
-        "repetir não cria segundo espaço"
+        "repeating does not create a second space"
     );
 
     let listing = scenario.poph(
@@ -600,7 +600,7 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     );
     assert_eq!(code(&listing), 0, "{}", text(&listing.stderr));
     let listing = json_output(&listing);
-    let items = listing["espacos"].as_array().expect("lista de espaços");
+    let items = listing["espacos"].as_array().expect("list of spaces");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["departamento_nome"], "Vendas");
     assert_eq!(items[0]["espaco"], space);
@@ -625,7 +625,7 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     assert_eq!(
         spaces_in_synapse(&synapse),
         1,
-        "desligar não apaga o espaço no Element"
+        "turning it off does not delete the space in Element"
     );
 
     let vazio = json_output(&scenario.poph(
@@ -644,15 +644,15 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
 
 #[test]
 fn space_without_tokens_names_the_variable_and_writes_nothing() {
-    let scenario = Scenario::new("sem-tokens", "http://127.0.0.1:9", true);
-    scenario.create_org("sem-token-mx23");
-    let department = scenario.create_department("sem-token-mx23", "Suporte");
+    let scenario = Scenario::new("without-tokens", "http://127.0.0.1:9", true);
+    scenario.create_org("without-token-mx23");
+    let department = scenario.create_department("without-token-mx23", "Suporte");
 
     let saida = scenario.poph(
         &[
             "--offline",
             "--org",
-            "sem-token-mx23",
+            "without-token-mx23",
             "matrix",
             "space",
             "--department",
@@ -669,7 +669,7 @@ fn space_without_tokens_names_the_variable_and_writes_nothing() {
         &[
             "--offline",
             "--org",
-            "sem-token-mx23",
+            "without-token-mx23",
             "matrix",
             "space",
             "--json",
@@ -709,10 +709,10 @@ fn space_with_module_off_refuses_with_the_instruction() {
 #[test]
 fn department_space_from_another_org_does_not_exist_for_this_org() {
     let synapse = start_synapse();
-    let scenario = Scenario::new("outra-org", &synapse.address, true);
+    let scenario = Scenario::new("other-org", &synapse.address, true);
     scenario.create_org("dona-mx23");
-    scenario.create_org("outra-mx23");
-    let other_org_department = scenario.create_department("outra-mx23", "Financeiro");
+    scenario.create_org("other-mx23");
+    let other_org_department = scenario.create_department("other-mx23", "Financeiro");
 
     let saida = scenario.poph(
         &[
@@ -801,7 +801,7 @@ fn space_refuses_combinations_and_invalid_space() {
             "--department",
             &department,
             "--space",
-            "sem-prefixo",
+            "without-prefix",
         ],
         true,
     );
@@ -821,9 +821,9 @@ struct Synapse {
 }
 
 fn start_synapse() -> Synapse {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    listener.set_nonblocking(true).expect("não bloqueante");
-    let address = format!("http://{}", listener.local_addr().expect("endereço"));
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
+    listener.set_nonblocking(true).expect("non-blocking");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
     let state = Arc::new(Mutex::new(FakeState::default()));
     let for_thread = Arc::clone(&state);
     std::thread::spawn(move || {

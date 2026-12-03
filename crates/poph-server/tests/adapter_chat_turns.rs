@@ -455,7 +455,7 @@ async fn turns_exchange_replies_and_store_history_without_outbox() {
     let fixture = Fixture::new();
     let other = add_account(&fixture.store, "second");
     let fake = Arc::new(FakeProvider::with_scripts(vec![
-        answer("Primeira resposta."),
+        answer("First answer."),
         answer("Segunda resposta."),
     ]));
     let server = fixture.start(fake.clone()).await;
@@ -482,14 +482,14 @@ async fn turns_exchange_replies_and_store_history_without_outbox() {
     let first_message = first["message_id"].as_str().expect("message").to_owned();
     let first = wait_terminal(&server, account, &conversation_id, &first_turn).await;
     assert_eq!(first["status"], "succeeded", "{first}");
-    assert_eq!(first["reply_text"], "Primeira resposta.");
+    assert_eq!(first["reply_text"], "First answer.");
     assert_eq!(first["error_code"], Value::Null);
     assert!(first["input_tokens"].is_number());
 
     let history = server.history(account, &conversation_id).await;
     assert_eq!(
         texts(&history),
-        ["Primeira resposta.", "Hello"],
+        ["First answer.", "Hello"],
         "the reply is stored as an agent message"
     );
     let stored = history["messages"].as_array().expect("messages");
@@ -515,7 +515,7 @@ async fn turns_exchange_replies_and_store_history_without_outbox() {
         [
             "Segunda resposta.",
             "One more question",
-            "Primeira resposta.",
+            "First answer.",
             "Hello"
         ]
     );

@@ -2981,13 +2981,13 @@ async fn integration_lifecycle_isolation_and_secrets() {
             Method::POST,
             &col,
             &token_b,
-            Some(json!({"kind":"eco","config_json":{"senha":"valor-sensivel-teste"}})),
+            Some(json!({"kind":"eco","config_json":{"senha":"sensitive-test-value"}})),
             None,
         )
         .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(code(&error), "manifest_unavailable");
-    assert!(!error.to_string().contains("valor-sensivel-teste"));
+    assert!(!error.to_string().contains("sensitive-test-value"));
     for route in [
         format!("{col}?limit=invalid"),
         format!("/admin/v1/orgs/{ob}/products?limit=invalid"),
@@ -3017,13 +3017,13 @@ async fn integration_lifecycle_isolation_and_secrets() {
             Method::POST,
             &col,
             &token_b,
-            Some(json!({"kind":"eco", "senha":"valor-sensivel-teste"})),
+            Some(json!({"kind":"eco", "senha":"sensitive-test-value"})),
             None,
         )
         .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert_eq!(code(&unknown), "invalid_request");
-    assert!(!unknown.to_string().contains("valor-sensivel-teste"));
+    assert!(!unknown.to_string().contains("sensitive-test-value"));
     let (st, wrong) = c.request(Method::PUT, &item, &token_b, None, None).await;
     assert_eq!(st, StatusCode::METHOD_NOT_ALLOWED);
     assert!(
@@ -3085,7 +3085,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
             Method::PATCH,
             &item,
             &token_b,
-            Some(json!({"config_json":{"token":"valor-sensivel-teste"},"status":"inactive"})),
+            Some(json!({"config_json":{"token":"sensitive-test-value"},"status":"inactive"})),
             Some(1),
         )
         .await;
@@ -3109,12 +3109,12 @@ async fn integration_lifecycle_isolation_and_secrets() {
     let (st, v) = c.request(Method::GET, &item, &token_b, None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["has_secret"], true);
-    assert!(!v.to_string().contains("valor-sensivel-teste"));
+    assert!(!v.to_string().contains("sensitive-test-value"));
     let (st, _) = c.request(Method::DELETE, &item, &token_b, None, None).await;
     assert_eq!(st, StatusCode::OK);
     let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
     assert!(logs.contains("log capture active"));
-    assert!(!logs.contains("valor-sensivel-teste"));
+    assert!(!logs.contains("sensitive-test-value"));
     assert!(!logs.contains(&token_b));
     let records = c
         .store()
@@ -3132,7 +3132,7 @@ async fn integration_lifecycle_isolation_and_secrets() {
         assert_eq!(line.ator_tipo, "admin_token");
         assert_eq!(line.actor_id.as_deref(), Some(token_id));
         assert!(!format!("{line:?}").contains(&token_b));
-        assert!(!format!("{line:?}").contains("valor-sensivel-teste"));
+        assert!(!format!("{line:?}").contains("sensitive-test-value"));
     }
 }
 

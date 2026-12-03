@@ -2,7 +2,7 @@
 ## Tone and Communication
 
 - Language: fr
-- Tone: poetico
+- Tone: poetic
 - Emojis: 
 - Format: markdown
-- Sem gírias.
+- No slang.

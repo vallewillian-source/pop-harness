@@ -58,8 +58,8 @@ impl KnowledgeSearcher for FakeSearch {
             let passage = RecoveredPassage {
                 item: poph_types::KnowledgeItemId::generate(),
                 title: "Prazo de entrega".to_owned(),
-                group: "Políticas da loja".to_owned(),
-                texto: "Prazo de entrega: até 8 dias úteis.".to_owned(),
+                group: "Store policies".to_owned(),
+                texto: "Delivery deadline: up to 8 business days.".to_owned(),
                 similarity: 0.82,
                 relevance: 0.5,
             };
@@ -146,10 +146,10 @@ impl Scenario {
                 agente.id,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da loja.",
+                "# Bia\n\nYou are the store attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         store
             .agents()
             .update(
@@ -290,7 +290,7 @@ impl Scenario {
         self.store
             .outbox()
             .list_pending(self.org, 50)
-            .expect("lista a fila de saída")
+            .expect("lists the output queue")
             .into_iter()
             .map(|item| item.content_json)
             .collect()
@@ -300,7 +300,7 @@ impl Scenario {
         self.store
             .conversations()
             .get(self.org, self.conversa)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .status
     }
 }
@@ -388,17 +388,17 @@ fn engine_judge(jev: Arc<FakeJev>, gates: JevGates) -> Arc<JevEngine> {
     Arc::new(JevEngine::new(jev, gates, "jev-latest"))
 }
 
-const ENDS: &str = "era só isso, obrigado";
-const DUVIDA: &str = "obrigado, mas ainda tenho uma dúvida: e se a praga voltar?";
-const RETURNED: &str = "oi, voltei. preciso de um orçamento";
+const ENDS: &str = "that was all, thank you";
+const DUVIDA: &str = "thank you, but I still have a question: what if the pest comes back?";
+const RETURNED: &str = "hi, I am back. I need a quote";
 
 #[tokio::test]
 async fn g8_ends_without_call_model_records_farewell_default() {
     let scenario = Scenario::new("padrao");
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
-        vec![script_text("isto não deve sair")],
+        vec![script_text("this must not leave")],
         Some(engine_judge(Arc::clone(&jev), so_g8())),
     );
 
@@ -407,26 +407,22 @@ async fn g8_ends_without_call_model_records_farewell_default() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, G8_DEFAULT_FAREWELL);
-    assert_eq!(
-        provider.received().len(),
-        0,
-        "o modelo de texto não é chamado"
-    );
+    assert_eq!(provider.received().len(), 0, "the text model is not called");
     assert_eq!(
         scenario.outputs(),
-        vec!["Mais alguma dúvida?", G8_DEFAULT_FAREWELL]
+        vec!["Anything else?", G8_DEFAULT_FAREWELL]
     );
     assert_eq!(
         scenario.queue().len(),
         1,
-        "a despedida vai para a fila de saída"
+        "the farewell goes to the output queue"
     );
     assert_eq!(scenario.metrics.closed_g8.value(), 1);
     assert_eq!(scenario.metrics.turns_finished.value(), 1);
     assert_eq!(
         scenario.status(),
         ConversationStatus::Open,
-        "o encerramento não muda a conversa"
+        "the closure does not change the conversation"
     );
 }
 
@@ -435,33 +431,33 @@ async fn g8_uses_farewell_configured_agent() {
     let scenario = Scenario::with_delay(
         "despedida",
         Duration::ZERO,
-        r#"{"despedida": "Valeu, até a próxima!"}"#,
+        r#"{"despedida": "Thanks, see you next time!"}"#,
     );
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
-        vec![script_text("não sai")],
+        vec![script_text("does not leave")],
         Some(engine_judge(jev, so_g8())),
     );
 
     let gatilho = scenario.say(ENDS);
     let summary = scenario.turno(&engine, gatilho).await;
 
-    assert_eq!(summary.texto, "Valeu, até a próxima!");
+    assert_eq!(summary.texto, "Thanks, see you next time!");
     assert_eq!(provider.received().len(), 0);
     assert_eq!(
         scenario.outputs().last().map(String::as_str),
-        Some("Valeu, até a próxima!")
+        Some("Thanks, see you next time!")
     );
 }
 
 #[tokio::test]
 async fn g8_farewell_empty_ends_without_send_message() {
     let scenario = Scenario::with_delay("silencio", Duration::ZERO, r#"{"despedida": ""}"#);
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
-        vec![script_text("não sai")],
+        vec![script_text("does not leave")],
         Some(engine_judge(jev, so_g8())),
     );
 
@@ -473,8 +469,8 @@ async fn g8_farewell_empty_ends_without_send_message() {
     assert_eq!(provider.received().len(), 0);
     assert_eq!(
         scenario.outputs(),
-        vec!["Mais alguma dúvida?"],
-        "só a resposta anterior"
+        vec!["Anything else?"],
+        "only the previous answer"
     );
     assert!(scenario.queue().is_empty());
     assert_eq!(scenario.metrics.closed_g8.value(), 1);
@@ -483,13 +479,13 @@ async fn g8_farewell_empty_ends_without_send_message() {
 #[tokio::test]
 async fn g8_message_next_reopens_conversation_return_model() {
     let scenario = Scenario::new("reabre");
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[
         (ENDS, &[("g8_encerrada", "encerrada", 1.0)]),
         (RETURNED, &[("g8_encerrada", "continua", 0.95)]),
     ]);
     let (engine, provider) = scenario.engine(
-        vec![script_text("Claro! Qual o tamanho do imóvel?")],
+        vec![script_text("Sure! What is the size of the property?")],
         Some(engine_judge(jev, so_g8())),
     );
 
@@ -500,7 +496,7 @@ async fn g8_message_next_reopens_conversation_return_model() {
     let second = scenario.say(RETURNED);
     let summary = scenario.turno(&engine, second).await;
 
-    assert_eq!(summary.texto, "Claro! Qual o tamanho do imóvel?");
+    assert_eq!(summary.texto, "Sure! What is the size of the property?");
     assert_eq!(
         provider.received().len(),
         1,
@@ -508,7 +504,7 @@ async fn g8_message_next_reopens_conversation_return_model() {
     );
     assert_eq!(
         scenario.outputs().last().map(String::as_str),
-        Some("Claro! Qual o tamanho do imóvel?")
+        Some("Sure! What is the size of the property?")
     );
 }
 
@@ -516,13 +512,13 @@ async fn g8_message_next_reopens_conversation_return_model() {
 async fn g8_farewell_empty_not_swallows_message_next() {
     let scenario =
         Scenario::with_delay("silencio-seguinte", Duration::ZERO, r#"{"despedida": ""}"#);
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[
         (ENDS, &[("g8_encerrada", "encerrada", 1.0)]),
         (RETURNED, &[("g8_encerrada", "continua", 0.95)]),
     ]);
     let (engine, provider) = scenario.engine(
-        vec![script_text("Claro, em que posso ajudar?")],
+        vec![script_text("Sure, how can I help?")],
         Some(engine_judge(jev, so_g8())),
     );
 
@@ -531,18 +527,18 @@ async fn g8_farewell_empty_not_swallows_message_next() {
     let second = scenario.say(RETURNED);
     let summary = scenario.turno(&engine, second).await;
 
-    assert_eq!(summary.texto, "Claro, em que posso ajudar?");
+    assert_eq!(summary.texto, "Sure, how can I help?");
     assert_eq!(provider.received().len(), 1);
     assert_eq!(
         scenario.outputs().last().map(String::as_str),
-        Some("Claro, em que posso ajudar?")
+        Some("Sure, how can I help?")
     );
 }
 
 #[tokio::test]
 async fn g8_thanks_with_doubt_not_closes() {
     let scenario = Scenario::new("duvida");
-    scenario.reply_agent("O serviço tem garantia de 6 meses.");
+    scenario.reply_agent("The service has a 6-month warranty.");
     let jev = judge_by_text(&[(DUVIDA, &[("g8_encerrada", "continua", 0.95)])]);
     let (engine, provider) = scenario.engine(
         vec![script_text("Se a praga voltar, a garantia cobre a visita.")],
@@ -556,14 +552,18 @@ async fn g8_thanks_with_doubt_not_closes() {
         summary.texto,
         "Se a praga voltar, a garantia cobre a visita."
     );
-    assert_eq!(provider.received().len(), 1, "a dúvida segue ao modelo");
+    assert_eq!(
+        provider.received().len(),
+        1,
+        "the question goes to the model"
+    );
     assert_eq!(scenario.metrics.closed_g8.value(), 0);
 }
 
 #[tokio::test]
 async fn g8_messages_grouped_not_close() {
     let scenario = Scenario::new("agrupadas");
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let duvida = "e a garantia, vale por quanto tempo?";
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
@@ -577,7 +577,7 @@ async fn g8_messages_grouped_not_close() {
 
     assert_eq!(
         summary.texto, "A garantia vale por 6 meses.",
-        "a dúvida é respondida"
+        "the question is answered"
     );
     assert_eq!(provider.received().len(), 1);
     assert_eq!(scenario.metrics.closed_g8.value(), 0);
@@ -588,7 +588,7 @@ async fn g8_first_message_not_question_nor_closes() {
     let scenario = Scenario::new("primeira");
     let jev = judge_by_text(&[("obrigado", &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
-        vec![script_text("De nada! Como posso ajudar?")],
+        vec![script_text("You are welcome! How can I help?")],
         Some(engine_judge(Arc::clone(&jev), so_g8())),
     );
 
@@ -598,9 +598,9 @@ async fn g8_first_message_not_question_nor_closes() {
     assert_eq!(
         jev.calls(),
         0,
-        "sem fala anterior do agente, o G8 nem é perguntado"
+        "with no previous agent speech, the G8 is not even asked"
     );
-    assert_eq!(summary.texto, "De nada! Como posso ajudar?");
+    assert_eq!(summary.texto, "You are welcome! How can I help?");
     assert_eq!(provider.received().len(), 1);
     assert_eq!(scenario.metrics.closed_g8.value(), 0);
 }
@@ -608,18 +608,23 @@ async fn g8_first_message_not_question_nor_closes() {
 #[tokio::test]
 async fn g8_disabled_not_question_nor_closes() {
     let scenario = Scenario::new("desligado");
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
-        vec![script_text("Até mais, qualquer coisa estou aqui.")],
+        vec![script_text(
+            "See you later, I am here if you need anything.",
+        )],
         Some(engine_judge(Arc::clone(&jev), JevGates::default())),
     );
 
     let gatilho = scenario.say(ENDS);
     let summary = scenario.turno(&engine, gatilho).await;
 
-    assert_eq!(jev.calls(), 0, "com o G8 desligado nenhuma pergunta");
-    assert_eq!(summary.texto, "Até mais, qualquer coisa estou aqui.");
+    assert_eq!(jev.calls(), 0, "with the G8 disabled no question");
+    assert_eq!(
+        summary.texto,
+        "See you later, I am here if you need anything."
+    );
     assert_eq!(
         provider.received().len(),
         1,
@@ -635,18 +640,18 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
             Arc::new(FakeJev::failing(JevError::TimedOut { ms: 8000 })),
         ),
         (
-            "confiança 0,79",
+            "confidence 0.79",
             judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 0.79)])]),
         ),
         (
             "escolha fora do contrato",
             judge_by_text(&[(ENDS, &[("g8_encerrada", "talvez", 1.0)])]),
         ),
-        ("sem resposta", judge_by_text(&[])),
+        ("no answer", judge_by_text(&[])),
     ];
     for (label, jev) in cases {
         let scenario = Scenario::new(&format!("falha-{}", label.replace(' ', "-")));
-        scenario.reply_agent("Mais alguma dúvida?");
+        scenario.reply_agent("Anything else?");
         let (engine, provider) = scenario.engine(
             vec![script_text("Certo, qualquer coisa estou aqui.")],
             Some(engine_judge(jev, so_g8())),
@@ -660,7 +665,11 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
             "{label}"
         );
         assert_eq!(provider.received().len(), 1, "{label}: o modelo responde");
-        assert_eq!(scenario.metrics.closed_g8.value(), 0, "{label}: não fecha");
+        assert_eq!(
+            scenario.metrics.closed_g8.value(),
+            0,
+            "{label}: does not close"
+        );
         assert_eq!(
             scenario.outputs().last().map(String::as_str),
             Some("Certo, qualquer coisa estou aqui."),
@@ -672,8 +681,8 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
 #[tokio::test]
 async fn g8_with_transfer_g1_transfer_wins() {
     let scenario = Scenario::new("g1-vence");
-    scenario.reply_agent("Mais alguma dúvida?");
-    let texto = "era só isso, tchau, mas quero falar com uma pessoa";
+    scenario.reply_agent("Anything else?");
+    let texto = "that was all, bye, but I want to talk to a person";
     let jev = judge_by_text(&[(
         texto,
         &[
@@ -686,8 +695,10 @@ async fn g8_with_transfer_g1_transfer_wins() {
         g8: true,
         ..JevGates::default()
     };
-    let (engine, provider) =
-        scenario.engine(vec![script_text("não sai")], Some(engine_judge(jev, gates)));
+    let (engine, provider) = scenario.engine(
+        vec![script_text("does not leave")],
+        Some(engine_judge(jev, gates)),
+    );
 
     let gatilho = scenario.say(texto);
     let summary = scenario.turno(&engine, gatilho).await;
@@ -702,17 +713,17 @@ async fn g8_with_transfer_g1_transfer_wins() {
     assert_eq!(
         scenario.metrics.closed_g8.value(),
         0,
-        "não conta como encerramento"
+        "does not count as a closure"
     );
 }
 
 #[tokio::test]
 async fn g8_closing_not_wait_search_progress() {
     let scenario = Scenario::with_delay("abandona", Duration::from_millis(300), "");
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
-        vec![script_text("não sai")],
+        vec![script_text("does not leave")],
         Some(engine_judge(jev, so_g8())),
     );
 
@@ -725,22 +736,22 @@ async fn g8_closing_not_wait_search_progress() {
     assert_eq!(provider.received().len(), 0);
     assert!(
         levou < Duration::from_millis(250),
-        "encerrando, o turno não pode esperar a busca de 300 ms: levou {levou:?}"
+        "closing, the turn cannot wait for the 300 ms search: it took {levou:?}"
     );
 }
 
 #[tokio::test]
 async fn default_installation_enables_g8_without_configure_agent() {
     let scenario = Scenario::new("padrao-g8");
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[
         (ENDS, &[("g8_encerrada", "encerrada", 1.0)]),
         (RETURNED, &[("g8_encerrada", "continua", 0.95)]),
     ]);
     let gates_default = poph_types::JevConfig::default().gates;
-    assert!(gates_default.g8, "o padrão de instalação liga o G8");
+    assert!(gates_default.g8, "the installation default enables the G8");
     let (engine, provider) = scenario.engine(
-        vec![script_text("Claro! Qual o tamanho do imóvel?")],
+        vec![script_text("Sure! What is the size of the property?")],
         Some(engine_judge(jev, gates_default)),
     );
 
@@ -751,41 +762,42 @@ async fn default_installation_enables_g8_without_configure_agent() {
     assert_eq!(
         provider.received().len(),
         0,
-        "sem configuração no agente, o encerramento não chama o modelo de texto"
+        "with no configuration on the agent, the closure does not call the text model"
     );
     assert_eq!(scenario.metrics.closed_g8.value(), 1);
 
     let second = scenario.say(RETURNED);
     let summary = scenario.turno(&engine, second).await;
 
-    assert_eq!(summary.texto, "Claro! Qual o tamanho do imóvel?");
+    assert_eq!(summary.texto, "Sure! What is the size of the property?");
     assert_eq!(
         provider.received().len(),
         1,
-        "a mensagem seguinte reabre e volta ao modelo"
+        "the next message reopens and returns to the model"
     );
 }
 
 #[tokio::test]
 async fn agent_disables_g8_return_behaviour_today() {
     let scenario = Scenario::with_delay("agente-g8-off", Duration::ZERO, r#"{"g8": false}"#);
-    scenario.reply_agent("Mais alguma dúvida?");
+    scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let gates_default = poph_types::JevConfig::default().gates;
     let (engine, provider) = scenario.engine(
-        vec![script_text("Até mais, qualquer coisa estou aqui.")],
+        vec![script_text(
+            "See you later, I am here if you need anything.",
+        )],
         Some(engine_judge(jev, gates_default)),
     );
 
     let gatilho = scenario.say(ENDS);
     let summary = scenario.turno(&engine, gatilho).await;
 
-    assert_eq!(summary.texto, "Até mais, qualquer coisa estou aqui.");
     assert_eq!(
-        provider.received().len(),
-        1,
-        "o modelo responde, como antes"
+        summary.texto,
+        "See you later, I am here if you need anything."
     );
+    assert_eq!(provider.received().len(), 1, "the model answers, as before");
     assert_eq!(scenario.metrics.closed_g8.value(), 0);
     assert!(
         summary
@@ -793,7 +805,7 @@ async fn agent_disables_g8_return_behaviour_today() {
             .as_ref()
             .and_then(|jev| jev.choice(poph_jev::IdGate::G8))
             .is_none(),
-        "com o G8 desligado no agente, o Jev não é perguntado sobre ele"
+        "with the G8 disabled on the agent, the Jev is not asked about it"
     );
 }
 
@@ -822,15 +834,15 @@ async fn measurement_closure() {
     let messages = [
         ENDS,
         "tchau, valeu",
-        "ok, obrigado, era isso mesmo",
-        "certo, muito obrigado, até mais",
+        "ok, thank you, that was it",
+        "right, thank you very much, see you",
     ];
     for linked in [false, true] {
         let mut calls = 0_usize;
         let mut characters = 0_usize;
         for (index, texto) in messages.iter().enumerate() {
             let scenario = Scenario::new(&format!("medicao-{linked}-{index}"));
-            scenario.reply_agent("Mais alguma dúvida sobre a dedetização?");
+            scenario.reply_agent("Anything else about the disinfestation?");
             let jev = judge_by_text(&[(*texto, &[("g8_encerrada", "encerrada", 1.0)])]);
             let gates = if linked { so_g8() } else { JevGates::default() };
             let (engine, provider) = scenario.engine(
@@ -846,7 +858,7 @@ async fn measurement_closure() {
         }
         let label = if linked { "G8 ligado" } else { "G8 desligado" };
         println!(
-            "{label}: {} mensagens de encerramento → {calls} chamadas ao modelo de texto, {characters} caracteres de prompt",
+            "{label}: {} closure messages → {calls} calls to the text model, {characters} prompt characters",
             messages.len()
         );
     }

@@ -14,7 +14,7 @@ fn write_config(dir: &Path, port: u16) {
         "[data]\ndirectory = \"{}\"\n\n[server]\nport = {port}\n",
         dir.join("dados").display()
     );
-    fs::write(dir.join("poph.toml"), texto).expect("configuração");
+    fs::write(dir.join("poph.toml"), texto).expect("configuration");
 }
 
 fn poph(current_dir: &Path, args: &[&str]) -> Output {
@@ -38,7 +38,7 @@ fn serve_refuses_database_not_from_harness() {
     fs::write(dir.join("dados").join("harness.db"), b"nao sou sqlite").expect("arquivo");
 
     let saida = serve(&dir);
-    assert_eq!(saida.status.code(), Some(1), "saída: {saida:?}");
+    assert_eq!(saida.status.code(), Some(1), "output: {saida:?}");
     let error = texto(&saida.stderr);
     assert!(
         error.contains("could not read the database version"),
@@ -58,11 +58,11 @@ fn serve_refuses_database_behind_migrations() {
     let connection = rusqlite::Connection::open(&path).expect("abre o harness.db");
     connection
         .execute("DELETE FROM schema_migrations", [])
-        .expect("esvazia o registro de versão");
+        .expect("empties the version record");
     drop(connection);
 
     let saida = serve(&dir);
-    assert_eq!(saida.status.code(), Some(1), "saída: {saida:?}");
+    assert_eq!(saida.status.code(), Some(1), "output: {saida:?}");
     let error = texto(&saida.stderr);
     let expected = format!(
         "is at version 0 and the code expects {}",
@@ -71,6 +71,6 @@ fn serve_refuses_database_behind_migrations() {
     assert!(error.contains(&expected), "mensagem inesperada: {error}");
     assert!(
         error.contains("poph migrate"),
-        "a mensagem precisa dizer o que fazer: {error}"
+        "the message must say what to do: {error}"
     );
 }

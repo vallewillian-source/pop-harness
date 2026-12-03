@@ -677,7 +677,7 @@ mod tests {
             start: "unica".to_owned(),
             steps: vec![Step {
                 id: "unica".to_owned(),
-                name: "Única".to_owned(),
+                name: "Only".to_owned(),
                 instruction: None,
                 action_actors: vec![ActionActor::Agent],
                 fields: Vec::new(),

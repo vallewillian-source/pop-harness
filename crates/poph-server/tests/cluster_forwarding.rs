@@ -1093,25 +1093,25 @@ async fn cluster_listing_counts_active_agents_per_instance() {
 
 const TEST_FLOW: &str = r#"flow(
     id = "agendar_visita",
-    name = "Agendar visita",
-    description = "Marca uma visita técnica no endereço do cliente.",
+    name = "Schedule visit",
+    description = "Schedules a technical visit at the client address.",
     start = "coleta",
     trigger = trigger(
-        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
-        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+        when = "The client wants to schedule, reschedule or cancel a technical visit.",
+        not_when = "They only want to know the price or deadline, without asking for a visit.",
+        examples = ["I wanted to schedule a visit", "can you come here tomorrow?"],
     ),
 )
 
 step(
     id = "coleta",
-    name = "Coletar dados",
-    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    name = "Collect data",
+    instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Endereço completo", kind = "texto", required = True),
+        field("endereco", "Full address", kind = "texto", required = True),
     ],
     actions = [
-        action("confirmar", "Dados completos", requires = ["endereco"], goes_to = end("concluida", result = "Visita agendada")),
+        action("confirmar", "Complete data", requires = ["endereco"], goes_to = end("concluida", result = "Visit scheduled")),
     ],
 )
 "#;
