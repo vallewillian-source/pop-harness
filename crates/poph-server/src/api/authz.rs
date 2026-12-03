@@ -34,10 +34,8 @@ pub(crate) async fn middleware(
         };
         let allowed = effective.is_some_and(|level| rank(level) >= rank(required));
         if !allowed {
-            return ApiError::forbidden(
-                "o papel desta identidade não permite este nível de acesso",
-            )
-            .into_response();
+            return ApiError::forbidden("this identity's role does not allow this access level")
+                .into_response();
         }
     }
     next.run(Request::from_parts(parts, body)).await
@@ -67,13 +65,28 @@ fn is_platform_route(method: &str, path: &str) -> bool {
 }
 
 fn is_admin_route(method: &str, path: &str) -> bool {
-    if path.contains("/tokens") {
+    if is_org_resource(path, "tokens") {
         return true;
     }
-    if path.contains("/backup") {
+    if is_org_resource(path, "backup") {
         return true;
     }
     method == "DELETE" && is_org_root(path)
+}
+
+fn is_org_resource(path: &str, resource: &str) -> bool {
+    let mut segments = path.trim_start_matches('/').split('/');
+    matches!(
+        (
+            segments.next(),
+            segments.next(),
+            segments.next(),
+            segments.next(),
+            segments.next()
+        ),
+        (Some("admin"), Some("v1"), Some("orgs"), Some(id), Some(name))
+            if !id.is_empty() && name == resource
+    )
 }
 
 fn is_org_root(path: &str) -> bool {
@@ -140,6 +153,10 @@ mod tests {
         assert_eq!(
             required_level("POST", "/admin/v1/orgs/abc/backup/import"),
             AuthLevel::Admin
+        );
+        assert_eq!(
+            required_level("GET", "/admin/v1/orgs/abc/usage/tokens"),
+            AuthLevel::Read
         );
         assert_eq!(
             required_level("POST", "/admin/v1/orgs"),

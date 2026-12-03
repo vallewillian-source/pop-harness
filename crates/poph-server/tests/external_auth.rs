@@ -89,12 +89,12 @@ impl Signer {
     }
 }
 
-fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
+fn external_config(jwks_file: PathBuf, platform_scopes: BTreeSet<String>) -> ExternalAuthConfig {
     ExternalAuthConfig {
         issuer: ISSUER.to_owned(),
         audience: AUDIENCE.to_owned(),
         jwks_file: Some(jwks_file),
-        platform_scopes: BTreeSet::from(["poph:platform".to_owned()]),
+        platform_scopes,
         clock_skew_seconds: 60,
         levels: BTreeMap::from([
             ("viewer".to_owned(), AuthLevel::Read),
@@ -121,6 +121,15 @@ struct Scenario {
 
 impl Scenario {
     async fn new(label: &str, mode: AuthMode) -> Self {
+        Self::new_with_platform_scopes(label, mode, BTreeSet::from(["poph:platform".to_owned()]))
+            .await
+    }
+
+    async fn new_with_platform_scopes(
+        label: &str,
+        mode: AuthMode,
+        platform_scopes: BTreeSet<String>,
+    ) -> Self {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -140,7 +149,7 @@ impl Scenario {
         config.data.directory = directory.join("dados");
         config.server.port = 7480;
         config.auth.mode = mode;
-        config.auth.external = external_config(jwks);
+        config.auth.external = external_config(jwks, platform_scopes);
         if mode == AuthMode::TokenAndExternal {
             config.admin.tokens_globais = vec![GlobalTokenConfig {
                 label: GLOBAL_LABEL.to_owned(),
@@ -369,12 +378,28 @@ async fn external_mode_requires_a_token_and_refuses_admin_tokens() {
 }
 
 #[tokio::test]
-async fn external_create_org_requires_the_platform_scope() {
-    let scenario = Scenario::new("platform", AuthMode::External).await;
-    let operator = scenario.token(Some("tenant-a"), &["operator"], &[]);
-    let platform = scenario.token(Some("tenant-a"), &["viewer"], &["poph:platform"]);
+async fn external_create_org_follows_the_configured_platform_scopes() {
+    let unconfigured =
+        Scenario::new_with_platform_scopes("platform-off", AuthMode::External, BTreeSet::new())
+            .await;
+    let platform = unconfigured.token(Some("tenant-a"), &["viewer"], &["poph:platform"]);
 
-    let (status, body) = scenario
+    let (status, body) = unconfigured
+        .request(
+            Method::POST,
+            "/admin/v1/orgs",
+            &platform,
+            Some(json!({ "name": "Nova", "slug": "nova-sem-configuracao" })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let configured = Scenario::new("platform", AuthMode::External).await;
+    let operator = configured.token(Some("tenant-a"), &["operator"], &[]);
+    let platform = configured.token(Some("tenant-a"), &["viewer"], &["poph:platform"]);
+
+    let (status, body) = configured
         .request(
             Method::POST,
             "/admin/v1/orgs",
@@ -385,7 +410,7 @@ async fn external_create_org_requires_the_platform_scope() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
 
-    let (status, body) = scenario
+    let (status, body) = configured
         .request(
             Method::POST,
             "/admin/v1/orgs",
@@ -425,6 +450,35 @@ async fn viewer_reads_but_cannot_mutate() {
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn operator_reads_usage_but_cannot_manage_tokens() {
+    let scenario = Scenario::new("admin-routes", AuthMode::External).await;
+    let a = scenario.org_a.id.to_string();
+    let operator = scenario.token(Some("tenant-a"), &["operator"], &[]);
+
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{a}/usage/tokens?from=0&to=1"),
+            &operator,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = scenario
+        .request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{a}/tokens"),
+            &operator,
+            Some(json!({ "label": "usage token" })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
 }
 
 #[tokio::test]

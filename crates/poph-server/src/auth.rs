@@ -10,7 +10,6 @@ use crate::state::ServerState;
 
 pub const ORG_PREFIX: &str = "poph_";
 pub const GLOBAL_PREFIX: &str = "pophg_";
-pub const PLATFORM_SCOPE: &str = "poph:platform";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Identity {
@@ -50,7 +49,7 @@ impl Identity {
                 if *own != org =>
             {
                 Err(ApiError::forbidden(
-                    "esta identidade é de outra org: ela só enxerga a própria org",
+                    "this identity belongs to another org: it only sees its own org",
                 ))
             }
             Self::External {
@@ -58,7 +57,7 @@ impl Identity {
                 platform: false,
                 ..
             } => Err(ApiError::forbidden(
-                "esta identidade não tem org: ela não pode agir sobre uma org",
+                "this identity has no org: it cannot act on an org",
             )),
             _ => Ok(()),
         }
@@ -69,8 +68,8 @@ impl Identity {
             Self::Token { org: None, .. } => Ok(()),
             Self::External { platform: true, .. } => Ok(()),
             _ => Err(ApiError::forbidden(
-                "esta ação exige uma identidade de plataforma (a identidade de org não cria nem \
-                 remove orgs e tokens, nem recarrega o cluster)",
+                "this action requires a platform identity (an org identity neither creates nor \
+                 removes orgs and tokens, nor reloads the cluster)",
             )),
         }
     }
@@ -209,9 +208,7 @@ async fn autenticar_external(value: &str, estado: &ServerState) -> Result<Identi
                 .by_external_tenant(tenant)
                 .map_err(ApiError::from)?
                 .ok_or_else(|| {
-                    ApiError::forbidden(
-                        "a org do token não está mapeada para nenhuma org deste servidor",
-                    )
+                    ApiError::forbidden("the token org is not mapped to any org on this server")
                 })?;
             Some(org.id)
         }
@@ -221,7 +218,7 @@ async fn autenticar_external(value: &str, estado: &ServerState) -> Result<Identi
     let platform = claims
         .scope
         .iter()
-        .any(|scope| scope == PLATFORM_SCOPE || platform_scopes.contains(scope));
+        .any(|scope| platform_scopes.contains(scope));
     Ok(Identity::External {
         issuer: claims.iss,
         subject: claims.sub,
