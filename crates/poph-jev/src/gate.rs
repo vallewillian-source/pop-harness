@@ -119,27 +119,27 @@ pub(crate) fn reliable_choice<'a>(
     motivo: &mut Option<String>,
 ) -> Option<&'a str> {
     let Some(response) = response else {
-        *motivo = Some("sem resposta do Jev".to_owned());
+        *motivo = Some("no response from the Jev".to_owned());
         return None;
     };
     let Some(choice) = response.choice.as_deref() else {
-        *motivo = Some("resposta sem escolha (score/noul ou vazia)".to_owned());
+        *motivo = Some("response without a choice (score/noul or empty)".to_owned());
         return None;
     };
     if !valid_options.iter().any(|valid| valid == choice) {
-        *motivo = Some(format!("escolha fora das opções: {choice}"));
+        *motivo = Some(format!("choice outside the options: {choice}"));
         return None;
     }
     if response.confidence < thresholds.confidence {
         *motivo = Some(format!(
-            "confiança {:.2} abaixo do limiar {:.2}",
+            "confidence {:.2} below the threshold {:.2}",
             response.confidence, thresholds.confidence
         ));
         return None;
     }
     if response.margin() < thresholds.margin {
         *motivo = Some(format!(
-            "margem {:.2} abaixo do limiar {:.2}",
+            "margin {:.2} below the threshold {:.2}",
             response.margin(),
             thresholds.margin
         ));

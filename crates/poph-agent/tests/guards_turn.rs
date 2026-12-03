@@ -498,7 +498,7 @@ async fn stage_three_regenerates_once_then_uses_safe_reply() {
         })
         .unwrap_or_default();
     assert!(
-        guidance.contains("Não prometa nem garanta desconto acima de 10%"),
+        guidance.contains("Do not promise or guarantee a discount above 10%"),
         "{guidance}"
     );
     assert_eq!(scenario.outputs(), vec![SAFE]);

@@ -11,7 +11,7 @@ use poph_types::{BaseMetrics, JevConfig, Registry, Secret};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
-const CHAVE: &str = "chave-do-jev-https-nao-pode-vazar";
+const CHAVE: &str = "jev-https-key-must-not-leak";
 
 const CA: &[u8] = include_bytes!("fixtures/tls/ca.der");
 const SERVER_IP: &[u8] = include_bytes!("fixtures/tls/server-ip.der");
@@ -21,7 +21,7 @@ const SERVER_KEY: &[u8] = include_bytes!("fixtures/tls/server-key.der");
 const BODY: &str = r#"{"answers":{"g1_transferir":{"type":"choice","choice":"continuar_agente","probabilities":{"continuar_agente":0.95},"confidence":0.95}},"usage":{"input_tokens":20,"output_tokens":4}}"#;
 
 fn metrics() -> BaseMetrics {
-    BaseMetrics::register(&Registry::new()).expect("métricas base")
+    BaseMetrics::register(&Registry::new()).expect("base metrics")
 }
 
 fn config(url_base: &str, retries: u32) -> JevClientConfig {
@@ -33,21 +33,23 @@ fn config(url_base: &str, retries: u32) -> JevClientConfig {
         retries,
         ..JevConfig::default()
     };
-    JevClientConfig::from_config(&jev, Secret::new(CHAVE.to_owned()))
-        .expect("configuração do cliente")
+    JevClientConfig::from_config(&jev, Secret::new(CHAVE.to_owned())).expect("client configuration")
 }
 
 fn sample_request() -> JevRequest {
     let mut rubric = BTreeMap::new();
-    rubric.insert("continuar_agente".to_owned(), "o cliente segue".to_owned());
-    rubric.insert("transferir_agora".to_owned(), "quer atendente".to_owned());
+    rubric.insert(
+        "continuar_agente".to_owned(),
+        "the customer continues".to_owned(),
+    );
+    rubric.insert("transferir_agora".to_owned(), "wants an agent".to_owned());
     let mut question_map = BTreeMap::new();
     question_map.insert(
         "g1_transferir".to_owned(),
-        Question::choice("transfere?", rubric),
+        Question::choice("transfer?", rubric),
     );
     JevRequest {
-        estado: serde_json::json!({"mensagens": [{"texto": "quero falar com alguém"}]}),
+        estado: serde_json::json!({"mensagens": [{"texto": "I want to talk to someone"}]}),
         modelo: "jev-latest".to_owned(),
         questions: question_map,
     }
@@ -61,10 +63,10 @@ fn tls_server(certificate: &'static [u8]) -> (String, Arc<AtomicUsize>) {
                 vec![CertificateDer::from(certificate)],
                 PrivateKeyDer::Pkcs8(SERVER_KEY.into()),
             )
-            .expect("configuração TLS de teste"),
+            .expect("test TLS configuration"),
     );
-    let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    let port = listener.local_addr().expect("endereço").port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
+    let port = listener.local_addr().expect("address").port();
     let connections = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&connections);
     std::thread::spawn(move || {
@@ -128,14 +130,14 @@ async fn https_works_when_the_certificate_is_trusted() {
     let (url, connections) = tls_server(SERVER_IP);
     assert!(url.starts_with("https://"));
     let client = JevClient::new(config(&url, 0), metrics())
-        .expect("cliente")
+        .expect("client")
         .with_test_root(CA)
-        .expect("raiz de teste aceita");
+        .expect("test root accepted");
 
     let batch: BatchResponse = client
         .judge(sample_request())
         .await
-        .expect("responde por https");
+        .expect("answers over https");
 
     let answer = &batch.answers["g1_transferir"];
     assert_eq!(answer.choice.as_deref(), Some("continuar_agente"));
@@ -147,26 +149,23 @@ async fn https_works_when_the_certificate_is_trusted() {
 #[tokio::test]
 async fn unknown_ca_certificate_is_refused_without_retry() {
     let (url, connections) = tls_server(SERVER_IP);
-    let client = JevClient::new(config(&url, 1), metrics()).expect("cliente");
+    let client = JevClient::new(config(&url, 1), metrics()).expect("client");
 
     let error = client
         .judge(sample_request())
         .await
-        .expect_err("certificado não confiável");
+        .expect_err("untrusted certificate");
 
-    assert!(matches!(error, JevError::Tls(_)), "erro: {error:?}");
+    assert!(matches!(error, JevError::Tls(_)), "error: {error:?}");
     let texto = error.to_string();
-    assert!(texto.contains("TLS"), "mensagem: {texto}");
-    assert!(
-        !error.is_transient(),
-        "erro de TLS não pode ser transitório"
-    );
+    assert!(texto.contains("TLS"), "message: {texto}");
+    assert!(!error.is_transient(), "a TLS error cannot be transient");
     assert_eq!(
         connections.load(Ordering::SeqCst),
         1,
-        "o cliente tentou de novo uma falha de TLS"
+        "the client retried a TLS failure"
     );
-    assert!(!texto.contains(CHAVE), "chave vazou no erro: {texto}");
+    assert!(!texto.contains(CHAVE), "key leaked in the error: {texto}");
     assert!(!format!("{error:?}").contains(CHAVE));
 }
 
@@ -174,23 +173,23 @@ async fn unknown_ca_certificate_is_refused_without_retry() {
 async fn server_name_mismatch_is_refused() {
     let (url, _connections) = tls_server(SERVER_NAME);
     let client = JevClient::new(config(&url, 0), metrics())
-        .expect("cliente")
+        .expect("client")
         .with_test_root(CA)
-        .expect("raiz de teste aceita");
+        .expect("test root accepted");
 
     let error = client
         .judge(sample_request())
         .await
-        .expect_err("nome errado");
+        .expect_err("wrong name");
 
-    assert!(matches!(error, JevError::Tls(_)), "erro: {error:?}");
+    assert!(matches!(error, JevError::Tls(_)), "error: {error:?}");
     assert!(!error.is_transient());
 }
 
 #[tokio::test]
 async fn http_still_works() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    let port = listener.local_addr().expect("endereço").port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
+    let port = listener.local_addr().expect("address").port();
     std::thread::spawn(move || {
         if let Ok((mut connection, _)) = listener.accept() {
             let mut buf = [0u8; 4096];
@@ -203,12 +202,12 @@ async fn http_still_works() {
         }
     });
     let client =
-        JevClient::new(config(&format!("http://127.0.0.1:{port}"), 0), metrics()).expect("cliente");
+        JevClient::new(config(&format!("http://127.0.0.1:{port}"), 0), metrics()).expect("client");
 
     let batch = client
         .judge(sample_request())
         .await
-        .expect("responde por http");
+        .expect("answers over http");
 
     assert_eq!(
         batch.answers["g1_transferir"].choice.as_deref(),
