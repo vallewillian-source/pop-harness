@@ -1,5 +1,9 @@
 # WhatsApp through EvolutionAPI in POP Harness (HR-26)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 This document answers the three checks HR-26 asks for — **(a)** webhook redelivery on 5xx,
 **(b)** webhook authentication and **(c)** the long-message rule — and describes what the native module
 delivers, with the evidence in the POP Atende code.
@@ -19,7 +23,7 @@ repository proves:
 
 1. **POP Atende assumes yes.** It keeps an event-deduplication table with a 24 h validity
    (`core/server/routes/evolution_bridge.py:184`, `_WEBHOOK_DEDUPE_TTL_HOURS = 24`), key
-   `wev_<instância>_<id da mensagem>` (`wev_<instance>_<message id>`, a key format emitted by the code) and
+   `wev_<instance>_<message id>` (`wev_<instance>_<message id>`, a key format emitted by the code) and
    `INSERT … ON CONFLICT DO NOTHING`. Deduplicating by id only makes sense if the same delivery can arrive twice.
 2. **It replies 5xx on several paths** (`evolution_bridge.py:999`, `1002`, `1015`, `1021` — failure/timeout when
    calling the agent).

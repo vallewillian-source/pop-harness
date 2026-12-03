@@ -1,5 +1,9 @@
 # Turn: minimal engine and `poph chat` (HR-13)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 > Phase 1 milestone: the conversation works end to end through the CLI. This document explains the design,
 > the decisions, what the next task consumes, and what is **not** covered.
 > Code: `crates/poph-agent/src/turno/` (engine) and `crates/poph/src/chat.rs` (CLI).
@@ -130,7 +134,7 @@ Each call the model makes goes into `chamadas`, in the order it happened:
 
 ```json
 {"nome":"consultar_base","rodada":0,"ordem":1,"estado":"executada","motivo":null,
- "duracao_ms":12,"argumentos":"{\"consulta\":\"prazo\"}","resultado":"Prazo de 5 dias úteis."}
+ "duracao_ms":12,"argumentos":"{\"consulta\":\"prazo\"}","resultado":"Deadline of 5 business days."}
 ```
 
 - `estado` (state): `executada` (the tool ran, even when it returned a content error to the model) or
@@ -304,8 +308,8 @@ Metrics on `/metrics`: `poph_turnos_falha_modelo_adiadas_total` (scheduled retri
 `poph_turnos_falha_modelo_definitivas_total` (messages completed without a reply: after the limit or because of a provider
 refusal), and `poph_turnos_falha_modelo_recusadas_total` (refusals only; part of the final ones).
 Logs: one `WARN` line per postponement (with the attempt, out of how many, and the wait), one per give-up
-(`tentativas esgotadas; mensagem concluída sem resposta`, "attempts exhausted; message completed without a reply"), and one per
-provider refusal (`provedor recusou o pedido: ... confira a chave e o modelo do agente`, "provider refused the request: ...
+(`attempts exhausted; message completed without an answer`, "attempts exhausted; message completed without a reply"), and one per
+provider refusal (`provider refused the request: ... check the key and the agent model`, "provider refused the request: ...
 check the agent's key and model"). All with the sanitized reason.
 
 ### Record and metrics
@@ -449,8 +453,8 @@ not lost, the turn does not get stuck as "in progress", the conversation goes ba
   customer's message, the turn redoes the analysis (`analisar`) and completes as `skipped` without calling the model — this is what
   prevents a duplicate reply (HR-12).
 - **An interrupted turn does not stay `running`.** At startup, `turn_input::recover_interrupted_turns` closes as `failed` every turn
-  that is still `running` and started **up to** the startup instant, with the error `interrompido: o processo caiu no meio do atendimento; a
-  mensagem foi mantida` (interrupted: the process crashed in the middle of the service; the message was kept)
+  that is still `running` and started **up to** the startup instant, with the error `interrupted: the process crashed in the middle of the service; the
+  message was kept` (English translation of the runtime text)
   (`Turnos::falhar_orfaos`, additive read/write, no migration). A turn opened in this instance after startup is never touched. The sweep runs
   in `servir_em`, before any service.
 - **Reply and outgoing queue in the same transaction.** The agent's reply and the `outbox` item are saved by `Mensagens::gravar_com_saida` in a
@@ -514,4 +518,4 @@ A database or read error inside this step never breaks the turn: the turn contin
 goes to the log.
 
 Tests: `poph-agent/tests/flow_turn.rs`, `poph-agent/tests/flow_tools.rs`, `poph-jev/tests/g9_fluxo.rs`; end to
-end in `poph-server/tests/fluxos_e2e.rs`. Details in [`FLUXOS.md`](FLUXOS.md) §3.
+end in `poph-server/tests/fluxos_e2e.rs`. Details in [`FLUXOS.md`](FLOWS.md) §3.

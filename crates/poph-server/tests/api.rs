@@ -4546,9 +4546,9 @@ async fn api_docs_cover_all_published_routes() {
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("leitura de {}: {error}", path.display()));
     for section in [
-        "## Inventário da HR-21",
-        "## Estado da prova",
-        "## O que a HR-21 entrega e o que não entrega",
+        "## Inventory of HR-21",
+        "## State of the proof",
+        "## What HR-21 delivers and what it does not deliver",
     ] {
         assert!(
             text.contains(section),
@@ -4635,7 +4635,7 @@ async fn api_docs_cover_all_published_routes() {
             || line.route.ends_with("/flow-runs/{run_id}/actions")
             || line.route.ends_with("/flow-runs/{run_id}/abandon");
         let expected = if write_with_if_match && !instance_global {
-            "sim"
+            "yes"
         } else {
             "n/a"
         };
@@ -4652,7 +4652,7 @@ async fn api_docs_cover_all_published_routes() {
         assert_eq!(
             line.audit,
             if write && !instance_global {
-                "sim"
+                "yes"
             } else {
                 "n/a"
             },
@@ -4662,13 +4662,13 @@ async fn api_docs_cover_all_published_routes() {
 
         assert_eq!(
             line.isolation,
-            if instance_global { "n/a" } else { "sim" },
+            if instance_global { "n/a" } else { "yes" },
             "isolamento em `{}`",
             line.raw_line
         );
 
         assert!(
-            line.cli == "sim" || line.cli.starts_with("exceção: "),
+            line.cli == "yes" || line.cli.starts_with("exception: "),
             "coluna CLI precisa de `sim` ou `exceção: <motivo>` em `{}`",
             line.raw_line
         );

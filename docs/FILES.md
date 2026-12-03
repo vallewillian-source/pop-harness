@@ -1,5 +1,9 @@
 # POP Harness files (`crates/poph-files`)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Receiving files from the customer (HR-23): validates them, reads documents and writes the org's blob. No HTTP,
 no real LLM, and no `attachments` table (that is HR-24). No `unsafe` in this crate.
 
@@ -42,7 +46,7 @@ does not know the composer (which is still in `poph-core`).
 
 ## Isolated reading (why a process and not a thread)
 
-- The main process calls `poph-extrator <formato> <limite de caracteres> <teto de memória>`, sends the bytes through
+- The main process calls `poph-extrator <format> <character limit> <memory cap>`, sends the bytes through
   standard input and reads one JSON line from standard output.
 - Inside the child, the first thing is the memory ceiling (RLIMIT_AS, default 512 MB) and turning off the core dump,
   so that a crash does not write the document's content to disk.

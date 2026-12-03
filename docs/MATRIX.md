@@ -1,5 +1,9 @@
 # Matrix module: runtime rules
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 What the Matrix side of `poph-server` does at runtime: mirroring messages into rooms, mirroring the
 conversation state, delivering the attendant reply to WhatsApp, warning the room when that reply
 fails, expiring published media, wiring the module into `poph serve` and the `poph_matrix_*`
@@ -170,7 +174,7 @@ it. This service does that once per failure:
 
 1. finds the definitive human-reply failures (a `failed` item whose message has `origin = human`,
    joined by `turn_id`) in the orgs with the module enabled that have no outcome yet;
-2. writes in the room `Não consegui entregar sua mensagem ao cliente: <short reason>` as `m.notice`
+2. writes in the room `I could not deliver your message to the customer: <short reason>` as `m.notice`
    (the MX-17 classifier ignores notices, so the notice never becomes a reply back);
 3. stores the outcome. That row is what prevents a second notice after a process restart: the next
    pass does not even reach the Synapse for that failure.

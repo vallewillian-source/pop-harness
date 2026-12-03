@@ -35,10 +35,9 @@ impl Revisions<'_> {
         let Some(schema_versao) = publication.schema_versao else {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "schema_versao",
-                reason:
-                    "informe a versão do esquema da IR (`docs/FLUXOS_LINGUAGEM.md` §8): revisão \
+                reason: "informe a versão do esquema da IR (`docs/FLOW_LANGUAGE.md` §8): revisão \
                          sem ela não entra"
-                        .to_owned(),
+                    .to_owned(),
             }));
         };
         if schema_versao == 0 {

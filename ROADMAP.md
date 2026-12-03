@@ -1,5 +1,9 @@
 # Roadmap
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 This file says what the project prioritises and what is out of scope. It changes with the maintainers'
 decisions and is not a promise of dates. To propose something, open a proposal issue.
 
@@ -9,7 +13,7 @@ These items have a settled design and appear in the README as part of the produc
 binary yet:
 
 - [ ] **Flows:** `poph flow` (validate, publish, diff, format), effects, revisions, the `fluxo_iniciar` tool
-      and the G9 gate. The language is in [`docs/FLUXOS_LINGUAGEM.md`](docs/FLUXOS_LINGUAGEM.md).
+      and the G9 gate. The language is in [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md).
 - [ ] **Cases:** a Case is already created for each conversation and closed with it; still missing are
       `poph ficha`, listing, and the flow history as a sub-item.
 - [ ] **Matrix, phase 2:** images and files in both directions, messages from the device, and expiry.
@@ -22,13 +26,13 @@ binary yet:
 What is missing for the project to be recommendable for production by anyone:
 
 - [ ] **Full load test.** 10,000 idle agents and 500 active conversations, on x86_64 and ARM64, with a
-      published "target × measured" table. Today the targets are fixed ([`docs/DECISOES.md`](docs/DECISOES.md), D-07)
+      published "target × measured" table. Today the targets are fixed ([`docs/DECISIONS.md`](docs/DECISIONS.md), D-07)
       and there are only partial measurements.
 - [ ] **Reproducible benchmark** of latency and memory against alternatives, with public method and scripts.
 - [ ] **WhatsApp with a real number.** Today the channel has been proven only against a fake EvolutionAPI.
 - [x] **Generic model provider.** Replace the `antigravity2api` identifier with a documented
       OpenAI-compatible provider tested against more than one endpoint, and document how to write another
-      provider. See [`docs/PROVEDORES.md`](docs/PROVEDORES.md). The protocol is proven against the fake
+      provider. See [`docs/PROVIDERS.md`](docs/PROVIDERS.md). The protocol is proven against the fake
       server; testing against a second real endpoint is still pending.
 - [ ] **Swappable Jev decision.** Today the Jev is an optional third-party service. Allow another decision
       service behind the same interface, with the same principle (the service chooses, the code validates).

@@ -1,5 +1,9 @@
 # Input and output — idempotency, durable queue and resumption (HR-12)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 > Depends on HR-07 (storage) and HR-11 (actors).
 > Code: `crates/poph-agent/src/entry_output.rs`; persistence in
 > `crates/poph-store/src/repos/caixas.rs` (`inbox`/`outbox`).
@@ -251,7 +255,7 @@ compares the situation with what the room has already mirrored:
 
 - **`open → transferred`**: notice "atendimento humano assumiu" ("human service took over", with the department, when
   there is one) and metadata rewritten. This is what the attendant sees when they take over the conversation in Element.
-- **`transferred → open`**: notice "o agente automático retomou o atendimento" ("the automatic agent resumed the service").
+- **`transferred → open`**: notice "the automatic agent resumed the service".
 - **`* → closed`**: notice "conversa encerrada" ("conversation closed") and metadata with `status = closed` — the only
   situation value that Element distinguishes.
 - **Same situation**: no notice and no write to Synapse. The conversation is re-evaluated on each change (a new
@@ -317,10 +321,10 @@ by `matrix_inicio`):
 
 1. finds the `failed` items whose message is a human reply (`origin = 'human'`, by `turn_id`) of the orgs with the module
    on, which do not yet have an outcome in `matrix_avisos_falha`;
-2. writes in the room `Não consegui entregar sua mensagem ao cliente: <motivo curto>` ("I could not deliver your message
+2. writes in the room `I could not deliver your message to the customer: <short reason>` ("I could not deliver your message
    to the customer: <short reason>"), as `m.notice`, on behalf of the conversation's agent ghost. The reason is one of
-   three fixed texts: "o WhatsApp não respondeu depois de várias tentativas" ("WhatsApp did not respond after several
-   attempts"), "o WhatsApp recusou o envio" ("WhatsApp refused the send") or "motivo não informado" ("no reason given");
+   three fixed texts: "WhatsApp did not answer after several attempts" ("WhatsApp did not respond after several
+   attempts"), "o WhatsApp recusou o envio" ("WhatsApp refused the send") or "no reason given";
 3. records the outcome (`avisado`, `sem_sala` or `recusado`) with the reason code.
 
 What changes in practice:

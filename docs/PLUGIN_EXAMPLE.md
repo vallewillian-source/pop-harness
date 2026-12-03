@@ -1,6 +1,10 @@
 # Example plugin (echo) and the link to the queues (HR-27)
 
-> Contract: `docs/PLUGIN_PROTOCOLO.md` (HR-25). Code: `crates/poph-plugin-eco/`
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
+> Contract: `docs/PLUGIN_PROTOCOL.md` (HR-25). Code: `crates/poph-plugin-eco/`
 > (the plugin) and `crates/poph-agent/src/fila_integracao.rs` (the link with `inbox`/`outbox`).
 
 This document answers three questions:
@@ -43,25 +47,25 @@ folder, deleted at the end) and processes **no turn**: only the round trip throu
 `plugin-eco` binary in the same build tree, up to three parent folders of the example, so build the binaries first with
 `cargo build -p poph-plugin-eco --bins`.
 
-Expected output (summarized; the lines are printed by the code and stay in Portuguese):
+Expected output (summarised; English translation of the lines the code prints in Portuguese):
 
 ```text
-2. supervisor pronto: Eco (exemplo) v0.1.0 (kind=eco, protocolo=1)
-3. item na fila de saída: `olá, mundo` (estado Pendente)
-4. envio pelo plugin: enviados=1 falharam=0 → estado Enviado
-5. inbox → mensagem (in/user): "odnum ,álo"
-6. reentrega do mesmo comando: gravados=1 duplicados=1 (nada duplicado na conversa)
-9. fila de saída no fim: pendentes=0 enviados=1
-==> processos do plugin ainda vivos: 0
+2. supervisor ready: Eco (example) v0.1.0 (kind=eco, protocolo=1)
+3. outbound queue item: `hello, world` (state Pending)
+4. send through the plugin: sent=1 failed=0 → state Sent
+5. inbox → message (in/user): "dlrow ,olleh"
+6. redelivery of the same command: stored=1 duplicated=1 (nothing duplicated in the conversation)
+9. outbound queue at the end: pending=0 sent=1
+==> plugin processes still alive: 0
 ```
 
 What the demonstration does, step by step:
 
 1. opens a database (`harness.db`) in a temporary folder, with an org, an agent and the contact's conversation;
 2. starts `plugin-eco` **as a child process** through the `Supervisor` and performs the handshake;
-3. enqueues a `text` item in the `outbox` (`{"texto": "olá, mundo"}`), as the turn would;
+3. enqueues a `text` item in the `outbox` (`{"texto": "hello, world"}`), as the turn would;
 4. delivers the item through `EnvioPeloCanal` — the same transport WhatsApp will use;
-5. waits for the event to come back and shows the message recorded in the conversation (`"odnum ,álo"`);
+5. waits for the event to come back and shows the message recorded in the conversation (`"dlrow ,olleh"`);
 6. resends the same command and shows that the `inbox` counts it as `duplicado` instead of recording it again.
 
 ## 3. The link with the queues (`poph-agent/src/fila_integracao.rs`)
@@ -86,7 +90,7 @@ fluxo.enviar_pendentes(org, &transporte).await?;        // pending/sending → s
 | `presence` | `definir_presenca` | `estado` (`digitando`/`pausado`) |
 
 The destination (`peer`) comes from the conversation's `external_peer` of the item — the channel does not appear in the
-payload. A **transient** channel error (`indisponível`, `tempo esgotado`, a refusal marked as transient) puts the item
+payload. A **transient** channel error (`unavailable`, `timeout`, a refusal marked as transient) puts the item
 back in the queue as `sending` to be retried; a definitive error (`conversa sem peer`, invalid payload) marks it
 `failed` with a readable reason. The item only becomes `sent` after the channel confirms — this is what prevents a
 message from being lost on a crash in the middle of sending.
@@ -130,7 +134,7 @@ Counters (`InboxDoCanal::contadores`) — per integration, never summed across o
 7. Register it in Harness with `PluginOptions::new(caminho, integracao_id, org)` — program, arguments and environment
    declared; secret only through `with_secret`.
 
-A plugin in another language follows the same JSON as `docs/PLUGIN_PROTOCOLO.md`; the Rust example uses the types of
+A plugin in another language follows the same JSON as `docs/PLUGIN_PROTOCOL.md`; the Rust example uses the types of
 `poph-types` on purpose, so that a contract change breaks the build instead of breaking in production.
 
 ## 5. What the test suite proves

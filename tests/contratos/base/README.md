@@ -1,10 +1,14 @@
 # External contract baseline
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 This directory holds the external contracts of the harness captured on `main` before the
 English/no-comments refactor. Every task of the refactor is compared against it: the contracts
 below must stay identical byte for byte, even when the internal code is renamed or cleaned.
 
-The baseline is generated, never edited by hand. `LEIAME.md` is the only hand-written file and it
+The baseline is generated, never edited by hand. `README.md` is the only hand-written file and it
 is preserved between captures.
 
 ## Recapture
@@ -23,7 +27,7 @@ bash scripts/contracts.sh compare
 ```
 
 The command captures the current tree the same way and compares it with `base/`. It prints
-`0 diferenças` and exits `0` when nothing changed; otherwise it prints the differences and exits
+`0 differences` and exits `0` when nothing changed; otherwise it prints the differences and exits
 `1`. A different description in the OpenAPI document, a renamed CLI flag or a changed database
 column all fail the comparison.
 

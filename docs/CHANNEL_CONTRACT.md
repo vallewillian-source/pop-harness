@@ -1,8 +1,12 @@
 # Channel contract (integration) and turn events
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 > Describes what exists in the code today. The source of the types is
 > `crates/poph-types/src/integration.rs`; the external-process plugin protocol is in
-> [`PLUGIN_PROTOCOLO.md`](PLUGIN_PROTOCOLO.md); the full example is in [`PLUGIN_EXEMPLO.md`](PLUGIN_EXEMPLO.md).
+> [`PLUGIN_PROTOCOLO.md`](PLUGIN_PROTOCOL.md); the full example is in [`PLUGIN_EXEMPLO.md`](PLUGIN_EXAMPLE.md).
 > If the code changes, this document changes in the same commit. Section 7 lists what **does not exist** and
 > would be needed for a channel that observes the conversation (the Matrix case); it is a survey, not a decision.
 
@@ -74,19 +78,18 @@ Audio, video, sticker, contact, location and poll are **not downloaded**. The we
 something and can ask for text; `UnsupportedContent` (`poph-types`) owns those texts, because the Matrix
 mirror (`poph-matrix`) recognises them too. Product decision A, 22/11/2026, copies POP Atende
 (`core/conversations/whatsapp_media.py`): the same texts, with one exception — the poll is labelled
-"uma enquete" instead of "uma mensagem de tipo não suportado".
+"a poll" instead of "a message of an unsupported type".
 
 | Type | History text |
 |---|---|
-| audio | `[O cliente enviou um áudio, que o sistema não consegue abrir]` |
-| video | `[O cliente enviou um vídeo, que o sistema não consegue abrir]` |
-| sticker | `[O cliente enviou uma figurinha, que o sistema não consegue abrir]` |
-| contact | `[O cliente enviou um contato, que o sistema não consegue abrir]` |
-| location | `[O cliente enviou uma localização, que o sistema não consegue abrir]` |
-| poll | `[O cliente enviou uma enquete, que o sistema não consegue abrir]` |
+| audio | `[The customer sent an audio, which the system cannot open]` |
+| video | `[The customer sent a video, which the system cannot open]` |
+| sticker | `[The customer sent a sticker, which the system cannot open]` |
+| contact | `[The customer sent a contact, which the system cannot open]` |
+| location | `[The customer sent a location, which the system cannot open]` |
+| poll | `[The customer sent a poll, which the system cannot open]` |
 
-In the Matrix room the mirror replaces that text with an `m.notice` — "O cliente enviou um áudio. Esse tipo
-de mensagem ainda não é suportado." — only when the text matches **exactly**: any difference (space,
+In the Matrix room the mirror replaces that text with an `m.notice` — "The customer sent an audio. This type of message is not supported yet." — only when the text matches **exactly**: any difference (space,
 punctuation, case) makes it ordinary text. Known limit: a customer who types exactly one of these bracketed
 sentences sees the `m.notice` in place of the text, because there is no message-type column to tell the two
 apart.
@@ -152,7 +155,7 @@ integrations (`PLUGIN_PROTOCOLO.md` §5).
 
 > Note: the bridge that lets the Element read and close POP Harness conversations through the Python
 > backend (repasse) is not an observing channel and is not described here. See
-> [`REPASSE_PYTHON.md`](REPASSE_PYTHON.md).
+> [`REPASSE_PYTHON.md`](PYTHON_HANDOFF.md).
 
 Survey done by reading the schema and the code on 21/11/2026. The direction approved by the maintainer: a
 removable module in a separate crate, with few changes to the core, and a second integration role, that of

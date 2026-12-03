@@ -1,5 +1,9 @@
 # Server tests: what each file proves
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 This document covers the integration tests in `crates/poph-server/tests/`. The explanatory comments that used to sit at the top of these files and inside them were moved here, so the test source keeps no comments. Each section lists what the file checks, which test checks it, and the notes that were in the comments.
 
 Where a comment made a claim that the test does not fully check, the section says so under "Gaps". Nothing was added to or removed from the tests themselves.

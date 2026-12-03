@@ -1,5 +1,9 @@
 # TLS test certificates (HR-10b)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 These are not secrets and have no use outside the tests. They are a fake certificate authority (CA) and
 the two server certificates the tests use to prove real https without any external network.
 

@@ -1,5 +1,9 @@
 # Products: catalog, hybrid search and `buscar_produto` (HR-18)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 > How the agent stops answering prices "from memory": the catalog is indexed in `rag.db` (text only), the
 > price comes from the record at the moment of the reply, and the model only receives a value through the tool.
 > Code: `crates/poph-store/src/repos/produtos.rs` (record), `crates/poph-rag/src/index.rs` (product index),
@@ -63,7 +67,7 @@ It is the same as in POP Atende (`core/skills/tools/product_tools.py`):
   category does not enter its index, does not come back from the search and is not executed by the tool.
 - **Agent without links:** sees all active products of the org.
 - **Filter requested by the model** (`categoria`, name or id): narrows within what the agent can already see. An
-  unlinked category is **refused** with an error ("não está vinculada a este agente", "not linked to this agent"),
+  unlinked category is **refused** with an error ("is not linked to this agent", "not linked to this agent"),
   as in POP Atende — the model receives the error and can continue without the filter.
 
 The link is written by `poph agent update --category-id …` (HR-09) and changes the agent version, which invalidates
@@ -83,9 +87,8 @@ editable. Test: `produto_inativo_ou_arquivado_sai_da_busca_e_da_ferramenta`.
 - Arguments: `termo` (required), `categoria` (optional, name or id) and `limite` (1–10). **No price field.**
 - Returns, per product: id, name, category, price (text and cents), unit, conditions, includes/excludes. The text
   comes inside `<produtos_encontrados>` (`<found_products>`, a tag emitted by the code), marked as **data**, not as
-  an order (the description is written by people and may contain "ignore as instruções", "ignore the instructions").
-- With no result, it returns an explicit instruction **not to invent a price**: "Não invente preço: diga que não
-  encontrou e ofereça falar com a equipe" (emitted by the code in Portuguese; in English: "Do not invent a price: say
+  an order (the description is written by people and may contain "ignore the instructions", "ignore the instructions").
+- With no result, it returns an explicit instruction **not to invent a price**: "Do not invent a price: say that you did not find it and offer to talk to the team" (emitted by the code in Portuguese; in English: "Do not invent a price: say
   you did not find it and offer to talk to the team").
 - What the tool used goes into the turn collector (`UsoFerramentas`), which the turn saves in `turns.retrieved_json`.
 
@@ -95,8 +98,8 @@ editable. Test: `produto_inativo_ou_arquivado_sai_da_busca_e_da_ferramenta`.
 
 ```json
 [
-  {"tipo": "trecho",  "item": "…", "titulo": "Prazo de agendamento", "grupo": "Políticas", "texto": "…", "similaridade": 0.72, "relevancia": 0.032},
-  {"tipo": "produto", "produto": "…", "nome": "Dedetização de baratas", "preco_centavos": 32000, "preco_texto": "R$ 320,00", "unidade": "por visita", "condicoes": "Garantia de 6 meses"}
+  {"tipo": "trecho",  "item": "…", "titulo": "Scheduling deadline", "grupo": "Policies", "texto": "…", "similaridade": 0.72, "relevancia": 0.032},
+  {"tipo": "produto", "produto": "…", "nome": "Cockroach pest control", "preco_centavos": 32000, "preco_texto": "R$ 320,00", "unidade": "per visit", "condicoes": "6-month warranty"}
 ]
 ```
 
@@ -111,14 +114,12 @@ catalog — recorded `[]`).
 
 When the agent has `buscar_produto` enabled, the turn's volatile block gets one line:
 
-> `preço: só informe valor que vier da ferramenta buscar_produto neste turno; se ela não devolveu o produto, diga que vai confirmar com a equipe e não estime valor.`
+> `price: only quote a value that came from the buscar_produto tool in this turn; if it did not return the product, say you will confirm with the team and do not estimate a value.`
 
 (Emitted by the code in Portuguese. In English: "price: only state a value that comes from the buscar_produto tool in
 this turn; if it did not return the product, say you will confirm with the team and do not estimate a value.")
 
-Measured reason: without this line, the model answered from memory to an indirect question ("Vocês fazem
-desratização? Qual o valor?", "Do you do rat control? What's the price?") and invented R$ 380,00 and "retorno após 15
-dias" ("return after 15 days") — none of it existed in the catalog. With the line, the same questions started calling
+Measured reason: without this line, the model answered from memory to an indirect question ("Do you do rat control? What is the price?", "Do you do rat control? What's the price?") and invented R$ 380,00 and "return after 15 days" — none of it existed in the catalog. With the line, the same questions started calling
 the tool and answering with the value from the record (3 of 3 runs). The block is volatile: the stable prefix stays
 identical byte for byte.
 
@@ -129,7 +130,7 @@ poph --offline --org <org> product create --name … --category <id|nome> --pric
         [--alias …]… [--tag …]… [--description …] [--unit …] [--includes …] [--excludes …] [--conditions …] [--slug …]
 poph --offline --org <org> product list [--limit N] [--all]
 poph --offline --org <org> product show <id|slug>
-poph --offline --org <org> product update <id|slug> --if-match <versão> [--name …] [--price …] [--status active|inactive|archived] …
+poph --offline --org <org> product update <id|slug> --if-match <version> [--name …] [--price …] [--status active|inactive|archived] …
 poph --offline --org <org> product delete <id|slug> --force
 poph --offline --org <org> product reindex [--agent <id|slug>]
 ```

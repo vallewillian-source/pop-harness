@@ -1,5 +1,9 @@
 # Hot memory and concurrency (HR-11)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 > Design of the `poph-agent` crate (D-08): what stays in memory in the process, how the turn enters the
 > queue, how much memory is allowed, and how the other tasks use this. Numbers measured on this machine
 > (x86_64), not estimated.
@@ -16,7 +20,7 @@
 | Compositor | `compositor` | the text of the prompt's stable prefix (moved out of `poph-core` in this task) |
 
 Everything here is disposable: restarting the process only costs re-reading from SQLite. The real state stays in
-`harness.db` (`docs/DADOS.md`).
+`harness.db` (`docs/DATA.md`).
 
 ## 2. Hot configuration cache
 

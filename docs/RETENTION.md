@@ -1,5 +1,9 @@
 # POP Harness: history retention (HR-51)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Deletes history that is older than each org's retention period. Default: 30 days (PRD §7.4). `0` = never delete.
 
 ## Commands

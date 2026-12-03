@@ -844,7 +844,7 @@ def json_keys(text):
 
 
 def plugin_protocol():
-    text = (ROOT / "docs" / "PLUGIN_PROTOCOLO.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "PLUGIN_PROTOCOL.md").read_text(encoding="utf-8")
     return sorted(json_keys(text))
 
 

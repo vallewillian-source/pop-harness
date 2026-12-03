@@ -1,7 +1,11 @@
 # POP Harness (Rust) — Decision log
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 > Log of the decisions made **after** the original specification (PRD and task list, removed on 21/11/2026).
-> The base decisions D1 to D13 are in [`VISAO_GERAL.md`](VISAO_GERAL.md) §4 and remain closed; here are the
+> The base decisions D1 to D13 are in [`VISAO_GERAL.md`](OVERVIEW.md) §4 and remain closed; here are the
 > operational decisions and the maintainer's answers that change the design. Each decision says where it bites,
 > so whoever implements it does not have to look for it.
 
@@ -68,7 +72,7 @@
   real with the acceptance corpus (int8 came out at 0.90, at the limit).
 - Files: PDF with `pdf-extract`, Office with `calamine` (xlsx/xls) and `zip`+`quick-xml` (docx/pptx). Extraction
   **runs in an isolated process**, with a memory limit and a timeout: a 149 KB PDF took 2.5 GB RSS in both readers
-  tested. A PDF with only images returns empty and the turn answers "não consegui ler" (the phrase the code emits,
+  tested. A PDF with only images returns empty and the turn answers "I could not read it" (the phrase the code emits,
   kept in Portuguese); `.doc`/`.ppt` are refused.
 
 ## Pending decisions (they do not block the code)

@@ -1,5 +1,9 @@
 # POP Harness: single-file org backup (HR-53)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 Exports a whole org to **one file** and rebuilds that org from it on another instance.
 It is the basis of the Console's "export/import org" (HR-48): the screen will call the same logic.
 
@@ -148,10 +152,10 @@ each), so `poph kb search` and the `buscar_produto` tool already work.
 
 | Situation | Response |
 |---|---|
-| truncated file or one that is not JSON | `o arquivo … não é um backup do POP Harness (JSON inválido: …)` |
-| different `formato` | "este arquivo não é um backup do POP Harness" |
-| unknown `versao_formato` | "versão de formato desconhecida: N; esta instalação entende a M" |
-| blob whose content does not match the sha256 | "o conteúdo de um arquivo do backup não confere com o sha256 gravado" |
+| truncated file or one that is not JSON | `the file … is not a POP Harness backup (invalid JSON: …)` |
+| different `formato` | "this file is not a POP Harness backup" |
+| unknown `versao_formato` | "unknown format version: N; this installation understands M" |
+| blob whose content does not match the sha256 | "the content of a backup file does not match the recorded sha256" |
 | column outside the schema | "o arquivo traz a coluna `x` em `tabela`…" |
 | natural key repeated with another id | list of conflicts, and nothing is written (not even with `--sobrescrever`) |
 | rows that already exist in the destination, without `--sobrescrever` | total, tables and up to 5 examples, and nothing is written |

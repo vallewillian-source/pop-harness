@@ -1,11 +1,15 @@
 # Agents, instructions and composer (HR-09)
 
+> **English copy.** Text the product prints (UI labels, CLI output, log lines, error messages and prompts) is
+> shown here in English translation; identifiers, commands, routes, configuration keys, metrics and test names
+> are kept literally as published. The classes of retained Portuguese are listed in `AUDIT_REPORT.md`.
+
 The administrative endpoints are implemented in [`api/agents.rs`](../crates/poph-server/src/api/agents.rs) and [`api/instructions.rs`](../crates/poph-server/src/api/instructions.rs). Agent flow assignments are handled in [`api/agent_flows.rs`](../crates/poph-server/src/api/agent_flows.rs).
 
 > HR-09 deliverable. Covers the agent entity with the `V1` fields, the structured instructions, the
 > composer (ported from POP Atende, the product the project originated from) and the `poph agent` /
 > `poph instructions` CLI.
-> Database and repositories: [`DADOS.md`](DADOS.md). Decisions: [`DECISOES.md`](DECISOES.md).
+> Database and repositories: [`DADOS.md`](DATA.md). Decisions: [`DECISOES.md`](DECISIONS.md).
 
 ## 1. What exists now
 
@@ -50,7 +54,7 @@ it); it only leaves the turn path.
 (`TOOLS_V1`) contains `consultar_base`, `buscar_produto`, `enviar_arquivo`, `transferir`,
 `cart_add_item`, `cart_remove_item`, `cart_summary`, `cart_clear`, `fluxo_executar_acao`,
 `fluxo_abandonar`, `fluxo_iniciar`, `atendimento_encerrar` and `register_lead`.
-An agent can also enable tools from its organization's [HTTP declarations](CONFIGURACAO.md#internal-http-tools).
+An agent can also enable tools from its organization's [HTTP declarations](CONFIGURATION.md#internal-http-tools).
 `register_lead` requires a declaration to run. It is the only HTTP tool available to site conversations
 and must be explicitly allowed for that channel.
 
@@ -72,7 +76,7 @@ Port of `compose_instructions`. Fixed order of blocks:
    `# {nome}, {papel} da {empresa}` (`# {name}, {role} of {company}`, emitted as-is), followed by the company
    description.
 2. **Principles** — numbered, each with the fallback sentence when the action is known.
-3. **Scope** — `O que voce faz` / `O que voce NAO faz` (“What you do” / “What you do NOT do”). These headings
+3. **Scope** — `What you do` / `What you do NOT do`. These headings
    are emitted by the code in Portuguese and are kept as they are. The section **does not** emit handoff.
 4. **Tone** — always emitted (language, tone, emojis, format, additional restrictions).
 5. **Tools** — only the enabled ones, with `— quando usar` (“when to use”) when present.
@@ -137,7 +141,7 @@ While `poph org` does not exist (HR-08), the example `crates/poph/examples/semea
 a department to exercise the CLI:
 
 ```bash
-cargo run -p poph --example semear_org -- demo "Org Demonstração"
+cargo run -p poph --example semear_org -- demo "Demo Org"
 ```
 
 The example uses the default `data/` directory unless `POPH_DADOS_DIRETORIO` is set.
@@ -152,7 +156,7 @@ The example uses the default `data/` directory unless `POPH_DADOS_DIRETORIO` is 
 
 ## 7. Turn engine
 
-The [turn lifecycle](TURNO.md) documents grouping, prompts, tools, streaming, and recovery.
+The [turn lifecycle](TURN.md) documents grouping, prompts, tools, streaming, and recovery.
 The engine first checks the agent, conversation, and channel integration. An inactive agent,
 a non-open conversation, or an unavailable channel integration leaves the incoming message
 recorded and skips the reply. Website conversations use their own execution path. A
