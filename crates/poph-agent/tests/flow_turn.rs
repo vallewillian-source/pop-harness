@@ -476,7 +476,7 @@ async fn none_threshold_low_not_start_not_offer_catalog() {
     assert_eq!(g9.none.value(), 1);
     let turno = scenario.last_turn(conversa);
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "nenhum");
+    assert_eq!(stored["fluxo"]["result"], "nenhum");
 
     let conversa = scenario.conversa(scenario.agente);
     let low = Arc::new(FakeJev::new(|_request| {
@@ -553,7 +553,7 @@ async fn judge_out_delivers_reservation() {
 
     let turno = scenario.last_turn(conversa);
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "fallback");
+    assert_eq!(stored["fluxo"]["result"], "fallback");
     assert_eq!(g9.fallback.value(), 1);
 }
 
@@ -797,7 +797,7 @@ async fn execution_active_not_question_judge() {
     assert!(request(&requests[0], "Flow in progress: Agendar visita."));
     let turno = scenario.last_turn(conversa);
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "execution_active");
+    assert_eq!(stored["fluxo"]["result"], "execution_active");
 }
 
 #[tokio::test]
@@ -863,8 +863,8 @@ async fn panel_by_shows_decision() {
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g9");
     assert_eq!(stored["decisoes"][0]["escolha"], "agendar_visita");
-    assert_eq!(stored["fluxo"]["resultado"], "iniciou");
-    assert_eq!(stored["fluxo"]["fluxo"], "agendar_visita");
+    assert_eq!(stored["fluxo"]["result"], "iniciou");
+    assert_eq!(stored["fluxo"]["flow"], "agendar_visita");
     assert_eq!(stored["fluxo"]["etapa"], "coleta");
     assert!(stored["fluxo"]["execucao"].as_str().is_some());
     assert_eq!(g9.start.value(), 1);
@@ -898,7 +898,7 @@ async fn gate_disabled_agent_delivers_reservation_without_ask() {
     );
     let turno = scenario.last_turn(conversa);
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "reserva");
+    assert_eq!(stored["fluxo"]["result"], "reserva");
 }
 
 #[tokio::test]

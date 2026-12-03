@@ -509,7 +509,7 @@ async fn validate_format_create_and_isolate() {
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(code(&body), "fluxo_invalido");
+    assert_eq!(code(&body), "invalid_flow");
     assert_eq!(first_diagnostic(&body)["line"], json!(3));
 
     let (s, body) = c
@@ -693,7 +693,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(code(&body), "fluxo_invalido");
+    assert_eq!(code(&body), "invalid_flow");
     assert_eq!(first_diagnostic(&body)["line"], json!(3));
     let (s, body) = c.ask(Method::GET, &revisions, &ta, None, None).await;
     assert_eq!(s, StatusCode::OK);

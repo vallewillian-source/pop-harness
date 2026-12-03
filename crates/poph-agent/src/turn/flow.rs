@@ -581,7 +581,7 @@ pub(crate) fn decide(
             Some((block, ir)) => FlowOutcome {
                 texto: Some(block),
                 outcome_record: Some(json!({
-                    "result": "execucao_ativa",
+                    "result": "execution_active",
                     "flow": ir.flow.id,
                     "execucao": active.id.to_string(),
                     "etapa": active.no_atual,
@@ -591,7 +591,7 @@ pub(crate) fn decide(
             .in_progress(),
             None => FlowOutcome {
                 outcome_record: Some(json!({
-                    "result": "execucao_ativa_sem_bloco",
+                    "result": "execution_active_without_block",
                     "execucao": active.id.to_string(),
                 })),
                 ..FlowOutcome::default()
