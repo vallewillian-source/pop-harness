@@ -312,23 +312,23 @@ pub struct HandoffConfig {
 impl Default for HandoffConfig {
     fn default() -> Self {
         Self {
-            automatic_message: "Sua conversa foi transferida para um atendente humano da nossa \
-equipe, que já irá respondê-la por aqui. 🙋"
+            automatic_message: "Your conversation has been transferred to a human attendant on \
+our team, who will answer it here. 🙋"
                 .to_owned(),
             guidance_enabled: true,
             guidance_confidence: 0.5,
             guidance_timeout_seconds: 4,
-            guidance_product_ingestion: "⚠️ Se alguém engoliu ou teve contato com o \
-produto, procure atendimento médico agora ou ligue para o SAMU (192) ou para o \
-Disque-Intoxicação (0800 722 6001). Leve a embalagem do produto. Não provoque vômito e não dê \
-nada para beber ou comer sem orientação médica."
+            guidance_product_ingestion: "⚠️ If someone swallowed or had contact with the \
+product, seek medical help now or call SAMU (192) or the poison control line (0800 722 6001). \
+Bring the product packaging. Do not induce vomiting and do not give anything to drink or eat \
+without medical guidance."
                 .to_owned(),
-            guidance_venomous_animal: "⚠️ Não toque nem tente pegar o animal. Mantenha crianças \
-e outras pessoas longe dele e, se puder, feche a porta do cômodo. Se alguém foi picado, vá agora \
-a um pronto-socorro ou ligue para o SAMU (192)."
+            guidance_venomous_animal: "⚠️ Do not touch or try to catch the animal. Keep children \
+and other people away from it and, if you can, close the door of the room. If someone was bitten, \
+go to an emergency room now or call SAMU (192)."
                 .to_owned(),
-            guidance_other_health_risk: "⚠️ Se alguém corre risco de saúde agora, ligue para o \
-SAMU (192) ou vá a um pronto-socorro sem esperar a nossa resposta."
+            guidance_other_health_risk: "⚠️ If someone is at health risk right now, call \
+SAMU (192) or go to an emergency room without waiting for our answer."
                 .to_owned(),
         }
     }
@@ -567,7 +567,7 @@ impl HarnessConfig {
         if !(1..=256 * 1024).contains(&self.site_chat.max_text_bytes) {
             return Err(DomainError::Validation {
                 field: "site_chat.max_text_bytes",
-                reason: "informe de 1 a 262144 bytes".to_owned(),
+                reason: "inform a value from 1 to 262144 bytes".to_owned(),
             });
         }
         if self
@@ -578,14 +578,14 @@ impl HarnessConfig {
         {
             return Err(DomainError::Validation {
                 field: "site_chat.allowed_tools",
-                reason: "a lista contém uma ferramenta indisponível para conversas do site"
+                reason: "the list contains a tool that is not available for site conversations"
                     .to_owned(),
             });
         }
         if !(1..=256 * 1024).contains(&self.adapter_chat.max_text_bytes) {
             return Err(DomainError::Validation {
                 field: "adapter_chat.max_text_bytes",
-                reason: "informe de 1 a 262144 bytes".to_owned(),
+                reason: "inform a value from 1 to 262144 bytes".to_owned(),
             });
         }
         validate_http_tools(&self.http_tools)?;
@@ -623,16 +623,16 @@ impl HarnessConfig {
         }
         let declared = self.provider_names();
         let list = if declared.is_empty() {
-            "nenhum declarado em [providers]".to_owned()
+            "none declared in [providers]".to_owned()
         } else {
             declared.join(", ")
         };
         Err(invalid(
-            "provedor",
+            "provider",
             format!(
-                "`{}` não é um provedor desta instância; use vazio (o padrão do [llm]), {} ou um de [providers]: {}",
+                "`{}` is not a provider of this instance; use empty (the [llm] default), {}, or one of [providers]: {}",
                 choice.trim(),
-                ACCEPTED_LLM_PROVIDERS.join(" ou "),
+                ACCEPTED_LLM_PROVIDERS.join(" or "),
                 list
             ),
         ))
@@ -642,23 +642,23 @@ impl HarnessConfig {
         for (name, provider) in &self.providers {
             if !valid_provider_name(name) {
                 return Err(invalid(
-                    "provedores",
-                    format!("nome `{name}` inválido: use letras minúsculas, números, `-` e `_`"),
+                    "providers",
+                    format!("invalid name `{name}`: use lowercase letters, digits, `-` and `_`"),
                 ));
             }
             if llm_provider_accepted(name) {
                 return Err(invalid(
-                    "provedores",
+                    "providers",
                     format!(
-                        "`{name}` é nome de protocolo e não pode ser usado como nome de provedor; escolha outro"
+                        "`{name}` is a protocol name and cannot be used as a provider name; pick another one"
                     ),
                 ));
             }
             let url_base = provider.url_base.as_deref().unwrap_or(&self.llm.url_base);
             if url_base.trim().is_empty() {
                 return Err(invalid(
-                    "provedores",
-                    format!("`{name}`: url_base vazia; informe em [providers.{name}] ou em [llm]"),
+                    "providers",
+                    format!("`{name}`: empty url_base; set it in [providers.{name}] or in [llm]"),
                 ));
             }
             let api_key_env = provider
@@ -667,13 +667,13 @@ impl HarnessConfig {
                 .unwrap_or(&self.llm.api_key_env);
             if api_key_env.trim().is_empty() {
                 return Err(invalid(
-                    "provedores",
-                    format!("`{name}`: chave_env vazia; informe em [providers.{name}] ou em [llm]"),
+                    "providers",
+                    format!("`{name}`: empty key_env; set it in [providers.{name}] or in [llm]"),
                 ));
             }
             let effective = provider.effective(&self.llm);
             validate_llm(&effective)
-                .map_err(|error| invalid("provedores", format!("`{name}`: {error}")))?;
+                .map_err(|error| invalid("providers", format!("`{name}`: {error}")))?;
         }
         Ok(())
     }
@@ -715,19 +715,19 @@ fn validate_plugins(plugins: &PluginsConfig) -> DomainResult<()> {
         if kind.is_empty() {
             return Err(invalid(
                 "plugins.integrations.kind",
-                format!("item {} sem `kind`", index + 1),
+                format!("item {} without `kind`", index + 1),
             ));
         }
         if plugin.program.as_os_str().is_empty() {
             return Err(invalid(
                 "plugins.integrations.programa",
-                format!("o plugin `{kind}` não declara o programa"),
+                format!("the plugin `{kind}` does not declare the program"),
             ));
         }
-        if seen.iter().any(|visto| visto == kind) {
+        if seen.iter().any(|listed| listed == kind) {
             return Err(invalid(
                 "plugins.integrations.kind",
-                format!("o tipo `{kind}` está declarado duas vezes"),
+                format!("the kind `{kind}` is declared twice"),
             ));
         }
         seen.push(kind.to_owned());
@@ -739,7 +739,7 @@ fn validate_server(server: &ServerConfig) -> DomainResult<()> {
     if !(1024..=65535).contains(&server.port) {
         return Err(invalid(
             "server.port",
-            format!("{} fora da faixa 1024 a 65535", server.port),
+            format!("{} is outside the range 1024 to 65535", server.port),
         ));
     }
     Ok(())
@@ -747,7 +747,7 @@ fn validate_server(server: &ServerConfig) -> DomainResult<()> {
 
 fn validate_data(data: &DataConfig) -> DomainResult<()> {
     if data.directory.as_os_str().is_empty() {
-        return Err(invalid("data.directory", "caminho vazio"));
+        return Err(invalid("data.directory", "empty path"));
     }
     for (field, path) in [
         ("data.harness_db", &data.harness_db),
@@ -756,19 +756,19 @@ fn validate_data(data: &DataConfig) -> DomainResult<()> {
         ("data.models", &data.models),
     ] {
         if path.as_ref().is_some_and(|c| c.as_os_str().is_empty()) {
-            return Err(invalid(field, "caminho vazio"));
+            return Err(invalid(field, "empty path"));
         }
     }
     Ok(())
 }
 
 fn validate_log(log: &LogConfig) -> DomainResult<()> {
-    const NIVEIS: [&str; 5] = ["trace", "debug", "info", "warn", "error"];
-    if !NIVEIS.contains(&log.level.as_str()) {
+    const LEVELS: [&str; 5] = ["trace", "debug", "info", "warn", "error"];
+    if !LEVELS.contains(&log.level.as_str()) {
         return Err(invalid(
             "log.level",
             format!(
-                "`{}` não é um nível; use trace, debug, info, warn ou error",
+                "`{}` is not a level; use trace, debug, info, warn or error",
                 log.level
             ),
         ));
@@ -780,19 +780,19 @@ fn validate_limits(limits: &LimitsConfig) -> DomainResult<()> {
     if !(1..=10_000).contains(&limits.concurrent_turns) {
         return Err(invalid(
             "limits.simultaneous_turns",
-            "deve estar entre 1 e 10000",
+            "must be between 1 and 10000",
         ));
     }
     if !(1..=limits.concurrent_turns).contains(&limits.concurrent_turns_per_org) {
         return Err(invalid(
             "limits.simultaneous_turns_per_org",
-            "deve ser de 1 até o total de turnos simultâneos",
+            "must be from 1 up to the total of simultaneous turns",
         ));
     }
     if !(1..=100_000).contains(&limits.rate_per_org_per_minute) {
         return Err(invalid(
             "limits.rate_per_org_per_minute",
-            "deve estar entre 1 e 100000",
+            "must be between 1 and 100000",
         ));
     }
     Ok(())
@@ -802,14 +802,14 @@ fn validate_llm(llm: &LlmConfig) -> DomainResult<()> {
     if llm.provider.trim().is_empty() {
         return Err(invalid(
             "llm.provider",
-            "nome do provedor vazio; use openai_compativel",
+            "empty provider name; use openai_compativel",
         ));
     }
     if !llm_provider_accepted(&llm.provider) {
         return Err(invalid(
             "llm.provider",
             format!(
-                "`{}` não é um provedor aceito; use {} ou {}",
+                "`{}` is not an accepted provider; use {} or {}",
                 llm.provider, ACCEPTED_LLM_PROVIDERS[0], ACCEPTED_LLM_PROVIDERS[1]
             ),
         ));
@@ -818,28 +818,28 @@ fn validate_llm(llm: &LlmConfig) -> DomainResult<()> {
     if !valid_env_name(&llm.api_key_env) {
         return Err(invalid(
             "llm.key_env",
-            "deve ser o nome de uma variável de ambiente (letras, números e `_`, começando por letra ou `_`)",
+            "must be the name of an environment variable (letters, digits and `_`, starting with a letter or `_`)",
         ));
     }
     if llm.model.trim().is_empty() {
-        return Err(invalid("llm.model", "nome do modelo vazio"));
+        return Err(invalid("llm.model", "empty model name"));
     }
     if !(1..=600).contains(&llm.timeout_seconds) {
-        return Err(invalid("llm.timeout_seconds", "deve estar entre 1 e 600"));
+        return Err(invalid("llm.timeout_seconds", "must be between 1 and 600"));
     }
     if llm.retries > 5 {
-        return Err(invalid("llm.retries", "no máximo 5"));
+        return Err(invalid("llm.retries", "at most 5"));
     }
     if !(1..=1000).contains(&llm.concurrent_calls) {
-        return Err(invalid("llm.simultaneous", "deve estar entre 1 e 1000"));
+        return Err(invalid("llm.simultaneous", "must be between 1 and 1000"));
     }
     if !(0.0..=2.0).contains(&llm.temperature) {
-        return Err(invalid("llm.temperature", "deve estar entre 0 e 2"));
+        return Err(invalid("llm.temperature", "must be between 0 and 2"));
     }
     if !(1..=131_072).contains(&llm.max_output_tokens) {
         return Err(invalid(
             "llm.max_output_tokens",
-            "deve estar entre 1 e 131072",
+            "must be between 1 and 131072",
         ));
     }
     Ok(())
@@ -866,13 +866,13 @@ fn valid_env_name(name: &str) -> bool {
 fn validate_jev(jev: &JevConfig) -> DomainResult<()> {
     validate_url("jev.url_base", &jev.url_base)?;
     if jev.model.trim().is_empty() {
-        return Err(invalid("jev.model", "nome do modelo vazio"));
+        return Err(invalid("jev.model", "empty model name"));
     }
     if !(1..=60).contains(&jev.timeout_seconds) {
-        return Err(invalid("jev.timeout_seconds", "deve estar entre 1 e 60"));
+        return Err(invalid("jev.timeout_seconds", "must be between 1 and 60"));
     }
     if jev.retries > 3 {
-        return Err(invalid("jev.retries", "no máximo 3"));
+        return Err(invalid("jev.retries", "at most 3"));
     }
     Ok(())
 }
@@ -881,19 +881,19 @@ fn validate_turn(turn: &TurnConfig) -> DomainResult<()> {
     if !(100..=60_000).contains(&turn.dispatch_interval_ms) {
         return Err(invalid(
             "turn.dispatch_interval_ms",
-            "deve estar entre 100 e 60000 milissegundos",
+            "must be between 100 and 60000 milliseconds",
         ));
     }
     if !(1..=10).contains(&turn.model_failure_attempts) {
         return Err(invalid(
             "turn.model_failure_attempts",
-            "deve estar entre 1 e 10",
+            "must be between 1 and 10",
         ));
     }
     if !(1_000..=600_000).contains(&turn.model_failure_delay_ms) {
         return Err(invalid(
             "turn.model_failure_delay_ms",
-            "deve estar entre 1000 e 600000 milissegundos",
+            "must be between 1000 and 600000 milliseconds",
         ));
     }
     Ok(())
@@ -903,19 +903,19 @@ fn validate_handoff(handoff: &HandoffConfig) -> DomainResult<()> {
     if !(0.0..=1.0).contains(&handoff.guidance_confidence) {
         return Err(invalid(
             "handoff.guidance_confidence",
-            "deve estar entre 0 e 1",
+            "must be between 0 and 1",
         ));
     }
     if !(1..=60).contains(&handoff.guidance_timeout_seconds) {
         return Err(invalid(
             "handoff.guidance_timeout_seconds",
-            "deve estar entre 1 e 60",
+            "must be between 1 and 60",
         ));
     }
     if handoff.automatic_message.trim().is_empty() {
         return Err(invalid(
             "handoff.automatic_message",
-            "a mensagem automática da transferência não pode ficar vazia",
+            "the automatic handoff message cannot be empty",
         ));
     }
     Ok(())
@@ -928,7 +928,7 @@ fn validate_admin(admin: &AdminConfig) -> DomainResult<()> {
             return Err(invalid(
                 "admin.global_tokens[].label",
                 format!(
-                    "entrada {}: o rótulo deve ter de 1 a 80 caracteres",
+                    "entry {}: the label must have from 1 to 80 characters",
                     position + 1
                 ),
             ));
@@ -937,8 +937,8 @@ fn validate_admin(admin: &AdminConfig) -> DomainResult<()> {
             return Err(invalid(
                 "admin.global_tokens[].hash",
                 format!(
-                    "entrada {}: o hash deve ser argon2 no formato PHC (`$argon2id$...`); \
-                     gere com `poph token global`",
+                    "entry {}: the hash must be argon2 in PHC format (`$argon2id$...`); \
+                     generate it with `poph token global`",
                     position + 1
                 ),
             ));
@@ -957,13 +957,13 @@ fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> Domain
         if OrgId::from_str(instance.org_id.trim()).is_err() {
             return Err(invalid(
                 "evolution.instances.org_id",
-                "não é um id de org válido",
+                "it is not a valid org id",
             ));
         }
         if IntegrationId::from_str(instance.integration_id.trim()).is_err() {
             return Err(invalid(
                 "evolution.instances.integracao_id",
-                "não é um id de integração válido",
+                "it is not a valid integration id",
             ));
         }
         let name = instance.instance.trim();
@@ -975,7 +975,7 @@ fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> Domain
         if !safe_name {
             return Err(invalid(
                 "evolution.instances.instancia",
-                "use letras, números, `-` ou `_` (até 64 caracteres), como o nome da instância na Evolution",
+                "use letters, digits, `-` or `_` (up to 64 characters), like the instance name in Evolution",
             ));
         }
         let variable = instance.secret_env.trim();
@@ -987,13 +987,13 @@ fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> Domain
         if !valid_variable {
             return Err(invalid(
                 "evolution.instances.segredo_env",
-                "nome de variável de ambiente em maiúsculas (ex.: POPH_EVO_SECRET_STORE)",
+                "environment variable name in uppercase (e.g. POPH_EVO_SECRET_STORE)",
             ));
         }
         if !seen.insert((instance.org_id.trim().to_owned(), name.to_owned())) {
             return Err(invalid(
                 "evolution.instances",
-                "a mesma instância aparece duas vezes para a mesma org",
+                "the same instance appears twice for the same org",
             ));
         }
     }
@@ -1011,7 +1011,7 @@ fn validate_http_tools(tools: &HttpToolsConfig) -> DomainResult<()> {
             {
                 return Err(invalid(
                     "http_tools",
-                    "nome de ferramenta HTTP inválido (use ^[a-z][a-z0-9_]{2,40}$)",
+                    "invalid HTTP tool name (use ^[a-z][a-z0-9_]{2,40}$)",
                 ));
             }
             if name != REGISTER_LEAD
@@ -1019,12 +1019,15 @@ fn validate_http_tools(tools: &HttpToolsConfig) -> DomainResult<()> {
             {
                 return Err(invalid(
                     "http_tools",
-                    format!("nome de ferramenta HTTP reservado: {name}"),
+                    format!("reserved HTTP tool name: {name}"),
                 ));
             }
             validate_url("http_tools.url", &definition.url)?;
             if !(1..=60_000).contains(&definition.timeout_ms) {
-                return Err(invalid("http_tools.timeout_ms", "informe de 1 a 60000 ms"));
+                return Err(invalid(
+                    "http_tools.timeout_ms",
+                    "inform a value from 1 to 60000 ms",
+                ));
             }
             if !definition.authorization_env.starts_with("POPH_HTTP_TOOL_")
                 || !definition
@@ -1034,7 +1037,7 @@ fn validate_http_tools(tools: &HttpToolsConfig) -> DomainResult<()> {
             {
                 return Err(invalid(
                     "http_tools.authorization_env",
-                    "use o nome de uma variável POPH_HTTP_TOOL_*",
+                    "use the name of a POPH_HTTP_TOOL_* variable",
                 ));
             }
             if definition.description.trim().is_empty()
@@ -1046,7 +1049,7 @@ fn validate_http_tools(tools: &HttpToolsConfig) -> DomainResult<()> {
             {
                 return Err(invalid(
                     "http_tools.parameters",
-                    "informe a descrição e um esquema JSON do tipo object",
+                    "inform the description and a JSON schema of type object",
                 ));
             }
             if definition.response_fields.is_empty()
@@ -1057,7 +1060,7 @@ fn validate_http_tools(tools: &HttpToolsConfig) -> DomainResult<()> {
             {
                 return Err(invalid(
                     "http_tools.response_fields",
-                    "informe nomes de campos e ponteiros JSON iniciados por /",
+                    "inform field names and JSON pointers starting with /",
                 ));
             }
         }
@@ -1071,14 +1074,14 @@ fn validate_http_effects(effects: &HttpEffectsConfig) -> DomainResult<()> {
             if !HTTP_EFFECT_KINDS.contains(&kind.as_str()) {
                 return Err(invalid(
                     "http_effects",
-                    format!("tipo de efeito sem entrega HTTP: {kind}"),
+                    format!("effect kind without HTTP delivery: {kind}"),
                 ));
             }
             validate_url("http_effects.url", &definition.url)?;
             if !(1..=60_000).contains(&definition.timeout_ms) {
                 return Err(invalid(
                     "http_effects.timeout_ms",
-                    "informe de 1 a 60000 ms",
+                    "inform a value from 1 to 60000 ms",
                 ));
             }
             if !definition
@@ -1091,7 +1094,7 @@ fn validate_http_effects(effects: &HttpEffectsConfig) -> DomainResult<()> {
             {
                 return Err(invalid(
                     "http_effects.authorization_env",
-                    "use o nome de uma variável POPH_HTTP_EFFECT_*",
+                    "use the name of a POPH_HTTP_EFFECT_* variable",
                 ));
             }
         }
@@ -1104,7 +1107,7 @@ fn validate_url(field: &'static str, url: &str) -> DomainResult<()> {
     if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
         return Err(invalid(
             field,
-            "o endereço deve começar com http:// ou https://",
+            "the address must start with http:// or https://",
         ));
     }
     Ok(())
@@ -1118,31 +1121,34 @@ fn validate_matrix(matrix: &MatrixConfig) -> DomainResult<()> {
     if !valid_server_name(&matrix.server_name) {
         return Err(invalid(
             "matrix.server_name",
-            "use o domínio do Synapse (letras, números, `.`, `-` ou `:porta`), sem barra nem espaço",
+            "use the Synapse domain (letters, digits, `.`, `-` or `:port`), without a slash or a space",
         ));
     }
     if !prefix_valid(&matrix.prefix) {
         return Err(invalid(
             "matrix.prefix",
-            "use de 1 a 12 caracteres entre `a` e `z` ou `0` e `9`",
+            "use from 1 to 12 characters between `a` and `z` or `0` and `9",
         ));
     }
     if !(1..=64).contains(&matrix.concurrency) {
-        return Err(invalid("matrix.concurrency", "fora da faixa 1 a 64"));
+        return Err(invalid("matrix.concurrency", "outside the range 1 to 64"));
     }
     if !(50..=60_000).contains(&matrix.interval_ms) {
-        return Err(invalid("matrix.interval_ms", "fora da faixa 50 a 60000"));
+        return Err(invalid(
+            "matrix.interval_ms",
+            "outside the range 50 to 60000",
+        ));
     }
     if matrix.agent_power > 100 {
         return Err(invalid(
             "matrix.agent_power",
-            "power level do Matrix vai de 0 a 100",
+            "the Matrix power level goes from 0 to 100",
         ));
     }
     if !(1..=365).contains(&matrix.attachment_retention_days) {
         return Err(invalid(
             "matrix.attachment_retention_days",
-            "fora da faixa 1 a 365 dias",
+            "outside the range 1 to 365 days",
         ));
     }
     Ok(())
@@ -1153,7 +1159,7 @@ fn validate_flows(flows: &FlowsConfig) -> DomainResult<()> {
         if (min..=max).contains(&value) {
             Ok(())
         } else {
-            Err(invalid(field, format!("fora da faixa {min} a {max}")))
+            Err(invalid(field, format!("outside the range {min} to {max}")))
         }
     }
     range_u64(
@@ -1288,13 +1294,14 @@ impl ClusterConfig {
         let local = self.instance_id.trim();
         if local.is_empty() {
             problems.push(
-                "instance_id: obrigatório quando existe cluster.toml (é o nome desta instância no \
-                 mapa)"
+                "instance_id: required when cluster.toml exists (it is the name of this \
+                 instance in the map)"
                     .to_owned(),
             );
         } else if !valid_instance_id(local) {
             problems.push(
-                "instance_id: use letras, números, `-`, `_` ou `.` (até 64 caracteres)".to_owned(),
+                "instance_id: use letters, digits, `-`, `_` or `.` (up to 64 characters)"
+                    .to_owned(),
             );
         }
         let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -1303,22 +1310,22 @@ impl ClusterConfig {
             let field = format!("instances[{}].id", position + 1);
             if !valid_instance_id(id) {
                 problems.push(format!(
-                    "{field}: use letras, números, `-`, `_` ou `.` (até 64 caracteres)"
+                    "{field}: use letters, digits, `-`, `_` or `.` (up to 64 characters)"
                 ));
             } else if !seen.insert(id.to_owned()) {
-                problems.push(format!("{field}: a instância `{id}` aparece duas vezes"));
+                problems.push(format!("{field}: the instance `{id}` appears twice"));
             }
             if !valid_instance_url(&instance.url) {
                 problems.push(format!(
-                    "instances[{}].url: o endereço deve começar com http:// ou https:// e ter um \
-                     destino (ex.: https://harness-2.exemplo)",
+                    "instances[{}].url: the address must start with http:// or https:// and have \
+                     a destination (e.g. https://harness-2.example)",
                     position + 1
                 ));
             }
         }
         if !self.instances.is_empty() && !local.is_empty() && !seen.contains(local) {
             problems.push(format!(
-                "instance_id: `{local}` não está declarada em `instances`"
+                "instance_id: `{local}` is not declared in `instances`"
             ));
         }
         let default_value = self
@@ -1328,11 +1335,11 @@ impl ClusterConfig {
             .filter(|value| !value.is_empty());
         match default_value {
             Some(default_value) if !seen.contains(default_value) => problems.push(format!(
-                "default_instance: `{default_value}` não está declarada em `instances`"
+                "default_instance: `{default_value}` is not declared in `instances`"
             )),
             None if self.instances.len() > 1 => problems.push(
-                "default_instance: obrigatória quando o cluster tem mais de uma instância (é para \
-                 onde vão as orgs fora do mapa)"
+                "default_instance: required when the cluster has more than one instance (it is \
+                 where the orgs outside the map go)"
                     .to_owned(),
             ),
             _ => {}
@@ -1340,16 +1347,16 @@ impl ClusterConfig {
         for (org, instance) in &self.orgs {
             let key = org.trim();
             if key.is_empty() {
-                problems.push("orgs: chave de org vazia".to_owned());
+                problems.push("orgs: empty org key".to_owned());
                 continue;
             }
             if key.chars().any(char::is_whitespace) {
-                problems.push(format!("orgs.{org}: a chave da org não pode ter espaços"));
+                problems.push(format!("orgs.{org}: the org key cannot have spaces"));
             }
             let target = instance.trim();
             if !seen.contains(target) {
                 problems.push(format!(
-                    "orgs.{org}: a instância `{target}` não existe em `instances`"
+                    "orgs.{org}: the instance `{target}` does not exist in `instances`"
                 ));
             }
         }
@@ -1483,7 +1490,7 @@ mod tests {
         let cfg = http_effect_config("notificar_whatsapp", valid_http_effect());
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "http_effects"),
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1496,7 +1503,7 @@ mod tests {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.timeout_ms")
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
 
         let mut definition = valid_http_effect();
@@ -1506,7 +1513,7 @@ mod tests {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.authorization_env")
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1519,7 +1526,7 @@ mod tests {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.url")
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1531,7 +1538,7 @@ mod tests {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "turn.model_failure_attempts")
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
         let mut cfg = HarnessConfig::default();
         cfg.turn.model_failure_delay_ms = 999;
@@ -1539,7 +1546,7 @@ mod tests {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "turn.model_failure_delay_ms")
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1549,7 +1556,7 @@ mod tests {
         cfg.server.port = 80;
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "server.port"),
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1562,7 +1569,7 @@ mod tests {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "limits.simultaneous_turns_per_org")
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1572,7 +1579,7 @@ mod tests {
         cfg.llm.url_base = "127.0.0.1:8045/v1".to_owned();
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "llm.url_base"),
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1580,10 +1587,10 @@ mod tests {
     fn compatible_provider_with_own_key_and_no_refusal_validates() {
         let mut cfg = HarnessConfig::default();
         cfg.llm.provider = "openai_compativel".to_owned();
-        cfg.llm.api_key_env = "MINHA_CHAVE_LLM".to_owned();
+        cfg.llm.api_key_env = "MY_LLM_KEY".to_owned();
         cfg.llm.refuse_model_turn = false;
-        cfg.validate().expect("configuração válida");
-        assert_eq!(cfg.llm.api_key_env, "MINHA_CHAVE_LLM");
+        cfg.validate().expect("valid configuration");
+        assert_eq!(cfg.llm.api_key_env, "MY_LLM_KEY");
         assert!(!cfg.llm.refuse_model_turn);
     }
 
@@ -1594,9 +1601,9 @@ mod tests {
         match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
                 assert_eq!(field, "llm.provider");
-                assert!(reason.contains("vazio"), "{reason}");
+                assert!(reason.contains("empty"), "{reason}");
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
 
         cfg.llm.provider = "openai".to_owned();
@@ -1606,31 +1613,31 @@ mod tests {
                 assert!(reason.contains("openai_compativel"), "{reason}");
                 assert!(reason.contains("antigravity2api"), "{reason}");
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
     #[test]
     fn named_provider_inherits_from_llm_block() {
         let mut cfg = HarnessConfig::default();
-        cfg.llm.model = "modelo-do-padrao".to_owned();
+        cfg.llm.model = "default-model".to_owned();
         cfg.llm.concurrent_calls = 32;
         cfg.providers.insert(
             "openai-forte".to_owned(),
             ProviderConfig {
                 url_base: Some("https://api.exemplo.com/v1".to_owned()),
-                api_key_env: Some("CHAVE_DO_FORTE".to_owned()),
+                api_key_env: Some("STRONG_KEY".to_owned()),
                 concurrent_calls: Some(4),
                 ..ProviderConfig::default()
             },
         );
-        cfg.validate().expect("configuração válida");
+        cfg.validate().expect("valid configuration");
         let effective = cfg
             .effective_provider("openai-forte")
             .expect("provedor existe");
         assert_eq!(effective.url_base, "https://api.exemplo.com/v1");
-        assert_eq!(effective.api_key_env, "CHAVE_DO_FORTE");
-        assert_eq!(effective.model, "modelo-do-padrao");
+        assert_eq!(effective.api_key_env, "STRONG_KEY");
+        assert_eq!(effective.model, "default-model");
         assert_eq!(effective.concurrent_calls, 4);
         assert_eq!(effective.provider, cfg.llm.provider);
         assert_eq!(effective.timeout_seconds, cfg.llm.timeout_seconds);
@@ -1642,23 +1649,23 @@ mod tests {
             "openai_compativel",
             "antigravity2api",
             "",
-            "Com Espaço",
-            "Maiúsculo",
+            "With Space",
+            "Uppercase",
         ] {
             let mut cfg = HarnessConfig::default();
             cfg.providers
                 .insert(name.to_owned(), ProviderConfig::default());
             match cfg.validate() {
                 Err(DomainError::Validation { field, reason }) => {
-                    assert_eq!(field, "provedores", "nome `{name}`");
+                    assert_eq!(field, "providers", "nome `{name}`");
                     assert!(
                         reason.contains(name)
-                            || reason.contains("vazio")
-                            || reason.contains("inválido"),
+                            || reason.contains("empty")
+                            || reason.contains("invalid"),
                         "{reason}"
                     );
                 }
-                other => panic!("esperado erro de validação para `{name}`, veio {other:?}"),
+                other => panic!("expected a validation error for `{name}`, got {other:?}"),
             }
         }
     }
@@ -1667,7 +1674,7 @@ mod tests {
     fn provider_without_url_or_key_is_clear_error() {
         let mut cfg = HarnessConfig::default();
         cfg.providers.insert(
-            "sem-endereco".to_owned(),
+            "no-address".to_owned(),
             ProviderConfig {
                 url_base: Some(String::new()),
                 ..ProviderConfig::default()
@@ -1675,16 +1682,16 @@ mod tests {
         );
         match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
-                assert_eq!(field, "provedores");
+                assert_eq!(field, "providers");
                 assert!(reason.contains("url_base"), "{reason}");
-                assert!(reason.contains("sem-endereco"), "{reason}");
+                assert!(reason.contains("no-address"), "{reason}");
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
 
         let mut cfg = HarnessConfig::default();
         cfg.providers.insert(
-            "sem-chave".to_owned(),
+            "no-key".to_owned(),
             ProviderConfig {
                 url_base: Some("https://api.exemplo.com/v1".to_owned()),
                 api_key_env: Some(String::new()),
@@ -1693,10 +1700,10 @@ mod tests {
         );
         match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
-                assert_eq!(field, "provedores");
-                assert!(reason.contains("chave_env"), "{reason}");
+                assert_eq!(field, "providers");
+                assert!(reason.contains("key_env"), "{reason}");
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1715,21 +1722,21 @@ mod tests {
                 .unwrap_or_else(|error| panic!("`{choice}` deveria valer: {error}"));
         }
         let error = cfg
-            .validate_provider_choice("inexistente")
+            .validate_provider_choice("missing")
             .expect_err("recusa nome desconhecido")
             .to_string();
-        assert!(error.contains("inexistente"), "{error}");
+        assert!(error.contains("missing"), "{error}");
         assert!(error.contains("openai-forte"), "{error}");
     }
 
     #[test]
     fn empty_or_spaced_api_key_env_is_rejected() {
-        for name in ["", "MINHA CHAVE", "1_CHAVE"] {
+        for name in ["", "MY KEY", "1_KEY"] {
             let mut cfg = HarnessConfig::default();
             cfg.llm.api_key_env = name.to_owned();
             match cfg.validate() {
                 Err(DomainError::Validation { field, .. }) => assert_eq!(field, "llm.key_env"),
-                other => panic!("esperado erro de validação para `{name}`, veio {other:?}"),
+                other => panic!("expected a validation error for `{name}`, got {other:?}"),
             }
         }
     }
@@ -1755,14 +1762,14 @@ mod tests {
         let mut cfg = HarnessConfig::default();
         cfg.admin.tokens_globais.push(GlobalTokenConfig {
             label: "console".to_owned(),
-            hash: "texto-em-claro".to_owned(),
+            hash: "plain-text".to_owned(),
         });
         match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
                 assert_eq!(field, "admin.global_tokens[].hash");
                 assert!(reason.contains("argon2"), "motivo: {reason}");
             }
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -1820,7 +1827,7 @@ mod cluster_tests {
             instances: vec![
                 ClusterInstance {
                     id: "b".to_owned(),
-                    url: "https://harness-b.exemplo".to_owned(),
+                    url: "https://harness-b.example".to_owned(),
                 },
                 ClusterInstance {
                     id: "a".to_owned(),
@@ -1856,16 +1863,16 @@ mod cluster_tests {
             without_local
                 .problems()
                 .iter()
-                .any(|p| p.starts_with("instance_id: obrigatório"))
+                .any(|p| p.starts_with("instance_id: required"))
         );
 
         let mut bad_id = example();
-        bad_id.instance_id = "a com espaço".to_owned();
+        bad_id.instance_id = "a with space".to_owned();
         assert!(
             bad_id
                 .problems()
                 .iter()
-                .any(|p| p.starts_with("instance_id: use letras"))
+                .any(|p| p.starts_with("instance_id: use letters"))
         );
 
         let mut duplicated = example();
@@ -1874,11 +1881,11 @@ mod cluster_tests {
             duplicated
                 .problems()
                 .iter()
-                .any(|p| p.contains("aparece duas vezes"))
+                .any(|p| p.contains("appears twice"))
         );
 
         let mut bad_url = example();
-        bad_url.instances[0].url = "harness-b.exemplo".to_owned();
+        bad_url.instances[0].url = "harness-b.example".to_owned();
         assert!(
             bad_url
                 .problems()
@@ -1892,7 +1899,7 @@ mod cluster_tests {
             local_undeclared
                 .problems()
                 .iter()
-                .any(|p| p.contains("não está declarada"))
+                .any(|p| p.contains("is not declared"))
         );
 
         let mut default_undeclared = example();
@@ -1923,7 +1930,7 @@ mod cluster_tests {
             org_with_space
                 .problems()
                 .iter()
-                .any(|p| p.contains("não pode ter espaços"))
+                .any(|p| p.contains("cannot have spaces"))
         );
 
         let mut without_default = example();
@@ -1932,7 +1939,7 @@ mod cluster_tests {
             without_default
                 .problems()
                 .iter()
-                .any(|p| p.starts_with("default_instance: obrigatória"))
+                .any(|p| p.starts_with("default_instance: required"))
         );
     }
 
@@ -2002,7 +2009,7 @@ mod matrix_tests {
     fn error_field(cfg: &HarnessConfig) -> &'static str {
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => field,
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -2028,9 +2035,9 @@ mod matrix_tests {
 
         let disabled_with_garbage = MatrixConfig {
             enabled: false,
-            homeserver_url: "sem-esquema".to_owned(),
-            server_name: "com espaço e barra/".to_owned(),
-            prefix: "PH_MAIÚSCULO".to_owned(),
+            homeserver_url: "no-scheme".to_owned(),
+            server_name: "with space and slash/".to_owned(),
+            prefix: "PH_UPPERCASE".to_owned(),
             concurrency: 0,
             interval_ms: 0,
             agent_power: 200,
@@ -2061,7 +2068,7 @@ mod matrix_tests {
             if !address.is_empty() {
                 assert!(
                     !message.contains(address),
-                    "o erro não deve repetir o valor: {message}"
+                    "the error must not repeat the value: {message}"
                 );
             }
         }
@@ -2078,7 +2085,7 @@ mod matrix_tests {
             if !prefix.is_empty() {
                 assert!(
                     !message.contains(prefix),
-                    "o erro não deve repetir o valor: {message}"
+                    "the error must not repeat the value: {message}"
                 );
             }
         }
@@ -2141,10 +2148,10 @@ mod matrix_tests {
         let error = serde_json::from_str::<HarnessConfig>(
             r#"{"matrix": {"enabled": true, "doesnotexist": 1}}"#,
         )
-        .expect_err("chave desconhecida deve ser recusada");
+        .expect_err("an unknown key must be refused");
         assert!(
             error.to_string().contains("doesnotexist"),
-            "o erro deve citar a chave: {error}"
+            "the error must name the key: {error}"
         );
     }
 
@@ -2181,7 +2188,7 @@ mod flows_tests {
             "max_rule_heap" => flows.max_rule_heap = value,
             "max_decision_jumps" => flows.max_decision_hops = u32::try_from(value).unwrap(),
             "revision_cache_mb" => flows.revision_cache_mb = u32::try_from(value).unwrap(),
-            other => panic!("chave sem faixa no teste: {other}"),
+            other => panic!("key without a range in the test: {other}"),
         }
     }
 
@@ -2195,7 +2202,7 @@ mod flows_tests {
     fn error_field(flows: FlowsConfig) -> &'static str {
         match with(flows).validate() {
             Err(DomainError::Validation { field, .. }) => field,
-            other => panic!("esperado erro de validação, veio {other:?}"),
+            other => panic!("expected a validation error, got {other:?}"),
         }
     }
 
@@ -2225,9 +2232,13 @@ mod flows_tests {
         for (name, min, max) in RANGES {
             let mut flows = FlowsConfig::default();
             set(&mut flows, name, *min);
-            assert_eq!(with(flows.clone()).validate(), Ok(()), "{name} no mínimo");
+            assert_eq!(
+                with(flows.clone()).validate(),
+                Ok(()),
+                "{name} at the minimum"
+            );
             set(&mut flows, name, *max);
-            assert_eq!(with(flows).validate(), Ok(()), "{name} no máximo");
+            assert_eq!(with(flows).validate(), Ok(()), "{name} at the maximum");
         }
     }
 
@@ -2237,14 +2248,14 @@ mod flows_tests {
             let expected = format!("flows.{name}");
             let mut above = FlowsConfig::default();
             set(&mut above, name, max + 1);
-            assert_eq!(error_field(above), expected, "{name} acima do máximo");
+            assert_eq!(error_field(above), expected, "{name} above the maximum");
             if let Some(below) = min.checked_sub(1) {
                 let mut below_minimum = FlowsConfig::default();
                 set(&mut below_minimum, name, below);
                 assert_eq!(
                     error_field(below_minimum),
                     expected,
-                    "{name} abaixo do mínimo"
+                    "{name} below the minimum"
                 );
             }
         }
@@ -2256,13 +2267,15 @@ mod flows_tests {
             max_nodes: 61,
             ..FlowsConfig::default()
         };
-        let error = with(flows).validate().expect_err("61 nós passa do limite");
+        let error = with(flows)
+            .validate()
+            .expect_err("61 nodes goes past the limit");
         let text = error.to_string();
         assert!(text.contains("flows.max_nodes"), "{text}");
-        assert!(text.contains("1 a 60"), "{text}");
+        assert!(text.contains("1 to 60"), "{text}");
         assert!(
             !text.contains("61"),
-            "o valor recebido não entra na mensagem: {text}"
+            "the received value does not enter the message: {text}"
         );
     }
 
@@ -2288,14 +2301,14 @@ mod flows_tests {
     #[test]
     fn negative_number_in_section_is_rejected_by_type() {
         let error = serde_json::from_str::<HarnessConfig>(r#"{"flows": {"max_nodes": -1}}"#)
-            .expect_err("negativo não cabe em u32");
+            .expect_err("a negative number does not fit in u32");
         assert!(error.to_string().contains("u32"), "{error}");
     }
 
     #[test]
     fn unknown_key_in_flows_section_is_rejected() {
         let error = serde_json::from_str::<HarnessConfig>(r#"{"flows": {"doesnotexist": 1}}"#)
-            .expect_err("chave desconhecida deve ser recusada");
+            .expect_err("an unknown key must be refused");
         assert!(error.to_string().contains("doesnotexist"), "{error}");
     }
 
@@ -2304,13 +2317,13 @@ mod flows_tests {
         assert!(JevGates::default_value().g9);
         assert!(!JevGates::default().g9);
         let without_gates: HarnessConfig =
-            serde_json::from_str(r#"{"jev": {"gates": {"g1": true}}}"#).expect("lê");
+            serde_json::from_str(r#"{"jev": {"gates": {"g1": true}}}"#).expect("reads");
         assert!(
             without_gates.jev.gates.g9,
-            "g9 ausente no arquivo cai no padrão"
+            "g9 missing from the file falls back to the default"
         );
         let disabled: HarnessConfig =
-            serde_json::from_str(r#"{"jev": {"gates": {"g9": false}}}"#).expect("lê");
+            serde_json::from_str(r#"{"jev": {"gates": {"g9": false}}}"#).expect("reads");
         assert!(!disabled.jev.gates.g9);
     }
 }

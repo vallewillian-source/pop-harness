@@ -149,7 +149,7 @@ impl fmt::Debug for PluginOptions {
             .field("config", &self.config)
             .field(
                 "secrets",
-                &format_args!("{} chave(s) [oculto]", self.secrets.len()),
+                &format_args!("{} chave(s) [hidden]", self.secrets.len()),
             )
             .field("limits", &self.limits)
             .finish()

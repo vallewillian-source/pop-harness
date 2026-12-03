@@ -1,6 +1,6 @@
 [package]
 name = "poph-core"
-description = "Núcleo do POP Harness: armazenamento, RAG, LLM, Jev e motor do turno (esqueleto)."
+description = "POP Harness core: storage, RAG, LLM, Jev and the turn engine (skeleton)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -192,10 +192,10 @@ mod tests {
             .expect("módulo ligado");
 
         let debug = format!("{module:?}");
-        assert!(debug.contains("[oculto]"), "debug sem máscara: {debug}");
+        assert!(debug.contains("[hidden]"), "debug sem máscara: {debug}");
         assert!(!debug.contains(CANARIO), "vazou em Debug: {debug}");
         let display = format!("{}", module.secrets.as_token);
-        assert_eq!(display, "[oculto]");
+        assert_eq!(display, "[hidden]");
         assert!(!format!("{:?}", module.secrets).contains(CANARIO));
 
         let captured = Arc::new(Mutex::new(Vec::<u8>::new()));

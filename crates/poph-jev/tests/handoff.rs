@@ -9,17 +9,17 @@ use poph_jev::{
 };
 use poph_types::JevGates;
 
-const APPROVED_INGESTION: &str = "⚠️ Se alguém engoliu ou teve contato com o produto, procure \
-atendimento médico agora ou ligue para o SAMU (192) ou para o Disque-Intoxicação \
-(0800 722 6001). Leve a embalagem do produto. Não provoque vômito e não dê nada para beber ou \
-comer sem orientação médica.";
-const APPROVED_ANIMAL: &str = "⚠️ Não toque nem tente pegar o animal. Mantenha crianças e outras \
-pessoas longe dele e, se puder, feche a porta do cômodo. Se alguém foi picado, vá agora a um \
-pronto-socorro ou ligue para o SAMU (192).";
-const APPROVED_OTHER: &str = "⚠️ Se alguém corre risco de saúde agora, ligue para o SAMU (192) ou \
-vá a um pronto-socorro sem esperar a nossa resposta.";
-const APPROVED_AUTO_MESSAGE: &str = "Sua conversa foi transferida para um atendente humano da nossa \
-equipe, que já irá respondê-la por aqui. 🙋";
+const APPROVED_INGESTION: &str = "⚠️ If someone swallowed or had contact with the product, seek \
+medical help now or call SAMU (192) or the poison control line (0800 722 6001). Bring the product \
+packaging. Do not induce vomiting and do not give anything to drink or eat without medical \
+guidance.";
+const APPROVED_ANIMAL: &str = "⚠️ Do not touch or try to catch the animal. Keep children and other \
+people away from it and, if you can, close the door of the room. If someone was bitten, go to an \
+emergency room now or call SAMU (192).";
+const APPROVED_OTHER: &str = "⚠️ If someone is at health risk right now, call SAMU (192) or go to \
+an emergency room without waiting for our answer.";
+const APPROVED_AUTO_MESSAGE: &str = "Your conversation has been transferred to a human attendant on \
+our team, who will answer it here. 🙋";
 
 fn estado() -> JevState {
     JevState::new("cli")

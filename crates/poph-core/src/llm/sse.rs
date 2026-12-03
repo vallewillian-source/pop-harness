@@ -27,10 +27,10 @@ impl SseReader {
 }
 
 fn line_payload(raw: &[u8]) -> Option<String> {
-    let texto = String::from_utf8_lossy(raw);
-    let line = texto.trim_end_matches(['\r', '\n']);
-    let dados = line.strip_prefix("data:")?;
-    Some(dados.trim_start().to_owned())
+    let text = String::from_utf8_lossy(raw);
+    let line = text.trim_end_matches(['\r', '\n']);
+    let data = line.strip_prefix("data:")?;
+    Some(data.trim_start().to_owned())
 }
 
 #[cfg(test)]
@@ -50,25 +50,25 @@ mod tests {
 
     #[test]
     fn utf8_character_split_across_chunks_is_preserved() {
-        let texto = "data: dedetização\n";
-        let bytes = texto.as_bytes();
-        let split = texto.find('ç').expect("tem ç") + 1;
+        let text = "data: naïve\n";
+        let bytes = text.as_bytes();
+        let split = text.find('ï').expect("has ï") + 1;
         let mut reader = SseReader::new();
         assert!(reader.push(&bytes[..split]).is_empty());
-        assert_eq!(reader.push(&bytes[split..]), vec!["dedetização"]);
+        assert_eq!(reader.push(&bytes[split..]), vec!["naïve"]);
     }
 
     #[test]
     fn skips_non_data_lines_and_accepts_crlf() {
         let mut reader = SseReader::new();
-        let input: &[u8] = b": comentario\r\nevent: x\r\ndata: ok\r\n";
+        let input: &[u8] = b": comment\r\nevent: x\r\ndata: ok\r\n";
         assert_eq!(reader.push(input), vec!["ok"]);
     }
 
     #[test]
     fn finish_delivers_last_line_without_newline() {
         let mut reader = SseReader::new();
-        assert!(reader.push(b"data: fim").is_empty());
-        assert_eq!(reader.finish(), vec!["fim"]);
+        assert!(reader.push(b"data: end").is_empty());
+        assert_eq!(reader.finish(), vec!["end"]);
     }
 }

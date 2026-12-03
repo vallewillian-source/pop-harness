@@ -146,14 +146,14 @@ impl StructuredInstructions {
     pub fn from_tolerant_json(text: &str) -> Result<Self, DomainError> {
         let value: Value = serde_json::from_str(text).map_err(|error| DomainError::Validation {
             field: "structured_json",
-            reason: format!("JSON inválido: {error}"),
+            reason: format!("invalid JSON: {error}"),
         })?;
         let object = match value {
             Value::String(internal) => {
                 serde_json::from_str::<Value>(&internal).map_err(|error| {
                     DomainError::Validation {
                         field: "structured_json",
-                        reason: format!("JSON duplamente codificado e inválido: {error}"),
+                        reason: format!("double-encoded JSON and invalid: {error}"),
                     }
                 })?
             }
@@ -162,7 +162,7 @@ impl StructuredInstructions {
         if !object.is_object() {
             return Err(DomainError::Validation {
                 field: "structured_json",
-                reason: "o valor precisa ser um objeto JSON".to_owned(),
+                reason: "the value must be a JSON object".to_owned(),
             });
         }
         serde_json::from_value(object).map_err(|error| DomainError::Validation {
@@ -188,7 +188,7 @@ impl StructuredInstructions {
                 return Err(DomainError::Validation {
                     field: "tools[].name",
                     reason: format!(
-                        "`{}` não é ferramenta da V1 (use uma de: {})",
+                        "`{}` is not a V1 tool (use one of: {})",
                         tool.name,
                         TOOLS_V1.join(", ")
                     ),

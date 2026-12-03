@@ -522,7 +522,7 @@ fn rule_that_does_not_evaluate_puts_execution_in_failure() {
 
     assert_eq!(result.new_state.status, ExecutionStatus::Failed);
     let stored = result.new_state.motivo.clone().expect("motivo");
-    assert!(stored.contains("regra inválida"), "{stored}");
+    assert!(stored.contains("invalid rule"), "{stored}");
     assert_eq!(
         result.new_state.no_atual,
         goes_for_decision("escolher"),

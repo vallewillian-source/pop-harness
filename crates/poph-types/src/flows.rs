@@ -13,7 +13,7 @@ macro_rules! define_text_enum {
         $name:ident, field: $field:literal,
         $(
             $(#[$vmeta:meta])*
-            $variante:ident => $text:literal
+            $variant:ident => $text:literal
         ),+ $(,)?
     ) => {
         $(#[$meta])*
@@ -21,29 +21,29 @@ macro_rules! define_text_enum {
         pub enum $name {
             $(
                 $(#[$vmeta])*
-                $variante,
+                $variant,
             )+
         }
 
         impl $name {
-            pub const ALL: &'static [Self] = &[$(Self::$variante),+];
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
 
             pub fn as_text(self) -> &'static str {
                 match self {
-                    $(Self::$variante => $text,)+
+                    $(Self::$variant => $text,)+
                 }
             }
 
             pub fn from_text(value: &str) -> DomainResult<Self> {
                 match value {
-                    $($text => Ok(Self::$variante),)+
+                    $($text => Ok(Self::$variant),)+
                     other => Err(DomainError::Validation {
                         field: $field,
                         reason: format!(
-                            "valor desconhecido `{other}`; aceitos: {}",
+                            "unknown value `{other}`; accepted: {}",
                             Self::ALL
                                 .iter()
-                                .map(|variante| variante.as_text())
+                                .map(|variant| variant.as_text())
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ),
@@ -67,14 +67,14 @@ macro_rules! define_text_enum {
         }
 
         impl Serialize for $name {
-            fn serialize<S: Serializer>(&self, serializador: S) -> Result<S::Ok, S::Error> {
-                serializador.serialize_str(self.as_text())
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(self.as_text())
             }
         }
 
         impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D: Deserializer<'de>>(deserializador: D) -> Result<Self, D::Error> {
-                let text = String::deserialize(deserializador)?;
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let text = String::deserialize(deserializer)?;
                 Self::from_text(&text).map_err(D::Error::custom)
             }
         }
@@ -208,13 +208,13 @@ impl FlowTrigger {
         if self.slug.trim().is_empty() {
             return Err(DomainError::Validation {
                 field: "gatilho.slug",
-                reason: "o fluxo precisa de um slug para o Jev escolher".to_owned(),
+                reason: "the flow needs a slug for Jev to choose it".to_owned(),
             });
         }
         if self.when.trim().is_empty() {
             return Err(DomainError::Validation {
                 field: "gatilho.quando",
-                reason: "sem o critério positivo o Jev não tem como escolher este fluxo".to_owned(),
+                reason: "without the positive criterion Jev cannot choose this flow".to_owned(),
             });
         }
         if self
@@ -224,7 +224,7 @@ impl FlowTrigger {
         {
             return Err(DomainError::Validation {
                 field: "gatilho.exemplos",
-                reason: "exemplo em branco não ajuda o Jev: remova ou escreva a fala".to_owned(),
+                reason: "a blank example does not help Jev: remove it or write the line".to_owned(),
             });
         }
         Ok(())
@@ -244,20 +244,20 @@ mod tests {
 
     macro_rules! checks_round_trip {
         ($name:ident) => {{
-            assert!(!$name::ALL.is_empty(), "lista fechada vazia");
-            for variante in $name::ALL {
-                let text = variante.as_text();
+            assert!(!$name::ALL.is_empty(), "empty closed list");
+            for variant in $name::ALL {
+                let text = variant.as_text();
                 let read_back = $name::from_text(text)
-                    .unwrap_or_else(|error| panic!("`{text}` recusado: {error}"));
+                    .unwrap_or_else(|error| panic!("`{text}` refused: {error}"));
                 assert_eq!(
-                    read_back, *variante,
-                    "texto `{text}` voltou como outra variante"
+                    read_back, *variant,
+                    "text `{text}` came back as another variant"
                 );
-                assert_eq!(variante.to_string(), text, "Display diverge de como_texto");
+                assert_eq!(variant.to_string(), text, "Display diverges from as_text");
                 assert_eq!(
                     text.parse::<$name>()
-                        .expect("FromStr aceita o texto canônico"),
-                    *variante
+                        .expect("FromStr accepts the canonical text"),
+                    *variant
                 );
             }
             let mut texts: Vec<&str> = $name::ALL.iter().map(|v| v.as_text()).collect();
@@ -267,7 +267,7 @@ mod tests {
             assert_eq!(
                 texts.len(),
                 total,
-                "texto repetido na lista de {}",
+                "repeated text in the list of {}",
                 stringify!($name)
             );
         }};
@@ -288,25 +288,25 @@ mod tests {
 
     macro_rules! checks_rejection {
         ($name:ident, $field:literal) => {{
-            let error = $name::from_text("valor_que_nao_existe")
-                .expect_err("valor desconhecido deve ser recusado");
+            let error = $name::from_text("value_that_does_not_exist")
+                .expect_err("an unknown value must be refused");
             match &error {
                 DomainError::Validation { field, reason } => {
-                    assert_eq!(field, &$field, "campo do erro");
+                    assert_eq!(field, &$field, "error field");
                     assert!(
-                        reason.contains("valor_que_nao_existe"),
-                        "motivo sem o valor: {reason}"
+                        reason.contains("value_that_does_not_exist"),
+                        "reason without the value: {reason}"
                     );
                     assert!(
                         reason.contains($name::ALL[0].as_text()),
-                        "motivo sem a lista de aceitos: {reason}"
+                        "reason without the accepted list: {reason}"
                     );
                 }
-                other => panic!("erro inesperado: {other:?}"),
+                other => panic!("unexpected error: {other:?}"),
             }
             assert!(
-                "valor_que_nao_existe".parse::<$name>().is_err(),
-                "FromStr deve recusar como de_texto"
+                "value_that_does_not_exist".parse::<$name>().is_err(),
+                "FromStr must refuse it like from_text"
             );
         }};
     }
@@ -325,15 +325,18 @@ mod tests {
     }
 
     macro_rules! checks_json {
-        ($name:ident, $text:literal, $variante:ident) => {{
-            let json = serde_json::to_value($name::$variante).expect("serializa");
+        ($name:ident, $text:literal, $variant:ident) => {{
+            let json = serde_json::to_value($name::$variant).expect("serializes");
             assert_eq!(json, serde_json::json!($text));
 
-            let read_back: $name = serde_json::from_value(json).expect("desserializa");
-            assert_eq!(read_back, $name::$variante);
+            let read_back: $name = serde_json::from_value(json).expect("deserializes");
+            assert_eq!(read_back, $name::$variant);
 
-            let wrong: Result<$name, _> = serde_json::from_value(serde_json::json!("outro"));
-            assert!(wrong.is_err(), "JSON com valor fora da lista deve falhar");
+            let wrong: Result<$name, _> = serde_json::from_value(serde_json::json!("other"));
+            assert!(
+                wrong.is_err(),
+                "JSON with a value outside the list must fail"
+            );
         }};
     }
 
@@ -353,11 +356,11 @@ mod tests {
 
     #[test]
     fn deserialize_rejects_unknown_text() {
-        let inbound: StrDeserializer<'_, ValueError> = "aberta".into_deserializer();
-        let error = RecordStatus::deserialize(inbound).expect_err("`aberta` é rótulo, não texto");
+        let inbound: StrDeserializer<'_, ValueError> = "opened".into_deserializer();
+        let error = RecordStatus::deserialize(inbound).expect_err("`opened` is a label, not text");
         assert!(
-            error.to_string().contains("valor desconhecido"),
-            "erro: {error}"
+            error.to_string().contains("unknown value"),
+            "error: {error}"
         );
     }
 
@@ -366,11 +369,11 @@ mod tests {
         for text in ["cliente", "client", "provider", "operator", "system"] {
             assert!(
                 ActionActor::from_text(text).is_err(),
-                "AtorAcao aceitou `{text}`"
+                "ActionActor accepted `{text}`"
             );
             assert!(
                 EventActor::from_text(text).is_err(),
-                "AtorEvento aceitou `{text}`"
+                "EventActor accepted `{text}`"
             );
         }
     }
@@ -381,15 +384,15 @@ mod tests {
             ($name:ident) => {{
                 let id = $name::generate();
                 let text = id.to_string();
-                assert_eq!(text.parse::<$name>().expect("ida e volta"), id);
-                assert_eq!(text.len(), 36, "forma textual de UUID");
+                assert_eq!(text.parse::<$name>().expect("round trip"), id);
+                assert_eq!(text.len(), 36, "textual form of a UUID");
 
                 let error = UUID_V4
                     .parse::<$name>()
-                    .expect_err("UUID v4 deve ser recusado");
+                    .expect_err("UUID v4 must be refused");
                 assert!(
                     matches!(error, DomainError::InvalidId { .. }),
-                    "erro inesperado: {error:?}"
+                    "unexpected error: {error:?}"
                 );
             }};
         }
@@ -405,7 +408,7 @@ mod tests {
         assert!(RecordId::from_uuid(uuid).is_ok());
         assert_eq!(
             FlowId::from_uuid(uuid)
-                .expect("mesmo UUID, tipo certo")
+                .expect("same UUID, right type")
                 .as_uuid(),
             uuid
         );
@@ -413,30 +416,30 @@ mod tests {
 
     #[test]
     fn trigger_round_trips_json() {
-        let gatilho = FlowTrigger::new(
+        let trigger = FlowTrigger::new(
             FlowId::generate(),
             "agendar_visita",
-            "cliente quer marcar visita",
+            "customer wants to book a visit",
         )
-        .with_not_when("cliente já tem visita marcada")
-        .with_examples(["queria marcar uma visita", "tem horário amanhã?"]);
-        gatilho.validate().expect("gatilho bem formado");
+        .with_not_when("customer already has a visit booked")
+        .with_examples(["I wanted to book a visit", "do you have a slot tomorrow?"]);
+        trigger.validate().expect("well-formed trigger");
 
-        let json = serde_json::to_value(&gatilho).expect("serializa");
+        let json = serde_json::to_value(&trigger).expect("serializes");
         assert_eq!(json["slug"], serde_json::json!("agendar_visita"));
         assert_eq!(
             json["nao_quando"],
-            serde_json::json!("cliente já tem visita marcada")
+            serde_json::json!("customer already has a visit booked")
         );
-        let read_back: FlowTrigger = serde_json::from_value(json).expect("desserializa");
-        assert_eq!(read_back, gatilho);
+        let read_back: FlowTrigger = serde_json::from_value(json).expect("deserializes");
+        assert_eq!(read_back, trigger);
 
         let min = serde_json::json!({
-            "id": gatilho.id,
+            "id": trigger.id,
             "slug": "agendar_visita",
-            "quando": "cliente quer marcar visita"
+            "quando": "customer wants to book a visit"
         });
-        let read_back: FlowTrigger = serde_json::from_value(min).expect("desserializa mínimo");
+        let read_back: FlowTrigger = serde_json::from_value(min).expect("deserializes the minimum");
         assert_eq!(read_back.not_when, None);
         assert!(read_back.examples.is_empty());
     }
@@ -445,7 +448,7 @@ mod tests {
     fn trigger_rejects_empty_shape() {
         let id = FlowId::generate();
 
-        let without_slug = FlowTrigger::new(id, "  ", "cliente quer marcar visita");
+        let without_slug = FlowTrigger::new(id, "  ", "customer wants to book a visit");
         assert!(matches!(
             without_slug.validate(),
             Err(DomainError::Validation {
@@ -464,8 +467,8 @@ mod tests {
         ));
 
         let with_empty_example =
-            FlowTrigger::new(id, "agendar_visita", "cliente quer marcar visita")
-                .with_examples(["queria marcar uma visita", " "]);
+            FlowTrigger::new(id, "agendar_visita", "customer wants to book a visit")
+                .with_examples(["I wanted to book a visit", " "]);
         assert!(matches!(
             with_empty_example.validate(),
             Err(DomainError::Validation {

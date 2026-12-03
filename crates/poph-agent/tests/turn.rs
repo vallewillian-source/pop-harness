@@ -730,7 +730,7 @@ async fn cancellation_ends_turn_concludes_entry() {
             .error
             .as_deref()
             .unwrap_or_default()
-            .contains("cancelada"),
+            .contains("cancelled"),
         "{:?}",
         turns[0].error
     );

@@ -27,7 +27,7 @@ macro_rules! define_id {
                     Err(DomainError::InvalidId {
                         entity: $entity,
                         value: uuid.to_string(),
-                        reason: format!("versão {version}, esperado UUID v7"),
+                        reason: format!("version {version}, expected UUID v7"),
                     })
                 }
             }
@@ -73,29 +73,29 @@ macro_rules! define_id {
 }
 
 define_id!(OrgId, "org");
-define_id!(AgentId, "agente");
-define_id!(AdminTokenId, "token de administração");
-define_id!(DepartmentId, "departamento");
-define_id!(ProductCategoryId, "categoria de produto");
-define_id!(ProductId, "produto");
-define_id!(CartId, "carrinho");
-define_id!(KnowledgeGroupId, "grupo de conhecimento");
-define_id!(KnowledgeItemId, "item de conhecimento");
-define_id!(FileId, "arquivo");
-define_id!(IntegrationId, "integração");
-define_id!(ConversationId, "conversa");
-define_id!(MessageId, "mensagem");
-define_id!(AttachmentId, "anexo");
-define_id!(TurnId, "turno");
-define_id!(OutboxId, "item de saída");
-define_id!(InboxId, "item de entrada");
-define_id!(AuditId, "registro de auditoria");
-define_id!(RecordId, "ficha");
-define_id!(FlowId, "fluxo");
-define_id!(RevisionId, "revisão de fluxo");
-define_id!(ExecutionId, "execução de fluxo");
-define_id!(RecordEventId, "evento de ficha");
-define_id!(EffectId, "efeito de fluxo");
+define_id!(AgentId, "agent");
+define_id!(AdminTokenId, "admin token");
+define_id!(DepartmentId, "department");
+define_id!(ProductCategoryId, "product category");
+define_id!(ProductId, "product");
+define_id!(CartId, "cart");
+define_id!(KnowledgeGroupId, "knowledge group");
+define_id!(KnowledgeItemId, "knowledge item");
+define_id!(FileId, "file");
+define_id!(IntegrationId, "integration");
+define_id!(ConversationId, "conversation");
+define_id!(MessageId, "message");
+define_id!(AttachmentId, "attachment");
+define_id!(TurnId, "turn");
+define_id!(OutboxId, "outbox item");
+define_id!(InboxId, "inbox item");
+define_id!(AuditId, "audit record");
+define_id!(RecordId, "case");
+define_id!(FlowId, "flow");
+define_id!(RevisionId, "flow revision");
+define_id!(ExecutionId, "flow execution");
+define_id!(RecordEventId, "case event");
+define_id!(EffectId, "flow effect");
 
 #[cfg(test)]
 mod tests {
@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generate_produz_uuid_v7() {
+    fn generate_produces_uuid_v7() {
         let id = AgentId::generate();
         assert_eq!(id.as_uuid().get_version_num(), 7);
         assert_eq!(id.as_uuid().get_variant(), uuid::Variant::RFC4122);
@@ -120,13 +120,16 @@ mod tests {
         thread::sleep(Duration::from_millis(3));
         let after = OrgId::generate();
 
-        assert!(before < after, "Ord deve seguir o tempo de criação");
+        assert!(before < after, "Ord must follow creation order");
         assert!(
             before.to_string() < after.to_string(),
-            "a forma textual também ordena pelo tempo"
+            "the textual form also sorts by time"
         );
-        let t_before = before.as_uuid().get_timestamp().expect("v7 tem timestamp");
-        let t_after = after.as_uuid().get_timestamp().expect("v7 tem timestamp");
+        let t_before = before
+            .as_uuid()
+            .get_timestamp()
+            .expect("v7 has a timestamp");
+        let t_after = after.as_uuid().get_timestamp().expect("v7 has a timestamp");
         assert!(t_before.to_unix() <= t_after.to_unix());
     }
 
@@ -134,7 +137,7 @@ mod tests {
     fn from_str_accepts_v7_and_round_trips() {
         let id = ConversationId::generate();
         let text = id.to_string();
-        let read_back: ConversationId = text.parse().expect("UUID v7 válido");
+        let read_back: ConversationId = text.parse().expect("valid UUID v7");
         assert_eq!(read_back, id);
     }
 
@@ -143,7 +146,7 @@ mod tests {
     #[test]
     fn from_str_rejects_non_v7_uuid_with_context() {
         let v4 = UUID_V4.to_owned();
-        let error = v4.parse::<MessageId>().expect_err("v4 deve ser recusado");
+        let error = v4.parse::<MessageId>().expect_err("v4 must be refused");
 
         match &error {
             DomainError::InvalidId {
@@ -151,17 +154,17 @@ mod tests {
                 value,
                 reason,
             } => {
-                assert_eq!(entity.to_string(), "mensagem");
+                assert_eq!(entity.to_string(), "message");
                 assert_eq!(value, &v4);
-                assert!(reason.contains("esperado UUID v7"), "motivo: {reason}");
+                assert!(reason.contains("expected UUID v7"), "reason: {reason}");
             }
-            other => panic!("erro inesperado: {other:?}"),
+            other => panic!("unexpected error: {other:?}"),
         }
     }
 
     #[test]
     fn from_str_rejects_text_that_is_not_uuid() {
-        assert!("não-é-uuid".parse::<OrgId>().is_err());
+        assert!("not-a-uuid".parse::<OrgId>().is_err());
     }
 
     #[test]
@@ -177,23 +180,23 @@ mod tests {
     #[test]
     fn domain_error_carries_entity_and_id() {
         let error = DomainError::NotFound {
-            entity: "agente",
+            entity: "agent",
             id: "0190-abc".to_owned(),
         };
         let text = error.to_string();
-        assert!(text.contains("agente"), "mensagem: {text}");
-        assert!(text.contains("0190-abc"), "mensagem: {text}");
+        assert!(text.contains("agent"), "message: {text}");
+        assert!(text.contains("0190-abc"), "message: {text}");
 
         let conflict = DomainError::VersionConflict {
-            entity: "produto",
+            entity: "product",
             id: "x".to_owned(),
             expected: 2,
             current: 3,
         };
         let text = conflict.to_string();
         assert!(
-            text.contains("esperada 2") && text.contains("atual 3"),
-            "mensagem: {text}"
+            text.contains("expected 2") && text.contains("current 3"),
+            "message: {text}"
         );
     }
 }

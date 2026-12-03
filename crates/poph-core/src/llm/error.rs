@@ -2,34 +2,34 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LlmError {
-    #[error("configuração do LLM inválida: {0}")]
+    #[error("invalid LLM configuration: {0}")]
     Configuracao(String),
 
-    #[error("pedido ao LLM recusado antes do envio: {0}")]
+    #[error("LLM request refused before sending: {0}")]
     InvalidRequest(String),
 
-    #[error("o provedor recusou o pedido (HTTP {status}): {mensagem}")]
+    #[error("the provider refused the request (HTTP {status}): {mensagem}")]
     Rejected { status: u16, mensagem: String },
 
-    #[error("provedor indisponível depois de {tentativas} tentativa(s): {last_error}")]
+    #[error("provider unavailable after {tentativas} attempt(s): {last_error}")]
     Unavailable { tentativas: u32, last_error: String },
 
-    #[error("falha de TLS ao falar com o provedor: {0}")]
+    #[error("TLS failure while talking to the provider: {0}")]
     Tls(String),
 
-    #[error("a chamada ao provedor passou de {seconds} s")]
+    #[error("the provider call went past {seconds} s")]
     TimedOut { seconds: u64 },
 
-    #[error("conexão com o provedor caiu durante a resposta: {0}")]
+    #[error("the connection to the provider dropped during the response: {0}")]
     ConnectionInterrupted(String),
 
-    #[error("resposta do provedor fora do formato esperado: {0}")]
+    #[error("provider response outside the expected format: {0}")]
     InvalidResponse(String),
 
-    #[error("o provedor devolveu erro durante a resposta: {0}")]
+    #[error("the provider returned an error during the response: {0}")]
     StreamError(String),
 
-    #[error("chamada ao LLM cancelada")]
+    #[error("LLM call cancelled")]
     Cancelled,
 }
 

@@ -21,7 +21,7 @@ use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
-pub const TEST_KEY: &str = "chave-de-teste-XYZ-987";
+pub const TEST_KEY: &str = "test-key-XYZ-987";
 
 #[derive(Clone)]
 pub struct Reply {
@@ -72,8 +72,8 @@ pub struct Server {
 
 impl Server {
     pub async fn start(script: Vec<Reply>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("porta livre");
-        let port = listener.local_addr().expect("endereço").port();
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("free port");
+        let port = listener.local_addr().expect("address").port();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let queue = Arc::new(Mutex::new(VecDeque::from(script)));
         let server_requests = Arc::clone(&requests);
@@ -91,7 +91,7 @@ impl Server {
     }
 
     pub fn requests(&self) -> Vec<Value> {
-        self.requests.lock().expect("trava").clone()
+        self.requests.lock().expect("lock").clone()
     }
 }
 
@@ -103,15 +103,15 @@ pub async fn serve(
     let body = read_request(&mut connection).await;
     requests
         .lock()
-        .expect("trava")
+        .expect("lock")
         .push(serde_json::from_slice(&body).unwrap_or(Value::Null));
 
     let reply = {
-        let mut queue = queue.lock().expect("trava");
+        let mut queue = queue.lock().expect("lock");
         if queue.len() > 1 {
-            queue.pop_front().expect("há itens")
+            queue.pop_front().expect("there are items")
         } else {
-            queue.front().cloned().expect("roteiro não vazio")
+            queue.front().cloned().expect("non-empty script")
         }
     };
     if !reply.delay.is_zero() {
@@ -120,7 +120,7 @@ pub async fn serve(
     let header = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
         reply.status,
-        if reply.status == 200 { "OK" } else { "ERRO" }
+        if reply.status == 200 { "OK" } else { "ERROR" }
     );
     let _ = connection.write_all(header.as_bytes()).await;
     let _ = connection.write_all(reply.body.as_bytes()).await;
@@ -154,8 +154,8 @@ pub async fn read_request(connection: &mut TcpStream) -> Vec<u8> {
             _ => break,
         }
     }
-    let fim = (body_start + size).min(buf.len());
-    buf[body_start..fim].to_vec()
+    let end = (body_start + size).min(buf.len());
+    buf[body_start..end].to_vec()
 }
 
 pub struct Assembly {
@@ -185,10 +185,10 @@ pub fn assemble_with_rule(
         max_output_tokens: 512,
         model_turn_refusal: refuses_model_turn,
     };
-    let limiter = LlmLimiter::new(4, 2).expect("limites válidos");
-    let metrics = BaseMetrics::register(&Registry::new()).expect("catálogo");
+    let limiter = LlmLimiter::new(4, 2).expect("valid limits");
+    let metrics = BaseMetrics::register(&Registry::new()).expect("catalogue");
     let client =
-        OpenAiCompatibleClient::new(config, limiter.clone(), metrics.clone()).expect("cliente");
+        OpenAiCompatibleClient::new(config, limiter.clone(), metrics.clone()).expect("client");
     Assembly {
         client,
         limiter,
@@ -202,7 +202,7 @@ pub fn request_with(messages: Vec<Message>) -> Request {
 
 pub fn question(text: &str) -> Request {
     request_with(vec![
-        Message::System("Você é um assistente de atendimento.".to_owned()),
+        Message::System("You are a customer service assistant.".to_owned()),
         Message::User(vec![Part::Texto(text.to_owned())]),
     ])
 }
@@ -218,7 +218,7 @@ pub async fn collect_stream(mut event_stream: LlmStream) -> Vec<Result<LlmEvent,
 pub fn only_events(items: Vec<Result<LlmEvent, LlmError>>) -> Vec<LlmEvent> {
     items
         .into_iter()
-        .map(|item| item.expect("evento sem erro"))
+        .map(|item| item.expect("event without error"))
         .collect()
 }
 
@@ -243,10 +243,10 @@ impl ServerTls {
                 vec![CertificateDer::from(certificate)],
                 PrivateKeyDer::Pkcs8(certificates::SERVER_KEY.into()),
             )
-            .expect("configuração TLS de teste");
+            .expect("test TLS configuration");
         let acceptor = TlsAcceptor::from(Arc::new(config));
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("porta livre");
-        let port = listener.local_addr().expect("endereço").port();
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("free port");
+        let port = listener.local_addr().expect("address").port();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
         let queue = Arc::new(Mutex::new(VecDeque::from(script)));
@@ -274,7 +274,7 @@ impl ServerTls {
     }
 
     pub fn requests(&self) -> Vec<Value> {
-        self.requests.lock().expect("trava").clone()
+        self.requests.lock().expect("lock").clone()
     }
 
     pub fn connections(&self) -> usize {
@@ -292,14 +292,14 @@ async fn serve_tls<S>(
     let body = read_request_generic(connection).await;
     requests
         .lock()
-        .expect("trava")
+        .expect("lock")
         .push(serde_json::from_slice(&body).unwrap_or(Value::Null));
     let reply = {
-        let mut queue = queue.lock().expect("trava");
+        let mut queue = queue.lock().expect("lock");
         if queue.len() > 1 {
-            queue.pop_front().expect("há itens")
+            queue.pop_front().expect("there are items")
         } else {
-            queue.front().cloned().expect("roteiro não vazio")
+            queue.front().cloned().expect("non-empty script")
         }
     };
     if !reply.delay.is_zero() {
@@ -308,7 +308,7 @@ async fn serve_tls<S>(
     let header = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
         reply.status,
-        if reply.status == 200 { "OK" } else { "ERRO" }
+        if reply.status == 200 { "OK" } else { "ERROR" }
     );
     let _ = connection.write_all(header.as_bytes()).await;
     let _ = connection.write_all(reply.body.as_bytes()).await;
@@ -342,6 +342,6 @@ where
             _ => break,
         }
     }
-    let fim = (body_start + size).min(buf.len());
-    buf[body_start..fim].to_vec()
+    let end = (body_start + size).min(buf.len());
+    buf[body_start..end].to_vec()
 }

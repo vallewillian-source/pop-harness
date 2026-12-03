@@ -138,8 +138,8 @@ fn generate(
         config.prefix, config.prefix
     );
     println!("  rate_limited:     false");
-    println!("  as_token:         [oculto]");
-    println!("  hs_token:         [oculto]");
+    println!("  as_token:         [hidden]");
+    println!("  hs_token:         [hidden]");
     println!("  permission:       0600");
     println!();
     println!(

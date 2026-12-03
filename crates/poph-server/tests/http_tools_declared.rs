@@ -50,12 +50,12 @@ fn invalid_and_reserved_names_are_rejected_at_configuration_load() {
     let url = "http://127.0.0.1:1/pedidos";
     let too_long = "a".repeat(60);
     for (name, expected) in [
-        ("Consultar-Pedido", "inválido"),
-        ("ab", "inválido"),
-        (too_long.as_str(), "inválido"),
-        ("transferir", "reservado"),
-        ("registerlead", "reservado"),
-        ("register__lead", "reservado"),
+        ("Consultar-Pedido", "invalid"),
+        ("ab", "invalid"),
+        (too_long.as_str(), "invalid"),
+        ("transferir", "reserved"),
+        ("registerlead", "reserved"),
+        ("register__lead", "reserved"),
     ] {
         assert!(
             matches!(
