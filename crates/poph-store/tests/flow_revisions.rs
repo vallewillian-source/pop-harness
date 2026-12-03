@@ -10,10 +10,10 @@ use poph_store::{
 use poph_types::{DomainError, FlowId, OrgId};
 use rusqlite::Connection;
 
-const SOURCE_1: &str = "fluxo(id = \"agendar_visita\")\n";
-const SHA_1: &str = "966b85be2ca12cf68d88a35fd4dbfc31f514abdbd61bd05aeeb9977441469f3c";
-const SOURCE_2: &str = "fluxo(id = \"agendar_visita\")\netapa(\"inicio\")";
-const SHA_2: &str = "c12a81f87d880cd496796e09f68f93c803c1e0dd6d0ad341dac0a391694fa62f";
+const SOURCE_1: &str = "flow(id = \"agendar_visita\")\n";
+const SHA_1: &str = "b5a9cd7abe2a5aa281c5742cba6b359fd93477f7cda28c83d46b7e87c058644c";
+const SOURCE_2: &str = "flow(id = \"agendar_visita\")\netapa(\"inicio\")";
+const SHA_2: &str = "9f98254279fcad4fbda4557cb69446eca42ebe4248359021ac7c7e86ecefeddc";
 const IR_1: &str = "{\"schema_versao\":1,\"etapas\":[{\"id\":\"inicio\"}]}";
 const IR_2: &str = "{\"schema_versao\":1,\"etapas\":[{\"id\":\"inicio\"},{\"id\":\"fim\"}]}";
 
@@ -230,7 +230,7 @@ fn publication_audit_keeps_action_entity_and_detail() {
     assert_eq!(ator_tipo, "admin_token");
     assert_eq!(actor_id.as_deref(), Some("tok_1"));
     for expected_value in [
-        "\"fonte_sha256\":\"966b85be2ca12cf68d88a35fd4dbfc31f514abdbd61bd05aeeb9977441469f3c\"",
+        "\"fonte_sha256\":\"b5a9cd7abe2a5aa281c5742cba6b359fd93477f7cda28c83d46b7e87c058644c\"",
         "\"revisao\":1",
         "\"schema_versao\":1",
     ] {

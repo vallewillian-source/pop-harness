@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "flow": {
+    "id": "confirmar_entrega",
+    "name": "Confirmar entrega",
+    "description": "Confirma a entrega de um pedido e encerra o atendimento."
+  },
+  "trigger": {
+    "when": "O cliente pergunta onde está o pedido ou quer confirmar a entrega.",
+    "not_when": "O cliente quer trocar, devolver ou comprar outro produto.",
+    "examples": [
+      "meu pedido chegou?",
+      "quando chega a entrega do pedido 1234?"
+    ]
+  },
+  "start": "identificacao",
+  "steps": [
+    {
+      "id": "identificacao",
+      "name": "Identificar o pedido",
+      "instruction": "Peça o número do pedido e confirme que é esse o atendimento.",
+      "action_actors": [
+        "agente"
+      ],
+      "fields": [
+        {
+          "id": "pedido",
+          "label": "Número do pedido",
+          "kind": "texto",
+          "required": true,
+          "options": [],
+          "help": null
+        }
+      ],
+      "actions": [
+        {
+          "id": "localizado",
+          "label": "Pedido localizado",
+          "requires": [
+            "pedido"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
+            "id": "confirmacao"
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    },
+    {
+      "id": "confirmacao",
+      "name": "Confirmar a entrega",
+      "instruction": "Pergunte se a entrega foi recebida. Não prometa prazo novo.",
+      "action_actors": [
+        "agente"
+      ],
+      "fields": [
+        {
+          "id": "recebido",
+          "label": "Entrega recebida",
+          "kind": "opcao",
+          "required": true,
+          "options": [
+            "sim",
+            "nao"
+          ],
+          "help": null
+        }
+      ],
+      "actions": [
+        {
+          "id": "confirmada",
+          "label": "Entrega confirmada",
+          "requires": [
+            "recebido"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "concluido",
+            "result": "Entrega confirmada",
+            "ends_service": true
+          },
+          "effects": [
+            {
+              "kind": "notify_whatsapp",
+              "to": "5521999990000",
+              "message": "Pedido {identificacao.pedido} entregue (ficha {case.id})."
+            }
+          ]
+        },
+        {
+          "id": "nao_recebida",
+          "label": "Cliente não recebeu",
+          "requires": [
+            "recebido"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
+            "id": "extravio"
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": [
+        {
+          "kind": "message_to_customer",
+          "text": "Vou confirmar a entrega do pedido {identificacao.pedido} com você."
+        }
+      ]
+    },
+    {
+      "id": "extravio",
+      "name": "Registrar extravio",
+      "instruction": "Anote o que o cliente disse e avise que a logística vai investigar.",
+      "action_actors": [
+        "agente"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "id": "registrado",
+          "label": "Extravio registrado",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "extravio_registrado",
+            "result": "Extravio registrado",
+            "ends_service": false
+          },
+          "effects": [
+            {
+              "kind": "forward",
+              "department": "Logística"
+            }
+          ]
+        }
+      ],
+      "on_enter": []
+    }
+  ],
+  "decisions": [],
+  "ends": [
+    {
+      "id": "concluido",
+      "result": "Entrega confirmada",
+      "ends_service": true
+    },
+    {
+      "id": "extravio_registrado",
+      "result": "Extravio registrado",
+      "ends_service": false
+    }
+  ],
+  "defs": []
+}

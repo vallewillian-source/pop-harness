@@ -1,116 +1,116 @@
 {
-  "schema_versao": 1,
-  "fluxo": {
+  "schema_version": 1,
+  "flow": {
     "id": "agendar_visita",
-    "nome": "Agendar visita",
-    "descricao": "Marca uma visita técnica no endereço do cliente."
+    "name": "Agendar visita",
+    "description": "Marca uma visita técnica no endereço do cliente."
   },
-  "gatilho": {
-    "quando": "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-    "nao_quando": "Só quer saber preço ou prazo, sem pedir visita.",
-    "exemplos": [
+  "trigger": {
+    "when": "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
+    "not_when": "Só quer saber preço ou prazo, sem pedir visita.",
+    "examples": [
       "queria agendar uma visita",
       "pode vir aqui amanhã?"
     ]
   },
-  "inicio": "coleta",
-  "etapas": [
+  "start": "coleta",
+  "steps": [
     {
       "id": "coleta",
-      "nome": "Coletar dados",
-      "instrucao": "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
-      "atores_acao": [
+      "name": "Coletar dados",
+      "instruction": "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+      "action_actors": [
         "agente"
       ],
-      "campos": [
+      "fields": [
         {
           "id": "endereco",
-          "rotulo": "Endereço completo",
-          "tipo": "texto",
-          "obrigatorio": true,
-          "opcoes": [],
-          "ajuda": null
+          "label": "Endereço completo",
+          "kind": "texto",
+          "required": true,
+          "options": [],
+          "help": null
         },
         {
           "id": "periodo",
-          "rotulo": "Período",
-          "tipo": "opcao",
-          "obrigatorio": true,
-          "opcoes": [
+          "label": "Período",
+          "kind": "opcao",
+          "required": true,
+          "options": [
             "manhã",
             "tarde"
           ],
-          "ajuda": null
+          "help": null
         }
       ],
-      "acoes": [
+      "actions": [
         {
           "id": "confirmar",
-          "rotulo": "Dados completos",
-          "exige": [
+          "label": "Dados completos",
+          "requires": [
             "endereco",
             "periodo"
           ],
-          "ator": null,
-          "vai_para": {
-            "tipo": "etapa",
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
             "id": "confirmacao"
           },
-          "efeitos": []
+          "effects": []
         },
         {
           "id": "desistir",
-          "rotulo": "Cliente desistiu",
-          "exige": [],
-          "ator": null,
-          "vai_para": {
-            "tipo": "fim",
+          "label": "Cliente desistiu",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
             "id": "desistencia",
-            "resultado": "Cliente desistiu",
-            "encerra_atendimento": false
+            "result": "Cliente desistiu",
+            "ends_service": false
           },
-          "efeitos": []
+          "effects": []
         }
       ],
-      "ao_entrar": []
+      "on_enter": []
     },
     {
       "id": "confirmacao",
-      "nome": "Confirmar visita",
-      "instrucao": "Repita o endereço e o período combinados e peça a confirmação do cliente.",
-      "atores_acao": [
+      "name": "Confirmar visita",
+      "instruction": "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+      "action_actors": [
         "agente"
       ],
-      "campos": [],
-      "acoes": [
+      "fields": [],
+      "actions": [
         {
           "id": "ok",
-          "rotulo": "Visita combinada",
-          "exige": [],
-          "ator": null,
-          "vai_para": {
-            "tipo": "fim",
+          "label": "Visita combinada",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
             "id": "concluida",
-            "resultado": "Visita agendada",
-            "encerra_atendimento": false
+            "result": "Visita agendada",
+            "ends_service": false
           },
-          "efeitos": []
+          "effects": []
         }
       ],
-      "ao_entrar": []
+      "on_enter": []
     }
   ],
-  "decisoes": [],
-  "fins": [
+  "decisions": [],
+  "ends": [
     {
       "id": "desistencia",
-      "resultado": "Cliente desistiu",
-      "encerra_atendimento": false
+      "result": "Cliente desistiu",
+      "ends_service": false
     },
     {
       "id": "concluida",
-      "resultado": "Visita agendada",
-      "encerra_atendimento": false
+      "result": "Visita agendada",
+      "ends_service": false
     }
   ],
   "defs": []

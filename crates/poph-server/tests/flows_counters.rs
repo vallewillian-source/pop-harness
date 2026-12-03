@@ -14,86 +14,86 @@ use poph_store::{
 };
 use poph_types::{ActionActor, EventActor, ExecutionStatus, FlowId, HarnessConfig, RevisionId};
 
-const CONCLUSIVO: &str = r#"fluxo(
+const CONCLUSIVO: &str = r#"flow(
     id = "triagem_contadores",
-    nome = "Triagem dos contadores",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente precisa de ajuda com o equipamento.",
-        nao_quando = "O cliente quer apenas o preço.",
-        exemplos = ["preciso de ajuda"],
+    name = "Triagem dos contadores",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente precisa de ajuda com o equipamento.",
+        not_when = "O cliente quer apenas o preço.",
+        examples = ["preciso de ajuda"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coleta",
-    campos = [campo("resumo", "Resumo", tipo = "texto")],
-    acoes = [
-        acao("concluir", "Concluir", ator = "agente", vai_para = fim("pronto", resultado = "Resolvido")),
+    name = "Coleta",
+    fields = [field("resumo", "Resumo", kind = "texto")],
+    actions = [
+        action("concluir", "Concluir", actor = "agente", goes_to = end("pronto", result = "Resolvido")),
     ],
 )
 "#;
 
-const BROKEN_RULE: &str = r#"fluxo(
+const BROKEN_RULE: &str = r#"flow(
     id = "quebra_de_regra",
-    nome = "Quebra de regra",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente relata um defeito.",
-        nao_quando = "O cliente quer comprar.",
-        exemplos = ["deu defeito"],
+    name = "Quebra de regra",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente relata um defeito.",
+        not_when = "O cliente quer comprar.",
+        examples = ["deu defeito"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coleta",
-    acoes = [
-        acao("ir", "Ir para a decisão", ator = "agente", vai_para = "escolher"),
+    name = "Coleta",
+    actions = [
+        action("ir", "Ir para a decisão", actor = "agente", goes_to = "escolher"),
     ],
 )
 
-decisao(
+decision(
     id = "escolher",
-    se = funcao("quebrada"),
-    entao = "etapa_a",
-    senao = "etapa_b",
+    condition = function("quebrada"),
+    then = "etapa_a",
+    otherwise = "etapa_b",
 )
 
-etapa(id = "etapa_a", nome = "A", acoes = [acao("ok", "Ok", ator = "agente", vai_para = fim("fim_a"))])
-etapa(id = "etapa_b", nome = "B", acoes = [acao("ok", "Ok", ator = "agente", vai_para = fim("fim_b"))])
+step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agente", goes_to = end("fim_a"))])
+step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agente", goes_to = end("fim_b"))])
 
 def quebrada(dados):
     return "sim"
 "#;
 
-const TWO_DECISIONS: &str = r#"fluxo(
+const TWO_DECISIONS: &str = r#"flow(
     id = "laco_de_decisoes",
-    nome = "Laço de decisões",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer falar sobre a fatura.",
-        nao_quando = "O cliente quer marcar visita.",
-        exemplos = ["fatura"],
+    name = "Laço de decisões",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente quer falar sobre a fatura.",
+        not_when = "O cliente quer marcar visita.",
+        examples = ["fatura"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coleta",
-    campos = [campo("marca", "Marca", tipo = "texto")],
-    acoes = [
-        acao("ir", "Ir para a decisão", ator = "agente", vai_para = "primeira"),
+    name = "Coleta",
+    fields = [field("marca", "Marca", kind = "texto")],
+    actions = [
+        action("ir", "Ir para a decisão", actor = "agente", goes_to = "primeira"),
     ],
 )
 
-decisao(id = "primeira", se = igual("coleta.marca", "x"), entao = "segunda", senao = "segunda")
+decision(id = "primeira", condition = equal("coleta.marca", "x"), then = "segunda", otherwise = "segunda")
 
-decisao(id = "segunda", se = igual("coleta.marca", "x"), entao = "etapa_a", senao = "etapa_b")
+decision(id = "segunda", condition = equal("coleta.marca", "x"), then = "etapa_a", otherwise = "etapa_b")
 
-etapa(id = "etapa_a", nome = "A", acoes = [acao("ok", "Ok", ator = "agente", vai_para = fim("fim_a"))])
-etapa(id = "etapa_b", nome = "B", acoes = [acao("ok", "Ok", ator = "agente", vai_para = fim("fim_b"))])
+step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agente", goes_to = end("fim_a"))])
+step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agente", goes_to = end("fim_b"))])
 "#;
 
 struct Scenario {
@@ -191,7 +191,7 @@ impl Scenario {
                     expected: fluxo.version,
                     fonte: script.to_owned(),
                     definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_versao),
+                    schema_versao: Some(ir.schema_version),
                     resolucoes_json: "{}".to_owned(),
                     ator_tipo: "system".to_owned(),
                     actor_id: None,
@@ -338,12 +338,12 @@ impl Drop for Scenario {
 fn db_state(execution: &poph_store::Execution) -> EngineState {
     let ir = { &execution.no_atual };
     EngineState {
-        fluxo_id: execution.fluxo_id.to_string(),
+        flow_id: execution.fluxo_id.to_string(),
         status: execution.status,
-        no_atual: poph_flows::ir::Destination::Etapa { id: ir.clone() },
-        dados: poph_flows::Data::new(),
+        no_atual: poph_flows::ir::Destination::Step { id: ir.clone() },
+        data: poph_flows::Data::new(),
         actors_who_acted: Vec::new(),
-        resultado: execution.result.clone(),
+        result: execution.result.clone(),
         motivo: execution.motivo_fim.clone(),
         keys: Default::default(),
     }

@@ -2,122 +2,98 @@ use serde::{Deserialize, Serialize};
 
 use poph_types::{ActionActor, FieldKind};
 
-pub const SCHEMA_VERSAO: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ir {
-    pub schema_versao: u32,
-    pub fluxo: Fluxo,
-    pub gatilho: Gatilho,
-    #[serde(rename = "inicio")]
+    pub schema_version: u32,
+    pub flow: Flow,
+    pub trigger: Trigger,
     pub start: String,
-    #[serde(rename = "etapas")]
-    pub stages: Vec<Etapa>,
-    #[serde(rename = "decisoes")]
-    pub decisions: Vec<Decisao>,
-    #[serde(rename = "fins")]
-    pub ends: Vec<Fim>,
+    pub steps: Vec<Step>,
+    pub decisions: Vec<Decision>,
+    pub ends: Vec<End>,
     pub defs: Vec<Def>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Fluxo {
+pub struct Flow {
     pub id: String,
-    pub nome: String,
-    pub descricao: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Gatilho {
-    #[serde(rename = "quando")]
+pub struct Trigger {
     pub when: String,
-    #[serde(rename = "nao_quando")]
     pub not_when: Option<String>,
-    #[serde(rename = "exemplos")]
     pub examples: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Etapa {
+pub struct Step {
     pub id: String,
-    pub nome: String,
-    #[serde(rename = "instrucao")]
+    pub name: String,
     pub instruction: Option<String>,
-    #[serde(rename = "atores_acao")]
     pub action_actors: Vec<ActionActor>,
-    pub campos: Vec<Campo>,
-    #[serde(rename = "acoes")]
-    pub actions: Vec<Acao>,
-    #[serde(rename = "ao_entrar")]
+    pub fields: Vec<Field>,
+    pub actions: Vec<Action>,
     pub on_enter: Vec<Effect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Campo {
+pub struct Field {
     pub id: String,
-    #[serde(rename = "rotulo")]
     pub label: String,
-    pub tipo: FieldKind,
-    #[serde(rename = "obrigatorio")]
+    pub kind: FieldKind,
     pub required: bool,
-    #[serde(rename = "opcoes")]
     pub options: Vec<String>,
-    #[serde(rename = "ajuda")]
     pub help: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Acao {
+pub struct Action {
     pub id: String,
-    #[serde(rename = "rotulo")]
     pub label: String,
-    #[serde(rename = "exige")]
     pub requires: Vec<String>,
-    #[serde(rename = "ator")]
     pub actor: Option<ActionActor>,
-    #[serde(rename = "vai_para")]
     pub goes_to: Destination,
-    #[serde(rename = "efeitos")]
     pub effects: Vec<Effect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Decisao {
+pub struct Decision {
     pub id: String,
-    pub se: Rule,
-    #[serde(rename = "entao")]
-    pub then_branch: Destination,
-    #[serde(rename = "senao")]
-    pub else_branch: Destination,
+    pub condition: Rule,
+    pub then: Destination,
+    pub otherwise: Destination,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Fim {
+pub struct End {
     pub id: String,
-    pub resultado: Option<String>,
-    #[serde(rename = "encerra_atendimento")]
+    pub result: Option<String>,
     pub ends_service: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Def {
-    pub nome: String,
-    pub fonte: String,
+    pub name: String,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "tipo", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Destination {
-    Etapa {
+    Step {
         id: String,
     },
-    Decisao {
+    Decision {
         id: String,
     },
-    Fim {
+    End {
         id: String,
-        resultado: Option<String>,
-        #[serde(rename = "encerra_atendimento")]
+        result: Option<String>,
         ends_service: bool,
     },
 }
@@ -125,89 +101,82 @@ pub enum Destination {
 impl Destination {
     pub fn id(&self) -> &str {
         match self {
-            Self::Etapa { id } | Self::Decisao { id } | Self::Fim { id, .. } => id,
+            Self::Step { id } | Self::Decision { id } | Self::End { id, .. } => id,
         }
     }
 
     pub fn is_open(&self) -> Option<&str> {
         match self {
-            Self::Etapa { id } | Self::Decisao { id } => Some(id),
-            Self::Fim { .. } => None,
+            Self::Step { id } | Self::Decision { id } => Some(id),
+            Self::End { .. } => None,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "tipo", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Rule {
-    Igual {
-        campo: String,
-        #[serde(rename = "valor")]
+    Equal {
+        field: String,
         value: String,
     },
-    Diferente {
-        campo: String,
-        #[serde(rename = "valor")]
+    Different {
+        field: String,
         value: String,
     },
-    Maior {
-        campo: String,
-        #[serde(rename = "valor")]
+    Greater {
+        field: String,
         value: String,
     },
-    Menor {
-        campo: String,
-        #[serde(rename = "valor")]
+    Less {
+        field: String,
         value: String,
     },
-    Contem {
-        campo: String,
-        #[serde(rename = "valor")]
+    Contains {
+        field: String,
         value: String,
     },
-    Vazio {
-        campo: String,
+    Empty {
+        field: String,
     },
-    E {
+    AllOf {
         args: Vec<Rule>,
     },
-    Ou {
+    AnyOf {
         args: Vec<Rule>,
     },
-    Nao {
+    #[serde(rename = "not_")]
+    Not {
         args: Vec<Rule>,
     },
-    Funcao {
-        nome: String,
+    Function {
+        name: String,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "tipo", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Effect {
-    #[serde(rename = "mensagem_ao_cliente")]
     MessageToCustomer {
-        texto: String,
+        text: String,
     },
-    #[serde(rename = "notificar_whatsapp")]
+    #[serde(rename = "notify_whatsapp")]
     NotifyWhatsApp {
-        para: String,
-        mensagem: String,
+        to: String,
+        message: String,
     },
-    Encaminhar {
-        departamento: String,
+    Forward {
+        department: String,
     },
-    #[serde(rename = "sincronizar_agenda")]
     SyncCalendar {
-        #[serde(rename = "operacao")]
         operation: String,
-        #[serde(rename = "inicio", default)]
+        #[serde(default)]
         start: Option<String>,
-        #[serde(rename = "fim", default)]
+        #[serde(default)]
         end: Option<String>,
-        #[serde(rename = "titulo", default)]
+        #[serde(default)]
         title: Option<String>,
-        #[serde(rename = "local", default)]
+        #[serde(default)]
         location: Option<String>,
         #[serde(default)]
         executor: Option<String>,
@@ -215,26 +184,26 @@ pub enum Effect {
 }
 
 impl Effect {
-    pub fn tipo(&self) -> &'static str {
+    pub fn kind(&self) -> &'static str {
         match self {
-            Self::MessageToCustomer { .. } => "mensagem_ao_cliente",
-            Self::NotifyWhatsApp { .. } => "notificar_whatsapp",
-            Self::Encaminhar { .. } => "encaminhar",
-            Self::SyncCalendar { .. } => "sincronizar_agenda",
+            Self::MessageToCustomer { .. } => "message_to_customer",
+            Self::NotifyWhatsApp { .. } => "notify_whatsapp",
+            Self::Forward { .. } => "forward",
+            Self::SyncCalendar { .. } => "sync_calendar",
         }
     }
 }
 
 impl Ir {
-    pub fn fluxo_id(&self) -> &str {
-        &self.fluxo.id
+    pub fn flow_id(&self) -> &str {
+        &self.flow.id
     }
 
     pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("a IR é serializável por construção")
+        serde_json::to_string(self).expect("the IR is serializable by construction")
     }
 
-    pub fn from_json(texto: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(texto)
+    pub fn from_json(text: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(text)
     }
 }

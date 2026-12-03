@@ -181,7 +181,7 @@ impl<'a> FlowOperations<'a> {
             after = batch_size.last().map(|department| department.id.as_uuid());
             all.extend(batch_size.into_iter().map(|department| Departamento {
                 id: department.id.to_string(),
-                nome: department.name,
+                name: department.name,
             }));
             if !full_page {
                 return Ok(all);
@@ -235,9 +235,9 @@ impl<'a> FlowOperations<'a> {
         let flow = self.store.flows().create(
             org,
             NewFlow {
-                slug: ir.fluxo.id.clone(),
-                name: ir.fluxo.nome.clone(),
-                description: ir.fluxo.descricao.clone().unwrap_or_default(),
+                slug: ir.flow.id.clone(),
+                name: ir.flow.name.clone(),
+                description: ir.flow.description.clone().unwrap_or_default(),
                 rascunho_fonte: source.to_owned(),
             },
         )?;
@@ -302,7 +302,7 @@ impl<'a> FlowOperations<'a> {
                 expected,
                 fonte: source.to_owned(),
                 definicao_json: definition_json,
-                schema_versao: Some(ir.schema_versao),
+                schema_versao: Some(ir.schema_version),
                 resolucoes_json: resolutions_json,
                 ator_tipo: actor.kind.clone(),
                 actor_id: actor.id.clone(),

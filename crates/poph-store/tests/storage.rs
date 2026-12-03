@@ -479,7 +479,7 @@ fn no_repository_reads_record_of_other_org() {
         .version;
     let publication = |expected: u64| RevisionPublication {
         expected,
-        fonte: "fluxo(id = \"agendar_visita\")".to_owned(),
+        fonte: "flow(id = \"agendar_visita\")".to_owned(),
         definicao_json: "{}".to_owned(),
         schema_versao: Some(1),
         resolucoes_json: "{}".to_owned(),

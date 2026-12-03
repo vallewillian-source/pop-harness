@@ -236,14 +236,14 @@ fn update_uses_if_match_and_refuses_old_version() {
             1,
             FlowChange {
                 name: Some("Agendar visita técnica".to_owned()),
-                rascunho_fonte: Some("fluxo(id = \"agendar_visita\")".to_owned()),
+                rascunho_fonte: Some("flow(id = \"agendar_visita\")".to_owned()),
                 ..FlowChange::default()
             },
         )
         .expect("com a versão certa atualiza");
     assert_eq!(updated.version, 2);
     assert_eq!(updated.name, "Agendar visita técnica");
-    assert_eq!(updated.rascunho_fonte, "fluxo(id = \"agendar_visita\")");
+    assert_eq!(updated.rascunho_fonte, "flow(id = \"agendar_visita\")");
 
     let error = domain(store.flows().update(
         org.id,
@@ -827,7 +827,7 @@ fn deleting_flow_takes_revisions_with_it() {
         "INSERT INTO flow_revisions
             (id, org_id, flow_id, number, fonte, source_sha256, definition_json, published_at,
              published_by)
-         VALUES (?1, ?2, ?3, 1, 'fluxo(id = \"agendar_visita\")', 'sha', '{}', 1, 'cli')",
+         VALUES (?1, ?2, ?3, 1, 'flow(id = \"agendar_visita\")', 'sha', '{}', 1, 'cli')",
         rusqlite::params![
             uuid::Uuid::now_v7().to_string(),
             org.id.to_string(),

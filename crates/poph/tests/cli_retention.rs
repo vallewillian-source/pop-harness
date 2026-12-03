@@ -282,7 +282,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
                     slug: "agendar_visita".to_owned(),
                     name: "Agendar visita".to_owned(),
                     description: String::new(),
-                    rascunho_fonte: "fluxo()".to_owned(),
+                    rascunho_fonte: "flow()".to_owned(),
                 },
             )
             .expect("fluxo");
@@ -293,7 +293,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
                 fluxo.id,
                 RevisionPublication {
                     expected: fluxo.version,
-                    fonte: "fluxo()".to_owned(),
+                    fonte: "flow()".to_owned(),
                     definicao_json: "{}".to_owned(),
                     schema_versao: Some(1),
                     resolucoes_json: "{}".to_owned(),

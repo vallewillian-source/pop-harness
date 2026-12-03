@@ -350,7 +350,7 @@ pub async fn start_flow(
         .with_case(&case_text)
         .with_client(&peer);
     let state = start(&ir).map_err(domain)?;
-    let effect = entry_effects(&ir, state.no_atual.id(), &state.dados, &context).map_err(domain)?;
+    let effect = entry_effects(&ir, state.no_atual.id(), &state.data, &context).map_err(domain)?;
     let token = ident.actor_id();
     let stored = e.store.executions().start_execution(
         org,
@@ -771,12 +771,12 @@ fn action_state(
         ApiError::internal()
     })?;
     let state = EngineState {
-        fluxo_id: ir.fluxo.id.clone(),
+        flow_id: ir.flow.id.clone(),
         status: execution.status,
         no_atual: destination_id(&ir, &execution.no_atual)?,
-        dados: data,
+        data,
         actors_who_acted: acting_actors,
-        resultado: execution.result.clone(),
+        result: execution.result.clone(),
         motivo: execution.motivo_fim.clone(),
         keys: BTreeMap::new(),
     };
@@ -784,16 +784,16 @@ fn action_state(
 }
 
 fn destination_id(ir: &Ir, id: &str) -> Result<Destination, ApiError> {
-    if ir.stages.iter().any(|etapa| etapa.id == id) {
-        return Ok(Destination::Etapa { id: id.to_owned() });
+    if ir.steps.iter().any(|etapa| etapa.id == id) {
+        return Ok(Destination::Step { id: id.to_owned() });
     }
     if ir.decisions.iter().any(|decisao| decisao.id == id) {
-        return Ok(Destination::Decisao { id: id.to_owned() });
+        return Ok(Destination::Decision { id: id.to_owned() });
     }
     if let Some(fim) = ir.ends.iter().find(|fim| fim.id == id) {
-        return Ok(Destination::Fim {
+        return Ok(Destination::End {
             id: fim.id.clone(),
-            resultado: fim.resultado.clone(),
+            result: fim.result.clone(),
             ends_service: fim.ends_service,
         });
     }

@@ -165,9 +165,9 @@ fn flow_jev(fluxo: &Fluxo, ir: &Ir) -> JevFlow {
     JevFlow {
         id: fluxo.slug.clone(),
         nome: fluxo.name.clone(),
-        when: ir.gatilho.when.clone(),
-        not_when: ir.gatilho.not_when.clone().unwrap_or_default(),
-        examples: ir.gatilho.examples.clone(),
+        when: ir.trigger.when.clone(),
+        not_when: ir.trigger.not_when.clone().unwrap_or_default(),
+        examples: ir.trigger.examples.clone(),
     }
 }
 
@@ -237,8 +237,8 @@ fn state_of_execution(
             return None;
         }
     };
-    let no_atual = if ir.stages.iter().any(|etapa| etapa.id == execution.no_atual) {
-        poph_flows::ir::Destination::Etapa {
+    let no_atual = if ir.steps.iter().any(|etapa| etapa.id == execution.no_atual) {
+        poph_flows::ir::Destination::Step {
             id: execution.no_atual.clone(),
         }
     } else if ir
@@ -246,13 +246,13 @@ fn state_of_execution(
         .iter()
         .any(|decisao| decisao.id == execution.no_atual)
     {
-        poph_flows::ir::Destination::Decisao {
+        poph_flows::ir::Destination::Decision {
             id: execution.no_atual.clone(),
         }
     } else if let Some(fim) = ir.ends.iter().find(|fim| fim.id == execution.no_atual) {
-        poph_flows::ir::Destination::Fim {
+        poph_flows::ir::Destination::End {
             id: fim.id.clone(),
-            resultado: fim.resultado.clone(),
+            result: fim.result.clone(),
             ends_service: fim.ends_service,
         }
     } else {
@@ -264,12 +264,12 @@ fn state_of_execution(
         return None;
     };
     Some(StateEngine {
-        fluxo_id: ir.fluxo.id.clone(),
+        flow_id: ir.flow.id.clone(),
         status: execution.status,
         no_atual,
-        dados,
+        data: dados,
         actors_who_acted: actors_that_acted,
-        resultado: execution.result.clone(),
+        result: execution.result.clone(),
         motivo: execution.motivo_fim.clone(),
         keys: Default::default(),
     })
@@ -458,7 +458,7 @@ pub(crate) fn start(
         context = context.with_client(peer);
     }
     let effects: Vec<TransitionEffect> =
-        match engine::entry_effects(&ir, estado.no_atual.id(), &estado.dados, &context) {
+        match engine::entry_effects(&ir, estado.no_atual.id(), &estado.data, &context) {
             Ok(effects) => effects.iter().map(effect_of_transition).collect(),
             Err(error) => {
                 return Ok(Beginning::Rejected(format!(
@@ -558,7 +558,7 @@ fn outcome_record(resultado: &str) -> Value {
 fn record_started(execution: &Execution, ir: &Ir) -> Value {
     json!({
         "resultado": "iniciou",
-        "fluxo": ir.fluxo.id,
+        "fluxo": ir.flow.id,
         "execucao": execution.id.to_string(),
         "etapa": execution.no_atual,
     })
@@ -582,7 +582,7 @@ pub(crate) fn decide(
                 texto: Some(block),
                 outcome_record: Some(json!({
                     "resultado": "execucao_ativa",
-                    "fluxo": ir.fluxo.id,
+                    "fluxo": ir.flow.id,
                     "execucao": active.id.to_string(),
                     "etapa": active.no_atual,
                 })),
@@ -740,17 +740,17 @@ mod tests {
 
     use super::{AdjustmentsFlow, Beginning, Initiator, start};
 
-    const SCRIPT: &str = r#"fluxo(
+    const SCRIPT: &str = r#"flow(
     id = "agendar_visita",
-    nome = "Agendar visita",
-    inicio = "coleta",
-    gatilho = gatilho(quando = "O cliente quer marcar visita."),
+    name = "Agendar visita",
+    start = "coleta",
+    trigger = trigger(when = "O cliente quer marcar visita."),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coleta",
-    acoes = [acao("seguir", "Seguir", vai_para = fim("pronto"))],
+    name = "Coleta",
+    actions = [action("seguir", "Seguir", goes_to = end("pronto"))],
 )
 "#;
 
@@ -843,7 +843,7 @@ etapa(
                         expected: fluxo.version,
                         fonte: SCRIPT.to_owned(),
                         definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                        schema_versao: Some(ir.schema_versao),
+                        schema_versao: Some(ir.schema_version),
                         resolucoes_json: "{}".to_owned(),
                         ator_tipo: "system".to_owned(),
                         actor_id: None,

@@ -461,7 +461,7 @@ fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
         "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
                                     definition_json, schema_versao, published_at, published_by,
                                     resolutions_json)
-         VALUES (?1, ?2, ?3, 1, 'fluxo()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
+         VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
         rusqlite::params![revision.to_string(), org.to_string(), fluxo.to_string()],
     )
     .expect("revisão");
@@ -470,34 +470,34 @@ fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
 
 fn to_customer(texto: &str) -> TransitionEffect {
     effect_of_transition(&ProducedEffect {
-        chave: "etapa:boas_vindas/0".to_owned(),
+        key: "etapa:boas_vindas/0".to_owned(),
         no: "etapa:boas_vindas".to_owned(),
         index: 0,
         effect: Effect::MessageToCustomer {
-            texto: texto.to_owned(),
+            text: texto.to_owned(),
         },
     })
 }
 
 fn notify(mensagem: &str) -> TransitionEffect {
     effect_of_transition(&ProducedEffect {
-        chave: "acao:boas_vindas.registrar/0".to_owned(),
+        key: "acao:boas_vindas.registrar/0".to_owned(),
         no: "acao:boas_vindas.registrar".to_owned(),
         index: 0,
         effect: Effect::NotifyWhatsApp {
-            para: TEAM_PHONE.to_owned(),
-            mensagem: mensagem.to_owned(),
+            to: TEAM_PHONE.to_owned(),
+            message: mensagem.to_owned(),
         },
     })
 }
 
 fn encaminhar(departamento: &str) -> TransitionEffect {
     effect_of_transition(&ProducedEffect {
-        chave: "acao:boas_vindas.transferir/0".to_owned(),
+        key: "acao:boas_vindas.transferir/0".to_owned(),
         no: "acao:boas_vindas.transferir".to_owned(),
         index: 0,
-        effect: Effect::Encaminhar {
-            departamento: departamento.to_owned(),
+        effect: Effect::Forward {
+            department: departamento.to_owned(),
         },
     })
 }
@@ -1160,7 +1160,7 @@ fn calendar(
     executor: Option<&str>,
 ) -> TransitionEffect {
     effect_of_transition(&ProducedEffect {
-        chave: "acao:boas_vindas.agendar/0".to_owned(),
+        key: "acao:boas_vindas.agendar/0".to_owned(),
         no: "acao:boas_vindas.agendar".to_owned(),
         index: 0,
         effect: Effect::SyncCalendar {

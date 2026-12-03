@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "flow": {
+    "id": "agendar_visita",
+    "name": "Agendar visita",
+    "description": "Marca uma visita técnica no endereço do cliente."
+  },
+  "trigger": {
+    "when": "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
+    "not_when": "Só quer saber preço ou prazo, sem pedir visita.",
+    "examples": [
+      "queria agendar uma visita",
+      "pode vir aqui amanhã?"
+    ]
+  },
+  "start": "coleta",
+  "steps": [
+    {
+      "id": "coleta",
+      "name": "Coletar dados",
+      "instruction": "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+      "action_actors": [
+        "agente"
+      ],
+      "fields": [
+        {
+          "id": "endereco",
+          "label": "Endereço completo",
+          "kind": "texto",
+          "required": true,
+          "options": [],
+          "help": null
+        },
+        {
+          "id": "periodo",
+          "label": "Período",
+          "kind": "opcao",
+          "required": true,
+          "options": [
+            "manhã",
+            "tarde"
+          ],
+          "help": null
+        }
+      ],
+      "actions": [
+        {
+          "id": "confirmar",
+          "label": "Dados completos",
+          "requires": [
+            "endereco",
+            "periodo"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
+            "id": "confirmacao"
+          },
+          "effects": []
+        },
+        {
+          "id": "desistir",
+          "label": "Cliente desistiu",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "desistencia",
+            "result": "Cliente desistiu",
+            "ends_service": false
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    },
+    {
+      "id": "confirmacao",
+      "name": "Confirmar visita",
+      "instruction": "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+      "action_actors": [
+        "agente"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "id": "ok",
+          "label": "Visita combinada",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "concluida",
+            "result": "Visita agendada",
+            "ends_service": false
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    }
+  ],
+  "decisions": [],
+  "ends": [
+    {
+      "id": "desistencia",
+      "result": "Cliente desistiu",
+      "ends_service": false
+    },
+    {
+      "id": "concluida",
+      "result": "Visita agendada",
+      "ends_service": false
+    }
+  ],
+  "defs": []
+}

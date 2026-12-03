@@ -5,124 +5,124 @@
     "flow_id": "<uuid>",
     "number": 1,
     "schema_version": 1,
-    "source_sha256": "0d1380f8d0fc350763ad7ef3607aef192e6df12ad91c290dd8f28bfe639befcc",
+    "source_sha256": "60e1ffcf99603cd9caae0babdad19f173a0840ce396172d38cb0ff2795819e25",
     "published_at": 1700000000000,
     "published_by": "cli",
     "resolutions": {},
-    "source": "# Exemplo 1 — o mais simples possível: duas etapas e dois fins, sem decisão.\n# Serve para conferir a forma mínima de um fluxo válido.\nfluxo(\n    id = \"agendar_visita\",\n    nome = \"Agendar visita\",\n    descricao = \"Marca uma visita técnica no endereço do cliente.\",\n    inicio = \"coleta\",\n    gatilho = gatilho(\n        quando = \"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\n        nao_quando = \"Só quer saber preço ou prazo, sem pedir visita.\",\n        exemplos = [\"queria agendar uma visita\", \"pode vir aqui amanhã?\"],\n    ),\n)\n\netapa(\n    id = \"coleta\",\n    nome = \"Coletar dados\",\n    instrucao = \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\n    campos = [\n        campo(\"endereco\", \"Endereço completo\", tipo = \"texto\", obrigatorio = True),\n        campo(\"periodo\", \"Período\", tipo = \"opcao\", opcoes = [\"manhã\", \"tarde\"], obrigatorio = True),\n    ],\n    acoes = [\n        acao(\"confirmar\", \"Dados completos\", exige = [\"endereco\", \"periodo\"], vai_para = \"confirmacao\"),\n        acao(\"desistir\", \"Cliente desistiu\", vai_para = fim(\"desistencia\", resultado = \"Cliente desistiu\")),\n    ],\n)\n\netapa(\n    id = \"confirmacao\",\n    nome = \"Confirmar visita\",\n    instrucao = \"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\n    acoes = [\n        acao(\"ok\", \"Visita combinada\", vai_para = fim(\"concluida\", resultado = \"Visita agendada\")),\n    ],\n)\n",
+    "source": "# Exemplo 1 — o mais simples possível: duas etapas e dois fins, sem decisão.\n# Serve para conferir a forma mínima de um fluxo válido.\nflow(\n    id = \"agendar_visita\",\n    name = \"Agendar visita\",\n    description = \"Marca uma visita técnica no endereço do cliente.\",\n    start = \"coleta\",\n    trigger = trigger(\n        when = \"O cliente quer marcar, remarcar ou cancelar uma visita técnica.\",\n        not_when = \"Só quer saber preço ou prazo, sem pedir visita.\",\n        examples = [\"queria agendar uma visita\", \"pode vir aqui amanhã?\"],\n    ),\n)\n\nstep(\n    id = \"coleta\",\n    name = \"Coletar dados\",\n    instruction = \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\",\n    fields = [\n        field(\"endereco\", \"Endereço completo\", kind = \"texto\", required = True),\n        field(\"periodo\", \"Período\", kind = \"opcao\", options = [\"manhã\", \"tarde\"], required = True),\n    ],\n    actions = [\n        action(\"confirmar\", \"Dados completos\", requires = [\"endereco\", \"periodo\"], goes_to = \"confirmacao\"),\n        action(\"desistir\", \"Cliente desistiu\", goes_to = end(\"desistencia\", result = \"Cliente desistiu\")),\n    ],\n)\n\nstep(\n    id = \"confirmacao\",\n    name = \"Confirmar visita\",\n    instruction = \"Repita o endereço e o período combinados e peça a confirmação do cliente.\",\n    actions = [\n        action(\"ok\", \"Visita combinada\", goes_to = end(\"concluida\", result = \"Visita agendada\")),\n    ],\n)\n",
     "definition": {
-      "schema_versao": 1,
-      "fluxo": {
+      "schema_version": 1,
+      "flow": {
         "id": "agendar_visita",
-        "nome": "Agendar visita",
-        "descricao": "Marca uma visita técnica no endereço do cliente."
+        "name": "Agendar visita",
+        "description": "Marca uma visita técnica no endereço do cliente."
       },
-      "gatilho": {
-        "quando": "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        "nao_quando": "Só quer saber preço ou prazo, sem pedir visita.",
-        "exemplos": [
+      "trigger": {
+        "when": "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
+        "not_when": "Só quer saber preço ou prazo, sem pedir visita.",
+        "examples": [
           "queria agendar uma visita",
           "pode vir aqui amanhã?"
         ]
       },
-      "inicio": "coleta",
-      "etapas": [
+      "start": "coleta",
+      "steps": [
         {
           "id": "coleta",
-          "nome": "Coletar dados",
-          "instrucao": "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
-          "atores_acao": [
+          "name": "Coletar dados",
+          "instruction": "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+          "action_actors": [
             "agente"
           ],
-          "campos": [
+          "fields": [
             {
               "id": "endereco",
-              "rotulo": "Endereço completo",
-              "tipo": "texto",
-              "obrigatorio": true,
-              "opcoes": [],
-              "ajuda": null
+              "label": "Endereço completo",
+              "kind": "texto",
+              "required": true,
+              "options": [],
+              "help": null
             },
             {
               "id": "periodo",
-              "rotulo": "Período",
-              "tipo": "opcao",
-              "obrigatorio": true,
-              "opcoes": [
+              "label": "Período",
+              "kind": "opcao",
+              "required": true,
+              "options": [
                 "manhã",
                 "tarde"
               ],
-              "ajuda": null
+              "help": null
             }
           ],
-          "acoes": [
+          "actions": [
             {
               "id": "confirmar",
-              "rotulo": "Dados completos",
-              "exige": [
+              "label": "Dados completos",
+              "requires": [
                 "endereco",
                 "periodo"
               ],
-              "ator": null,
-              "vai_para": {
-                "tipo": "etapa",
+              "actor": null,
+              "goes_to": {
+                "kind": "step",
                 "id": "confirmacao"
               },
-              "efeitos": []
+              "effects": []
             },
             {
               "id": "desistir",
-              "rotulo": "Cliente desistiu",
-              "exige": [],
-              "ator": null,
-              "vai_para": {
-                "tipo": "fim",
+              "label": "Cliente desistiu",
+              "requires": [],
+              "actor": null,
+              "goes_to": {
+                "kind": "end",
                 "id": "desistencia",
-                "resultado": "Cliente desistiu",
-                "encerra_atendimento": false
+                "result": "Cliente desistiu",
+                "ends_service": false
               },
-              "efeitos": []
+              "effects": []
             }
           ],
-          "ao_entrar": []
+          "on_enter": []
         },
         {
           "id": "confirmacao",
-          "nome": "Confirmar visita",
-          "instrucao": "Repita o endereço e o período combinados e peça a confirmação do cliente.",
-          "atores_acao": [
+          "name": "Confirmar visita",
+          "instruction": "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+          "action_actors": [
             "agente"
           ],
-          "campos": [],
-          "acoes": [
+          "fields": [],
+          "actions": [
             {
               "id": "ok",
-              "rotulo": "Visita combinada",
-              "exige": [],
-              "ator": null,
-              "vai_para": {
-                "tipo": "fim",
+              "label": "Visita combinada",
+              "requires": [],
+              "actor": null,
+              "goes_to": {
+                "kind": "end",
                 "id": "concluida",
-                "resultado": "Visita agendada",
-                "encerra_atendimento": false
+                "result": "Visita agendada",
+                "ends_service": false
               },
-              "efeitos": []
+              "effects": []
             }
           ],
-          "ao_entrar": []
+          "on_enter": []
         }
       ],
-      "decisoes": [],
-      "fins": [
+      "decisions": [],
+      "ends": [
         {
           "id": "desistencia",
-          "resultado": "Cliente desistiu",
-          "encerra_atendimento": false
+          "result": "Cliente desistiu",
+          "ends_service": false
         },
         {
           "id": "concluida",
-          "resultado": "Visita agendada",
-          "encerra_atendimento": false
+          "result": "Visita agendada",
+          "ends_service": false
         }
       ],
       "defs": []

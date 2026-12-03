@@ -9,32 +9,32 @@ fn rss_kb() -> u64 {
     let pages: u64 = statm
         .split_whitespace()
         .nth(1)
-        .expect("segundo campo do statm")
+        .expect("segundo field do statm")
         .parse()
         .expect("páginas residentes");
     pages * 4
 }
 
-fn script(fluxo: &str, steps: usize, enchimento: usize) -> String {
+fn script(flow: &str, steps: usize, enchimento: usize) -> String {
     let recheio = "x".repeat(enchimento.max(1));
-    let mut texto = format!(
-        "fluxo(\n    id = \"{fluxo}\",\n    nome = \"Fluxo {fluxo}\",\n    inicio = \"e0\",\n    gatilho = gatilho(\n        quando = \"O cliente quer testar o fluxo.\",\n        exemplos = [\"quero testar\"],\n    ),\n)\n\n"
+    let mut text = format!(
+        "flow(\n    id = \"{flow}\",\n    name = \"Fluxo {flow}\",\n    start = \"e0\",\n    trigger = trigger(\n        when = \"O client quer testar o flow.\",\n        examples = [\"quero testar\"],\n    ),\n)\n\n"
     );
     for index in 0..steps {
         let target = if index + 1 < steps {
             format!("\"e{}\"", index + 1)
         } else {
-            "fim(\"pronto\", resultado = \"Feito\")".to_owned()
+            "end(\"pronto\", result = \"Feito\")".to_owned()
         };
-        texto.push_str(&format!(
-            "etapa(\n    id = \"e{index}\",\n    nome = \"Etapa {index}\",\n    instrucao = \"{recheio}\",\n    acoes = [acao(\"seguir\", \"Seguir\", vai_para = {target})],\n)\n\n"
+        text.push_str(&format!(
+            "step(\n    id = \"e{index}\",\n    name = \"Etapa {index}\",\n    instruction = \"{recheio}\",\n    actions = [action(\"seguir\", \"Seguir\", goes_to = {target})],\n)\n\n"
         ));
     }
-    texto
+    text
 }
 
-fn ir_do_script(fonte: &str) -> Ir {
-    compile(fonte, &Limites::default())
+fn ir_do_script(source: &str) -> Ir {
+    compile(source, &Limites::default())
         .ir()
         .cloned()
         .unwrap_or_else(|diagnostics| panic!("script do teste não compila: {diagnostics:?}"))
@@ -45,7 +45,7 @@ fn ir_do_script(fonte: &str) -> Ir {
 fn ram_with_0_100_and_1000_revisions_loaded() {
     let cap_mb = std::env::var("POPH_RAM_TETO_MB")
         .ok()
-        .and_then(|texto| texto.trim().parse().ok())
+        .and_then(|text| text.trim().parse().ok())
         .unwrap_or(CAP_DEFAULT_MB);
 
     let first_pass = script("pedido0", 8, 200);
@@ -56,11 +56,11 @@ fn ram_with_0_100_and_1000_revisions_loaded() {
 
     let mut rss_100 = without_revision;
     for numero in 1..=REVISIONS {
-        let fonte = script(&format!("pedido{numero}"), 8, 200);
-        let ir = ir_do_script(&fonte);
-        let chave = RevisionKey::new(format!("fluxo{numero}"), 1, &fonte);
+        let source = script(&format!("pedido{numero}"), 8, 200);
+        let ir = ir_do_script(&source);
+        let key = RevisionKey::new(format!("flow{numero}"), 1, &source);
         cache
-            .load(&chave, &ir, &fonte, &Limites::default())
+            .load(&key, &ir, &source, &Limites::default())
             .unwrap_or_else(|failure| panic!("revisão {numero} não carregou: {failure:?}"));
         if numero == 100 {
             rss_100 = rss_kb();
@@ -70,8 +70,7 @@ fn ram_with_0_100_and_1000_revisions_loaded() {
     let metrics = cache.metrics();
 
     println!(
-        "teto {cap_mb} MB · peso estimado {weight} B por revisão · {REVISIONS} revisões carregadas, \
-         {} guardadas, {} expulsas, {} não cacheadas, {} B guardados",
+        "teto {cap_mb} MB · peso estimado {weight} B por revisão · {REVISIONS} revisões carregadas, \\n         {} guardadas, {} expulsas, {} não cacheadas, {} B guardados",
         metrics.entries, metrics.evictions, metrics.not_cached, metrics.bytes
     );
     println!("RSS com 0 revisões: {without_revision} KB");
@@ -93,6 +92,6 @@ fn ram_with_0_100_and_1000_revisions_loaded() {
     );
     assert!(
         weight < 300 * 1024,
-        "a revisão de 8 etapas pesa {weight} B e a meta da FX-01 é 300 KB"
+        "a revisão de 8 steps pesa {weight} B e a meta da FX-01 é 300 KB"
     );
 }

@@ -276,10 +276,10 @@ fn validate(session: &Session, org: Option<&str>, args: FileArgs) -> Result<Exit
         print_diagnostics(&validation.diagnostics);
         for resolution in &validation.resolutions {
             match &resolution.department_id {
-                Some(id) => println!("  departamento \"{}\": encontrado ({id})", resolution.nome),
+                Some(id) => println!("  departamento \"{}\": encontrado ({id})", resolution.name),
                 None => println!(
                     "  departamento \"{}\": não encontrado nesta org",
-                    resolution.nome
+                    resolution.name
                 ),
             }
         }
@@ -340,7 +340,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
     let existing = session
         .store
         .flows()
-        .by_slug(org, &ir.fluxo.id)
+        .by_slug(org, &ir.flow.id)
         .map_err(|error| describe(&error))?;
     match existing {
         None => {
@@ -495,7 +495,7 @@ fn diff(session: &Session, org: Option<&str>, args: DiffArgs) -> Result<ExitCode
         comparison.active_from, comparison.from.numero, comparison.active_to, comparison.to.numero
     );
     for change in &comparison.changes {
-        println!("  - {}", change.texto);
+        println!("  - {}", change.text);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -577,7 +577,7 @@ fn print_diagnostics(diagnostics: &[Diagnostic]) {
             "  {location}{} {}: {}",
             diagnostic.severity.as_text(),
             diagnostic.code.as_text(),
-            diagnostic.mensagem
+            diagnostic.message
         );
     }
 }

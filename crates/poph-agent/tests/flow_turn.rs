@@ -25,23 +25,23 @@ impl Pause for NoWait {
     }
 }
 
-const SCRIPT: &str = r#"fluxo(
+const SCRIPT: &str = r#"flow(
     id = "agendar_visita",
-    nome = "Agendar visita",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer marcar uma visita técnica.",
-        nao_quando = "O cliente só está perguntando o preço.",
-        exemplos = ["quero marcar uma visita", "tem horário para o técnico?"],
+    name = "Agendar visita",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente quer marcar uma visita técnica.",
+        not_when = "O cliente só está perguntando o preço.",
+        examples = ["quero marcar uma visita", "tem horário para o técnico?"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coleta",
-    instrucao = "Peça o nome e o endereço.",
-    campos = [campo("nome", "Nome", obrigatorio = True)],
-    acoes = [acao("seguir", "Seguir", exige = ["nome"], vai_para = fim("pronto", resultado = "Agendado"))],
+    name = "Coleta",
+    instruction = "Peça o nome e o endereço.",
+    fields = [field("nome", "Nome", required = True)],
+    actions = [action("seguir", "Seguir", requires = ["nome"], goes_to = end("pronto", result = "Agendado"))],
 )
 "#;
 
@@ -149,7 +149,7 @@ impl Scenario {
                     expected: current.version,
                     fonte: SCRIPT.to_owned(),
                     definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_versao),
+                    schema_versao: Some(ir.schema_version),
                     resolucoes_json: "{}".to_owned(),
                     ator_tipo: "system".to_owned(),
                     actor_id: None,
@@ -379,7 +379,7 @@ async fn beginning_happens_before_call_model() {
     let requests = provider.received();
     assert_eq!(requests.len(), 1, "uma chamada ao modelo");
     assert!(
-        request(&requests[0], "Fluxo em andamento: Agendar visita."),
+        request(&requests[0], "Flow in progress: Agendar visita."),
         "o prompt do modelo já nasce com o bloco da etapa de entrada"
     );
     assert!(request(&requests[0], "Peça o nome e o endereço."));
@@ -435,11 +435,11 @@ async fn prefix_stable_identical_with_without_flow() {
         prefix_with, prefix_without,
         "o prefixo estável não pode mudar por causa do fluxo"
     );
-    assert!(!prefix_with.contains("Fluxo em andamento"));
+    assert!(!prefix_with.contains("Flow in progress"));
     assert!(
         request(
             &provider_with.received()[0],
-            "Fluxo em andamento: Agendar visita."
+            "Flow in progress: Agendar visita."
         ),
         "o bloco do fluxo entra no bloco volátil, que é o segundo sistema"
     );
@@ -697,7 +697,7 @@ async fn flow_other_org_never_starts() {
                 expected: current.version,
                 fonte: SCRIPT.to_owned(),
                 definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                schema_versao: Some(ir.schema_versao),
+                schema_versao: Some(ir.schema_version),
                 resolucoes_json: "{}".to_owned(),
                 ator_tipo: "system".to_owned(),
                 actor_id: None,
@@ -758,7 +758,7 @@ async fn execution_active_not_question_judge() {
     let evaluator = poph_flows::RuleEvaluator::without_functions();
     let context = poph_flows::engine::Context::new(&evaluator);
     let effects =
-        poph_flows::engine::entry_effects(ir, estado.no_atual.id(), &estado.dados, &context)
+        poph_flows::engine::entry_effects(ir, estado.no_atual.id(), &estado.data, &context)
             .expect("efeitos de entrada")
             .iter()
             .map(poph_agent::flows_transition::effect_of_transition)
@@ -794,7 +794,7 @@ async fn execution_active_not_question_judge() {
 
     assert_eq!(jev.calls(), 0, "com execução ativa não há pergunta ao Jev");
     let requests = provider.received();
-    assert!(request(&requests[0], "Fluxo em andamento: Agendar visita."));
+    assert!(request(&requests[0], "Flow in progress: Agendar visita."));
     let turno = scenario.last_turn(conversa);
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
     assert_eq!(stored["fluxo"]["resultado"], "execucao_ativa");

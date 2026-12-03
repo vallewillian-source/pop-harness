@@ -10,8 +10,8 @@ use starlark::syntax::ast::{
 
 use crate::diagnostics::{Code, Diagnostic};
 use crate::ir::{
-    Acao, Campo, Decisao, Def, Destination, Effect, Etapa, Fim, Fluxo, Gatilho, Ir, Rule,
-    SCHEMA_VERSAO,
+    Action, Decision, Def, Destination, Effect, End, Field, Flow, Ir, Rule, SCHEMA_VERSION, Step,
+    Trigger,
 };
 use crate::language::is_allowed_name;
 
@@ -23,23 +23,23 @@ const MAX_INSTRUCTION_TEXT: usize = 1000;
 const ID_MIN: usize = 2;
 const ID_MAX: usize = 64;
 
-const ARGS_FLOW: &[&str] = &["id", "nome", "descricao", "inicio", "gatilho"];
-const ARGS_TRIGGER: &[&str] = &["quando", "nao_quando", "exemplos"];
+const ARGS_FLOW: &[&str] = &["id", "name", "description", "start", "trigger"];
+const ARGS_TRIGGER: &[&str] = &["when", "not_when", "examples"];
 const ARGS_STEP: &[&str] = &[
     "id",
-    "nome",
-    "instrucao",
-    "atores",
-    "campos",
-    "acoes",
-    "ao_entrar",
+    "name",
+    "instruction",
+    "actors",
+    "fields",
+    "actions",
+    "on_enter",
 ];
-const ARGS_FIELD: &[&str] = &["id", "rotulo", "tipo", "obrigatorio", "opcoes", "ajuda"];
-const ARGS_ACTION: &[&str] = &["id", "rotulo", "vai_para", "exige", "ator", "efeitos"];
-const ARGS_END: &[&str] = &["id", "resultado", "encerra_atendimento"];
-const ARGS_DECISION: &[&str] = &["id", "se", "entao", "senao"];
-const ARGS_NOTIFY: &[&str] = &["para", "mensagem"];
-const ARGS_CALENDAR: &[&str] = &["inicio", "fim", "titulo", "local", "executor"];
+const ARGS_FIELD: &[&str] = &["id", "label", "kind", "required", "options", "help"];
+const ARGS_ACTION: &[&str] = &["id", "label", "goes_to", "requires", "actor", "effects"];
+const ARGS_END: &[&str] = &["id", "result", "ends_service"];
+const ARGS_DECISION: &[&str] = &["id", "condition", "then", "otherwise"];
+const ARGS_NOTIFY: &[&str] = &["to", "message"];
+const ARGS_CALENDAR: &[&str] = &["start", "end", "title", "location", "executor"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pos {
@@ -48,14 +48,14 @@ struct Pos {
 }
 
 struct Item<'a> {
-    nome: Option<String>,
+    name: Option<String>,
     expr: &'a AstExpr,
 }
 
 #[derive(Clone)]
 enum RawDestination {
     Target { id: String, pos: Pos },
-    Fim { fim: Fim, pos: Pos },
+    End { end: End, pos: Pos },
     Invalid,
 }
 
@@ -65,8 +65,8 @@ enum RawRule {
         rule: Rule,
         pos: Pos,
     },
-    Funcao {
-        nome: String,
+    Function {
+        name: String,
         pos: Pos,
     },
     Group {
@@ -79,13 +79,13 @@ enum RawRule {
 
 #[derive(Clone)]
 struct RawAction {
-    acao: Acao,
+    action: Action,
     destination: RawDestination,
 }
 
 #[derive(Clone)]
 struct CollectedStep {
-    etapa: Etapa,
+    step: Step,
     actions: Vec<RawAction>,
     pos: Pos,
     fields_pos: BTreeMap<String, Pos>,
@@ -103,7 +103,7 @@ struct CollectedDecision {
 struct CollectedEffect {
     effect: Effect,
     texts: Vec<(String, Pos)>,
-    etapa: String,
+    step: String,
     on_enter: bool,
 }
 
@@ -114,18 +114,18 @@ struct FieldUses {
 }
 
 struct Form<'a> {
-    fonte: &'a str,
+    source: &'a str,
     module: &'a AstModule,
     diags: Vec<Diagnostic>,
-    fluxo: Option<Fluxo>,
+    flow: Option<Flow>,
     flow_pos: Pos,
-    gatilho: Option<Gatilho>,
+    trigger: Option<Trigger>,
     start: Option<(String, Pos)>,
-    stages: Vec<CollectedStep>,
-    idx_stages: BTreeMap<String, usize>,
+    steps: Vec<CollectedStep>,
+    idx_steps: BTreeMap<String, usize>,
     decisions: Vec<CollectedDecision>,
     idx_decisions: BTreeMap<String, usize>,
-    ends: Vec<Fim>,
+    ends: Vec<End>,
     ends_pos: BTreeMap<String, Pos>,
     defs: Vec<Def>,
     pos_defs: BTreeMap<String, Pos>,
@@ -133,18 +133,18 @@ struct Form<'a> {
     uses: BTreeMap<String, FieldUses>,
 }
 
-pub(crate) fn compile(fonte: &str, module: &AstModule) -> (Option<Ir>, Vec<Diagnostic>) {
+pub(crate) fn compile(source: &str, module: &AstModule) -> (Option<Ir>, Vec<Diagnostic>) {
     let um = Pos { line: 1, column: 1 };
     let mut form = Form {
-        fonte,
+        source,
         module,
         diags: Vec::new(),
-        fluxo: None,
+        flow: None,
         flow_pos: um,
-        gatilho: None,
+        trigger: None,
         start: None,
-        stages: Vec::new(),
-        idx_stages: BTreeMap::new(),
+        steps: Vec::new(),
+        idx_steps: BTreeMap::new(),
         decisions: Vec::new(),
         idx_decisions: BTreeMap::new(),
         ends: Vec::new(),
@@ -168,14 +168,14 @@ impl<'a> Form<'a> {
         }
     }
 
-    fn error(&mut self, code: Code, mensagem: impl Into<String>, pos: Pos) {
+    fn error(&mut self, code: Code, message: impl Into<String>, pos: Pos) {
         self.diags
-            .push(Diagnostic::error(code, mensagem, pos.line, pos.column));
+            .push(Diagnostic::error(code, message, pos.line, pos.column));
     }
 
-    fn warning(&mut self, code: Code, mensagem: impl Into<String>, pos: Pos) {
+    fn warning(&mut self, code: Code, message: impl Into<String>, pos: Pos) {
         self.diags
-            .push(Diagnostic::warning(code, mensagem, pos.line, pos.column));
+            .push(Diagnostic::warning(code, message, pos.line, pos.column));
     }
 
     fn has_error(&self) -> bool {
@@ -202,25 +202,25 @@ impl<'a> Form<'a> {
             Stmt::Def(def) => self.collect_def(def, item, pos),
             Stmt::Expression(expr) => match &expr.node {
                 Expr::Call(target, args) => {
-                    let nome = match &target.node {
+                    let name = match &target.node {
                         Expr::Identifier(ident) => ident.node.ident.clone(),
                         _ => {
                             self.error(
                                 Code::InvalidTopLevel,
-                                "No topo do arquivo só pode haver `fluxo(...)`, `etapa(...)`, `decisao(...)` e `def`; isto é uma chamada de atributo.",
+                                "At the top of the file only `flow(...)`, `step(...)`, `decision(...)` and `def` are allowed; this is an attribute call.",
                                 pos,
                             );
                             return;
                         }
                     };
-                    match nome.as_str() {
-                        "fluxo" => self.collect_flow(args, pos),
-                        "etapa" => self.collect_step(args, pos),
-                        "decisao" => self.collect_decision(args, pos),
+                    match name.as_str() {
+                        "flow" => self.collect_flow(args, pos),
+                        "step" => self.collect_step(args, pos),
+                        "decision" => self.collect_decision(args, pos),
                         other => self.error(
                             Code::InvalidTopLevel,
                             format!(
-                                "`{other}(...)` não é declaração de fluxo: no topo do arquivo só pode haver `fluxo(...)`, `etapa(...)`, `decisao(...)` e `def`."
+                                "`{other}(...)` is not a flow declaration: at the top of the file only `flow(...)`, `step(...)`, `decision(...)` and `def` are allowed."
                             ),
                             pos,
                         ),
@@ -228,38 +228,38 @@ impl<'a> Form<'a> {
                 }
                 _ => self.error(
                     Code::InvalidTopLevel,
-                    "No topo do arquivo só pode haver `fluxo(...)`, `etapa(...)`, `decisao(...)` e `def`. Tire esta expressão solta.",
+                    "At the top of the file only `flow(...)`, `step(...)`, `decision(...)` and `def` are allowed. Remove this loose expression.",
                     pos,
                 ),
             },
             Stmt::Assign(_) => self.error(
                 Code::InvalidTopLevel,
-                "No topo do arquivo não existe atribuição (`x = ...`): só `fluxo(...)`, `etapa(...)`, `decisao(...)` e `def`.",
+                "There is no assignment at the top of the file (`x = ...`): only `flow(...)`, `step(...)`, `decision(...)` and `def`.",
                 pos,
             ),
             Stmt::AssignModify(..) => self.error(
                 Code::InvalidTopLevel,
-                "No topo do arquivo não existe atribuição (`x += ...`): só `fluxo(...)`, `etapa(...)`, `decisao(...)` e `def`.",
+                "There is no assignment at the top of the file (`x += ...`): only `flow(...)`, `step(...)`, `decision(...)` and `def`.",
                 pos,
             ),
             Stmt::For(_) => self.error(
                 Code::Dialect,
-                "Laço (`for`) não existe no topo de um fluxo: só `fluxo(...)`, `etapa(...)`, `decisao(...)` e `def`.",
+                "A loop (`for`) does not exist at the top of a flow: only `flow(...)`, `step(...)`, `decision(...)` and `def`.",
                 pos,
             ),
             Stmt::If(..) | Stmt::IfElse(..) => self.error(
                 Code::Dialect,
-                "Condição (`if`) não existe no topo de um fluxo: a bifurcação do atendimento é `decisao(...)`.",
+                "A condition (`if`) does not exist at the top of a flow: the conversation fork is `decision(...)`.",
                 pos,
             ),
             Stmt::Load(_) => self.error(
                 Code::Dialect,
-                "`load` não faz parte da linguagem de fluxos: um fluxo não importa outro arquivo.",
+                "`load` is not part of the flow language: a flow does not import another file.",
                 pos,
             ),
             Stmt::Return(_) | Stmt::Break | Stmt::Continue | Stmt::Pass | Stmt::Statements(_) => self.error(
                 Code::InvalidTopLevel,
-                "No topo do arquivo só pode haver `fluxo(...)`, `etapa(...)`, `decisao(...)` e `def`.",
+                "At the top of the file only `flow(...)`, `step(...)`, `decision(...)` and `def` are allowed.",
                 pos,
             ),
         }
@@ -269,15 +269,15 @@ impl<'a> Form<'a> {
         let mut items = Vec::new();
         for arg in &args.args {
             match &arg.node {
-                Argument::Positional(expr) => items.push(Item { nome: None, expr }),
-                Argument::Named(nome, expr) => items.push(Item {
-                    nome: Some(nome.node.clone()),
+                Argument::Positional(expr) => items.push(Item { name: None, expr }),
+                Argument::Named(name, expr) => items.push(Item {
+                    name: Some(name.node.clone()),
                     expr,
                 }),
                 Argument::Args(_) | Argument::KwArgs(_) => self.error(
                     Code::UnknownArgument,
                     format!(
-                        "{location} não aceita `*`/`**` na chamada: escreva os argumentos um a um."
+                        "{location} does not accept `*`/`**` in the call: write the arguments one by one."
                     ),
                     pos,
                 ),
@@ -287,24 +287,24 @@ impl<'a> Form<'a> {
     }
 
     fn collect_flow(&mut self, args: ArgsAst<'a>, pos: Pos) {
-        if self.fluxo.is_some() {
+        if self.flow.is_some() {
             self.error(
                 Code::MissingFlow,
-                "O arquivo declara `fluxo(...)` mais de uma vez. Um arquivo é um fluxo: deixe só um.",
+                "The file declares `flow(...)` more than once. One file is one flow: keep only one.",
                 pos,
             );
             return;
         }
         self.flow_pos = pos;
-        let items = self.items_of(args, "`fluxo`", pos);
-        let mut reader = Reader::new("`fluxo`", pos, ARGS_FLOW, items);
-        let id = reader.texto(self, "id");
-        let nome = reader.texto(self, "nome");
-        let descricao = reader.texto(self, "descricao");
-        let start = reader.texto(self, "inicio");
-        let gatilho = reader.item(self, "gatilho");
+        let items = self.items_of(args, "`flow`", pos);
+        let mut reader = Reader::new("`flow`", pos, ARGS_FLOW, items);
+        let id = reader.text(self, "id");
+        let name = reader.text(self, "name");
+        let description = reader.text(self, "description");
+        let start = reader.text(self, "start");
+        let trigger = reader.item(self, "trigger");
         let pos_id = reader.pos_of("id").unwrap_or(pos);
-        let start_pos = reader.pos_of("inicio");
+        let start_pos = reader.pos_of("start");
         reader.close(self);
 
         if let Some(id) = &id
@@ -313,7 +313,7 @@ impl<'a> Form<'a> {
             self.error(
                 Code::InvalidId,
                 format!(
-                    "O id `{id}` não é válido: use minúsculas, números e `_`, de {ID_MIN} a {ID_MAX} caracteres, por exemplo `agendar_visita`."
+                    "The id `{id}` is not valid: use lowercase letters, digits and `_`, from {ID_MIN} to {ID_MAX} characters, for example `schedule_visit`."
                 ),
                 pos_id,
             );
@@ -321,59 +321,59 @@ impl<'a> Form<'a> {
         if let Some(start) = &start {
             self.start = Some((start.clone(), start_pos.unwrap_or(pos)));
         }
-        if let Some(expr) = gatilho {
+        if let Some(expr) = trigger {
             let trigger_pos = self.pos(expr.span);
             self.collect_trigger(expr, trigger_pos);
         }
-        self.fluxo = Some(Fluxo {
+        self.flow = Some(Flow {
             id: id.unwrap_or_default(),
-            nome: nome.unwrap_or_default(),
-            descricao,
+            name: name.unwrap_or_default(),
+            description,
         });
     }
 
     fn collect_trigger(&mut self, expr: &'a AstExpr, pos: Pos) {
-        let Some((nome, items)) = self.as_call(expr, "o `gatilho` do fluxo") else {
+        let Some((name, items)) = self.as_call(expr, "o `trigger` do flow") else {
             return;
         };
-        if nome != "gatilho" {
+        if name != "trigger" {
             self.error(
                 Code::WrongType,
-                format!("O `gatilho` do fluxo precisa ser `gatilho(quando = ..., nao_quando = ..., exemplos = [...])`, não `{nome}(...)`."),
+                format!("The flow `trigger` must be `trigger(when = ..., not_when = ..., examples = [...])`, not `{name}(...)`."),
                 pos,
             );
             return;
         }
-        let mut reader = Reader::new("`gatilho`", pos, ARGS_TRIGGER, items);
-        let when_text = reader.texto(self, "quando");
-        let not_when_text = reader.texto(self, "nao_quando");
-        let examples_expr = reader.item(self, "exemplos");
-        let when_pos = reader.pos_of("quando").unwrap_or(pos);
-        let not_when_pos = reader.pos_of("nao_quando").unwrap_or(pos);
+        let mut reader = Reader::new("`trigger`", pos, ARGS_TRIGGER, items);
+        let when_text = reader.text(self, "when");
+        let not_when_text = reader.text(self, "not_when");
+        let examples_expr = reader.item(self, "examples");
+        let when_pos = reader.pos_of("when").unwrap_or(pos);
+        let not_when_pos = reader.pos_of("not_when").unwrap_or(pos);
         let examples = match examples_expr {
-            Some(expr) => self.list_text(expr, "`exemplos` do gatilho"),
+            Some(expr) => self.list_text(expr, "`examples` do trigger"),
             None => Vec::new(),
         };
         reader.close(self);
 
-        for (chave, texto, text_pos) in [
-            ("quando", when_text.as_deref(), when_pos),
-            ("nao_quando", not_when_text.as_deref(), not_when_pos),
+        for (key, text, text_pos) in [
+            ("when", when_text.as_deref(), when_pos),
+            ("not_when", not_when_text.as_deref(), not_when_pos),
         ] {
-            let Some(texto) = texto else { continue };
-            if !variables(texto).is_empty() {
+            let Some(text) = text else { continue };
+            if !variables(text).is_empty() {
                 self.error(
                     Code::ForbiddenInterpolation,
-                    format!("`gatilho.{chave}` tem `{{...}}`, mas esse texto não interpola: o Jev lê o texto como está."),
+                    format!("`trigger.{key}` has `{{...}}`, but that text does not interpolate: Jev reads the text as it is."),
                     text_pos,
                 );
             }
-            if texto.chars().count() > MAX_TRIGGER_TEXT {
+            if text.chars().count() > MAX_TRIGGER_TEXT {
                 self.warning(
                     Code::LongText,
                     format!(
-                        "`gatilho.{chave}` tem {} caracteres; o recomendado é até {MAX_TRIGGER_TEXT}.",
-                        texto.chars().count()
+                        "`trigger.{key}` has {} characters; the recommended maximum is {MAX_TRIGGER_TEXT}.",
+                        text.chars().count()
                     ),
                     text_pos,
                 );
@@ -382,18 +382,18 @@ impl<'a> Form<'a> {
         if examples.is_empty() {
             self.warning(
                 Code::TriggerWithoutExamples,
-                "O gatilho não tem `exemplos`: com 2 ou 3 falas típicas do cliente o Jev acerta mais.",
+                "The trigger has no `examples`: with 2 or 3 typical customer lines Jev is more accurate.",
                 pos,
             );
         }
         if not_when_text.is_none() {
             self.warning(
                 Code::TriggerWithoutNegative,
-                "O gatilho não tem `nao_quando`: diga em que situação o fluxo NÃO deve começar.",
+                "The trigger has no `not_when`: say in which situation the flow must NOT start.",
                 pos,
             );
         }
-        self.gatilho = Some(Gatilho {
+        self.trigger = Some(Trigger {
             when: when_text.unwrap_or_default(),
             not_when: not_when_text,
             examples,
@@ -401,17 +401,17 @@ impl<'a> Form<'a> {
     }
 
     fn collect_step(&mut self, args: ArgsAst<'a>, pos: Pos) {
-        let items = self.items_of(args, "`etapa`", pos);
-        let mut reader = Reader::new("`etapa`", pos, ARGS_STEP, items);
-        let id = reader.texto(self, "id");
-        let nome = reader.texto(self, "nome");
-        let instruction = reader.texto(self, "instrucao");
-        let actors_expr = reader.item(self, "atores");
-        let fields_expr = reader.item(self, "campos");
-        let actions_expr = reader.item(self, "acoes");
-        let on_enter_expr = reader.item(self, "ao_entrar");
+        let items = self.items_of(args, "`step`", pos);
+        let mut reader = Reader::new("`step`", pos, ARGS_STEP, items);
+        let id = reader.text(self, "id");
+        let name = reader.text(self, "name");
+        let instruction = reader.text(self, "instruction");
+        let actors_expr = reader.item(self, "actors");
+        let fields_expr = reader.item(self, "fields");
+        let actions_expr = reader.item(self, "actions");
+        let on_enter_expr = reader.item(self, "on_enter");
         let pos_id = reader.pos_of("id").unwrap_or(pos);
-        let instruction_pos = reader.pos_of("instrucao").unwrap_or(pos);
+        let instruction_pos = reader.pos_of("instruction").unwrap_or(pos);
         reader.close(self);
 
         let id = id.unwrap_or_default();
@@ -419,34 +419,34 @@ impl<'a> Form<'a> {
             if !valid_id(&id) {
                 self.error(
                     Code::InvalidId,
-                    format!("O id de etapa `{id}` não é válido: use minúsculas, números e `_`, de {ID_MIN} a {ID_MAX} caracteres."),
+                    format!("The step id `{id}` is not valid: use lowercase letters, digits and `_`, from {ID_MIN} to {ID_MAX} characters."),
                     pos_id,
                 );
             }
             if self.id_ocupado(&id) {
                 self.error(
                     Code::DuplicateId,
-                    format!("O id `{id}` está declarado mais de uma vez. Cada etapa e cada decisão tem id único no fluxo."),
+                    format!("The id `{id}` is declared more than once. Every step and every decision has a unique id in the flow."),
                     pos_id,
                 );
             }
         }
-        if let Some(texto) = &instruction {
-            if !variables(texto).is_empty() {
+        if let Some(text) = &instruction {
+            if !variables(text).is_empty() {
                 self.error(
                     Code::ForbiddenInterpolation,
                     format!(
-                        "A `instrucao` da etapa `{id}` tem `{{...}}`, mas instrução não interpola: o agente lê o texto como está. Use variável só em `mensagem_ao_cliente`, `notificar_whatsapp` e `sincronizar_agenda`."
+                        "The `instruction` of step `{id}` has `{{...}}`, but an instruction does not interpolate: the agent reads the text as it is. Use a variable only in `message_to_customer`, `notify_whatsapp` and `sync_calendar`."
                     ),
                     instruction_pos,
                 );
             }
-            if texto.chars().count() > MAX_INSTRUCTION_TEXT {
+            if text.chars().count() > MAX_INSTRUCTION_TEXT {
                 self.warning(
                     Code::LongText,
                     format!(
-                        "A `instrucao` da etapa `{id}` tem {} caracteres; o recomendado é até {MAX_INSTRUCTION_TEXT}, porque entra no prompt a cada turno.",
-                        texto.chars().count()
+                        "The `instruction` of step `{id}` has {} characters; the recommended maximum is {MAX_INSTRUCTION_TEXT}, because it enters the prompt on every turn.",
+                        text.chars().count()
                     ),
                     instruction_pos,
                 );
@@ -456,12 +456,12 @@ impl<'a> Form<'a> {
         let mut acting_actors: Vec<ActionActor> = Vec::new();
         if let Some(expr) = actors_expr {
             let actors_pos = self.pos(expr.span);
-            for actor in self.list_text(expr, &format!("`atores` da etapa `{id}`")) {
+            for actor in self.list_text(expr, &format!("`actors` da step `{id}`")) {
                 match ActionActor::from_text(&actor) {
                     Ok(actor) => acting_actors.push(actor),
                     Err(_) => self.error(
                         Code::InvalidRuleOrActor,
-                        format!("A etapa `{id}` tem o ator `{actor}`; use `agente` ou `atendente` (o cliente não é ator)."),
+                        format!("Step `{id}` has actor `{actor}`; use `agente` or `atendente` (the customer is not an actor)."),
                         actors_pos,
                     ),
                 }
@@ -480,38 +480,38 @@ impl<'a> Form<'a> {
 
         self.uses.insert(id.clone(), FieldUses::default());
 
-        let (campos, fields_pos) = match fields_expr {
+        let (fields, fields_pos) = match fields_expr {
             Some(expr) => self.collect_fields(expr, &id),
             None => (Vec::new(), BTreeMap::new()),
         };
         let actions = match actions_expr {
-            Some(expr) => self.collect_actions(expr, &id, &campos, &acting_actors),
+            Some(expr) => self.collect_actions(expr, &id, &fields, &acting_actors),
             None => Vec::new(),
         };
         let mut on_enter = Vec::new();
         if let Some(expr) = on_enter_expr {
-            let location = format!("`ao_entrar` da etapa `{id}`");
+            let location = format!("`on_enter` da step `{id}`");
             for effect in self.collect_effects(expr, &location) {
                 on_enter.push(effect.effect.clone());
                 self.effects.push(CollectedEffect {
                     effect: effect.effect,
                     texts: effect.texts,
-                    etapa: id.clone(),
+                    step: id.clone(),
                     on_enter: true,
                 });
             }
         }
 
-        if !actions.is_empty() && actions.iter().all(|a| a.acao.actor.is_some()) {
+        if !actions.is_empty() && actions.iter().all(|a| a.action.actor.is_some()) {
             for actor in &acting_actors {
-                if actions.iter().any(|a| a.acao.actor == Some(*actor)) {
+                if actions.iter().any(|a| a.action.actor == Some(*actor)) {
                     continue;
                 }
                 let actors_pos = actors_expr.map(|expr| self.pos(expr.span)).unwrap_or(pos);
                 self.warning(
                     Code::ActorWithoutAction,
                     format!(
-                        "A etapa `{id}` permite o `{}`, mas nenhuma ação é dele: na prática ele não tem o que fazer aqui.",
+                        "Step `{id}` allows `{}`, but no action belongs to it: in practice it has nothing to do here.",
                         actor.as_text()
                     ),
                     actors_pos,
@@ -519,15 +519,15 @@ impl<'a> Form<'a> {
             }
         }
 
-        let index = self.stages.len();
-        self.idx_stages.insert(id.clone(), index);
-        self.stages.push(CollectedStep {
-            etapa: Etapa {
+        let index = self.steps.len();
+        self.idx_steps.insert(id.clone(), index);
+        self.steps.push(CollectedStep {
+            step: Step {
                 id,
-                nome: nome.unwrap_or_default(),
+                name: name.unwrap_or_default(),
                 instruction,
                 action_actors: acting_actors,
-                campos,
+                fields,
                 actions: Vec::new(),
                 on_enter,
             },
@@ -538,54 +538,54 @@ impl<'a> Form<'a> {
     }
 
     fn id_ocupado(&self, id: &str) -> bool {
-        self.idx_stages.contains_key(id) || self.idx_decisions.contains_key(id)
+        self.idx_steps.contains_key(id) || self.idx_decisions.contains_key(id)
     }
 
     fn collect_fields(
         &mut self,
         expr: &'a AstExpr,
-        etapa: &str,
-    ) -> (Vec<Campo>, BTreeMap<String, Pos>) {
-        let mut campos = Vec::new();
+        step: &str,
+    ) -> (Vec<Field>, BTreeMap<String, Pos>) {
+        let mut fields = Vec::new();
         let mut positions = BTreeMap::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        let location_list = format!("`campos` da etapa `{etapa}`");
+        let location_list = format!("`fields` da step `{step}`");
         for item in self.list_items(expr, &location_list) {
             let pos = self.pos(item.span);
-            let Some((nome, items)) =
-                self.as_call(item, &format!("um item de `campos` da etapa `{etapa}`"))
+            let Some((name, items)) =
+                self.as_call(item, &format!("um item de `fields` da step `{step}`"))
             else {
                 continue;
             };
-            if nome != "campo" {
+            if name != "field" {
                 self.error(
                     Code::WrongType,
                     format!(
-                        "`campos` da etapa `{etapa}` aceita só `campo(...)`, não `{nome}(...)`."
+                        "`fields` of step `{step}` accepts only `field(...)`, not `{name}(...)`."
                     ),
                     pos,
                 );
                 continue;
             }
-            let mut reader = Reader::new("`campo`", pos, ARGS_FIELD, items);
+            let mut reader = Reader::new("`field`", pos, ARGS_FIELD, items);
             let id = reader.positional_text(self, 0);
             let label = reader.positional_text(self, 1);
-            let kind_expr = reader.item(self, "tipo");
-            let required_expr = reader.item(self, "obrigatorio");
-            let options_expr = reader.item(self, "opcoes");
-            let help = reader.texto(self, "ajuda");
+            let kind_expr = reader.item(self, "kind");
+            let required_expr = reader.item(self, "required");
+            let options_expr = reader.item(self, "options");
+            let help = reader.text(self, "help");
             let pos_id = reader.pos_of("__pos0").unwrap_or(pos);
             let label_pos = reader.pos_of("__pos1").unwrap_or(pos);
-            let kind_pos = reader.pos_of("tipo").unwrap_or(pos);
-            let _required_pos = reader.pos_of("obrigatorio").unwrap_or(pos);
-            let options_pos = reader.pos_of("opcoes").unwrap_or(pos);
+            let kind_pos = reader.pos_of("kind").unwrap_or(pos);
+            let _required_pos = reader.pos_of("required").unwrap_or(pos);
+            let options_pos = reader.pos_of("options").unwrap_or(pos);
             reader.close(self);
 
             let id = id.unwrap_or_default();
             if !id.is_empty() && !valid_id(&id) {
                 self.error(
                     Code::InvalidId,
-                    format!("O id do campo `{id}` na etapa `{etapa}` não é válido: use minúsculas, números e `_`, de {ID_MIN} a {ID_MAX} caracteres."),
+                    format!("The field id `{id}` in step `{step}` is not valid: use lowercase letters, digits and `_`, from {ID_MIN} to {ID_MAX} characters."),
                     pos_id,
                 );
             }
@@ -593,7 +593,7 @@ impl<'a> Form<'a> {
             if !id.is_empty() && !seen.insert(id.clone()) {
                 self.error(
                     Code::DuplicateId,
-                    format!("O campo `{id}` está declarado duas vezes na etapa `{etapa}`."),
+                    format!("Field `{id}` is declared twice in step `{step}`."),
                     pos_id,
                 );
                 repeated = true;
@@ -602,23 +602,23 @@ impl<'a> Form<'a> {
                 self.error(
                     Code::MissingArgument,
                     format!(
-                        "O campo `{etapa}.{id}` não recebeu o rótulo (segundo argumento): `campo(\"{id}\", \"Rótulo\")`."
+                        "Field `{step}.{id}` did not receive the label (second argument): `field(\"{id}\", \"Label\")`."
                     ),
                     label_pos,
                 );
             }
-            let tipo = match kind_expr {
+            let kind = match kind_expr {
                 Some(expr) => {
                     let raw = self
-                        .texto(expr, &format!("`tipo` do campo `{etapa}.{id}`"))
+                        .text(expr, &format!("`kind` do field `{step}.{id}`"))
                         .unwrap_or_default();
                     match FieldKind::from_text(&raw) {
-                        Ok(tipo) => tipo,
+                        Ok(kind) => kind,
                         Err(_) => {
                             self.error(
                                 Code::UnknownType,
                                 format!(
-                                    "O campo `{etapa}.{id}` tem tipo `{raw}`; use texto, numero, data, booleano, opcao ou anexo."
+                                    "O field `{step}.{id}` tem kind `{raw}`; use text, numero, data, booleano, opcao ou anexo."
                                 ),
                                 kind_pos,
                             );
@@ -630,30 +630,28 @@ impl<'a> Form<'a> {
             };
             let is_required = match required_expr {
                 Some(expr) => self
-                    .boolean(expr, &format!("`obrigatorio` do campo `{etapa}.{id}`"))
+                    .boolean(expr, &format!("`required` do field `{step}.{id}`"))
                     .unwrap_or(false),
                 None => false,
             };
             let mut options = Vec::new();
             if let Some(expr) = options_expr {
-                options = self.list_text(expr, &format!("`opcoes` do campo `{etapa}.{id}`"));
+                options = self.list_text(expr, &format!("`options` do field `{step}.{id}`"));
                 let mut seen_options = BTreeSet::new();
                 for option in &options {
                     if !seen_options.insert(option.clone()) {
                         self.error(
                             Code::InvalidOptions,
-                            format!("O campo `{etapa}.{id}` repete a opção `{option}`."),
+                            format!("Field `{step}.{id}` repeats option `{option}`."),
                             options_pos,
                         );
                     }
                 }
             }
-            if tipo == FieldKind::Option && options.len() < 2 {
+            if kind == FieldKind::Option && options.len() < 2 {
                 self.error(
                     Code::InvalidOptions,
-                    format!(
-                        "O campo `{etapa}.{id}` é `opcao` e precisa de pelo menos duas `opcoes`."
-                    ),
+                    format!("Field `{step}.{id}` is `opcao` and needs at least two `options`."),
                     if options_expr.is_some() {
                         options_pos
                     } else {
@@ -661,12 +659,12 @@ impl<'a> Form<'a> {
                     },
                 );
             }
-            if tipo != FieldKind::Option && !options.is_empty() {
+            if kind != FieldKind::Option && !options.is_empty() {
                 self.error(
                     Code::InvalidOptions,
                     format!(
-                        "O campo `{etapa}.{id}` tem `opcoes`, mas o tipo é `{}`: `opcoes` só vale com `tipo = \"opcao\"`.",
-                        tipo.as_text()
+                        "Field `{step}.{id}` has `options`, but the kind is `{}`: `options` only applies with `kind = \"opcao\"`.",
+                        kind.as_text()
                     ),
                     options_pos,
                 );
@@ -675,61 +673,63 @@ impl<'a> Form<'a> {
                 continue;
             }
             positions.insert(id.clone(), pos_id);
-            campos.push(Campo {
+            fields.push(Field {
                 id,
                 label: label.unwrap_or_default(),
-                tipo,
+                kind,
                 required: is_required,
                 options,
                 help,
             });
         }
-        (campos, positions)
+        (fields, positions)
     }
 
     fn collect_actions(
         &mut self,
         expr: &'a AstExpr,
-        etapa: &str,
-        campos: &[Campo],
+        step: &str,
+        fields: &[Field],
         actors: &[ActionActor],
     ) -> Vec<RawAction> {
         let mut actions = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        let field_ids: BTreeSet<&str> = campos.iter().map(|c| c.id.as_str()).collect();
-        let location_list = format!("`acoes` da etapa `{etapa}`");
+        let field_ids: BTreeSet<&str> = fields.iter().map(|c| c.id.as_str()).collect();
+        let location_list = format!("`actions` da step `{step}`");
         for item in self.list_items(expr, &location_list) {
             let pos = self.pos(item.span);
-            let Some((nome, items)) =
-                self.as_call(item, &format!("um item de `acoes` da etapa `{etapa}`"))
+            let Some((name, items)) =
+                self.as_call(item, &format!("um item de `actions` da step `{step}`"))
             else {
                 continue;
             };
-            if nome != "acao" {
+            if name != "action" {
                 self.error(
                     Code::WrongType,
-                    format!("`acoes` da etapa `{etapa}` aceita só `acao(...)`, não `{nome}(...)`."),
+                    format!(
+                        "`actions` of step `{step}` accepts only `action(...)`, not `{name}(...)`."
+                    ),
                     pos,
                 );
                 continue;
             }
-            let mut reader = Reader::new("`acao`", pos, ARGS_ACTION, items);
+            let mut reader = Reader::new("`action`", pos, ARGS_ACTION, items);
             let id = reader.positional_text(self, 0);
             let label = reader.positional_text(self, 1);
-            let goes_to = reader.item(self, "vai_para");
-            let requires_expr = reader.item(self, "exige");
-            let actor_expr = reader.item(self, "ator");
-            let effects_expr = reader.item(self, "efeitos");
-            let goes_to_pos = reader.pos_of("vai_para").unwrap_or(pos);
-            let requires_pos = reader.pos_of("exige").unwrap_or(pos);
-            let actor_pos = reader.pos_of("ator").unwrap_or(pos);
+            let goes_to = reader.item(self, "goes_to");
+            let requires_expr = reader.item(self, "requires");
+            let actor_expr = reader.item(self, "actor");
+            let effects_expr = reader.item(self, "effects");
+            let goes_to_pos = reader.pos_of("goes_to").unwrap_or(pos);
+            let requires_pos = reader.pos_of("requires").unwrap_or(pos);
+            let actor_pos = reader.pos_of("actor").unwrap_or(pos);
             reader.close(self);
 
             let id = id.unwrap_or_default();
             if !id.is_empty() && !valid_id(&id) {
                 self.error(
                     Code::InvalidId,
-                    format!("O id da ação `{id}` na etapa `{etapa}` não é válido: use minúsculas, números e `_`, de {ID_MIN} a {ID_MAX} caracteres."),
+                    format!("The action id `{id}` in step `{step}` is not valid: use lowercase letters, digits and `_`, from {ID_MIN} to {ID_MAX} characters."),
                     pos,
                 );
             }
@@ -737,33 +737,33 @@ impl<'a> Form<'a> {
                 self.error(
                     Code::MissingArgument,
                     format!(
-                        "A ação `{etapa}.{id}` não recebeu o rótulo (segundo argumento): `acao(\"{id}\", \"Rótulo\", vai_para = ...)`."
+                        "Action `{step}.{id}` did not receive the label (second argument): `action(\"{id}\", \"Label\", goes_to = ...)`."
                     ),
                     pos,
                 );
             }
             let mut requires = Vec::new();
             if let Some(expr) = requires_expr {
-                let requires_location = format!("`exige` da ação `{etapa}.{id}`");
-                for campo in self.list_text(expr, &requires_location) {
-                    if !field_ids.contains(campo.as_str()) {
+                let requires_location = format!("`requires` of action `{step}.{id}`");
+                for field in self.list_text(expr, &requires_location) {
+                    if !field_ids.contains(field.as_str()) {
                         self.error(
                             Code::UnknownRequirement,
-                            format!("A ação `{etapa}.{id}` exige o campo `{campo}`, que não existe na etapa `{etapa}`."),
+                            format!("Action `{step}.{id}` requires field `{field}`, which does not exist in step `{step}`."),
                             requires_pos,
                         );
                         continue;
                     }
-                    if let Some(usage) = self.uses.get_mut(etapa) {
-                        usage.required.insert(campo.clone());
+                    if let Some(usage) = self.uses.get_mut(step) {
+                        usage.required.insert(field.clone());
                     }
-                    requires.push(campo);
+                    requires.push(field);
                 }
             }
             let actor = match actor_expr {
                 Some(expr) => {
                     let raw = self
-                        .texto(expr, &format!("`ator` da ação `{etapa}.{id}`"))
+                        .text(expr, &format!("`actor` of action `{step}.{id}`"))
                         .unwrap_or_default();
                     match ActionActor::from_text(&raw) {
                         Ok(actor) => {
@@ -771,7 +771,7 @@ impl<'a> Form<'a> {
                                 self.error(
                                     Code::InvalidRuleOrActor,
                                     format!(
-                                        "A ação `{etapa}.{id}` é do ator `{raw}`, que não está em `atores` da etapa `{etapa}`. Inclua `{raw}` em `atores` ou tire o `ator` da ação."
+                                        "Action `{step}.{id}` belongs to actor `{raw}`, which is not in `actors` of step `{step}`. Add `{raw}` to `actors` or remove the action `actor`."
                                     ),
                                     actor_pos,
                                 );
@@ -781,7 +781,7 @@ impl<'a> Form<'a> {
                         Err(_) => {
                             self.error(
                                 Code::InvalidRuleOrActor,
-                                format!("A ação `{etapa}.{id}` tem `ator = \"{raw}\"`; use `agente` ou `atendente` (ou deixe vazio)."),
+                                format!("Action `{step}.{id}` has `actor = \"{raw}\"`; use `agente` or `atendente` (or leave it empty)."),
                                 actor_pos,
                             );
                             None
@@ -791,11 +791,11 @@ impl<'a> Form<'a> {
                 None => None,
             };
             let destination = match goes_to {
-                Some(expr) => self.destination(expr, &format!("a ação `{etapa}.{id}`")),
+                Some(expr) => self.destination(expr, &format!("action `{step}.{id}`")),
                 None => {
                     self.error(
                         Code::MissingArgument,
-                        format!("A ação `{etapa}.{id}` não recebeu `vai_para`: diga para qual etapa, decisão ou `fim(...)` ela leva."),
+                        format!("Action `{step}.{id}` did not receive `goes_to`: say which step, decision or `end(...)` it leads to."),
                         goes_to_pos,
                     );
                     RawDestination::Invalid
@@ -803,13 +803,13 @@ impl<'a> Form<'a> {
             };
             let mut effects = Vec::new();
             if let Some(expr) = effects_expr {
-                let effects_location = format!("`efeitos` da ação `{etapa}.{id}`");
+                let effects_location = format!("`effects` of action `{step}.{id}`");
                 for effect in self.collect_effects(expr, &effects_location) {
                     effects.push(effect.effect.clone());
                     self.effects.push(CollectedEffect {
                         effect: effect.effect,
                         texts: effect.texts,
-                        etapa: etapa.to_owned(),
+                        step: step.to_owned(),
                         on_enter: false,
                     });
                 }
@@ -818,7 +818,7 @@ impl<'a> Form<'a> {
             if !id.is_empty() && !seen.insert(id.clone()) {
                 self.error(
                     Code::DuplicateId,
-                    format!("A ação `{id}` está declarada duas vezes na etapa `{etapa}`."),
+                    format!("The action `{id}` is declared twice in step `{step}`."),
                     pos,
                 );
                 follows = false;
@@ -827,12 +827,12 @@ impl<'a> Form<'a> {
                 continue;
             }
             actions.push(RawAction {
-                acao: Acao {
+                action: Action {
                     id,
                     label: label.unwrap_or_default(),
                     requires,
                     actor,
-                    goes_to: Destination::Etapa { id: String::new() },
+                    goes_to: Destination::Step { id: String::new() },
                     effects,
                 },
                 destination,
@@ -845,96 +845,96 @@ impl<'a> Form<'a> {
         let mut saida = Vec::new();
         for item in self.list_items(expr, location) {
             let pos = self.pos(item.span);
-            let Some((nome, items)) = self.as_call(item, location) else {
+            let Some((name, items)) = self.as_call(item, location) else {
                 continue;
             };
             let mut texts: Vec<(String, Pos)> = Vec::new();
-            let effect = match nome.as_str() {
-                "mensagem_ao_cliente" => {
-                    let mut reader = Reader::new("`mensagem_ao_cliente`", pos, &[], items);
-                    let texto = reader.positional_text(self, 0);
+            let effect = match name.as_str() {
+                "message_to_customer" => {
+                    let mut reader = Reader::new("`message_to_customer`", pos, &[], items);
+                    let text = reader.positional_text(self, 0);
                     let text_pos = reader.pos_of("__pos0").unwrap_or(pos);
                     reader.close(self);
-                    let Some(texto) = texto else {
+                    let Some(text) = text else {
                         self.error(
                             Code::MissingArgument,
-                            format!("{location} tem `mensagem_ao_cliente()` sem o texto: `mensagem_ao_cliente(\"Texto enviado ao cliente\")`."),
+                            format!("{location} has `message_to_customer()` without the text: `message_to_customer(\"Text sent to the customer\")`."),
                             pos,
                         );
                         continue;
                     };
-                    self.check_variable_format(&texto, location, text_pos);
-                    texts.push((texto.clone(), text_pos));
-                    Effect::MessageToCustomer { texto }
+                    self.check_variable_format(&text, location, text_pos);
+                    texts.push((text.clone(), text_pos));
+                    Effect::MessageToCustomer { text }
                 }
-                "notificar_whatsapp" => {
-                    let mut reader = Reader::new("`notificar_whatsapp`", pos, ARGS_NOTIFY, items);
-                    let para = reader.texto(self, "para");
-                    let mensagem = reader.texto(self, "mensagem");
-                    let to_pos = reader.pos_of("para").unwrap_or(pos);
-                    let message_pos = reader.pos_of("mensagem").unwrap_or(pos);
+                "notify_whatsapp" => {
+                    let mut reader = Reader::new("`notify_whatsapp`", pos, ARGS_NOTIFY, items);
+                    let to = reader.text(self, "to");
+                    let message = reader.text(self, "message");
+                    let to_pos = reader.pos_of("to").unwrap_or(pos);
+                    let message_pos = reader.pos_of("message").unwrap_or(pos);
                     reader.close(self);
-                    let para = match para {
-                        Some(para) => {
-                            if para.len() < 10 || !para.chars().all(|c| c.is_ascii_digit()) {
+                    let to = match to {
+                        Some(to) => {
+                            if to.len() < 10 || !to.chars().all(|c| c.is_ascii_digit()) {
                                 self.error(
                                     Code::InvalidNumber,
-                                    format!("O número `{para}` não serve: use dígitos com DDI, por exemplo `5521999990000`."),
+                                    format!("The number `{to}` does not work: use digits with the country code, for example `5521999990000`."),
                                     to_pos,
                                 );
                             }
-                            para
+                            to
                         }
                         None => {
                             self.error(
                                 Code::MissingArgument,
-                                format!("{location} tem `notificar_whatsapp` sem `para`: indique o número que recebe a notificação."),
+                                format!("{location} has `notify_whatsapp` without `to`: give the number that receives the notification."),
                                 pos,
                             );
                             String::new()
                         }
                     };
-                    let mensagem = match mensagem {
-                        Some(mensagem) => {
-                            self.check_variable_format(&mensagem, location, message_pos);
-                            if variables(&mensagem).is_empty() {
+                    let message = match message {
+                        Some(message) => {
+                            self.check_variable_format(&message, location, message_pos);
+                            if variables(&message).is_empty() {
                                 self.warning(
                                     Code::NotificationWithoutVariable,
-                                    format!("{location} notifica a equipe sem nenhuma variável: ela recebe sempre o mesmo texto, sem saber de qual atendimento se trata."),
+                                    format!("{location} notifies the team without any variable: it always receives the same text, without knowing which conversation it is about."),
                                     message_pos,
                                 );
                             }
-                            texts.push((mensagem.clone(), message_pos));
-                            mensagem
+                            texts.push((message.clone(), message_pos));
+                            message
                         }
                         None => {
                             self.error(
                                 Code::MissingArgument,
-                                format!("{location} tem `notificar_whatsapp` sem `mensagem`: escreva o texto da notificação."),
+                                format!("{location} has `notify_whatsapp` without `message`: write the notification text."),
                                 pos,
                             );
                             String::new()
                         }
                     };
-                    Effect::NotifyWhatsApp { para, mensagem }
+                    Effect::NotifyWhatsApp { to, message }
                 }
-                "encaminhar" => {
-                    let mut reader = Reader::new("`encaminhar`", pos, &[], items);
-                    let departamento = reader.positional_text(self, 0);
+                "forward" => {
+                    let mut reader = Reader::new("`forward`", pos, &[], items);
+                    let department = reader.positional_text(self, 0);
                     reader.close(self);
-                    match departamento {
-                        Some(departamento) => Effect::Encaminhar { departamento },
+                    match department {
+                        Some(department) => Effect::Forward { department },
                         None => {
                             self.error(
                                 Code::MissingArgument,
-                                format!("{location} tem `encaminhar()` sem o departamento: `encaminhar(\"Logística\")`."),
+                                format!("{location} has `forward()` without the department: `forward(\"Logistics\")`."),
                                 pos,
                             );
                             continue;
                         }
                     }
                 }
-                "sincronizar_agenda" => {
+                "sync_calendar" => {
                     let Some((effect, collected)) = self.collect_calendar(location, pos, items)
                     else {
                         continue;
@@ -945,7 +945,7 @@ impl<'a> Form<'a> {
                 other => {
                     self.error(
                         Code::InvalidTopLevel,
-                        format!("{location} usa o efeito `{other}(...)`; use `mensagem_ao_cliente`, `notificar_whatsapp`, `encaminhar` ou `sincronizar_agenda`."),
+                        format!("{location} usa o efeito `{other}(...)`; use `message_to_customer`, `notify_whatsapp`, `forward` ou `sync_calendar`."),
                         pos,
                     );
                     continue;
@@ -963,17 +963,17 @@ impl<'a> Form<'a> {
         items: Vec<Item<'a>>,
     ) -> Option<(Effect, Vec<(String, Pos)>)> {
         let remove = matches!(
-            items.iter().find(|item| item.nome.is_none()).map(|item| &item.expr.node),
+            items.iter().find(|item| item.name.is_none()).map(|item| &item.expr.node),
             Some(Expr::Literal(AstLiteral::String(text))) if text.node == "remove"
         );
         let known: &'static [&'static str] = if remove { &[] } else { ARGS_CALENDAR };
-        let mut reader = Reader::new("`sincronizar_agenda`", pos, known, items);
+        let mut reader = Reader::new("`sync_calendar`", pos, known, items);
         let operation = reader.positional_text(self, 0);
         let operation_pos = reader.pos_of("__pos0").unwrap_or(pos);
         if remove {
             reader.refuse_leftovers(
                 self,
-                "`sincronizar_agenda(\"remove\")` não aceita outros argumentos: a remoção do evento usa só a operação.",
+                "`sync_calendar(\"remove\")` does not accept other arguments: removing the event uses only the operation.",
             );
             return Some((
                 Effect::SyncCalendar {
@@ -987,15 +987,15 @@ impl<'a> Form<'a> {
                 Vec::new(),
             ));
         }
-        let start = reader.texto(self, "inicio");
-        let start_pos = reader.pos_of("inicio").unwrap_or(pos);
-        let end = reader.texto(self, "fim");
-        let end_pos = reader.pos_of("fim").unwrap_or(pos);
-        let title = reader.texto(self, "titulo");
-        let title_pos = reader.pos_of("titulo").unwrap_or(pos);
-        let location_value = reader.texto(self, "local");
-        let location_pos = reader.pos_of("local").unwrap_or(pos);
-        let executor = reader.texto(self, "executor");
+        let start = reader.text(self, "start");
+        let start_pos = reader.pos_of("start").unwrap_or(pos);
+        let end = reader.text(self, "end");
+        let end_pos = reader.pos_of("end").unwrap_or(pos);
+        let title = reader.text(self, "title");
+        let title_pos = reader.pos_of("title").unwrap_or(pos);
+        let location_value = reader.text(self, "location");
+        let location_pos = reader.pos_of("location").unwrap_or(pos);
+        let executor = reader.text(self, "executor");
         let executor_pos = reader.pos_of("executor").unwrap_or(pos);
         reader.close(self);
 
@@ -1022,7 +1022,7 @@ impl<'a> Form<'a> {
                 self.error(
                     Code::InvalidEffect,
                     format!(
-                        "`sincronizar_agenda` não tem a operação `{operation}`: use `create`, `update` ou `remove`."
+                        "`sync_calendar` does not have operation `{operation}`: use `create`, `update` or `remove`."
                     ),
                     operation_pos,
                 );
@@ -1032,7 +1032,7 @@ impl<'a> Form<'a> {
                 self.error(
                     Code::MissingArgument,
                     format!(
-                        "{location} tem `sincronizar_agenda` sem a operação: use `sincronizar_agenda(\"create\", inicio = \"...\")`, `\"update\"` ou `\"remove\"`."
+                        "{location} has `sync_calendar` without the operation: use `sync_calendar(\"create\", start = \"...\")`, `\"update\"` or `\"remove\"`."
                     ),
                     pos,
                 );
@@ -1077,14 +1077,14 @@ impl<'a> Form<'a> {
             Some(CalendarIssue::MissingStart) => self.error(
                 Code::MissingArgument,
                 format!(
-                    "{location} tem `sincronizar_agenda(\"{operation}\")` sem `inicio`: o evento precisa do começo em ISO 8601 com fuso, por exemplo `2027-01-10T18:00:00-03:00` ou `{{agendamento.data}}`."
+                    "{location} has `sync_calendar(\"{operation}\")` without `start`: the event needs the beginning in ISO 8601 with an offset, for example `2027-01-10T18:00:00-03:00` or `{{agendamento.data}}`."
                 ),
                 start_pos,
             ),
             Some(CalendarIssue::MalformedStart) => self.error(
                 Code::InvalidEffect,
                 format!(
-                    "O `inicio` de `sincronizar_agenda` é `{}`, que não é ISO 8601 com fuso: use `AAAA-MM-DDTHH:MM:SS-03:00` (ou uma variável que resolva nesse formato).",
+                    "The `start` of `sync_calendar` is `{}`, which is not ISO 8601 with an offset: use `YYYY-MM-DDTHH:MM:SS-03:00` (or a variable that resolves to that format).",
                     start.unwrap_or_default().trim()
                 ),
                 start_pos,
@@ -1092,7 +1092,7 @@ impl<'a> Form<'a> {
             Some(CalendarIssue::MalformedEnd) => self.error(
                 Code::InvalidEffect,
                 format!(
-                    "O `fim` de `sincronizar_agenda` é `{}`, que não é ISO 8601 com fuso: use `AAAA-MM-DDTHH:MM:SS-03:00` (ou deixe vazio para o serviço usar a duração do fluxo).",
+                    "The `end` of `sync_calendar` is `{}`, which is not ISO 8601 with an offset: use `YYYY-MM-DDTHH:MM:SS-03:00` (or leave it empty so the service uses the flow duration).",
                     end.unwrap_or_default().trim()
                 ),
                 end_pos,
@@ -1100,7 +1100,7 @@ impl<'a> Form<'a> {
             Some(CalendarIssue::EndNotAfterStart) => self.error(
                 Code::InvalidEffect,
                 format!(
-                    "O `fim` de `sincronizar_agenda` (`{}`) não é depois do `inicio` (`{}`): corrija a janela do evento.",
+                    "The `end` of `sync_calendar` (`{}`) is not after the `start` (`{}`): fix the event window.",
                     end.unwrap_or_default().trim(),
                     start.unwrap_or_default().trim()
                 ),
@@ -1110,16 +1110,16 @@ impl<'a> Form<'a> {
     }
 
     fn collect_decision(&mut self, args: ArgsAst<'a>, pos: Pos) {
-        let items = self.items_of(args, "`decisao`", pos);
-        let mut reader = Reader::new("`decisao`", pos, ARGS_DECISION, items);
-        let id = reader.texto(self, "id");
-        let se_expr = reader.item(self, "se");
-        let then_expr = reader.item(self, "entao");
-        let otherwise_expr = reader.item(self, "senao");
+        let items = self.items_of(args, "`decision`", pos);
+        let mut reader = Reader::new("`decision`", pos, ARGS_DECISION, items);
+        let id = reader.text(self, "id");
+        let condition_expr = reader.item(self, "condition");
+        let then_expr = reader.item(self, "then");
+        let otherwise_expr = reader.item(self, "otherwise");
         let pos_id = reader.pos_of("id").unwrap_or(pos);
-        let pos_se = reader.pos_of("se").unwrap_or(pos);
-        let then_pos = reader.pos_of("entao").unwrap_or(pos);
-        let otherwise_pos = reader.pos_of("senao").unwrap_or(pos);
+        let pos_condition = reader.pos_of("condition").unwrap_or(pos);
+        let then_pos = reader.pos_of("then").unwrap_or(pos);
+        let otherwise_pos = reader.pos_of("otherwise").unwrap_or(pos);
         reader.close(self);
 
         let id = id.unwrap_or_default();
@@ -1127,46 +1127,48 @@ impl<'a> Form<'a> {
             if !valid_id(&id) {
                 self.error(
                     Code::InvalidId,
-                    format!("O id de decisão `{id}` não é válido: use minúsculas, números e `_`, de {ID_MIN} a {ID_MAX} caracteres."),
+                    format!("The decision id `{id}` is not valid: use lowercase letters, digits and `_`, from {ID_MIN} to {ID_MAX} characters."),
                     pos_id,
                 );
             }
             if self.id_ocupado(&id) {
                 self.error(
                     Code::DuplicateId,
-                    format!("O id `{id}` está declarado mais de uma vez. Cada etapa e cada decisão tem id único no fluxo."),
+                    format!("The id `{id}` is declared more than once. Every step and every decision has a unique id in the flow."),
                     pos_id,
                 );
             }
         }
-        let rule = match se_expr {
-            Some(expr) => self.rule(expr, &format!("a decisão `{id}`")),
+        let rule = match condition_expr {
+            Some(expr) => self.rule(expr, &format!("decision `{id}`")),
             None => {
                 self.error(
                     Code::MissingArgument,
-                    format!("A decisão `{id}` não recebeu `se`: escreva a regra, por exemplo `se = igual(\"coleta.periodo\", \"manhã\")`."),
-                    pos_se,
+                    format!("Decision `{id}` did not receive `condition`: write the rule, for example `condition = equal(\"coleta.periodo\", \"morning\")`."),
+                    pos_condition,
                 );
                 RawRule::Invalid
             }
         };
         let then = match then_expr {
-            Some(expr) => self.destination(expr, &format!("o ramo `entao` da decisão `{id}`")),
+            Some(expr) => self.destination(expr, &format!("the `then` branch of decision `{id}`")),
             None => {
                 self.error(
                     Code::MissingArgument,
-                    format!("A decisão `{id}` não recebeu `entao`: diga para onde vai quando a regra é verdadeira."),
+                    format!("Decision `{id}` did not receive `then`: say where it goes when the rule is true."),
                     then_pos,
                 );
                 RawDestination::Invalid
             }
         };
         let otherwise = match otherwise_expr {
-            Some(expr) => self.destination(expr, &format!("o ramo `senao` da decisão `{id}`")),
+            Some(expr) => {
+                self.destination(expr, &format!("the `otherwise` branch of decision `{id}`"))
+            }
             None => {
                 self.error(
                     Code::MissingArgument,
-                    format!("A decisão `{id}` não recebeu `senao`: toda decisão tem os dois ramos (`senao` é obrigatório)."),
+                    format!("Decision `{id}` did not receive `otherwise`: every decision has both branches (`otherwise` is required)."),
                     otherwise_pos,
                 );
                 RawDestination::Invalid
@@ -1186,95 +1188,97 @@ impl<'a> Form<'a> {
 
     fn rule(&mut self, expr: &'a AstExpr, location: &str) -> RawRule {
         let pos = self.pos(expr.span);
-        let Some((nome, items)) = self.as_call(expr, &format!("a regra de {location}")) else {
+        let Some((name, items)) = self.as_call(expr, &format!("a regra de {location}")) else {
             return RawRule::Invalid;
         };
-        match nome.as_str() {
-            "igual" | "diferente" | "maior" | "menor" | "contem" => {
-                let mut reader = Reader::new(&format!("`{nome}`"), pos, &[], items);
-                let campo = reader.positional_text(self, 0);
+        match name.as_str() {
+            "equal" | "different" | "greater" | "less" | "contains" => {
+                let mut reader = Reader::new(&format!("`{name}`"), pos, &[], items);
+                let field = reader.positional_text(self, 0);
                 let value = reader.positional_text(self, 1);
                 let field_pos = reader.pos_of("__pos0").unwrap_or(pos);
                 let value_pos = reader.pos_of("__pos1").unwrap_or(pos);
                 reader.close(self);
-                let without_field = campo.is_none();
-                let (Some(campo), Some(value)) = (campo, value) else {
+                let without_field = field.is_none();
+                let (Some(field), Some(value)) = (field, value) else {
                     let error_pos = if without_field { pos } else { value_pos };
                     self.error(
                         Code::MalformedCombinator,
-                        format!("{location} usa `{nome}` sem o campo e o valor: `{nome}(\"etapa.campo\", \"valor\")`."),
+                        format!("{location} uses `{name}` without the field and the value: `{name}(\"step.field\", \"value\")`."),
                         error_pos,
                     );
                     return RawRule::Invalid;
                 };
-                let rule = match nome.as_str() {
-                    "igual" => Rule::Igual { campo, value },
-                    "diferente" => Rule::Diferente { campo, value },
-                    "maior" => Rule::Maior { campo, value },
-                    "menor" => Rule::Menor { campo, value },
-                    _ => Rule::Contem { campo, value },
+                let rule = match name.as_str() {
+                    "equal" => Rule::Equal { field, value },
+                    "different" => Rule::Different { field, value },
+                    "greater" => Rule::Greater { field, value },
+                    "less" => Rule::Less { field, value },
+                    _ => Rule::Contains { field, value },
                 };
                 RawRule::Leaf {
                     rule,
                     pos: field_pos,
                 }
             }
-            "vazio" => {
-                let mut reader = Reader::new("`vazio`", pos, &[], items);
-                let campo = reader.positional_text(self, 0);
+            "empty" => {
+                let mut reader = Reader::new("`empty`", pos, &[], items);
+                let field = reader.positional_text(self, 0);
                 let field_pos = reader.pos_of("__pos0").unwrap_or(pos);
                 reader.close(self);
-                let Some(campo) = campo else {
+                let Some(field) = field else {
                     self.error(
                         Code::MalformedCombinator,
-                        format!("{location} usa `vazio` sem o campo: `vazio(\"etapa.campo\")`."),
+                        format!(
+                            "{location} uses `empty` without the field: `empty(\"step.field\")`."
+                        ),
                         pos,
                     );
                     return RawRule::Invalid;
                 };
                 RawRule::Leaf {
-                    rule: Rule::Vazio { campo },
+                    rule: Rule::Empty { field },
                     pos: field_pos,
                 }
             }
-            "funcao" => {
-                let mut reader = Reader::new("`funcao`", pos, &[], items);
+            "function" => {
+                let mut reader = Reader::new("`function`", pos, &[], items);
                 let def_name = reader.positional_text(self, 0);
                 reader.close(self);
                 let Some(def_name) = def_name else {
                     self.error(
                         Code::InvalidRuleOrActor,
-                        format!("{location} usa `funcao()` sem o nome: `funcao(\"minha_regra\")`."),
+                        format!("{location} uses `function()` without the name: `function(\"my_rule\")`."),
                         pos,
                     );
                     return RawRule::Invalid;
                 };
-                RawRule::Funcao {
-                    nome: def_name,
+                RawRule::Function {
+                    name: def_name,
                     pos,
                 }
             }
-            "e" | "ou" | "nao" => {
+            "all_of" | "any_of" | "not_" => {
                 let mut posicionais = Vec::new();
                 for item in &items {
-                    if item.nome.is_some() {
+                    if item.name.is_some() {
                         let p = self.pos(item.expr.span);
                         self.error(
                             Code::MalformedCombinator,
-                            format!("{location} usa `{nome}` com argumento nomeado; `{nome}` recebe os combinadores em sequência."),
+                            format!("{location} uses `{name}` with a named argument; `{name}` receives the combinators in sequence."),
                             p,
                         );
                         continue;
                     }
                     posicionais.push(item.expr);
                 }
-                let valid = if nome == "nao" {
+                let valid = if name == "not_" {
                     posicionais.len() == 1
                 } else {
                     posicionais.len() >= 2
                 };
                 if !valid {
-                    let expected = if nome == "nao" {
+                    let expected = if name == "not_" {
                         "exatamente 1 argumento".to_owned()
                     } else {
                         "2 ou mais argumentos".to_owned()
@@ -1282,7 +1286,7 @@ impl<'a> Form<'a> {
                     self.error(
                         Code::MalformedCombinator,
                         format!(
-                            "{location} usa `{nome}` com {} argumento(s); `{nome}` recebe {expected}.",
+                            "{location} uses `{name}` with {} argument(s); `{name}` receives {expected}.",
                             posicionais.len()
                         ),
                         pos,
@@ -1293,10 +1297,10 @@ impl<'a> Form<'a> {
                 for child in posicionais {
                     children.push(self.rule(child, location));
                 }
-                let rule = match nome.as_str() {
-                    "e" => Rule::E { args: Vec::new() },
-                    "ou" => Rule::Ou { args: Vec::new() },
-                    _ => Rule::Nao { args: Vec::new() },
+                let rule = match name.as_str() {
+                    "all_of" => Rule::AllOf { args: Vec::new() },
+                    "any_of" => Rule::AnyOf { args: Vec::new() },
+                    _ => Rule::Not { args: Vec::new() },
                 };
                 RawRule::Group {
                     rule,
@@ -1308,7 +1312,7 @@ impl<'a> Form<'a> {
                 self.error(
                     Code::InvalidRuleOrActor,
                     format!(
-                        "{location} tem `se = {other}(...)`, que não é combinador nem `funcao(\"nome\")`. Use `igual`, `diferente`, `maior`, `menor`, `contem`, `vazio`, `e`, `ou`, `nao` ou `funcao`."
+                        "{location} has `condition = {other}(...)`, which is not a combinator or `function(\"name\")`. Use `equal`, `different`, `greater`, `less`, `contains`, `empty`, `all_of`, `any_of`, `not_` or `function`."
                     ),
                     pos,
                 );
@@ -1320,35 +1324,35 @@ impl<'a> Form<'a> {
     fn destination(&mut self, expr: &'a AstExpr, location: &str) -> RawDestination {
         let pos = self.pos(expr.span);
         match &expr.node {
-            Expr::Literal(AstLiteral::String(texto)) => RawDestination::Target {
-                id: texto.node.clone(),
+            Expr::Literal(AstLiteral::String(text)) => RawDestination::Target {
+                id: text.node.clone(),
                 pos,
             },
             Expr::Call(target, args) => {
-                let nome = match &target.node {
+                let name = match &target.node {
                     Expr::Identifier(ident) => ident.node.ident.clone(),
                     _ => String::new(),
                 };
-                if nome != "fim" {
+                if name != "end" {
                     self.error(
                         Code::WrongType,
-                        format!("{location} precisa apontar para o id de uma etapa, de uma decisão ou para `fim(\"id\")`, não para `{nome}(...)`."),
+                        format!("{location} must point to the id of a step, a decision or `end(\"id\")`, not to `{name}(...)`."),
                         pos,
                     );
                     return RawDestination::Invalid;
                 }
-                let items = self.items_of(args, "`fim`", pos);
-                let mut reader = Reader::new("`fim`", pos, ARGS_END, items);
+                let items = self.items_of(args, "`end`", pos);
+                let mut reader = Reader::new("`end`", pos, ARGS_END, items);
                 let id = reader.positional_text(self, 0);
-                let resultado = reader.texto(self, "resultado");
-                let end_expr = reader.item(self, "encerra_atendimento");
+                let result = reader.text(self, "result");
+                let end_expr = reader.item(self, "ends_service");
                 let pos_id = reader.pos_of("__pos0").unwrap_or(pos);
                 reader.close(self);
                 let Some(id) = id else {
                     self.error(
                         Code::MissingArgument,
                         format!(
-                            "{location} usa `fim()` sem id: `fim(\"concluido\", resultado = \"...\")`."
+                            "{location} uses `end()` without an id: `end(\"done\", result = \"...\")`."
                         ),
                         pos,
                     );
@@ -1357,20 +1361,20 @@ impl<'a> Form<'a> {
                 if !valid_id(&id) {
                     self.error(
                         Code::InvalidId,
-                        format!("O id do fim `{id}` não é válido: use minúsculas, números e `_`, de {ID_MIN} a {ID_MAX} caracteres."),
+                        format!("The end id `{id}` is not valid: use lowercase letters, digits and `_`, from {ID_MIN} to {ID_MAX} characters."),
                         pos_id,
                     );
                 }
                 let ends_service = match end_expr {
                     Some(expr) => self
-                        .boolean(expr, &format!("`encerra_atendimento` do fim `{id}`"))
+                        .boolean(expr, &format!("`ends_service` do end `{id}`"))
                         .unwrap_or(false),
                     None => false,
                 };
-                RawDestination::Fim {
-                    fim: Fim {
+                RawDestination::End {
+                    end: End {
                         id,
-                        resultado,
+                        result,
                         ends_service,
                     },
                     pos,
@@ -1379,7 +1383,7 @@ impl<'a> Form<'a> {
             _ => {
                 self.error(
                     Code::WrongType,
-                    format!("{location} precisa apontar para o id de uma etapa, de uma decisão ou para `fim(\"id\")`, não para {}.", descreve(expr)),
+                    format!("{location} must point to the id of a step, a decision or `end(\"id\")`, not to {}.", descreve(expr)),
                     pos,
                 );
                 RawDestination::Invalid
@@ -1388,19 +1392,21 @@ impl<'a> Form<'a> {
     }
 
     fn collect_def(&mut self, def: &'a DefP<AstNoPayload>, item: &'a AstStmt, pos: Pos) {
-        let nome = def.name.node.ident.clone();
-        if is_allowed_name(&nome) {
+        let name = def.name.node.ident.clone();
+        if is_allowed_name(&name) {
             self.error(
                 Code::InvalidDef,
-                format!("`{nome}` é nome reservado da linguagem de fluxos; escolha outro nome para a função de regra."),
+                format!("`{name}` is a reserved name in the flow language; choose another name for the rule function."),
                 pos,
             );
             return;
         }
-        if self.pos_defs.contains_key(&nome) {
+        if self.pos_defs.contains_key(&name) {
             self.error(
                 Code::InvalidDef,
-                format!("Existe mais de uma `def {nome}`: cada função de regra tem nome único."),
+                format!(
+                    "There is more than one `def {name}`: each rule function has a unique name."
+                ),
                 pos,
             );
             return;
@@ -1418,49 +1424,49 @@ impl<'a> Form<'a> {
                 .unwrap_or(false)
             && params == vec!["dados".to_owned()];
         if !only_data {
-            let escrito = params.join(", ");
+            let written = params.join(", ");
             self.error(
                 Code::InvalidDef,
-                format!("`def {nome}({escrito})` precisa receber um único argumento chamado `dados`: `def {nome}(dados):`."),
+                format!("`def {name}({written})` must receive a single argument called `data`: `def {name}(data):`."),
                 pos,
             );
         }
         let start = item.span.begin().get() as usize;
-        let fim = (def.body.span.end().get() as usize).max(item.span.end().get() as usize);
-        let fonte = self
-            .fonte
-            .get(start..fim)
+        let end = (def.body.span.end().get() as usize).max(item.span.end().get() as usize);
+        let source = self
+            .source
+            .get(start..end)
             .map(|excerpt| excerpt.trim_end().to_owned())
             .unwrap_or_default();
-        self.pos_defs.insert(nome.clone(), pos);
-        self.defs.push(Def { nome, fonte });
+        self.pos_defs.insert(name.clone(), pos);
+        self.defs.push(Def { name, source });
     }
 
     fn as_call(&mut self, expr: &'a AstExpr, location: &str) -> Option<(String, Vec<Item<'a>>)> {
         match &expr.node {
             Expr::Call(target, args) => {
-                let nome = match &target.node {
+                let name = match &target.node {
                     Expr::Identifier(ident) => ident.node.ident.clone(),
                     _ => {
                         let pos = self.pos(expr.span);
                         self.error(
                             Code::InvalidTopLevel,
-                            format!("{location} precisa ser a chamada de uma declaração da linguagem, não uma chamada de atributo."),
+                            format!("{location} must be a call to a language declaration, not an attribute call."),
                             pos,
                         );
                         return None;
                     }
                 };
                 let pos = self.pos(expr.span);
-                let items = self.items_of(args, &format!("`{nome}`"), pos);
-                Some((nome, items))
+                let items = self.items_of(args, &format!("`{name}`"), pos);
+                Some((name, items))
             }
             _ => {
                 let pos = self.pos(expr.span);
                 self.error(
                     Code::WrongType,
                     format!(
-                        "{location} precisa ser uma chamada de declaração, não {}.",
+                        "{location} must be a declaration call, not {}.",
                         descreve(expr)
                     ),
                     pos,
@@ -1478,10 +1484,7 @@ impl<'a> Form<'a> {
                 let pos = self.pos(expr.span);
                 self.error(
                     Code::WrongType,
-                    format!(
-                        "{location} precisa ser uma lista `[...]`, não {}.",
-                        descreve(expr)
-                    ),
+                    format!("{location} must be a list `[...]`, not {}.", descreve(expr)),
                     pos,
                 );
                 Vec::new()
@@ -1492,29 +1495,26 @@ impl<'a> Form<'a> {
     fn list_text(&mut self, expr: &'a AstExpr, location: &str) -> Vec<String> {
         let mut saida = Vec::new();
         for item in self.list_items(expr, location) {
-            if let Some(texto) = self.texto(item, location) {
-                saida.push(texto);
+            if let Some(text) = self.text(item, location) {
+                saida.push(text);
             }
         }
         saida
     }
 
-    fn texto(&mut self, expr: &'a AstExpr, location: &str) -> Option<String> {
-        if let Expr::Literal(AstLiteral::String(texto)) = &expr.node {
-            return Some(texto.node.clone());
+    fn text(&mut self, expr: &'a AstExpr, location: &str) -> Option<String> {
+        if let Expr::Literal(AstLiteral::String(text)) = &expr.node {
+            return Some(text.node.clone());
         }
         let pos = self.pos(expr.span);
-        let mensagem = if expr_calculada(expr) {
+        let message = if expr_calculada(expr) {
             format!(
-                "{location} precisa ser um valor literal (texto entre aspas): calcule o valor antes de escrever o fluxo."
+                "{location} must be a literal value (text in quotes): calculate the value before writing the flow."
             )
         } else {
-            format!(
-                "{location} precisa ser um texto entre aspas, não {}.",
-                descreve(expr)
-            )
+            format!("{location} must be text in quotes, not {}.", descreve(expr))
         };
-        self.error(Code::WrongType, mensagem, pos);
+        self.error(Code::WrongType, message, pos);
         None
     }
 
@@ -1530,7 +1530,7 @@ impl<'a> Form<'a> {
         self.error(
             Code::WrongType,
             format!(
-                "{location} precisa ser `True` ou `False`, não {}.",
+                "{location} must be `True` or `False`, not {}.",
                 descreve(expr)
             ),
             pos,
@@ -1541,10 +1541,10 @@ impl<'a> Form<'a> {
     fn close(&mut self) -> Option<Ir> {
         self.check_names();
 
-        let Some(fluxo) = self.fluxo.clone() else {
+        let Some(flow) = self.flow.clone() else {
             self.error(
                 Code::MissingFlow,
-                "O arquivo não declara `fluxo(...)`. Um arquivo é um fluxo: comece por `fluxo(id = ..., nome = ..., inicio = ..., gatilho = gatilho(...))`.",
+                "The file does not declare `flow(...)`. One file is one flow: start with `flow(id = ..., name = ..., start = ..., trigger = trigger(...))`.",
                 self.flow_pos,
             );
             return None;
@@ -1553,76 +1553,76 @@ impl<'a> Form<'a> {
         let mut start = String::new();
         match self.start.clone() {
             Some((id, pos)) => {
-                if self.idx_stages.contains_key(&id) {
+                if self.idx_steps.contains_key(&id) {
                     start = id;
                 } else {
                     self.error(
                         Code::UnknownDestination,
-                        format!("`inicio = \"{id}\"` não é uma etapa declarada. Use o id de uma `etapa(...)` do arquivo."),
+                        format!("`start = \"{id}\"` is not a declared step. Use the id of a `step(...)` in the file."),
                         pos,
                     );
                 }
             }
             None => self.error(
                 Code::MissingArgument,
-                "`fluxo` não recebeu `inicio`: indique o id da etapa em que o atendimento começa.",
+                "`flow` did not receive `start`: give the id of the step where the conversation starts.",
                 self.flow_pos,
             ),
         }
 
         let mut graph: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
-        let collected_steps = self.stages.clone();
-        let mut stages: Vec<Etapa> = Vec::with_capacity(collected_steps.len());
+        let collected_steps = self.steps.clone();
+        let mut steps: Vec<Step> = Vec::with_capacity(collected_steps.len());
         for collected in collected_steps {
-            let id = collected.etapa.id.clone();
-            let mut etapa = collected.etapa;
+            let id = collected.step.id.clone();
+            let mut step = collected.step;
             let mut actions = Vec::with_capacity(collected.actions.len());
             for raw_action in collected.actions {
-                let location = format!("a ação `{id}.{}`", raw_action.acao.id);
+                let location = format!("action `{id}.{}`", raw_action.action.id);
                 let destination = self.resolve(raw_action.destination, &location);
                 if let Some(target) = destination.is_open() {
                     graph.entry(id.clone()).or_default().push(target.to_owned());
                 }
-                let mut acao = raw_action.acao;
-                acao.goes_to = destination;
-                actions.push(acao);
+                let mut action = raw_action.action;
+                action.goes_to = destination;
+                actions.push(action);
             }
-            etapa.actions = actions;
-            stages.push(etapa);
+            step.actions = actions;
+            steps.push(step);
         }
 
         let collected_decisions = self.decisions.clone();
-        let mut decisions: Vec<Decisao> = Vec::with_capacity(collected_decisions.len());
+        let mut decisions: Vec<Decision> = Vec::with_capacity(collected_decisions.len());
         for collected in &collected_decisions {
             let id = collected.id.clone();
             let then = self.resolve(
                 clone_raw(&collected.then),
-                &format!("o ramo `entao` da decisão `{id}`"),
+                &format!("the `then` branch of decision `{id}`"),
             );
             let otherwise = self.resolve(
                 clone_raw(&collected.otherwise),
-                &format!("o ramo `senao` da decisão `{id}`"),
+                &format!("the `otherwise` branch of decision `{id}`"),
             );
             for destination in [&then, &otherwise] {
                 if let Some(target) = destination.is_open() {
                     graph.entry(id.clone()).or_default().push(target.to_owned());
                 }
             }
-            let se = self.close_rule(&collected.rule, &format!("a decisão `{id}`"));
-            decisions.push(Decisao {
+            let condition = self.close_rule(&collected.rule, &format!("decision `{id}`"));
+            decisions.push(Decision {
                 id,
-                se,
-                then_branch: then,
-                else_branch: otherwise,
+                condition,
+                then,
+                otherwise,
             });
         }
 
         self.check_cycle(&graph);
-        self.check_reach(&graph, &start, &stages, &collected_decisions);
-        self.check_field_uses(&stages);
+        self.check_reach(&graph, &start, &steps, &collected_decisions);
+        self.check_field_uses(&steps);
         self.check_def_uses(&decisions);
-        self.check_effects(&stages);
+        self.check_effects(&steps);
         self.check_node_cap();
 
         if self.has_error() {
@@ -1630,15 +1630,15 @@ impl<'a> Form<'a> {
         }
 
         Some(Ir {
-            schema_versao: SCHEMA_VERSAO,
-            fluxo,
-            gatilho: self.gatilho.clone().unwrap_or(Gatilho {
+            schema_version: SCHEMA_VERSION,
+            flow,
+            trigger: self.trigger.clone().unwrap_or(Trigger {
                 when: String::new(),
                 not_when: None,
                 examples: Vec::new(),
             }),
             start,
-            stages,
+            steps,
             decisions,
             ends: self.ends.clone(),
             defs: self.defs.clone(),
@@ -1648,66 +1648,66 @@ impl<'a> Form<'a> {
     fn resolve(&mut self, raw_dest: RawDestination, location: &str) -> Destination {
         match raw_dest {
             RawDestination::Target { id, pos } => {
-                if self.idx_stages.contains_key(&id) {
-                    Destination::Etapa { id }
+                if self.idx_steps.contains_key(&id) {
+                    Destination::Step { id }
                 } else if self.idx_decisions.contains_key(&id) {
-                    Destination::Decisao { id }
+                    Destination::Decision { id }
                 } else {
                     self.error(
                         Code::UnknownDestination,
-                        format!("{location} aponta para `{id}`, que não é etapa nem decisão declarada. Use o id de uma `etapa(...)` ou de uma `decisao(...)`."),
+                        format!("{location} points to `{id}`, which is not a declared step or decision. Use the id of a `step(...)` or a `decision(...)`."),
                         pos,
                     );
-                    Destination::Etapa { id }
+                    Destination::Step { id }
                 }
             }
-            RawDestination::Fim { fim, pos } => {
-                match self.ends_pos.get(&fim.id).copied() {
+            RawDestination::End { end, pos } => {
+                match self.ends_pos.get(&end.id).copied() {
                     Some(previous_pos) => {
-                        let previous = self.ends.iter().find(|f| f.id == fim.id).cloned();
-                        if previous.as_ref() != Some(&fim) {
+                        let previous = self.ends.iter().find(|f| f.id == end.id).cloned();
+                        if previous.as_ref() != Some(&end) {
                             self.error(
                                 Code::DivergentEnd,
                                 format!(
-                                    "O fim `{}` aparece com argumentos diferentes aqui e na linha {}: use o mesmo `fim(...)` nos dois lugares.",
-                                    fim.id, previous_pos.line
+                                    "End `{}` appears with different arguments here and on line {}: use the same `end(...)` in both places.",
+                                    end.id, previous_pos.line
                                 ),
                                 pos,
                             );
                         }
                     }
                     None => {
-                        self.ends_pos.insert(fim.id.clone(), pos);
-                        self.ends.push(fim.clone());
+                        self.ends_pos.insert(end.id.clone(), pos);
+                        self.ends.push(end.clone());
                     }
                 }
-                Destination::Fim {
-                    id: fim.id,
-                    resultado: fim.resultado,
-                    ends_service: fim.ends_service,
+                Destination::End {
+                    id: end.id,
+                    result: end.result,
+                    ends_service: end.ends_service,
                 }
             }
-            RawDestination::Invalid => Destination::Etapa { id: String::new() },
+            RawDestination::Invalid => Destination::Step { id: String::new() },
         }
     }
 
     fn close_rule(&mut self, raw_action: &RawRule, place: &str) -> Rule {
         match raw_action {
             RawRule::Leaf { rule, pos } => {
-                if let Some(campo) = field_of_rule(rule) {
-                    self.check_rule_field(&campo, rule, place, *pos);
+                if let Some(field) = field_of_rule(rule) {
+                    self.check_rule_field(&field, rule, place, *pos);
                 }
                 rule.clone()
             }
-            RawRule::Funcao { nome, pos } => {
-                if !self.pos_defs.contains_key(nome) {
+            RawRule::Function { name, pos } => {
+                if !self.pos_defs.contains_key(name) {
                     self.error(
                         Code::InvalidRuleOrActor,
-                        format!("{place} usa `funcao(\"{nome}\")`, mas não existe `def {nome}(dados)` no arquivo."),
+                        format!("{place} uses `function(\"{name}\")`, but there is no `def {name}(data)` in the file."),
                         *pos,
                     );
                 }
-                Rule::Funcao { nome: nome.clone() }
+                Rule::Function { name: name.clone() }
             }
             RawRule::Group {
                 rule,
@@ -1720,83 +1720,83 @@ impl<'a> Form<'a> {
                     args.push(self.close_rule(child, place));
                 }
                 match rule {
-                    Rule::E { .. } => Rule::E { args },
-                    Rule::Ou { .. } => Rule::Ou { args },
-                    _ => Rule::Nao { args },
+                    Rule::AllOf { .. } => Rule::AllOf { args },
+                    Rule::AnyOf { .. } => Rule::AnyOf { args },
+                    _ => Rule::Not { args },
                 }
             }
-            RawRule::Invalid => Rule::Vazio {
-                campo: String::new(),
+            RawRule::Invalid => Rule::Empty {
+                field: String::new(),
             },
         }
     }
 
-    fn check_rule_field(&mut self, campo: &str, rule: &Rule, location: &str, pos: Pos) {
-        let Some((etapa, nome)) = campo.split_once('.') else {
+    fn check_rule_field(&mut self, field: &str, rule: &Rule, location: &str, pos: Pos) {
+        let Some((step, name)) = field.split_once('.') else {
             self.error(
                 Code::MalformedCombinator,
                 format!(
-                    "{location} compara `{campo}`; use `etapa.campo`, por exemplo `coleta.endereco`."
+                    "{location} compara `{field}`; use `step.field`, por exemplo `coleta.endereco`."
                 ),
                 pos,
             );
             return;
         };
-        if !valid_id(etapa) || !valid_id(nome) {
+        if !valid_id(step) || !valid_id(name) {
             self.error(
                 Code::MalformedCombinator,
-                format!("{location} compara `{campo}`; use `etapa.campo`, com ids em minúsculas (por exemplo `coleta.endereco`)."),
+                format!("{location} compares `{field}`; use `step.field`, with lowercase ids (for example `coleta.endereco`)."),
                 pos,
             );
             return;
         }
-        let Some(index) = self.idx_stages.get(etapa).copied() else {
+        let Some(index) = self.idx_steps.get(step).copied() else {
             self.error(
                 Code::UnknownField,
-                format!("{location} compara `{campo}`, mas a etapa `{etapa}` não existe."),
+                format!("{location} compares `{field}`, but step `{step}` does not exist."),
                 pos,
             );
             return;
         };
-        let field_info = self.stages[index]
-            .etapa
-            .campos
+        let field_info = self.steps[index]
+            .step
+            .fields
             .iter()
-            .find(|c| c.id == nome)
+            .find(|c| c.id == name)
             .cloned();
         let Some(field_info) = field_info else {
             self.error(
                 Code::UnknownField,
                 format!(
-                    "{location} compara `{campo}`, mas a etapa `{etapa}` não tem o campo `{nome}`."
+                    "{location} compares `{field}`, but step `{step}` does not have field `{name}`."
                 ),
                 pos,
             );
             return;
         };
-        if let Some(usage) = self.uses.get_mut(etapa) {
-            usage.read.insert(nome.to_owned());
+        if let Some(usage) = self.uses.get_mut(step) {
+            usage.read.insert(name.to_owned());
         }
         match rule {
-            Rule::Igual { value, .. } | Rule::Diferente { value, .. } => {
+            Rule::Equal { value, .. } | Rule::Different { value, .. } => {
                 if !field_info.options.is_empty() && !field_info.options.iter().any(|o| o == value)
                 {
                     self.warning(
                         Code::OutsideOptions,
                         format!(
-                            "{location} compara `{campo}` com `{value}`, que não é uma das opções ({}): o teste nunca casa.",
+                            "{location} compares `{field}` with `{value}`, which is not one of the options ({}): the test never matches.",
                             field_info.options.join(", ")
                         ),
                         pos,
                     );
                 }
             }
-            Rule::Maior { .. } | Rule::Menor { .. } if field_info.tipo != FieldKind::Number => {
+            Rule::Greater { .. } | Rule::Less { .. } if field_info.kind != FieldKind::Number => {
                 self.warning(
                     Code::TextComparison,
                     format!(
-                        "{location} usa `maior`/`menor` com `{campo}`, mas o campo é `{}`: mude o tipo para `numero` ou use `igual`.",
-                        field_info.tipo.as_text()
+                        "{location} uses `greater`/`less` with `{field}`, but the field is `{}`: change the kind to `numero` or use `equal`.",
+                        field_info.kind.as_text()
                     ),
                     pos,
                 );
@@ -1813,8 +1813,8 @@ impl<'a> Form<'a> {
                 _ => None,
             })
             .collect();
-        let eh_e = matches!(rule, Rule::E { .. });
-        let eh_ou = matches!(rule, Rule::Ou { .. });
+        let eh_e = matches!(rule, Rule::AllOf { .. });
+        let eh_ou = matches!(rule, Rule::AnyOf { .. });
         let mut warnings: Vec<String> = Vec::new();
         for (i, a) in leaves.iter().enumerate() {
             for b in leaves.iter().skip(i + 1) {
@@ -1826,24 +1826,24 @@ impl<'a> Form<'a> {
                     && value_a == value_b
                     && matches!(
                         (kind_a, kind_b),
-                        ("igual", "diferente") | ("diferente", "igual")
+                        ("equal", "different") | ("different", "equal")
                     )
                 {
                     warnings.push(format!(
-                        "{location} não pode ser verdadeira com `{campo}` igual e diferente de `{value}` ao mesmo tempo.",
-                        campo = field_a.unwrap_or(""),
+                        "{location} cannot be true with `{field}` equal and different from `{value}` at the same time.",
+                        field = field_a.unwrap_or(""),
                         value = value_a.unwrap_or("")
                     ));
                 }
                 if eh_ou && a == b {
                     warnings.push(format!(
-                        "{location} repete o mesmo teste duas vezes na mesma disjunção (`ou`)."
+                        "{location} repeats the same test twice in the same disjunction (`any_of`)."
                     ));
                 }
             }
         }
-        for mensagem in warnings {
-            self.warning(Code::ContradictoryCondition, mensagem, pos);
+        for message in warnings {
+            self.warning(Code::ContradictoryCondition, message, pos);
         }
     }
 
@@ -1872,7 +1872,7 @@ impl<'a> Form<'a> {
         self.error(
             Code::DecisionCycle,
             format!(
-                "As decisões formam um ciclo ({}): um fluxo não pode voltar a uma decisão já avaliada.",
+                "The decisions form a cycle ({}): a flow cannot go back to a decision already evaluated.",
                 cycle.join(" → ")
             ),
             pos,
@@ -1919,7 +1919,7 @@ impl<'a> Form<'a> {
         &mut self,
         graph: &BTreeMap<String, Vec<String>>,
         start: &str,
-        stages: &[Etapa],
+        steps: &[Step],
         decisions: &[CollectedDecision],
     ) {
         let mut reached: BTreeSet<String> = BTreeSet::new();
@@ -1937,89 +1937,89 @@ impl<'a> Form<'a> {
             }
         }
         let mut positions: BTreeMap<String, Pos> = BTreeMap::new();
-        for etapa in &self.stages {
-            positions.insert(etapa.etapa.id.clone(), etapa.pos);
+        for step in &self.steps {
+            positions.insert(step.step.id.clone(), step.pos);
         }
         let mut warnings: Vec<(Code, String, Pos)> = Vec::new();
-        for etapa in stages {
-            let pos = positions.get(&etapa.id).copied().unwrap_or(self.flow_pos);
-            if etapa.actions.is_empty() {
+        for step in steps {
+            let pos = positions.get(&step.id).copied().unwrap_or(self.flow_pos);
+            if step.actions.is_empty() {
                 warnings.push((
                     Code::StageWithoutAction,
                     format!(
-                        "A etapa `{}` não tem nenhuma `acao(...)`: o atendimento não sai dela. Acrescente uma ação com `vai_para`.",
-                        etapa.id
+                        "Step `{}` has no `action(...)`: the conversation does not leave it. Add an action with `goes_to`.",
+                        step.id
                     ),
                     pos,
                 ));
             }
-            if !start.is_empty() && !reached.contains(&etapa.id) {
+            if !start.is_empty() && !reached.contains(&step.id) {
                 warnings.push((
                     Code::Unreachable,
                     format!(
-                        "A etapa `{}` não é alcançável a partir de `inicio = \"{start}\"`. Confira os `vai_para`.",
-                        etapa.id
+                        "Step `{}` is not reachable from `start = \"{start}\"`. Check the `goes_to`.",
+                        step.id
                     ),
                     pos,
                 ));
             }
         }
-        for decisao in decisions {
-            if !start.is_empty() && !reached.contains(&decisao.id) {
+        for decision in decisions {
+            if !start.is_empty() && !reached.contains(&decision.id) {
                 warnings.push((
                     Code::Unreachable,
                     format!(
-                        "A decisão `{}` não é alcançável a partir de `inicio = \"{start}\"`.",
-                        decisao.id
+                        "Decision `{}` is not reachable from `start = \"{start}\"`.",
+                        decision.id
                     ),
-                    decisao.pos,
+                    decision.pos,
                 ));
             }
         }
-        for (code, mensagem, pos) in warnings {
-            self.warning(code, mensagem, pos);
+        for (code, message, pos) in warnings {
+            self.warning(code, message, pos);
         }
     }
 
-    fn check_field_uses(&mut self, stages: &[Etapa]) {
+    fn check_field_uses(&mut self, steps: &[Step]) {
         let mut warnings: Vec<(String, Pos)> = Vec::new();
-        for etapa in stages {
-            let uses = self.uses.get(&etapa.id).cloned().unwrap_or_default();
+        for step in steps {
+            let uses = self.uses.get(&step.id).cloned().unwrap_or_default();
             let step_pos = self
-                .idx_stages
-                .get(&etapa.id)
-                .and_then(|i| self.stages.get(*i))
+                .idx_steps
+                .get(&step.id)
+                .and_then(|i| self.steps.get(*i))
                 .map(|e| e.pos)
                 .unwrap_or(self.flow_pos);
             let positions: BTreeMap<String, Pos> = self
-                .idx_stages
-                .get(&etapa.id)
-                .and_then(|i| self.stages.get(*i))
+                .idx_steps
+                .get(&step.id)
+                .and_then(|i| self.steps.get(*i))
                 .map(|e| e.fields_pos.clone())
                 .unwrap_or_default();
-            for campo in &etapa.campos {
-                if uses.required.contains(&campo.id) || uses.read.contains(&campo.id) {
+            for field in &step.fields {
+                if uses.required.contains(&field.id) || uses.read.contains(&field.id) {
                     continue;
                 }
-                let pos = positions.get(&campo.id).copied().unwrap_or(step_pos);
+                let pos = positions.get(&field.id).copied().unwrap_or(step_pos);
                 warnings.push((
                     format!(
-                        "O campo `{}.{}` não é exigido por nenhuma ação nem lido por nenhuma regra: ninguém usa o valor.",
-                        etapa.id, campo.id
+                        "Field `{}.{}` is not required by any action or read by any rule: nobody uses the value.",
+                        step.id, field.id
                     ),
                     pos,
                 ));
             }
         }
-        for (mensagem, pos) in warnings {
-            self.warning(Code::UnusedField, mensagem, pos);
+        for (message, pos) in warnings {
+            self.warning(Code::UnusedField, message, pos);
         }
     }
 
-    fn check_def_uses(&mut self, decisions: &[Decisao]) {
+    fn check_def_uses(&mut self, decisions: &[Decision]) {
         let mut used_functions: BTreeSet<String> = BTreeSet::new();
-        for decisao in decisions {
-            collect_functions(&decisao.se, &mut used_functions);
+        for decision in decisions {
+            collect_functions(&decision.condition, &mut used_functions);
         }
         let defs: Vec<(String, Pos)> = self
             .defs
@@ -2027,70 +2027,70 @@ impl<'a> Form<'a> {
             .map(|def| {
                 let pos = self
                     .pos_defs
-                    .get(&def.nome)
+                    .get(&def.name)
                     .copied()
                     .unwrap_or(self.flow_pos);
-                (def.nome.clone(), pos)
+                (def.name.clone(), pos)
             })
             .collect();
-        for (nome, pos) in defs {
-            if used_functions.contains(&nome) {
+        for (name, pos) in defs {
+            if used_functions.contains(&name) {
                 continue;
             }
             self.warning(
                 Code::UnusedDef,
                 format!(
-                    "A função `{nome}` está definida e nenhuma decisão usa `funcao(\"{nome}\")`. Chame ou apague."
+                    "Function `{name}` is defined and no decision uses `function(\"{name}\")`. Call it or delete it."
                 ),
                 pos,
             );
         }
     }
 
-    fn check_effects(&mut self, stages: &[Etapa]) {
-        let mut campos: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for etapa in stages {
-            campos.insert(
-                etapa.id.as_str(),
-                etapa.campos.iter().map(|c| c.id.as_str()).collect(),
+    fn check_effects(&mut self, steps: &[Step]) {
+        let mut fields: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for step in steps {
+            fields.insert(
+                step.id.as_str(),
+                step.fields.iter().map(|c| c.id.as_str()).collect(),
             );
         }
         let mut pending: Vec<(String, String, Pos, String, bool)> = Vec::new();
         for coletado in &self.effects {
             let what = match &coletado.effect {
-                Effect::MessageToCustomer { .. } => "mensagem ao cliente",
-                Effect::NotifyWhatsApp { .. } => "notificação para a equipe",
-                Effect::SyncCalendar { .. } => "sincronização de agenda",
-                Effect::Encaminhar { .. } => continue,
+                Effect::MessageToCustomer { .. } => "message to the customer",
+                Effect::NotifyWhatsApp { .. } => "notification to the team",
+                Effect::SyncCalendar { .. } => "calendar sync",
+                Effect::Forward { .. } => continue,
             };
-            for (texto, text_pos) in &coletado.texts {
+            for (text, text_pos) in &coletado.texts {
                 pending.push((
-                    texto.clone(),
+                    text.clone(),
                     what.to_owned(),
                     *text_pos,
-                    coletado.etapa.clone(),
+                    coletado.step.clone(),
                     coletado.on_enter,
                 ));
             }
         }
         let mut warnings: Vec<(Code, String, Pos)> = Vec::new();
-        for (texto, what, pos, effect_step, on_enter) in pending {
-            for variable in variables(&texto) {
+        for (text, what, pos, effect_step, on_enter) in pending {
+            for variable in variables(&text) {
                 let Some((step_name, field_name)) = variable.split_once('.') else {
                     continue;
                 };
-                if variable == "ficha.id" || variable == "cliente.peer" {
+                if variable == "case.id" || variable == "client.peer" {
                     continue;
                 }
-                let exists = campos
+                let exists = fields
                     .get(step_name)
-                    .map(|campos| campos.contains(field_name))
+                    .map(|fields| fields.contains(field_name))
                     .unwrap_or(false);
                 if !exists {
                     warnings.push((
                         Code::VariableWithoutField,
                         format!(
-                            "A {what} usa `{{{variable}}}`, mas a etapa `{step_name}` não tem o campo `{field_name}`: no atendimento sai vazio."
+                            "The {what} uses `{{{variable}}}`, but step `{step_name}` does not have field `{field_name}`: it comes out empty in the conversation."
                         ),
                         pos,
                     ));
@@ -2100,25 +2100,25 @@ impl<'a> Form<'a> {
                     warnings.push((
                         Code::VariableFromOwnStep,
                         format!(
-                            "`ao_entrar` da etapa `{effect_step}` usa `{{{variable}}}`, que só é preenchido dentro da própria etapa: a mensagem sai com o texto vazio."
+                            "`on_enter` of step `{effect_step}` uses `{{{variable}}}`, which is only filled inside the step itself: the message comes out with empty text."
                         ),
                         pos,
                     ));
                 }
             }
         }
-        for (code, mensagem, pos) in warnings {
-            self.warning(code, mensagem, pos);
+        for (code, message, pos) in warnings {
+            self.warning(code, message, pos);
         }
     }
 
     fn check_node_cap(&mut self) {
-        let nodes = self.stages.len() + self.idx_decisions.len() + self.ends.len();
+        let nodes = self.steps.len() + self.idx_decisions.len() + self.ends.len();
         if nodes > MAX_NOS {
             let pos = self.flow_pos;
             self.error(
                 Code::NodeLimit,
-                format!("O fluxo tem {nodes} nós e o limite é {MAX_NOS}. Junte etapas parecidas ou divida o fluxo."),
+                format!("The flow has {nodes} nodes and the limit is {MAX_NOS}. Merge similar steps or split the flow."),
                 pos,
             );
         }
@@ -2160,9 +2160,9 @@ impl<'a> Form<'a> {
                 self.check_names_stmt(&ramos.0, locations);
                 self.check_names_stmt(&ramos.1, locations);
             }
-            Stmt::For(para) => {
-                self.check_names_expr(&para.over, locations);
-                self.check_names_stmt(&para.body, locations);
+            Stmt::For(to) => {
+                self.check_names_expr(&to.over, locations);
+                self.check_names_stmt(&to.body, locations);
             }
         }
     }
@@ -2176,8 +2176,8 @@ impl<'a> Form<'a> {
                 }
             }
             Expr::Dict(pairs) => {
-                for (chave, value) in pairs {
-                    self.check_names_expr(chave, locations);
+                for (key, value) in pairs {
+                    self.check_names_expr(key, locations);
                     self.check_names_expr(value, locations);
                 }
             }
@@ -2216,30 +2216,30 @@ impl<'a> Form<'a> {
                 self.check_names_expr(&trio.1, locations);
                 self.check_names_expr(&trio.2, locations);
             }
-            Expr::ListComprehension(body, para, clausulas) => {
+            Expr::ListComprehension(body, to, clausulas) => {
                 let mut scope = locations.clone();
-                collect_assigns_target(&para.var, &mut scope);
-                self.check_names_expr(&para.over, &scope);
+                collect_assigns_target(&to.var, &mut scope);
+                self.check_names_expr(&to.over, &scope);
                 for clausula in clausulas {
                     match clausula {
-                        Clause::For(para) => {
-                            collect_assigns_target(&para.var, &mut scope);
-                            self.check_names_expr(&para.over, &scope);
+                        Clause::For(to) => {
+                            collect_assigns_target(&to.var, &mut scope);
+                            self.check_names_expr(&to.over, &scope);
                         }
                         Clause::If(cond) => self.check_names_expr(cond, &scope),
                     }
                 }
                 self.check_names_expr(body, &scope);
             }
-            Expr::DictComprehension(pair, para, clausulas) => {
+            Expr::DictComprehension(pair, to, clausulas) => {
                 let mut scope = locations.clone();
-                collect_assigns_target(&para.var, &mut scope);
-                self.check_names_expr(&para.over, &scope);
+                collect_assigns_target(&to.var, &mut scope);
+                self.check_names_expr(&to.over, &scope);
                 for clausula in clausulas {
                     match clausula {
-                        Clause::For(para) => {
-                            collect_assigns_target(&para.var, &mut scope);
-                            self.check_names_expr(&para.over, &scope);
+                        Clause::For(to) => {
+                            collect_assigns_target(&to.var, &mut scope);
+                            self.check_names_expr(&to.over, &scope);
                         }
                         Clause::If(cond) => self.check_names_expr(cond, &scope),
                     }
@@ -2257,28 +2257,28 @@ impl<'a> Form<'a> {
     }
 
     fn check_name(&mut self, ident: &'a AstIdent, locations: &BTreeSet<String>) {
-        let nome = ident.node.ident.as_str();
-        if is_allowed_name(nome) || locations.contains(nome) {
+        let name = ident.node.ident.as_str();
+        if is_allowed_name(name) || locations.contains(name) {
             return;
         }
         let pos = self.pos(ident.span);
         self.error(
             Code::UnknownName,
             format!(
-                "`{nome}` não existe na linguagem de fluxos: o script não tem relógio, rede, arquivo nem aleatório. Use as etapas, os campos e os combinadores do fluxo."
+                "`{name}` does not exist in the flow language: the script has no clock, network, file or randomness. Use the flow steps, fields and combinators."
             ),
             pos,
         );
     }
 
-    fn check_variable_format(&mut self, texto: &str, location: &str, pos: Pos) {
-        for variable in variables(texto) {
-            let valid_var = variable == "ficha.id"
-                || variable == "cliente.peer"
+    fn check_variable_format(&mut self, text: &str, location: &str, pos: Pos) {
+        for variable in variables(text) {
+            let valid_var = variable == "case.id"
+                || variable == "client.peer"
                 || variable
                     .split_once('.')
-                    .map(|(etapa, campo)| {
-                        etapa != "ficha" && etapa != "cliente" && valid_id(etapa) && valid_id(campo)
+                    .map(|(step, field)| {
+                        step != "case" && step != "client" && valid_id(step) && valid_id(field)
                     })
                     .unwrap_or(false);
             if valid_var {
@@ -2287,7 +2287,7 @@ impl<'a> Form<'a> {
             self.error(
                 Code::InvalidVariable,
                 format!(
-                    "{location} usa `{{{variable}}}`, que não existe. As variáveis são `{{etapa.campo}}`, `{{ficha.id}}` e `{{cliente.peer}}`."
+                    "{location} uses `{{{variable}}}`, which does not exist. The variables are `{{step.field}}`, `{{case.id}}` and `{{client.peer}}`."
                 ),
                 pos,
             );
@@ -2315,15 +2315,15 @@ fn valid_id(id: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-pub(crate) fn variables(texto: &str) -> Vec<String> {
+pub(crate) fn variables(text: &str) -> Vec<String> {
     let mut saida = Vec::new();
-    let mut rest = texto;
+    let mut rest = text;
     while let Some(start) = rest.find('{') {
         let after = &rest[start + 1..];
         match after.find('}') {
-            Some(fim) => {
-                saida.push(after[..fim].to_owned());
-                rest = &after[fim + 1..];
+            Some(end) => {
+                saida.push(after[..end].to_owned());
+                rest = &after[end + 1..];
             }
             None => break,
         }
@@ -2333,24 +2333,24 @@ pub(crate) fn variables(texto: &str) -> Vec<String> {
 
 fn descreve(expr: &AstExpr) -> String {
     match &expr.node {
-        Expr::Literal(AstLiteral::String(_)) => "um texto".to_owned(),
-        Expr::Literal(AstLiteral::Int(_)) => "um número inteiro".to_owned(),
+        Expr::Literal(AstLiteral::String(_)) => "um text".to_owned(),
+        Expr::Literal(AstLiteral::Int(_)) => "an integer".to_owned(),
         Expr::Literal(AstLiteral::Float(_)) => "um número".to_owned(),
-        Expr::Literal(_) => "um valor literal".to_owned(),
+        Expr::Literal(_) => "um value literal".to_owned(),
         Expr::List(_) => "uma lista".to_owned(),
         Expr::Tuple(_) => "uma tupla".to_owned(),
-        Expr::Dict(_) => "um dicionário".to_owned(),
+        Expr::Dict(_) => "a dictionary".to_owned(),
         Expr::Identifier(ident) => match ident.node.ident.as_str() {
             "True" | "False" => "um booleano".to_owned(),
             "None" => "`None`".to_owned(),
-            other => format!("o nome `{other}`"),
+            other => format!("o name `{other}`"),
         },
         Expr::Call(target, _) => match &target.node {
             Expr::Identifier(ident) => format!("a chamada `{}(...)`", ident.node.ident),
             _ => "uma chamada".to_owned(),
         },
-        Expr::FString(_) => "uma f-string".to_owned(),
-        _ => "um valor calculado".to_owned(),
+        Expr::FString(_) => "an f-string".to_owned(),
+        _ => "um value calculado".to_owned(),
     }
 }
 
@@ -2363,12 +2363,12 @@ fn expr_calculada(expr: &AstExpr) -> bool {
 
 fn field_of_rule(rule: &Rule) -> Option<String> {
     match rule {
-        Rule::Igual { campo, .. }
-        | Rule::Diferente { campo, .. }
-        | Rule::Maior { campo, .. }
-        | Rule::Menor { campo, .. }
-        | Rule::Contem { campo, .. }
-        | Rule::Vazio { campo } => Some(campo.clone()),
+        Rule::Equal { field, .. }
+        | Rule::Different { field, .. }
+        | Rule::Greater { field, .. }
+        | Rule::Less { field, .. }
+        | Rule::Contains { field, .. }
+        | Rule::Empty { field } => Some(field.clone()),
         _ => None,
     }
 }
@@ -2379,8 +2379,8 @@ fn clone_raw(raw: &RawDestination) -> RawDestination {
             id: id.clone(),
             pos: *pos,
         },
-        RawDestination::Fim { fim, pos } => RawDestination::Fim {
-            fim: fim.clone(),
+        RawDestination::End { end, pos } => RawDestination::End {
+            end: end.clone(),
             pos: *pos,
         },
         RawDestination::Invalid => RawDestination::Invalid,
@@ -2389,22 +2389,22 @@ fn clone_raw(raw: &RawDestination) -> RawDestination {
 
 fn leaf_key(rule: &Rule) -> (Option<&str>, Option<&str>, &'static str) {
     match rule {
-        Rule::Igual { campo, value } => (Some(campo), Some(value), "igual"),
-        Rule::Diferente { campo, value } => (Some(campo), Some(value), "diferente"),
-        Rule::Maior { campo, value } => (Some(campo), Some(value), "maior"),
-        Rule::Menor { campo, value } => (Some(campo), Some(value), "menor"),
-        Rule::Contem { campo, value } => (Some(campo), Some(value), "contem"),
-        Rule::Vazio { campo } => (Some(campo), None, "vazio"),
+        Rule::Equal { field, value } => (Some(field), Some(value), "equal"),
+        Rule::Different { field, value } => (Some(field), Some(value), "different"),
+        Rule::Greater { field, value } => (Some(field), Some(value), "greater"),
+        Rule::Less { field, value } => (Some(field), Some(value), "less"),
+        Rule::Contains { field, value } => (Some(field), Some(value), "contains"),
+        Rule::Empty { field } => (Some(field), None, "empty"),
         _ => (None, None, ""),
     }
 }
 
 fn collect_functions(rule: &Rule, saida: &mut BTreeSet<String>) {
     match rule {
-        Rule::Funcao { nome } => {
-            saida.insert(nome.clone());
+        Rule::Function { name } => {
+            saida.insert(name.clone());
         }
-        Rule::E { args } | Rule::Ou { args } | Rule::Nao { args } => {
+        Rule::AllOf { args } | Rule::AnyOf { args } | Rule::Not { args } => {
             for child in args {
                 collect_functions(child, saida);
             }
@@ -2427,9 +2427,9 @@ fn collect_assigns_stmt(stmt: &AstStmt, scope: &mut BTreeSet<String>) {
             collect_assigns_stmt(&ramos.0, scope);
             collect_assigns_stmt(&ramos.1, scope);
         }
-        Stmt::For(para) => {
-            collect_assigns_target(&para.var, scope);
-            collect_assigns_stmt(&para.body, scope);
+        Stmt::For(to) => {
+            collect_assigns_target(&to.var, scope);
+            collect_assigns_stmt(&to.body, scope);
         }
         Stmt::Def(def) => {
             scope.insert(def.name.node.ident.clone());
@@ -2455,7 +2455,7 @@ fn collect_assigns_target(target: &AstAssignTarget, scope: &mut BTreeSet<String>
 
 struct Reader<'a> {
     place: String,
-    conhecidos: &'static [&'static str],
+    known: &'static [&'static str],
     items: Vec<Item<'a>>,
     used_names: Vec<bool>,
     positions: BTreeMap<String, Pos>,
@@ -2465,25 +2465,25 @@ impl<'a> Reader<'a> {
     fn new(
         location: &str,
         _pos: Pos,
-        conhecidos: &'static [&'static str],
+        known: &'static [&'static str],
         items: Vec<Item<'a>>,
     ) -> Self {
         let used_names = vec![false; items.len()];
         Self {
             place: location.to_owned(),
-            conhecidos,
+            known,
             items,
             used_names,
             positions: BTreeMap::new(),
         }
     }
 
-    fn item(&mut self, form: &mut Form<'a>, nome: &str) -> Option<&'a AstExpr> {
+    fn item(&mut self, form: &mut Form<'a>, name: &str) -> Option<&'a AstExpr> {
         for (i, item) in self.items.iter().enumerate() {
-            if item.nome.as_deref() == Some(nome) && !self.used_names[i] {
+            if item.name.as_deref() == Some(name) && !self.used_names[i] {
                 self.used_names[i] = true;
                 let pos = form.pos(item.expr.span);
-                self.positions.insert(nome.to_owned(), pos);
+                self.positions.insert(name.to_owned(), pos);
                 return Some(item.expr);
             }
         }
@@ -2493,7 +2493,7 @@ impl<'a> Reader<'a> {
     fn positional(&mut self, index: usize) -> Option<&'a AstExpr> {
         let mut visto = 0usize;
         for (i, item) in self.items.iter().enumerate() {
-            if item.nome.is_some() {
+            if item.name.is_some() {
                 continue;
             }
             if visto == index {
@@ -2508,14 +2508,14 @@ impl<'a> Reader<'a> {
         None
     }
 
-    fn pos_of(&self, chave: &str) -> Option<Pos> {
-        self.positions.get(chave).copied()
+    fn pos_of(&self, key: &str) -> Option<Pos> {
+        self.positions.get(key).copied()
     }
 
-    fn texto(&mut self, form: &mut Form<'a>, nome: &str) -> Option<String> {
-        let expr = self.item(form, nome)?;
-        let location = format!("o argumento `{nome}` de {}", self.place);
-        form.texto(expr, &location)
+    fn text(&mut self, form: &mut Form<'a>, name: &str) -> Option<String> {
+        let expr = self.item(form, name)?;
+        let location = format!("o argumento `{name}` de {}", self.place);
+        form.text(expr, &location)
     }
 
     fn positional_text(&mut self, form: &mut Form<'a>, index: usize) -> Option<String> {
@@ -2523,7 +2523,7 @@ impl<'a> Reader<'a> {
         let pos = form.pos(expr.span);
         self.positions.insert(format!("__pos{index}"), pos);
         let place = format!("o argumento posicional {} de {}", index + 1, self.place);
-        form.texto(expr, &place)
+        form.text(expr, &place)
     }
 
     fn refuse_leftovers(&mut self, form: &mut Form<'a>, message: &str) {
@@ -2544,24 +2544,24 @@ impl<'a> Reader<'a> {
                 continue;
             }
             let pos = form.pos(item.expr.span);
-            sobras.push((item.nome.clone(), pos));
+            sobras.push((item.name.clone(), pos));
         }
-        let conhecidos = if self.conhecidos.is_empty() {
+        let known = if self.known.is_empty() {
             String::new()
         } else {
-            format!(" Os argumentos são: {}.", self.conhecidos.join(", "))
+            format!(" The arguments are: {}.", self.known.join(", "))
         };
         let location = self.place.clone();
-        for (nome, pos) in sobras {
-            let mensagem = match nome {
-                Some(nome) => format!(
-                    "{location} não tem o argumento `{nome}`.{conhecidos} Confira a escrita: argumento com nome errado é recusado em vez de ignorado."
+        for (name, pos) in sobras {
+            let message = match name {
+                Some(name) => format!(
+                    "{location} does not have argument `{name}`.{known} Check the spelling: a misspelled argument is refused instead of ignored."
                 ),
                 None => {
-                    format!("{location} não aceita esse argumento posicional a mais.{conhecidos}")
+                    format!("{location} does not accept this extra positional argument.{known}")
                 }
             };
-            form.error(Code::UnknownArgument, mensagem, pos);
+            form.error(Code::UnknownArgument, message, pos);
         }
     }
 }

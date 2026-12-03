@@ -1,159 +1,159 @@
 {
-  "schema_versao": 1,
-  "fluxo": {
+  "schema_version": 1,
+  "flow": {
     "id": "confirmar_entrega",
-    "nome": "Confirmar entrega",
-    "descricao": "Confirma a entrega de um pedido e encerra o atendimento."
+    "name": "Confirmar entrega",
+    "description": "Confirma a entrega de um pedido e encerra o atendimento."
   },
-  "gatilho": {
-    "quando": "O cliente pergunta onde está o pedido ou quer confirmar a entrega.",
-    "nao_quando": "O cliente quer trocar, devolver ou comprar outro produto.",
-    "exemplos": [
+  "trigger": {
+    "when": "O cliente pergunta onde está o pedido ou quer confirmar a entrega.",
+    "not_when": "O cliente quer trocar, devolver ou comprar outro produto.",
+    "examples": [
       "meu pedido chegou?",
       "quando chega a entrega do pedido 1234?"
     ]
   },
-  "inicio": "identificacao",
-  "etapas": [
+  "start": "identificacao",
+  "steps": [
     {
       "id": "identificacao",
-      "nome": "Identificar o pedido",
-      "instrucao": "Peça o número do pedido e confirme que é esse o atendimento.",
-      "atores_acao": [
+      "name": "Identificar o pedido",
+      "instruction": "Peça o número do pedido e confirme que é esse o atendimento.",
+      "action_actors": [
         "agente"
       ],
-      "campos": [
+      "fields": [
         {
           "id": "pedido",
-          "rotulo": "Número do pedido",
-          "tipo": "texto",
-          "obrigatorio": true,
-          "opcoes": [],
-          "ajuda": null
+          "label": "Número do pedido",
+          "kind": "texto",
+          "required": true,
+          "options": [],
+          "help": null
         }
       ],
-      "acoes": [
+      "actions": [
         {
           "id": "localizado",
-          "rotulo": "Pedido localizado",
-          "exige": [
+          "label": "Pedido localizado",
+          "requires": [
             "pedido"
           ],
-          "ator": null,
-          "vai_para": {
-            "tipo": "etapa",
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
             "id": "confirmacao"
           },
-          "efeitos": []
+          "effects": []
         }
       ],
-      "ao_entrar": []
+      "on_enter": []
     },
     {
       "id": "confirmacao",
-      "nome": "Confirmar a entrega",
-      "instrucao": "Pergunte se a entrega foi recebida. Não prometa prazo novo.",
-      "atores_acao": [
+      "name": "Confirmar a entrega",
+      "instruction": "Pergunte se a entrega foi recebida. Não prometa prazo novo.",
+      "action_actors": [
         "agente"
       ],
-      "campos": [
+      "fields": [
         {
           "id": "recebido",
-          "rotulo": "Entrega recebida",
-          "tipo": "opcao",
-          "obrigatorio": true,
-          "opcoes": [
+          "label": "Entrega recebida",
+          "kind": "opcao",
+          "required": true,
+          "options": [
             "sim",
             "nao"
           ],
-          "ajuda": null
+          "help": null
         }
       ],
-      "acoes": [
+      "actions": [
         {
           "id": "confirmada",
-          "rotulo": "Entrega confirmada",
-          "exige": [
+          "label": "Entrega confirmada",
+          "requires": [
             "recebido"
           ],
-          "ator": null,
-          "vai_para": {
-            "tipo": "fim",
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
             "id": "concluido",
-            "resultado": "Entrega confirmada",
-            "encerra_atendimento": true
+            "result": "Entrega confirmada",
+            "ends_service": true
           },
-          "efeitos": [
+          "effects": [
             {
-              "tipo": "notificar_whatsapp",
-              "para": "5521999990000",
-              "mensagem": "Pedido {identificacao.pedido} entregue (ficha {ficha.id})."
+              "kind": "notify_whatsapp",
+              "to": "5521999990000",
+              "message": "Pedido {identificacao.pedido} entregue (ficha {case.id})."
             }
           ]
         },
         {
           "id": "nao_recebida",
-          "rotulo": "Cliente não recebeu",
-          "exige": [
+          "label": "Cliente não recebeu",
+          "requires": [
             "recebido"
           ],
-          "ator": null,
-          "vai_para": {
-            "tipo": "etapa",
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
             "id": "extravio"
           },
-          "efeitos": []
+          "effects": []
         }
       ],
-      "ao_entrar": [
+      "on_enter": [
         {
-          "tipo": "mensagem_ao_cliente",
-          "texto": "Vou confirmar a entrega do pedido {identificacao.pedido} com você."
+          "kind": "message_to_customer",
+          "text": "Vou confirmar a entrega do pedido {identificacao.pedido} com você."
         }
       ]
     },
     {
       "id": "extravio",
-      "nome": "Registrar extravio",
-      "instrucao": "Anote o que o cliente disse e avise que a logística vai investigar.",
-      "atores_acao": [
+      "name": "Registrar extravio",
+      "instruction": "Anote o que o cliente disse e avise que a logística vai investigar.",
+      "action_actors": [
         "agente"
       ],
-      "campos": [],
-      "acoes": [
+      "fields": [],
+      "actions": [
         {
           "id": "registrado",
-          "rotulo": "Extravio registrado",
-          "exige": [],
-          "ator": null,
-          "vai_para": {
-            "tipo": "fim",
+          "label": "Extravio registrado",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
             "id": "extravio_registrado",
-            "resultado": "Extravio registrado",
-            "encerra_atendimento": false
+            "result": "Extravio registrado",
+            "ends_service": false
           },
-          "efeitos": [
+          "effects": [
             {
-              "tipo": "encaminhar",
-              "departamento": "Logística"
+              "kind": "forward",
+              "department": "Logística"
             }
           ]
         }
       ],
-      "ao_entrar": []
+      "on_enter": []
     }
   ],
-  "decisoes": [],
-  "fins": [
+  "decisions": [],
+  "ends": [
     {
       "id": "concluido",
-      "resultado": "Entrega confirmada",
-      "encerra_atendimento": true
+      "result": "Entrega confirmada",
+      "ends_service": true
     },
     {
       "id": "extravio_registrado",
-      "resultado": "Extravio registrado",
-      "encerra_atendimento": false
+      "result": "Extravio registrado",
+      "ends_service": false
     }
   ],
   "defs": []

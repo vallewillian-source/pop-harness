@@ -93,9 +93,9 @@ MANUAL_ENTRIES = (
     ("path", "tests/flows/examples/schedule_visit.star", "published flow language example, frozen byte by byte"),
     ("path", "tests/flows/examples/confirm_delivery.star", "published flow language example, frozen byte by byte"),
     ("path", "tests/flows/examples/triage_support.star", "published flow language example, frozen byte by byte"),
-    ("path", "tests/contratos/base/flows/agendar_visita.star", "contract baseline copy of a published flow example"),
-    ("path", "tests/contratos/base/flows/confirmar_entrega.star", "contract baseline copy of a published flow example"),
-    ("path", "tests/contratos/base/flows/triagem_suporte.star", "contract baseline copy of a published flow example"),
+    ("path", "tests/contratos/base/flows/schedule_visit.star", "contract baseline copy of a published flow example"),
+    ("path", "tests/contratos/base/flows/confirm_delivery.star", "contract baseline copy of a published flow example"),
+    ("path", "tests/contratos/base/flows/triage_support.star", "contract baseline copy of a published flow example"),
 
     ("name", "agentes", "published JSON field of the Harness HTTP response"),
     ("name", "antes", "published JSON field of the Harness HTTP response"),

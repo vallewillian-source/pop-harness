@@ -199,7 +199,7 @@ impl Scenario {
             "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
                                         definition_json, schema_versao, published_at, published_by,
                                         resolutions_json)
-             VALUES (?1, ?2, ?3, 1, 'fluxo()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
+             VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
             rusqlite::params![revision, org, fluxo],
         )
         .expect("grava a revisão");
