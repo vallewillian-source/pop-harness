@@ -297,7 +297,7 @@ impl Matrix<'_> {
         let nome = name_mirrored.map(str::to_owned);
         let stored = self.0.write(move |conn| {
             conn.execute(
-                "UPDATE matrix_rooms SET state = 'ready', client_name_espelhado = ?3, updated_at = ?4
+                "UPDATE matrix_rooms SET state = 'ready', client_name_mirrored = ?3, updated_at = ?4
                   WHERE org_id = ?1 AND conversation_id = ?2 AND state = 'creating'",
                 params![text_org, text_conversation, nome, now],
             )
@@ -325,8 +325,8 @@ impl Matrix<'_> {
         let nome = nome.to_owned();
         let stored = self.0.write(move |conn| {
             conn.execute(
-                "UPDATE matrix_rooms SET client_name_espelhado = ?3, updated_at = ?4
-                  WHERE org_id = ?1 AND conversation_id = ?2 AND client_name_espelhado IS NOT ?3",
+                "UPDATE matrix_rooms SET client_name_mirrored = ?3, updated_at = ?4
+                  WHERE org_id = ?1 AND conversation_id = ?2 AND client_name_mirrored IS NOT ?3",
                 params![text_org, text_conversation, nome, now],
             )
             .map_err(|error| StoreError::from_write("nome da sala", error))?;
@@ -605,13 +605,13 @@ impl Matrix<'_> {
         let cursor = rowid as i64;
         self.0.write(move |conn| {
             conn.execute(
-                "INSERT INTO matrix_estado (org_id, messages_cursor, updated_at)
+                "INSERT INTO matrix_state (org_id, messages_cursor, updated_at)
                  VALUES (?1, ?2, ?3)
                  ON CONFLICT (org_id) DO UPDATE SET
                      messages_cursor = excluded.messages_cursor,
-                     version = matrix_estado.version + 1,
+                     version = matrix_state.version + 1,
                      updated_at = excluded.updated_at
-                 WHERE matrix_estado.messages_cursor < excluded.messages_cursor",
+                 WHERE matrix_state.messages_cursor < excluded.messages_cursor",
                 params![text_org, cursor, now],
             )
             .map(|_| ())
@@ -638,14 +638,14 @@ impl Matrix<'_> {
         let id = mensagem.to_owned();
         self.0.write(move |conn| {
             conn.execute(
-                "INSERT INTO matrix_estado (org_id, messages_cursor, messages_cursor_id, updated_at)
+                "INSERT INTO matrix_state (org_id, messages_cursor, messages_cursor_id, updated_at)
                  VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (org_id) DO UPDATE SET
                      messages_cursor = excluded.messages_cursor,
                      messages_cursor_id = excluded.messages_cursor_id,
-                     version = matrix_estado.version + 1,
+                     version = matrix_state.version + 1,
                      updated_at = excluded.updated_at
-                 WHERE matrix_estado.messages_cursor < excluded.messages_cursor",
+                 WHERE matrix_state.messages_cursor < excluded.messages_cursor",
                 params![text_org, cursor, id, now],
             )
             .map(|_| ())
@@ -672,12 +672,12 @@ impl Matrix<'_> {
         let id = mensagem.to_owned();
         self.0.write(move |conn| {
             conn.execute(
-                "INSERT INTO matrix_estado (org_id, messages_cursor, messages_cursor_id, updated_at)
+                "INSERT INTO matrix_state (org_id, messages_cursor, messages_cursor_id, updated_at)
                  VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (org_id) DO UPDATE SET
                      messages_cursor = excluded.messages_cursor,
                      messages_cursor_id = excluded.messages_cursor_id,
-                     version = matrix_estado.version + 1,
+                     version = matrix_state.version + 1,
                      updated_at = excluded.updated_at",
                 params![text_org, cursor, id, now],
             )
@@ -704,17 +704,17 @@ impl Matrix<'_> {
         let conversation = id.to_owned();
         self.0.write(move |conn| {
             conn.execute(
-                "INSERT INTO matrix_estado
+                "INSERT INTO matrix_state
                     (org_id, conversations_cursor_at, conversations_cursor_id, updated_at)
                  VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (org_id) DO UPDATE SET
                      conversations_cursor_at = excluded.conversations_cursor_at,
                      conversations_cursor_id = excluded.conversations_cursor_id,
-                     version = matrix_estado.version + 1,
+                     version = matrix_state.version + 1,
                      updated_at = excluded.updated_at
-                 WHERE matrix_estado.conversations_cursor_at < excluded.conversations_cursor_at
-                    OR (matrix_estado.conversations_cursor_at = excluded.conversations_cursor_at
-                        AND matrix_estado.conversations_cursor_id < excluded.conversations_cursor_id)",
+                 WHERE matrix_state.conversations_cursor_at < excluded.conversations_cursor_at
+                    OR (matrix_state.conversations_cursor_at = excluded.conversations_cursor_at
+                        AND matrix_state.conversations_cursor_id < excluded.conversations_cursor_id)",
                 params![text_org, updated_at, conversation, now],
             )
             .map(|_| ())
@@ -738,12 +738,12 @@ impl Matrix<'_> {
         let attempts = i64::from(attempts.max(1));
         let stored = self.0.write(move |conn| {
             conn.execute(
-                "INSERT INTO matrix_falhas
-                    (id, org_id, message_id, motivo, tentativas, created_at, updated_at)
+                "INSERT INTO matrix_failures
+                    (id, org_id, message_id, reason, attempts, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
                  ON CONFLICT (org_id, message_id) DO UPDATE SET
-                     motivo = excluded.motivo,
-                     tentativas = excluded.tentativas,
+                     reason = excluded.reason,
+                     attempts = excluded.attempts,
                      updated_at = excluded.updated_at",
                 params![
                     uuid::Uuid::now_v7().to_string(),
@@ -769,7 +769,7 @@ impl Matrix<'_> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
-                "SELECT count(*) FROM matrix_falhas WHERE org_id = ?1",
+                "SELECT count(*) FROM matrix_failures WHERE org_id = ?1",
                 params![text_org],
                 |row| column_u64(row, 0),
             )
@@ -782,7 +782,7 @@ impl Matrix<'_> {
         let limit = i64::from(limit.clamp(1, LIMIT_FAILURES));
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
-                "SELECT {COLUMNS_FAILURE} FROM matrix_falhas WHERE org_id = ?1
+                "SELECT {COLUMNS_FAILURE} FROM matrix_failures WHERE org_id = ?1
                   ORDER BY updated_at DESC, message_id LIMIT ?2"
             ))?;
             let rows = statement.query_map(params![text_org, limit], failure_row)?;
@@ -799,7 +799,7 @@ impl Matrix<'_> {
         let text_message = mensagem.to_string();
         let deleted = self.0.write(move |conn| {
             conn.execute(
-                "DELETE FROM matrix_falhas WHERE org_id = ?1 AND message_id = ?2",
+                "DELETE FROM matrix_failures WHERE org_id = ?1 AND message_id = ?2",
                 params![text_org, text_message],
             )
             .map_err(StoreError::from)
@@ -809,10 +809,10 @@ impl Matrix<'_> {
 }
 
 const COLUMNS_ROOM: &str = "conversation_id, org_id, room_id, space_room_id, last_status, \
-     client_name_espelhado, state, created_at, updated_at";
+     client_name_mirrored, state, created_at, updated_at";
 const COLUMNS_SPACE: &str =
     "id, org_id, department_id, space_room_id, alias, origin, created_at, updated_at";
-const COLUMNS_FAILURE: &str = "id, org_id, message_id, motivo, tentativas, created_at, updated_at";
+const COLUMNS_FAILURE: &str = "id, org_id, message_id, reason, attempts, created_at, updated_at";
 
 fn column_uuid(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<uuid::Uuid> {
     let texto: String = row.get(index)?;
@@ -925,7 +925,7 @@ fn failure_at(
 ) -> Resultado<Option<FailureMatrix>> {
     conn.query_row(
         &format!(
-            "SELECT {COLUMNS_FAILURE} FROM matrix_falhas
+            "SELECT {COLUMNS_FAILURE} FROM matrix_failures
               WHERE org_id = ?1 AND message_id = ?2"
         ),
         params![text_org, text_message],
@@ -939,7 +939,7 @@ fn cursors_at(conn: &Connection, text_org: &str) -> Resultado<Option<CursorsMatr
     conn.query_row(
         "SELECT org_id, messages_cursor, conversations_cursor_at, conversations_cursor_id,
                 version, updated_at, messages_cursor_id
-           FROM matrix_estado WHERE org_id = ?1",
+           FROM matrix_state WHERE org_id = ?1",
         params![text_org],
         |row| {
             Ok(CursorsMatrix {
@@ -1028,7 +1028,7 @@ impl Matrix<'_> {
                     AND EXISTS (SELECT 1 FROM messages m
                                  WHERE m.org_id = o.org_id AND m.turn_id = o.turn_id
                                    AND m.origin = 'human')
-                    AND NOT EXISTS (SELECT 1 FROM matrix_avisos_falha a
+                    AND NOT EXISTS (SELECT 1 FROM matrix_failure_notices a
                                      WHERE a.org_id = o.org_id AND a.outbox_id = o.id)
                   ORDER BY o.created_at, o.id LIMIT ?2",
             )?;
@@ -1063,8 +1063,8 @@ impl Matrix<'_> {
         let motivo = motivo.to_owned();
         self.0.write(move |conn| {
             conn.execute(
-                "INSERT INTO matrix_avisos_falha
-                    (org_id, outbox_id, desfecho, motivo, registrado_em)
+                "INSERT INTO matrix_failure_notices
+                    (org_id, outbox_id, outcome, reason, registered_at)
                  SELECT ?1, ?2, ?3, ?4, ?5 FROM outbox WHERE id = ?2 AND org_id = ?1
                  ON CONFLICT (org_id, outbox_id) DO NOTHING",
                 params![text_org, text_failure, text_outcome, motivo, now],

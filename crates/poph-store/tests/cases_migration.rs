@@ -7,7 +7,7 @@ use poph_store::{HARNESS_MIGRATIONS, Store, file_version, harness_target_version
 use poph_types::{ClosedBy, EventActor, RecordEventKind, RecordId, RecordStatus};
 use rusqlite::Connection;
 
-const MIGRATION: &str = "0012_fichas_e_eventos";
+const MIGRATION: &str = "0012_cases_and_events";
 
 fn folder_new(label: &str) -> PathBuf {
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -221,9 +221,9 @@ struct CaseStored {
 
 fn case_of_conversation(conn: &Connection, conversation: &str) -> CaseStored {
     conn.query_row(
-        "SELECT id, status, aberta_em, fechada_em, fechada_por, fechada_motivo, agent_id, canal,
-                peer_externo, version
-           FROM fichas WHERE conversation_id = ?1",
+        "SELECT id, status, opened_at, closed_at, closed_by, closed_reason, agent_id, channel,
+                external_peer, version
+           FROM cases WHERE conversation_id = ?1",
         [conversation],
         |row| {
             Ok(CaseStored {
@@ -253,7 +253,7 @@ fn migration_creates_two_tables_with_combined_indexes() {
     let harness = folder.join("harness.db");
     let store = Store::open_at(&harness, &folder.join("rag.db")).expect("abre e migra");
 
-    for table in ["fichas", "ficha_eventos"] {
+    for table in ["cases", "case_events"] {
         assert!(
             store.tables().expect("tabelas").iter().any(|t| t == table),
             "tabela {table} não foi criada"
@@ -264,19 +264,19 @@ fn migration_creates_two_tables_with_combined_indexes() {
         Some(harness_target_version())
     );
 
-    let columns = store.columns("fichas").expect("colunas de fichas");
+    let columns = store.columns("cases").expect("colunas de fichas");
     for expected in [
         "id",
         "org_id",
         "conversation_id",
         "agent_id",
-        "canal",
-        "peer_externo",
+        "channel",
+        "external_peer",
         "status",
-        "aberta_em",
-        "fechada_em",
-        "fechada_por",
-        "fechada_motivo",
+        "opened_at",
+        "closed_at",
+        "closed_by",
+        "closed_reason",
         "version",
     ] {
         assert!(
@@ -284,18 +284,18 @@ fn migration_creates_two_tables_with_combined_indexes() {
             "fichas sem a coluna {expected}; tem {columns:?}"
         );
     }
-    let columns = store.columns("ficha_eventos").expect("colunas de eventos");
+    let columns = store.columns("case_events").expect("colunas de eventos");
     for expected in [
         "id",
         "org_id",
-        "ficha_id",
-        "execucao_id",
+        "case_id",
+        "execution_id",
         "seq",
         "tipo",
-        "ator_tipo",
-        "ator_ref",
+        "actor_kind",
+        "actor_ref",
         "payload_json",
-        "chave_idempotencia",
+        "idempotency_key",
         "created_at",
     ] {
         assert!(
@@ -306,11 +306,11 @@ fn migration_creates_two_tables_with_combined_indexes() {
 
     let conn = connection(&harness);
     for index in [
-        "ux_fichas_conversa",
-        "ix_fichas_org_status",
-        "ux_fichas_org_id",
-        "ux_ficha_eventos_seq",
-        "ux_ficha_eventos_idem",
+        "ux_cases_conversation",
+        "ix_cases_org_status",
+        "ux_cases_org_id",
+        "ux_case_events_seq",
+        "ux_case_events_idem",
     ] {
         let exists = count_rows(
             &conn,
@@ -334,7 +334,7 @@ fn backfill_creates_exactly_one_case_per_conversation() {
     let conn = connection(&harness);
 
     assert_eq!(
-        count_rows(&conn, "SELECT count(*) FROM fichas"),
+        count_rows(&conn, "SELECT count(*) FROM cases"),
         count_rows(&conn, "SELECT count(*) FROM conversations"),
         "o backfill tem que criar uma Ficha para cada conversa"
     );
@@ -342,7 +342,7 @@ fn backfill_creates_exactly_one_case_per_conversation() {
         count_rows(
             &conn,
             "SELECT count(*) FROM conversations c
-              WHERE NOT EXISTS (SELECT 1 FROM fichas f WHERE f.conversation_id = c.id)"
+              WHERE NOT EXISTS (SELECT 1 FROM cases f WHERE f.conversation_id = c.id)"
         ),
         0,
         "sobrou conversa sem Ficha"
@@ -350,7 +350,7 @@ fn backfill_creates_exactly_one_case_per_conversation() {
     assert_eq!(
         count_rows(
             &conn,
-            "SELECT count(*) FROM (SELECT conversation_id FROM fichas
+            "SELECT count(*) FROM (SELECT conversation_id FROM cases
                 WHERE conversation_id IS NOT NULL
                 GROUP BY conversation_id HAVING count(*) > 1)"
         ),
@@ -440,22 +440,22 @@ fn running_migration_again_does_nothing() {
     let store = Store::open_at(&database.harness(), &database.folder.join("rag.db")).expect("abre");
     let before = {
         let conn = connection(&database.harness());
-        count_rows(&conn, "SELECT count(*) FROM fichas")
+        count_rows(&conn, "SELECT count(*) FROM cases")
     };
 
     let reports = store.migrate().expect("migra de novo");
     assert!(reports.already_up_to_date(), "{reports:?}");
 
     let conn = connection(&database.harness());
-    assert_eq!(count_rows(&conn, "SELECT count(*) FROM fichas"), before);
+    assert_eq!(count_rows(&conn, "SELECT count(*) FROM cases"), before);
 
     let sql = HARNESS_MIGRATIONS[index_of_migration()].sql;
     let beginning = sql
-        .find("INSERT INTO fichas")
+        .find("INSERT INTO cases")
         .expect("o backfill está na migração");
     conn.execute_batch(&sql[beginning..])
         .expect("repetir o backfill não pode falhar");
-    assert_eq!(count_rows(&conn, "SELECT count(*) FROM fichas"), before);
+    assert_eq!(count_rows(&conn, "SELECT count(*) FROM cases"), before);
 }
 
 #[test]
@@ -475,7 +475,7 @@ fn database_refuses_two_cases_for_same_conversation() {
 
     let error = conn
         .execute(
-            "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, status, aberta_em)
+            "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, status, opened_at)
              VALUES (?1, ?2, ?3, 'ag', 'whatsapp', 'open', 1)",
             rusqlite::params![uuid::Uuid::now_v7().to_string(), org, conversation],
         )
@@ -489,14 +489,14 @@ fn database_refuses_two_cases_for_same_conversation() {
         .expect("apaga a conversa");
     let without_owner: i64 = conn
         .query_row(
-            "SELECT count(*) FROM fichas WHERE conversation_id IS NULL",
+            "SELECT count(*) FROM cases WHERE conversation_id IS NULL",
             [],
             |row| row.get(0),
         )
         .expect("conta");
     assert_eq!(without_owner, 1, "a Ficha sobrevive à conversa apagada");
     conn.execute(
-        "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, status, aberta_em)
+        "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, status, opened_at)
          VALUES (?1, ?2, NULL, 'ag', 'whatsapp', 'open', 2)",
         rusqlite::params![uuid::Uuid::now_v7().to_string(), org],
     )
@@ -517,8 +517,8 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
 
     let inserir = |status: &str, fechada_em: Option<i64>, fechada_por: Option<&str>| {
         conn.execute(
-            "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, status, aberta_em,
-                                 fechada_em, fechada_por)
+            "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, status, opened_at,
+                                 closed_at, closed_by)
              VALUES (?1, ?2, NULL, 'ag', 'whatsapp', ?3, 1, ?4, ?5)",
             rusqlite::params![
                 uuid::Uuid::now_v7().to_string(),
@@ -570,8 +570,8 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
 
     let evento = |case: &str, seq: i64, tipo: &str, actor: &str, chave: Option<&str>| {
         conn.execute(
-            "INSERT INTO ficha_eventos
-                (id, org_id, ficha_id, seq, tipo, ator_tipo, chave_idempotencia, created_at)
+            "INSERT INTO case_events
+                (id, org_id, case_id, seq, tipo, actor_kind, idempotency_key, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
             rusqlite::params![
                 uuid::Uuid::now_v7().to_string(),
@@ -632,7 +632,7 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
         .expect("segunda org");
     let error = conn
         .execute(
-            "INSERT INTO ficha_eventos (id, org_id, ficha_id, seq, tipo, ator_tipo, created_at)
+            "INSERT INTO case_events (id, org_id, case_id, seq, tipo, actor_kind, created_at)
              VALUES (?1, ?2, ?3, 9000, 'ficha_aberta', 'sistema', 1)",
             rusqlite::params![uuid::Uuid::now_v7().to_string(), other_org, case],
         )
@@ -651,15 +651,15 @@ fn events_survive_case_and_disappear_with_it() {
     let conn = connection(&database.harness());
     let case = case_of_conversation(&conn, database.id("aberta"));
     conn.execute(
-        "INSERT INTO ficha_eventos (id, org_id, ficha_id, seq, tipo, ator_tipo, created_at)
-         SELECT ?1, org_id, id, 1, 'ficha_aberta', 'sistema', 1 FROM fichas WHERE id = ?2",
+        "INSERT INTO case_events (id, org_id, case_id, seq, tipo, actor_kind, created_at)
+         SELECT ?1, org_id, id, 1, 'ficha_aberta', 'sistema', 1 FROM cases WHERE id = ?2",
         rusqlite::params![uuid::Uuid::now_v7().to_string(), case.id],
     )
     .expect("evento");
-    conn.execute("DELETE FROM fichas WHERE id = ?1", [&case.id])
+    conn.execute("DELETE FROM cases WHERE id = ?1", [&case.id])
         .expect("apaga a Ficha");
     assert_eq!(
-        count_rows(&conn, "SELECT count(*) FROM ficha_eventos"),
+        count_rows(&conn, "SELECT count(*) FROM case_events"),
         0,
         "evento órfão ficou no banco"
     );

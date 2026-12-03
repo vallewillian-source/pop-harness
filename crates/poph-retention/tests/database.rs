@@ -763,13 +763,13 @@ fn audit_matches_what_was_deleted() {
 }
 
 const FLOW_TABLES: &[&str] = &[
-    "fluxos",
-    "fluxo_revisoes",
-    "agente_fluxos",
-    "fluxo_execucoes",
-    "fluxo_execucao_etapas",
-    "ficha_eventos",
-    "fluxo_efeitos",
+    "flows",
+    "flow_revisions",
+    "agent_flows",
+    "flow_executions",
+    "flow_execution_steps",
+    "case_events",
+    "flow_effects",
 ];
 
 #[test]
@@ -872,13 +872,10 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
         .expect("abre a execução");
 
     let before = snapshot(&c, &org_text, FLOW_TABLES);
-    assert_eq!(before["fluxo_execucoes"].len(), 1);
-    assert_eq!(before["fluxo_execucao_etapas"].len(), 1);
-    assert_eq!(before["fluxo_efeitos"].len(), 1);
-    assert!(
-        before["ficha_eventos"].len() >= 2,
-        "aberta + fluxo iniciado"
-    );
+    assert_eq!(before["flow_executions"].len(), 1);
+    assert_eq!(before["flow_execution_steps"].len(), 1);
+    assert_eq!(before["flow_effects"].len(), 1);
+    assert!(before["case_events"].len() >= 2, "aberta + fluxo iniciado");
 
     let simulation =
         run_org(&scenario.warehouse(), org, &options_for(30, true)).expect("simulação");
@@ -908,10 +905,10 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
         "Ficha, execução, etapa, evento e efeito não podem perder linha"
     );
 
-    assert_eq!(count_rows(&c, "fichas", &org_text), 1);
+    assert_eq!(count_rows(&c, "cases", &org_text), 1);
     let (situacao, conversation_of_case): (String, Option<String>) = c
         .query_row(
-            "SELECT status, conversation_id FROM fichas WHERE org_id = ?1",
+            "SELECT status, conversation_id FROM cases WHERE org_id = ?1",
             params![org_text],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -921,9 +918,9 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
         conversation_of_case, None,
         "conversa apagada deixa a Ficha com o vínculo nulo"
     );
-    assert_eq!(count_rows(&c, "fluxo_execucoes", &org_text), 1);
-    assert_eq!(count_rows(&c, "fluxo_execucao_etapas", &org_text), 1);
-    assert_eq!(count_rows(&c, "fluxo_efeitos", &org_text), 1);
-    assert_eq!(count_rows(&c, "fluxo_revisoes", &org_text), 1);
-    assert_eq!(count_rows(&c, "fluxos", &org_text), 1);
+    assert_eq!(count_rows(&c, "flow_executions", &org_text), 1);
+    assert_eq!(count_rows(&c, "flow_execution_steps", &org_text), 1);
+    assert_eq!(count_rows(&c, "flow_effects", &org_text), 1);
+    assert_eq!(count_rows(&c, "flow_revisions", &org_text), 1);
+    assert_eq!(count_rows(&c, "flows", &org_text), 1);
 }

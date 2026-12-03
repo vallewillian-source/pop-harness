@@ -143,8 +143,8 @@ fn migration_creates_prd_schema_and_is_idempotent() {
         "matrix_orgs",
         "matrix_rooms",
         "matrix_spaces",
-        "matrix_estado",
-        "matrix_falhas",
+        "matrix_state",
+        "matrix_failures",
         "schema_migrations",
     ] {
         assert!(

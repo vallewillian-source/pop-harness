@@ -7,8 +7,8 @@ use crate::backup_document::sha256_hex;
 use crate::error::{Resultado, StoreError};
 use crate::model::{FlowRevision, RevisionPublication};
 
-const COLUMNS: &str = "id, org_id, fluxo_id, numero, fonte, fonte_sha256, definicao_json,
-    schema_versao, publicada_em, publicada_por, resolucoes_json";
+const COLUMNS: &str = "id, org_id, flow_id, number, fonte, source_sha256, definition_json,
+    schema_versao, published_at, published_by, resolutions_json";
 
 pub const ACTION_PUBLISH: &str = "flow_publish";
 
@@ -65,9 +65,9 @@ impl Revisions<'_> {
         self.0.write(move |conn| {
             let advanced = conn
                 .execute(
-                    "UPDATE fluxos
-                        SET revisao_atual = COALESCE(revisao_atual, 0) + 1,
-                            rascunho_fonte = ?4,
+                    "UPDATE flows
+                        SET current_revision = COALESCE(current_revision, 0) + 1,
+                            draft_source = ?4,
                             version = version + 1
                       WHERE org_id = ?1 AND id = ?2 AND version = ?3",
                     params![text_org, text_flow, expected_i64, fonte],
@@ -75,12 +75,12 @@ impl Revisions<'_> {
                 .map_err(|error| StoreError::from_write("rascunho_fonte", error))?;
             if advanced == 0 {
                 return Err(conflict_or_missing(
-                    conn, "fluxos", "fluxo", &text_flow, &text_org, expected,
+                    conn, "flows", "fluxo", &text_flow, &text_org, expected,
                 ));
             }
             let numero: i64 = conn
                 .query_row(
-                    "SELECT revisao_atual FROM fluxos WHERE org_id = ?1 AND id = ?2",
+                    "SELECT current_revision FROM flows WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_flow],
                     |row| row.get(0),
                 )
@@ -114,9 +114,9 @@ impl Revisions<'_> {
             })?;
 
             conn.execute(
-                "INSERT INTO fluxo_revisoes
-                    (id, org_id, fluxo_id, numero, fonte, fonte_sha256, definicao_json,
-                     schema_versao, publicada_em, publicada_por, resolucoes_json)
+                "INSERT INTO flow_revisions
+                    (id, org_id, flow_id, number, fonte, source_sha256, definition_json,
+                     schema_versao, published_at, published_by, resolutions_json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     revisao_id.to_string(),
@@ -145,7 +145,7 @@ impl Revisions<'_> {
         let text_flow = flow.to_string();
         let number_i64 = i64::try_from(numero).unwrap_or(i64::MAX);
         let found = self.0.read(move |conn| {
-            belongs(conn, "fluxos", "fluxo", &text_org, &text_flow)?;
+            belongs(conn, "flows", "fluxo", &text_org, &text_flow)?;
             read_by_number(conn, &text_org, &text_flow, number_i64)
         })?;
         require(found, "revisão de fluxo", &numero.to_string())
@@ -156,7 +156,7 @@ impl Revisions<'_> {
         let text_revision = revision.to_string();
         let found = self.0.read(move |conn| {
             conn.query_row(
-                &format!("SELECT {COLUMNS} FROM fluxo_revisoes WHERE org_id = ?1 AND id = ?2"),
+                &format!("SELECT {COLUMNS} FROM flow_revisions WHERE org_id = ?1 AND id = ?2"),
                 params![text_org, text_revision],
                 revision_row,
             )
@@ -172,7 +172,7 @@ impl Revisions<'_> {
         self.0.read(move |conn| {
             let numero: Option<Option<i64>> = conn
                 .query_row(
-                    "SELECT revisao_atual FROM fluxos WHERE org_id = ?1 AND id = ?2",
+                    "SELECT current_revision FROM flows WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_flow],
                     |row| row.get(0),
                 )
@@ -210,12 +210,12 @@ impl Revisions<'_> {
         let after = after.map(|numero| i64::try_from(numero).unwrap_or(i64::MAX));
         let limit = i64::from(limit.clamp(1, 500));
         self.0.read(move |conn| {
-            belongs(conn, "fluxos", "fluxo", &text_org, &text_flow)?;
+            belongs(conn, "flows", "fluxo", &text_org, &text_flow)?;
             let mut statement = conn
                 .prepare(&format!(
-                    "SELECT {COLUMNS} FROM fluxo_revisoes
-                      WHERE org_id = ?1 AND fluxo_id = ?2 AND (?3 IS NULL OR numero > ?3)
-                      ORDER BY numero LIMIT ?4"
+                    "SELECT {COLUMNS} FROM flow_revisions
+                      WHERE org_id = ?1 AND flow_id = ?2 AND (?3 IS NULL OR number > ?3)
+                      ORDER BY number LIMIT ?4"
                 ))
                 .map_err(StoreError::from)?;
             let rows = statement
@@ -238,8 +238,8 @@ fn read_by_number(
 ) -> Resultado<Option<FlowRevision>> {
     conn.query_row(
         &format!(
-            "SELECT {COLUMNS} FROM fluxo_revisoes
-              WHERE org_id = ?1 AND fluxo_id = ?2 AND numero = ?3"
+            "SELECT {COLUMNS} FROM flow_revisions
+              WHERE org_id = ?1 AND flow_id = ?2 AND number = ?3"
         ),
         params![org, flow, numero],
         revision_row,

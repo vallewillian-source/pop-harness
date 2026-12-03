@@ -25,7 +25,7 @@ fn migration_0007_keeps_existing_cursor_and_puts_empty_id() {
     conn.execute_batch("PRAGMA foreign_keys = OFF;")
         .expect("desliga");
     conn.execute(
-        "INSERT INTO matrix_estado (org_id, messages_cursor, updated_at)
+        "INSERT INTO matrix_state (org_id, messages_cursor, updated_at)
          VALUES ('0190a000-0000-7000-8000-00000000a001', 42, 10)",
         [],
     )
@@ -37,7 +37,7 @@ fn migration_0007_keeps_existing_cursor_and_puts_empty_id() {
 
     let (cursor, id): (i64, String) = conn
         .query_row(
-            "SELECT messages_cursor, messages_cursor_id FROM matrix_estado",
+            "SELECT messages_cursor, messages_cursor_id FROM matrix_state",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

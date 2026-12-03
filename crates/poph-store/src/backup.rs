@@ -63,16 +63,16 @@ const ALWAYS_TABLES: &[Table] = &[
         key: &["id"],
     },
     Table {
-        name: "fluxos",
+        name: "flows",
         key: &["id"],
     },
     Table {
-        name: "fluxo_revisoes",
+        name: "flow_revisions",
         key: &["id"],
     },
     Table {
-        name: "agente_fluxos",
-        key: &["agent_id", "fluxo_id"],
+        name: "agent_flows",
+        key: &["agent_id", "flow_id"],
     },
 ];
 
@@ -110,23 +110,23 @@ const CONVERSATION_TABLES: &[Table] = &[
         key: &["id"],
     },
     Table {
-        name: "fichas",
+        name: "cases",
         key: &["id"],
     },
     Table {
-        name: "ficha_eventos",
+        name: "case_events",
         key: &["id"],
     },
     Table {
-        name: "fluxo_execucoes",
+        name: "flow_executions",
         key: &["id"],
     },
     Table {
-        name: "fluxo_execucao_etapas",
+        name: "flow_execution_steps",
         key: &["id"],
     },
     Table {
-        name: "fluxo_efeitos",
+        name: "flow_effects",
         key: &["id"],
     },
     Table {
@@ -159,7 +159,7 @@ struct NaturalKey {
 
 const NATURAL_KEYS: &[NaturalKey] = &[
     NaturalKey {
-        table: "fluxos",
+        table: "flows",
         column: "slug",
         resource: "fluxo",
     },
@@ -484,9 +484,9 @@ fn import(
         }
         report.tables.insert(table.name.to_owned(), stored);
     }
-    if !snapshot.tables.contains_key("fichas") && snapshot.tables.contains_key("conversations") {
-        conn.execute_batch(&format!(r#"INSERT INTO fichas
-            (id, org_id, conversation_id, agent_id, canal, peer_externo, status, aberta_em, fechada_em, fechada_por, fechada_motivo, version)
+    if !snapshot.tables.contains_key("cases") && snapshot.tables.contains_key("conversations") {
+        conn.execute_batch(&format!(r#"INSERT INTO cases
+            (id, org_id, conversation_id, agent_id, channel, external_peer, status, opened_at, closed_at, closed_by, closed_reason, version)
             SELECT lower(substr(printf('%012x', max(c.created_at, 0)), 1, 8) || '-' ||
                 substr(printf('%012x', max(c.created_at, 0)), 9, 4) || '-7' ||
                 substr(hex(randomblob(2)), 1, 3) || '-' ||
@@ -497,7 +497,7 @@ fn import(
                 CASE WHEN c.status = 'closed' THEN 'migracao' END,
                 CASE WHEN c.status = 'closed' THEN 'conversa importada de backup anterior' END, 1
             FROM conversations c WHERE c.org_id = '{}' AND c.channel <> 'site' AND NOT EXISTS
-                (SELECT 1 FROM fichas f WHERE f.conversation_id = c.id);"#, org_id))?;
+                (SELECT 1 FROM cases f WHERE f.conversation_id = c.id);"#, org_id))?;
     }
     if let Some(conversations) = snapshot.tables.get("conversations") {
         for conversation in conversations {
@@ -514,7 +514,7 @@ fn import(
                     })
                 })?;
             let exists: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM fichas WHERE org_id = ?1 AND conversation_id = ?2)",
+                "SELECT EXISTS(SELECT 1 FROM cases WHERE org_id = ?1 AND conversation_id = ?2)",
                 rusqlite::params![org_id.to_string(), id],
                 |row| row.get(0),
             )?;
@@ -790,7 +790,7 @@ fn write_row(
             Value::String(format!("{org_id}/{sha}")),
         );
     }
-    if table.name == "fichas"
+    if table.name == "cases"
         && let Some(conversation) = object.get("conversation_id").and_then(Value::as_str)
     {
         let exists: bool = conn.query_row(
@@ -805,10 +805,10 @@ fn write_row(
             }));
         }
     }
-    if table.name == "fluxo_revisoes" {
+    if table.name == "flow_revisions" {
         let id = object.get("id").and_then(Value::as_str).unwrap_or("");
         let mut query =
-            conn.prepare("SELECT * FROM fluxo_revisoes WHERE org_id = ?1 AND id = ?2")?;
+            conn.prepare("SELECT * FROM flow_revisions WHERE org_id = ?1 AND id = ?2")?;
         let names = column_names(&query);
         let mut rows = query.query(rusqlite::params![org_id.to_string(), id])?;
         if let Some(row) = rows.next()? {
@@ -953,10 +953,14 @@ fn key_filter(
     }
     for key in table.key {
         position += 1;
-        filter.push(format!("{key} = ?{position}"));
+        filter.push(format!("{} = ?{position}", quoted(key)));
         parameters.push(values.get(*key).cloned().unwrap_or(SqlValue::Null));
     }
     (filter.join(" AND "), parameters)
+}
+
+fn quoted(identifier: &str) -> String {
+    format!("\"{}\"", identifier.replace('"', "\"\""))
 }
 
 fn insert_row(
@@ -964,7 +968,7 @@ fn insert_row(
     table: &Table,
     values: &BTreeMap<String, SqlValue>,
 ) -> Resultado<()> {
-    let columns: Vec<&str> = values.keys().map(String::as_str).collect();
+    let columns: Vec<String> = values.keys().map(|name| quoted(name)).collect();
     let markers: Vec<String> = (1..=columns.len()).map(|i| format!("?{i}")).collect();
     let sql = format!(
         "INSERT INTO {} ({}) VALUES ({})",
@@ -993,7 +997,7 @@ fn update_row(
             continue;
         }
         position += 1;
-        definitions.push(format!("{name} = ?{position}"));
+        definitions.push(format!("{} = ?{position}", quoted(name)));
         parameters.push(value.clone());
     }
     if definitions.is_empty() {
@@ -1170,7 +1174,7 @@ mod tests {
         let org = org_with_data(&origin, "origem");
         let conversation = conversation_with_name(&origin, org, "Cliente fictício");
         let agent = origin.agents().list(org, Page::default()).unwrap()[0].id;
-        let case = origin.org_snapshot(org, true).unwrap().tables["fichas"][0]["id"]
+        let case = origin.org_snapshot(org, true).unwrap().tables["cases"][0]["id"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -1178,32 +1182,32 @@ mod tests {
             let org = org.to_string();
             let agent = agent.to_string();
             for (id, slug, current) in [("flow-a", "first", 2), ("flow-b", "second", 1)] {
-                conn.execute("INSERT INTO fluxos (id, org_id, slug, nome, revisao_atual) VALUES (?1, ?2, ?3, ?3, ?4)", rusqlite::params![id, org, slug, current])?;
-                conn.execute("INSERT INTO agente_fluxos (org_id, agent_id, fluxo_id, liberado_em) VALUES (?1, ?2, ?3, 1)", rusqlite::params![org, agent, id])?;
+                conn.execute("INSERT INTO flows (id, org_id, slug, nome, current_revision) VALUES (?1, ?2, ?3, ?3, ?4)", rusqlite::params![id, org, slug, current])?;
+                conn.execute("INSERT INTO agent_flows (org_id, agent_id, flow_id, released_at) VALUES (?1, ?2, ?3, 1)", rusqlite::params![org, agent, id])?;
             }
             for (id, flow, numero) in [("rev-a1", "flow-a", 1), ("rev-a2", "flow-a", 2), ("rev-b1", "flow-b", 1)] {
-                conn.execute("INSERT INTO fluxo_revisoes (id, org_id, fluxo_id, numero, fonte, fonte_sha256, definicao_json, publicada_em, publicada_por) VALUES (?1, ?2, ?3, ?4, 'fonte', 'hash', '{}', 1, 'cli')", rusqlite::params![id, org, flow, numero])?;
+                conn.execute("INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256, definition_json, published_at, published_by) VALUES (?1, ?2, ?3, ?4, 'fonte', 'hash', '{}', 1, 'cli')", rusqlite::params![id, org, flow, numero])?;
             }
-            conn.execute("INSERT INTO fluxo_execucoes (id, org_id, ficha_id, fluxo_id, revisao_id, no_atual, iniciada_em) VALUES ('exec', ?1, ?2, 'flow-a', 'rev-a1', 'etapa', 1)", rusqlite::params![org, case])?;
-            conn.execute("INSERT INTO fluxo_execucao_etapas (id, org_id, execucao_id, no_id, ordem, entrou_em) VALUES ('etapa', ?1, 'exec', 'etapa', 1, 1)", [&org])?;
-            conn.execute("INSERT INTO fluxo_efeitos (id, org_id, ficha_id, execucao_id, chave, tipo, created_at) VALUES ('efeito', ?1, ?2, 'exec', 'um', 'mensagem_ao_cliente', 1)", rusqlite::params![org, case])?;
+            conn.execute("INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, current_node, started_at) VALUES ('exec', ?1, ?2, 'flow-a', 'rev-a1', 'etapa', 1)", rusqlite::params![org, case])?;
+            conn.execute("INSERT INTO flow_execution_steps (id, org_id, execution_id, no_id, [order], entered_at) VALUES ('etapa', ?1, 'exec', 'etapa', 1, 1)", [&org])?;
+            conn.execute("INSERT INTO flow_effects (id, org_id, case_id, execution_id, key, tipo, created_at) VALUES ('efeito', ?1, ?2, 'exec', 'um', 'mensagem_ao_cliente', 1)", rusqlite::params![org, case])?;
             Ok(())
         }).unwrap();
         let snapshot = origin.org_snapshot(org, true).unwrap();
-        assert_eq!(snapshot.tables["fluxos"].len(), 2);
-        assert_eq!(snapshot.tables["fluxo_revisoes"].len(), 3);
-        assert_eq!(snapshot.tables["agente_fluxos"].len(), 2);
+        assert_eq!(snapshot.tables["flows"].len(), 2);
+        assert_eq!(snapshot.tables["flow_revisions"].len(), 3);
+        assert_eq!(snapshot.tables["agent_flows"].len(), 2);
         for name in [
-            "fichas",
-            "ficha_eventos",
-            "fluxo_execucoes",
-            "fluxo_execucao_etapas",
-            "fluxo_efeitos",
+            "cases",
+            "case_events",
+            "flow_executions",
+            "flow_execution_steps",
+            "flow_effects",
         ] {
             assert!(!snapshot.tables[name].is_empty(), "{name}");
         }
         assert_eq!(
-            snapshot.tables["fichas"][0]["conversation_id"],
+            snapshot.tables["cases"][0]["conversation_id"],
             conversation.id.to_string()
         );
         let target = database();
@@ -1226,7 +1230,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let mut adulterado = snapshot.clone();
-        adulterado.tables.get_mut("fluxo_revisoes").unwrap()[0]["fonte"] = Value::from("alterada");
+        adulterado.tables.get_mut("flow_revisions").unwrap()[0]["fonte"] = Value::from("alterada");
         assert!(
             target
                 .import_protected_snapshot(adulterado, ImportTarget::Origin, true)
@@ -1237,7 +1241,7 @@ mod tests {
             snapshot.tables
         );
         let mut incompleto = snapshot.clone();
-        incompleto.tables.get_mut("fichas").unwrap().clear();
+        incompleto.tables.get_mut("cases").unwrap().clear();
         let incomplete_database = database();
         assert!(
             incomplete_database
@@ -1246,22 +1250,22 @@ mod tests {
         );
         assert!(incomplete_database.orgs().get(org).is_err());
         let without = origin.org_snapshot(org, false).unwrap();
-        assert!(!without.tables.contains_key("fichas"));
+        assert!(!without.tables.contains_key("cases"));
         let empty = database();
         empty
             .import_snapshot(without, ImportTarget::Origin)
             .unwrap();
-        assert!(empty.org_snapshot(org, true).unwrap().tables["fichas"].is_empty());
+        assert!(empty.org_snapshot(org, true).unwrap().tables["cases"].is_empty());
         let mut old = snapshot.clone();
         for name in [
-            "fluxos",
-            "fluxo_revisoes",
-            "agente_fluxos",
-            "fichas",
-            "ficha_eventos",
-            "fluxo_execucoes",
-            "fluxo_execucao_etapas",
-            "fluxo_efeitos",
+            "flows",
+            "flow_revisions",
+            "agent_flows",
+            "cases",
+            "case_events",
+            "flow_executions",
+            "flow_execution_steps",
+            "flow_effects",
         ] {
             old.tables.remove(name);
         }
@@ -1277,7 +1281,7 @@ mod tests {
             .org_snapshot(org, true)
             .unwrap()
             .tables
-            .remove("fichas")
+            .remove("cases")
             .unwrap();
         assert_eq!(cases.len(), 1);
         assert_eq!(cases[0]["conversation_id"], conversation.id.to_string());

@@ -178,8 +178,8 @@ fn migration_creates_five_tables_of_module() {
         "matrix_orgs",
         "matrix_rooms",
         "matrix_spaces",
-        "matrix_estado",
-        "matrix_falhas",
+        "matrix_state",
+        "matrix_failures",
     ] {
         assert!(
             tabelas.iter().any(|table| table == expected),
@@ -289,8 +289,8 @@ fn deleting_org_deletes_rows_of_five_tables() {
         "matrix_orgs",
         "matrix_rooms",
         "matrix_spaces",
-        "matrix_estado",
-        "matrix_falhas",
+        "matrix_state",
+        "matrix_failures",
     ] {
         assert_eq!(
             table_rows(&path, table, org_a.id),
@@ -310,8 +310,8 @@ fn deleting_org_deletes_rows_of_five_tables() {
         "matrix_orgs",
         "matrix_rooms",
         "matrix_spaces",
-        "matrix_estado",
-        "matrix_falhas",
+        "matrix_state",
+        "matrix_failures",
     ] {
         assert_eq!(
             table_rows(&path, table, org_b.id),
@@ -977,7 +977,7 @@ fn no_column_of_module_tables_stores_customer_text_phone_or_token() {
                 "room_id",
                 "space_room_id",
                 "last_status",
-                "client_name_espelhado",
+                "client_name_mirrored",
                 "state",
                 "created_at",
                 "updated_at",
@@ -997,7 +997,7 @@ fn no_column_of_module_tables_stores_customer_text_phone_or_token() {
             ],
         ),
         (
-            "matrix_estado",
+            "matrix_state",
             &[
                 "org_id",
                 "messages_cursor",
@@ -1009,13 +1009,13 @@ fn no_column_of_module_tables_stores_customer_text_phone_or_token() {
             ],
         ),
         (
-            "matrix_falhas",
+            "matrix_failures",
             &[
                 "id",
                 "org_id",
                 "message_id",
-                "motivo",
-                "tentativas",
+                "reason",
+                "attempts",
                 "created_at",
                 "updated_at",
             ],
@@ -1030,7 +1030,7 @@ fn no_column_of_module_tables_stores_customer_text_phone_or_token() {
         expected_sorted.sort();
         assert_eq!(
             columns_sorted, expected_sorted,
-            "colunas de {table} mudaram: fora `client_name_espelhado` (MX-33), nenhuma coluna do \
+            "colunas de {table} mudaram: fora `client_name_mirrored` (MX-33), nenhuma coluna do \
              módulo guarda texto de cliente"
         );
         assert!(

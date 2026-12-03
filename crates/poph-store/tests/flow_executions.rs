@@ -104,8 +104,8 @@ impl Scenario {
         let flow: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("fluxo");
         let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revisão");
         conn.execute(
-            "INSERT INTO fluxos (id, org_id, slug, nome, descricao, status, rascunho_fonte,
-                                 revisao_atual, version)
+            "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
+                                 current_revision, version)
              VALUES (?1, ?2, ?3, ?4, '', 'active', '', 1, 1)",
             rusqlite::params![
                 flow.to_string(),
@@ -116,9 +116,9 @@ impl Scenario {
         )
         .expect("fluxo");
         conn.execute(
-            "INSERT INTO fluxo_revisoes (id, org_id, fluxo_id, numero, fonte, fonte_sha256,
-                                        definicao_json, schema_versao, publicada_em, publicada_por,
-                                        resolucoes_json)
+            "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
+                                        definition_json, schema_versao, published_at, published_by,
+                                        resolutions_json)
              VALUES (?1, ?2, ?3, 1, 'fluxo()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
             rusqlite::params![revision.to_string(), org.id.to_string(), flow.to_string()],
         )
@@ -286,7 +286,7 @@ fn status_of_case(scenario: &Scenario, org: &Org, case: RecordId) -> RecordStatu
     let conn = scenario.connection();
     let texto: String = conn
         .query_row(
-            "SELECT status FROM fichas WHERE org_id = ?1 AND id = ?2",
+            "SELECT status FROM cases WHERE org_id = ?1 AND id = ?2",
             rusqlite::params![org.id.to_string(), case.to_string()],
             |row| row.get(0),
         )
@@ -504,9 +504,9 @@ fn failure_midway_leaves_no_event_without_state() {
     let (flow, revision) = scenario.flow(&org, "agendar_visita");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
-    let events_before = total(&scenario, "ficha_eventos", &org);
-    let steps_before = total(&scenario, "fluxo_execucao_etapas", &org);
-    let effects_before = total(&scenario, "fluxo_efeitos", &org);
+    let events_before = total(&scenario, "case_events", &org);
+    let steps_before = total(&scenario, "flow_execution_steps", &org);
+    let effects_before = total(&scenario, "flow_effects", &org);
 
     let mut quebrada = transition_advance("coleta", "confirmacao");
     quebrada.effects.push(TransitionEffect {
@@ -530,7 +530,7 @@ fn failure_midway_leaves_no_event_without_state() {
         matches!(
             error,
             poph_store::StoreError::Domain(DomainError::Validation { field, .. })
-                if field == "fluxo_efeitos"
+                if field == "flow_effects"
         ),
         "erro do CHECK do tipo do efeito: {error:?}"
     );
@@ -543,12 +543,9 @@ fn failure_midway_leaves_no_event_without_state() {
     assert_eq!(later.version, opened.execution.version);
     assert_eq!(later.no_atual, "coleta");
     assert_eq!(later.status, ExecutionStatus::Active);
-    assert_eq!(total(&scenario, "ficha_eventos", &org), events_before);
-    assert_eq!(
-        total(&scenario, "fluxo_execucao_etapas", &org),
-        steps_before
-    );
-    assert_eq!(total(&scenario, "fluxo_efeitos", &org), effects_before);
+    assert_eq!(total(&scenario, "case_events", &org), events_before);
+    assert_eq!(total(&scenario, "flow_execution_steps", &org), steps_before);
+    assert_eq!(total(&scenario, "flow_effects", &org), effects_before);
 
     let certa = scenario
         .store()
@@ -664,8 +661,8 @@ fn repeating_key_returns_outcome_without_duplicating_event_nor_effect() {
         )
         .expect("a primeira aplica");
     assert!(!first.repeated);
-    let events_before = total(&scenario, "ficha_eventos", &org);
-    let effects_before = total(&scenario, "fluxo_efeitos", &org);
+    let events_before = total(&scenario, "case_events", &org);
+    let effects_before = total(&scenario, "flow_effects", &org);
 
     let repeated_item = scenario
         .store()
@@ -683,8 +680,8 @@ fn repeating_key_returns_outcome_without_duplicating_event_nor_effect() {
     assert_eq!(repeated_item.execution.version, first.execution.version);
     assert!(repeated_item.events.is_empty());
     assert!(repeated_item.effects.is_empty());
-    assert_eq!(total(&scenario, "ficha_eventos", &org), events_before);
-    assert_eq!(total(&scenario, "fluxo_efeitos", &org), effects_before);
+    assert_eq!(total(&scenario, "case_events", &org), events_before);
+    assert_eq!(total(&scenario, "flow_effects", &org), effects_before);
 
     let from_engine = scenario
         .store()
@@ -706,7 +703,7 @@ fn repeating_key_returns_outcome_without_duplicating_event_nor_effect() {
         )
         .expect("repetida do motor");
     assert!(from_engine.repeated);
-    assert_eq!(total(&scenario, "ficha_eventos", &org), events_before);
+    assert_eq!(total(&scenario, "case_events", &org), events_before);
 }
 
 #[test]
@@ -810,7 +807,7 @@ fn start_refused_with_inactive_flow() {
         .expect("libera");
     let conn = scenario.connection();
     conn.execute(
-        "UPDATE fluxos SET status = 'inactive' WHERE org_id = ?1 AND id = ?2",
+        "UPDATE flows SET status = 'inactive' WHERE org_id = ?1 AND id = ?2",
         rusqlite::params![org.id.to_string(), flow.to_string()],
     )
     .expect("inativa o fluxo");
@@ -1208,7 +1205,7 @@ fn two_threads_agent_and_attendant_only_one_wins() {
         1
     );
     assert_eq!(
-        total(&scenario, "fluxo_efeitos", &org),
+        total(&scenario, "flow_effects", &org),
         1,
         "o efeito da transição vencedora entrou uma vez só"
     );
@@ -1279,8 +1276,8 @@ fn execution_from_other_org_is_neither_seen_nor_written() {
         .expect("lê");
     assert_eq!(later.version, 1);
     assert_eq!(later.no_atual, "coleta");
-    assert_eq!(total(&scenario, "fluxo_efeitos", &org_a), 0);
-    assert_eq!(total(&scenario, "fluxo_efeitos", &org_b), 0);
+    assert_eq!(total(&scenario, "flow_effects", &org_a), 0);
+    assert_eq!(total(&scenario, "flow_effects", &org_b), 0);
 }
 
 #[test]

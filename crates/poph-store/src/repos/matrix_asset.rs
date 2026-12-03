@@ -108,7 +108,7 @@ impl MatrixAsset<'_> {
         self.0.write(move |conn| {
             let inserted = conn
                 .execute(
-                    "INSERT INTO matrix_midia (
+                    "INSERT INTO matrix_media (
                          id, org_id, conversation_id, agent_id, room_id, event_id, mxc, name, mime,
                          kind, size_bytes, sent_at, created_at, updated_at
                      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)
@@ -148,7 +148,7 @@ impl MatrixAsset<'_> {
                 "SELECT id, org_id, conversation_id, agent_id, room_id, event_id, mxc, name, mime,
                         kind, size_bytes, sent_at, redacted_at, deleted_at, attempts,
                         next_attempt_at, last_error
-                   FROM matrix_midia
+                   FROM matrix_media
                   WHERE org_id = ?1
                     AND (redacted_at IS NULL OR deleted_at IS NULL)
                     AND sent_at <= ?2
@@ -170,7 +170,7 @@ impl MatrixAsset<'_> {
         let text_id = id.to_string();
         self.0.write(move |conn| {
             conn.execute(
-                "UPDATE matrix_midia
+                "UPDATE matrix_media
                     SET redacted_at = COALESCE(redacted_at, ?3),
                         attempts = 0,
                         next_attempt_at = 0,
@@ -189,7 +189,7 @@ impl MatrixAsset<'_> {
         let text_id = id.to_string();
         self.0.write(move |conn| {
             conn.execute(
-                "UPDATE matrix_midia
+                "UPDATE matrix_media
                     SET deleted_at = COALESCE(deleted_at, ?3),
                         attempts = 0,
                         next_attempt_at = 0,
@@ -216,7 +216,7 @@ impl MatrixAsset<'_> {
         let text_id = id.to_string();
         self.0.write(move |conn| {
             conn.execute(
-                "UPDATE matrix_midia
+                "UPDATE matrix_media
                     SET attempts = attempts + 1,
                         next_attempt_at = ?3,
                         last_error = ?4,
@@ -227,7 +227,7 @@ impl MatrixAsset<'_> {
             .map_err(|error| StoreError::from_write("mídia da sala", error))?;
             let attempts: i64 = conn
                 .query_row(
-                    "SELECT attempts FROM matrix_midia WHERE org_id = ?1 AND id = ?2",
+                    "SELECT attempts FROM matrix_media WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
                     |row| row.get(0),
                 )
@@ -243,7 +243,7 @@ impl MatrixAsset<'_> {
         self.0.read(move |conn| {
             let total: i64 = conn
                 .query_row(
-                    "SELECT COUNT(*) FROM matrix_midia
+                    "SELECT COUNT(*) FROM matrix_media
                       WHERE org_id = ?1 AND (redacted_at IS NULL OR deleted_at IS NULL)",
                     params![text_org],
                     |row| row.get(0),

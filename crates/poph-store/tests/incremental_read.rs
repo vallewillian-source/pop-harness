@@ -460,7 +460,7 @@ fn migration_0006_over_database_with_data_keeps_rows_and_read_works() {
     );
     assert_eq!(
         count(
-            "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_conversations_atualizada'"
+            "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_conversations_updated'"
         ),
         1,
         "o índice novo existe"
@@ -508,10 +508,7 @@ fn conversation_read_plan_uses_index_and_does_not_scan_table() {
             .collect()
     };
     let texto = details.join(" | ");
-    assert!(
-        texto.contains("ix_conversations_atualizada"),
-        "plano: {texto}"
-    );
+    assert!(texto.contains("ix_conversations_updated"), "plano: {texto}");
     assert!(!texto.contains("SCAN conversations"), "plano: {texto}");
     assert!(!texto.contains("TEMP B-TREE"), "plano: {texto}");
 }

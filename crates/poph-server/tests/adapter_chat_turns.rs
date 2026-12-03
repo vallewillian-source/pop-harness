@@ -1087,16 +1087,16 @@ fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
     let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revision");
     let conn = rusqlite::Connection::open(store.harness_path()).expect("open for write");
     conn.execute(
-        "INSERT INTO fluxos (id, org_id, slug, nome, descricao, status, rascunho_fonte,
-                             revisao_atual, version)
+        "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
+                             current_revision, version)
          VALUES (?1, ?2, 'boas_vindas', 'Boas-vindas', '', 'active', '', 1, 1)",
         rusqlite::params![fluxo.to_string(), org.to_string()],
     )
     .expect("flow");
     conn.execute(
-        "INSERT INTO fluxo_revisoes (id, org_id, fluxo_id, numero, fonte, fonte_sha256,
-                                    definicao_json, schema_versao, publicada_em, publicada_por,
-                                    resolucoes_json)
+        "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
+                                    definition_json, schema_versao, published_at, published_by,
+                                    resolutions_json)
          VALUES (?1, ?2, ?3, 1, 'fluxo()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
         rusqlite::params![revision.to_string(), org.to_string(), fluxo.to_string()],
     )

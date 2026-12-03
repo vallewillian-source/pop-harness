@@ -110,8 +110,8 @@ impl Scenario {
         let revision = uuid::Uuid::now_v7().to_string();
         self.connection()
             .execute(
-                "INSERT INTO fluxo_execucoes
-                    (id, org_id, ficha_id, fluxo_id, revisao_id, status, no_atual, iniciada_em)
+                "INSERT INTO flow_executions
+                    (id, org_id, case_id, flow_id, revision_id, status, current_node, started_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'inicio', 1)",
                 rusqlite::params![
                     execution,
@@ -421,7 +421,7 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
     let situation_before: String = scenario
         .connection()
         .query_row(
-            "SELECT status FROM fluxo_execucoes WHERE id = ?1",
+            "SELECT status FROM flow_executions WHERE id = ?1",
             [&execution],
             |row| row.get(0),
         )
@@ -441,7 +441,7 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
     let conn = scenario.connection();
     let (status, motivo, finalised): (String, Option<String>, Option<i64>) = conn
         .query_row(
-            "SELECT status, motivo_fim, finalizada_em FROM fluxo_execucoes WHERE id = ?1",
+            "SELECT status, end_reason, completed_at FROM flow_executions WHERE id = ?1",
             [&execution],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -809,7 +809,7 @@ fn deleting_agent_removes_only_permission() {
     let permissions: i64 = scenario
         .connection()
         .query_row(
-            "SELECT COUNT(*) FROM agente_fluxos WHERE org_id = ?1 AND agent_id = ?2",
+            "SELECT COUNT(*) FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2",
             rusqlite::params![org.id.to_string(), agent.id.to_string()],
             |row| row.get(0),
         )
@@ -824,9 +824,9 @@ fn deleting_flow_takes_revisions_with_it() {
     let flow = scenario.flow(&org, "agendar_visita");
     let conn = scenario.connection();
     conn.execute(
-        "INSERT INTO fluxo_revisoes
-            (id, org_id, fluxo_id, numero, fonte, fonte_sha256, definicao_json, publicada_em,
-             publicada_por)
+        "INSERT INTO flow_revisions
+            (id, org_id, flow_id, number, fonte, source_sha256, definition_json, published_at,
+             published_by)
          VALUES (?1, ?2, ?3, 1, 'fluxo(id = \"agendar_visita\")', 'sha', '{}', 1, 'cli')",
         rusqlite::params![
             uuid::Uuid::now_v7().to_string(),
@@ -842,7 +842,7 @@ fn deleting_flow_takes_revisions_with_it() {
         .delete(org.id, flow.id, false)
         .expect("exclui: a revisão sai junto com o fluxo");
     let restantes: i64 = conn
-        .query_row("SELECT COUNT(*) FROM fluxo_revisoes", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM flow_revisions", [], |row| row.get(0))
         .expect("conta");
     assert_eq!(restantes, 0);
 }
