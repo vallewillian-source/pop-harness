@@ -740,17 +740,17 @@ mod tests {
 
     use super::{AdjustmentsFlow, Beginning, Initiator, start};
 
-    const SCRIPT: &str = r#"fluxo(
+    const SCRIPT: &str = r#"flow(
     id = "agendar_visita",
-    nome = "Agendar visita",
-    inicio = "coleta",
-    gatilho = gatilho(quando = "O cliente quer marcar visita."),
+    name = "Agendar visita",
+    start = "coleta",
+    trigger = trigger(when = "O cliente quer marcar visita."),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coleta",
-    acoes = [acao("seguir", "Seguir", vai_para = fim("pronto"))],
+    name = "Coleta",
+    actions = [action("seguir", "Seguir", goes_to = end("pronto"))],
 )
 "#;
 

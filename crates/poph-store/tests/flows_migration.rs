@@ -113,7 +113,7 @@ impl Scenario {
                 "INSERT INTO flow_revisions
                     (id, org_id, flow_id, number, fonte, source_sha256, definition_json,
                      published_at, published_by)
-                 VALUES (?1, ?2, ?3, ?4, 'fluxo(id = \"x\")', 'sha', '{}', 1, 'cli')",
+                 VALUES (?1, ?2, ?3, ?4, 'flow(id = \"x\")', 'sha', '{}', 1, 'cli')",
                 rusqlite::params![revision, org, flow, numero],
             )
             .expect("revisão");
@@ -424,7 +424,7 @@ fn published_revision_cannot_be_changed_nor_deleted() {
             |row| row.get(0),
         )
         .expect("a revisão continua no banco");
-    assert_eq!(fonte, "fluxo(id = \"x\")");
+    assert_eq!(fonte, "flow(id = \"x\")");
 
     scenario
         .conn
@@ -969,7 +969,7 @@ fn seed_effects_version_19(conn: &Connection) {
     conn.execute(
         "INSERT INTO flow_revisions
             (id, org_id, flow_id, number, fonte, source_sha256, definition_json, published_at, published_by)
-         VALUES (?1, ?2, ?3, 1, 'fluxo(id = \"x\")', 'sha', '{}', 1, 'cli')",
+         VALUES (?1, ?2, ?3, 1, 'flow(id = \"x\")', 'sha', '{}', 1, 'cli')",
         rusqlite::params![revision, org, flow],
     )
     .expect("revisão");

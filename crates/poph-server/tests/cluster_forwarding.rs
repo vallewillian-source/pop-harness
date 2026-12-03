@@ -1089,27 +1089,27 @@ async fn cluster_listing_counts_active_agents_per_instance() {
     with_cluster.assert_no_secret();
 }
 
-const TEST_FLOW: &str = r#"fluxo(
+const TEST_FLOW: &str = r#"flow(
     id = "agendar_visita",
-    nome = "Agendar visita",
-    descricao = "Marca uma visita técnica no endereço do cliente.",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        nao_quando = "Só quer saber preço ou prazo, sem pedir visita.",
-        exemplos = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+    name = "Agendar visita",
+    description = "Marca uma visita técnica no endereço do cliente.",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
+        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
+        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coletar dados",
-    instrucao = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
-    campos = [
-        campo("endereco", "Endereço completo", tipo = "texto", obrigatorio = True),
+    name = "Coletar dados",
+    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    fields = [
+        field("endereco", "Endereço completo", kind = "texto", required = True),
     ],
-    acoes = [
-        acao("confirmar", "Dados completos", exige = ["endereco"], vai_para = fim("concluida", resultado = "Visita agendada")),
+    actions = [
+        action("confirmar", "Dados completos", requires = ["endereco"], goes_to = end("concluida", result = "Visita agendada")),
     ],
 )
 "#;

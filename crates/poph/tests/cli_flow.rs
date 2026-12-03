@@ -6,50 +6,50 @@ use poph_store::{NewRecord, Store};
 use poph_types::{AgentId, FlowId, OrgId};
 use serde_json::Value;
 
-const SCRIPT_V1: &str = r#"fluxo(
+const SCRIPT_V1: &str = r#"flow(
     id = "agendar_visita",
-    nome = "Agendar visita",
-    descricao = "Marca uma visita técnica no endereço do cliente.",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        nao_quando = "Só quer saber preço ou prazo, sem pedir visita.",
-        exemplos = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+    name = "Agendar visita",
+    description = "Marca uma visita técnica no endereço do cliente.",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
+        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
+        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coletar dados",
-    instrucao = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
-    campos = [
-        campo("endereco", "Endereço completo", tipo = "texto", obrigatorio = True),
-        campo("periodo", "Período", tipo = "opcao", opcoes = ["manhã", "tarde"], obrigatorio = True),
+    name = "Coletar dados",
+    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    fields = [
+        field("endereco", "Endereço completo", kind = "texto", required = True),
+        field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True),
     ],
-    acoes = [
-        acao("confirmar", "Dados completos", exige = ["endereco", "periodo"], vai_para = "confirmacao"),
-        acao("desistir", "Cliente desistiu", vai_para = fim("desistencia", resultado = "Cliente desistiu")),
+    actions = [
+        action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
+        action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu")),
     ],
 )
 
-etapa(
+step(
     id = "confirmacao",
-    nome = "Confirmar visita",
-    instrucao = "Repita o endereço e o período combinados e peça a confirmação do cliente.",
-    acoes = [
-        acao("ok", "Visita combinada", vai_para = fim("concluida", resultado = "Visita agendada")),
+    name = "Confirmar visita",
+    instruction = "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+    actions = [
+        action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada")),
     ],
 )
 "#;
 
-const SCRIPT_V2: &str = r#"fluxo(id = "agendar_visita", nome = "Agendar visita", descricao = "Marca uma visita técnica no endereço do cliente.", inicio = "coleta", gatilho = gatilho(quando = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.", nao_quando = "Só quer saber preço ou prazo, sem pedir visita.", exemplos = ["queria agendar uma visita", "pode vir aqui amanhã?"]))
+const SCRIPT_V2: &str = r#"flow(id = "agendar_visita", name = "Agendar visita", description = "Marca uma visita técnica no endereço do cliente.", start = "coleta", trigger = trigger(when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.", not_when = "Só quer saber preço ou prazo, sem pedir visita.", examples = ["queria agendar uma visita", "pode vir aqui amanhã?"]))
 
-etapa(id = "coleta", nome = "Coletar dados", instrucao = "Pergunte o endereço e o período preferido. Uma pergunta por vez.", campos = [campo("endereco", "Endereço completo", tipo = "texto", obrigatorio = True), campo("periodo", "Período", tipo = "opcao", opcoes = ["manhã", "tarde"], obrigatorio = True)], acoes = [acao("confirmar", "Dados completos", exige = ["endereco", "periodo"], vai_para = "confirmacao"), acao("desistir", "Cliente desistiu", vai_para = fim("desistencia", resultado = "Cliente desistiu"))])
+step(id = "coleta", name = "Coletar dados", instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.", fields = [field("endereco", "Endereço completo", kind = "texto", required = True), field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True)], actions = [action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu"))])
 
-etapa(id = "confirmacao", nome = "Confirmar visita", instrucao = "Confirme o horário e o endereço com o cliente antes de fechar.", acoes = [acao("ok", "Visita combinada", vai_para = fim("concluida", resultado = "Visita agendada"))])
+step(id = "confirmacao", name = "Confirmar visita", instruction = "Confirme o horário e o endereço com o cliente antes de fechar.", actions = [action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada"))])
 "#;
 
-const BROKEN_SCRIPT: &str = "fluxo(\n    id = \"quebrado\",\n    nome = ,\n)\n";
+const BROKEN_SCRIPT: &str = "flow(\n    id = \"quebrado\",\n    name = ,\n)\n";
 
 struct Scenario {
     dir: PathBuf,
