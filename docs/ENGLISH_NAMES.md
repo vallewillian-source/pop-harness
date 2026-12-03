@@ -178,6 +178,15 @@ the same for all of them; what changes is the tool that applies a row.
 A row whose target equals the source is consumed by no wave. It exists so that the check can answer "and
 this one?" without inventing an answer at rename time.
 
+Two tools apply a wave. `scripts/rename.sh --map` renames Rust and TypeScript identifiers through the
+language tools, and takes `--allow-published` when the wave renames a published name on purpose: the flag
+bypasses that one refusal and prints the class and the reason of every name it accepts, while an invalid
+identifier, a Portuguese target and an unsafe rename stay refused. `scripts/english-codemod.py` applies
+the same map where a name is text that no language server owns — SQL, JSON, TOML, YAML, shell, Python,
+HTML and the code spans and fenced blocks of the documentation — with `--check` to review the plan
+without writing and `--apply` to write it; it skips `console/src/i18n/pt-BR/` and the `term` and
+`file_path` rows, which belong to the language tools and to `git mv`.
+
 ## What `--validate` refuses
 
 `python3 scripts/english-names.py --validate` exits non-zero on:
