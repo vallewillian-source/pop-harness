@@ -333,7 +333,7 @@ impl<'a> Form<'a> {
     }
 
     fn collect_trigger(&mut self, expr: &'a AstExpr, pos: Pos) {
-        let Some((name, items)) = self.as_call(expr, "o `trigger` do flow") else {
+        let Some((name, items)) = self.as_call(expr, "the flow `trigger`") else {
             return;
         };
         if name != "trigger" {
@@ -351,7 +351,7 @@ impl<'a> Form<'a> {
         let when_pos = reader.pos_of("when").unwrap_or(pos);
         let not_when_pos = reader.pos_of("not_when").unwrap_or(pos);
         let examples = match examples_expr {
-            Some(expr) => self.list_text(expr, "`examples` do trigger"),
+            Some(expr) => self.list_text(expr, "`examples` of the trigger"),
             None => Vec::new(),
         };
         reader.close(self);
@@ -456,7 +456,7 @@ impl<'a> Form<'a> {
         let mut acting_actors: Vec<ActionActor> = Vec::new();
         if let Some(expr) = actors_expr {
             let actors_pos = self.pos(expr.span);
-            for actor in self.list_text(expr, &format!("`actors` da step `{id}`")) {
+            for actor in self.list_text(expr, &format!("`actors` of step `{id}`")) {
                 match ActionActor::from_text(&actor) {
                     Ok(actor) => acting_actors.push(actor),
                     Err(_) => self.error(
@@ -490,7 +490,7 @@ impl<'a> Form<'a> {
         };
         let mut on_enter = Vec::new();
         if let Some(expr) = on_enter_expr {
-            let location = format!("`on_enter` da step `{id}`");
+            let location = format!("`on_enter` of step `{id}`");
             for effect in self.collect_effects(expr, &location) {
                 on_enter.push(effect.effect.clone());
                 self.effects.push(CollectedEffect {
@@ -549,11 +549,11 @@ impl<'a> Form<'a> {
         let mut fields = Vec::new();
         let mut positions = BTreeMap::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        let location_list = format!("`fields` da step `{step}`");
+        let location_list = format!("`fields` of step `{step}`");
         for item in self.list_items(expr, &location_list) {
             let pos = self.pos(item.span);
             let Some((name, items)) =
-                self.as_call(item, &format!("um item de `fields` da step `{step}`"))
+                self.as_call(item, &format!("an item of `fields` of step `{step}`"))
             else {
                 continue;
             };
@@ -610,7 +610,7 @@ impl<'a> Form<'a> {
             let kind = match kind_expr {
                 Some(expr) => {
                     let raw = self
-                        .text(expr, &format!("`kind` do field `{step}.{id}`"))
+                        .text(expr, &format!("`kind` of field `{step}.{id}`"))
                         .unwrap_or_default();
                     match FieldKind::from_text(&raw) {
                         Ok(kind) => kind,
@@ -618,7 +618,7 @@ impl<'a> Form<'a> {
                             self.error(
                                 Code::UnknownType,
                                 format!(
-                                    "O field `{step}.{id}` tem kind `{raw}`; use text, numero, data, booleano, opcao ou anexo."
+                                    "Field `{step}.{id}` has kind `{raw}`; use `texto`, `numero`, `data`, `booleano`, `opcao` or `anexo`."
                                 ),
                                 kind_pos,
                             );
@@ -630,13 +630,13 @@ impl<'a> Form<'a> {
             };
             let is_required = match required_expr {
                 Some(expr) => self
-                    .boolean(expr, &format!("`required` do field `{step}.{id}`"))
+                    .boolean(expr, &format!("`required` of field `{step}.{id}`"))
                     .unwrap_or(false),
                 None => false,
             };
             let mut options = Vec::new();
             if let Some(expr) = options_expr {
-                options = self.list_text(expr, &format!("`options` do field `{step}.{id}`"));
+                options = self.list_text(expr, &format!("`options` of field `{step}.{id}`"));
                 let mut seen_options = BTreeSet::new();
                 for option in &options {
                     if !seen_options.insert(option.clone()) {
@@ -695,11 +695,11 @@ impl<'a> Form<'a> {
         let mut actions = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let field_ids: BTreeSet<&str> = fields.iter().map(|c| c.id.as_str()).collect();
-        let location_list = format!("`actions` da step `{step}`");
+        let location_list = format!("`actions` of step `{step}`");
         for item in self.list_items(expr, &location_list) {
             let pos = self.pos(item.span);
             let Some((name, items)) =
-                self.as_call(item, &format!("um item de `actions` da step `{step}`"))
+                self.as_call(item, &format!("an item of `actions` of step `{step}`"))
             else {
                 continue;
             };
@@ -945,7 +945,7 @@ impl<'a> Form<'a> {
                 other => {
                     self.error(
                         Code::InvalidTopLevel,
-                        format!("{location} usa o efeito `{other}(...)`; use `message_to_customer`, `notify_whatsapp`, `forward` ou `sync_calendar`."),
+                        format!("{location} uses the effect `{other}(...)`; use `message_to_customer`, `notify_whatsapp`, `forward` or `sync_calendar`."),
                         pos,
                     );
                     continue;
@@ -1188,7 +1188,7 @@ impl<'a> Form<'a> {
 
     fn rule(&mut self, expr: &'a AstExpr, location: &str) -> RawRule {
         let pos = self.pos(expr.span);
-        let Some((name, items)) = self.as_call(expr, &format!("a regra de {location}")) else {
+        let Some((name, items)) = self.as_call(expr, &format!("the rule of {location}")) else {
             return RawRule::Invalid;
         };
         match name.as_str() {
@@ -1279,9 +1279,9 @@ impl<'a> Form<'a> {
                 };
                 if !valid {
                     let expected = if name == "not_" {
-                        "exatamente 1 argumento".to_owned()
+                        "exactly 1 argument".to_owned()
                     } else {
-                        "2 ou mais argumentos".to_owned()
+                        "2 or more arguments".to_owned()
                     };
                     self.error(
                         Code::MalformedCombinator,
@@ -1367,7 +1367,7 @@ impl<'a> Form<'a> {
                 }
                 let ends_service = match end_expr {
                     Some(expr) => self
-                        .boolean(expr, &format!("`ends_service` do end `{id}`"))
+                        .boolean(expr, &format!("`ends_service` of the end `{id}`"))
                         .unwrap_or(false),
                     None => false,
                 };
@@ -1736,7 +1736,7 @@ impl<'a> Form<'a> {
             self.error(
                 Code::MalformedCombinator,
                 format!(
-                    "{location} compara `{field}`; use `step.field`, por exemplo `coleta.endereco`."
+                    "{location} compares `{field}`; use `step.field`, for example `coleta.endereco`."
                 ),
                 pos,
             );
@@ -2333,24 +2333,24 @@ pub(crate) fn variables(text: &str) -> Vec<String> {
 
 fn descreve(expr: &AstExpr) -> String {
     match &expr.node {
-        Expr::Literal(AstLiteral::String(_)) => "um text".to_owned(),
+        Expr::Literal(AstLiteral::String(_)) => "a text value".to_owned(),
         Expr::Literal(AstLiteral::Int(_)) => "an integer".to_owned(),
-        Expr::Literal(AstLiteral::Float(_)) => "um número".to_owned(),
-        Expr::Literal(_) => "um value literal".to_owned(),
-        Expr::List(_) => "uma lista".to_owned(),
-        Expr::Tuple(_) => "uma tupla".to_owned(),
+        Expr::Literal(AstLiteral::Float(_)) => "a number".to_owned(),
+        Expr::Literal(_) => "a literal value".to_owned(),
+        Expr::List(_) => "a list".to_owned(),
+        Expr::Tuple(_) => "a tuple".to_owned(),
         Expr::Dict(_) => "a dictionary".to_owned(),
         Expr::Identifier(ident) => match ident.node.ident.as_str() {
-            "True" | "False" => "um booleano".to_owned(),
+            "True" | "False" => "a boolean".to_owned(),
             "None" => "`None`".to_owned(),
-            other => format!("o name `{other}`"),
+            other => format!("the name `{other}`"),
         },
         Expr::Call(target, _) => match &target.node {
-            Expr::Identifier(ident) => format!("a chamada `{}(...)`", ident.node.ident),
-            _ => "uma chamada".to_owned(),
+            Expr::Identifier(ident) => format!("the call `{}(...)`", ident.node.ident),
+            _ => "a call".to_owned(),
         },
         Expr::FString(_) => "an f-string".to_owned(),
-        _ => "um value calculado".to_owned(),
+        _ => "a calculated value".to_owned(),
     }
 }
 
@@ -2514,7 +2514,7 @@ impl<'a> Reader<'a> {
 
     fn text(&mut self, form: &mut Form<'a>, name: &str) -> Option<String> {
         let expr = self.item(form, name)?;
-        let location = format!("o argumento `{name}` de {}", self.place);
+        let location = format!("the `{name}` argument of {}", self.place);
         form.text(expr, &location)
     }
 
@@ -2522,7 +2522,7 @@ impl<'a> Reader<'a> {
         let expr = self.positional(index)?;
         let pos = form.pos(expr.span);
         self.positions.insert(format!("__pos{index}"), pos);
-        let place = format!("o argumento posicional {} de {}", index + 1, self.place);
+        let place = format!("the positional argument {} of {}", index + 1, self.place);
         form.text(expr, &place)
     }
 

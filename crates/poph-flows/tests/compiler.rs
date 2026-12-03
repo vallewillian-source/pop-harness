@@ -744,7 +744,7 @@ fn load_refuses_tampered_ir_with_divergent_ir() {
         Err(LoadFailure::Divergent { flow, motivo }) => {
             assert_eq!(flow, "agendar_visita");
             assert!(
-                motivo.contains("as steps"),
+                motivo.contains("the steps"),
                 "o motivo tem de dizer o que divergiu: {motivo}"
             );
         }

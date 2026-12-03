@@ -350,7 +350,7 @@ pub fn abandon(
     }
     if estado.status != ExecutionStatus::Active {
         return Err(DomainError::Conflict {
-            entity: "execução",
+            entity: "execution",
             id: estado.no_atual.id().to_owned(),
             reason: format!(
                 "the execution is already {} and cannot be abandoned",
@@ -469,7 +469,7 @@ fn follow(
                 jumps += 1;
                 if jumps > context.max_decision_jumps {
                     let motivo = format!(
-                        "the execution passed {} chained decisions (flows.max_saltos_decision); the flow structure looped",
+                        "the execution passed {} chained decisions (flows.max_decision_jumps); the flow structure looped",
                         context.max_decision_jumps
                     );
                     return Ok(stop_with_failure(
@@ -811,7 +811,7 @@ fn validate_value(field: &Field, value: &Json) -> Result<Json, String> {
         },
         FieldKind::Number => match value {
             Json::Number(_) => Ok(value.clone()),
-            other => Err(expected_type("número", other)),
+            other => Err(expected_type("a number", other)),
         },
         FieldKind::Data => match value {
             Json::String(text) if valid_iso_date(text.trim()) => {
@@ -820,11 +820,11 @@ fn validate_value(field: &Field, value: &Json) -> Result<Json, String> {
             Json::String(text) => Err(format!(
                 "expected an ISO 8601 date (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS-03:00`) and got `{text}`"
             )),
-            other => Err(expected_type("data em text ISO 8601", other)),
+            other => Err(expected_type("a date in ISO 8601 text", other)),
         },
         FieldKind::Boolean => match value {
             Json::Bool(_) => Ok(value.clone()),
-            other => Err(expected_type("booleano (`true`/`false`)", other)),
+            other => Err(expected_type("a boolean (`true`/`false`)", other)),
         },
         FieldKind::Option => match value {
             Json::String(text) => {
@@ -847,23 +847,26 @@ fn validate_value(field: &Field, value: &Json) -> Result<Json, String> {
             Json::Object(_) => {
                 Err("expected an attachment with the file name in `name`".to_owned())
             }
-            other => Err(expected_type("anexo (`{name, kind, tamanho}`)", other)),
+            other => Err(expected_type(
+                "an attachment (`{name, kind, tamanho}`)",
+                other,
+            )),
         },
     }
 }
 
 fn expected_type(expected: &str, value: &Json) -> String {
-    format!("esperava {expected} e veio {}", json_kind(value))
+    format!("expected {expected} and got {}", json_kind(value))
 }
 
 fn json_kind(value: &Json) -> &'static str {
     match value {
-        Json::Null => "nulo",
-        Json::Bool(_) => "booleano",
-        Json::Number(_) => "número",
+        Json::Null => "null",
+        Json::Bool(_) => "a boolean",
+        Json::Number(_) => "a number",
         Json::String(_) => "text",
-        Json::Array(_) => "lista",
-        Json::Object(_) => "objeto",
+        Json::Array(_) => "a list",
+        Json::Object(_) => "an object",
     }
 }
 
@@ -892,7 +895,7 @@ fn action_list(step: &Step) -> String {
 
 fn field_list(step: &Step) -> String {
     if step.fields.is_empty() {
-        return "nenhum".to_owned();
+        return "none".to_owned();
     }
     step.fields
         .iter()
@@ -912,7 +915,7 @@ fn option_list(field: &Field) -> String {
 
 fn actor_list(actors: &[ActionActor]) -> String {
     if actors.is_empty() {
-        return "nenhum".to_owned();
+        return "none".to_owned();
     }
     actors
         .iter()
@@ -1218,11 +1221,11 @@ mod tests {
     #[test]
     fn json_kind_describes_input() {
         assert_eq!(json_kind(&json!("x")), "text");
-        assert_eq!(json_kind(&json!(1)), "número");
-        assert_eq!(json_kind(&json!(true)), "booleano");
-        assert_eq!(json_kind(&json!([])), "lista");
-        assert_eq!(json_kind(&json!({})), "objeto");
-        assert_eq!(json_kind(&Json::Null), "nulo");
+        assert_eq!(json_kind(&json!(1)), "a number");
+        assert_eq!(json_kind(&json!(true)), "a boolean");
+        assert_eq!(json_kind(&json!([])), "a list");
+        assert_eq!(json_kind(&json!({})), "an object");
+        assert_eq!(json_kind(&Json::Null), "null");
     }
 
     #[test]
