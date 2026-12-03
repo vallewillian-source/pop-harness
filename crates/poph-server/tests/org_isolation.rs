@@ -1968,7 +1968,8 @@ async fn llm_tools_cannot_access_other_org() {
                 "ferramenta {id} do turno de A devolveu dado da outra org"
             ));
         }
-        if text.contains("queued for sending") || text.to_lowercase().contains("added to the cart") {
+        if text.contains("queued for sending") || text.to_lowercase().contains("added to the cart")
+        {
             failures.push(format!(
                 "ferramenta {id} do turno de A agiu com id da outra org: {text}"
             ));
@@ -2014,9 +2015,7 @@ async fn llm_tools_cannot_access_other_org() {
     let control = [
         (
             "enviar_arquivo acha o arquivo próprio",
-            res_b
-                .iter()
-                .any(|(_, t)| t.contains("queued for sending")),
+            res_b.iter().any(|(_, t)| t.contains("queued for sending")),
         ),
         (
             "consultar_base acha o item próprio",
