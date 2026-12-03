@@ -4,15 +4,18 @@
 The live half (rust-analyzer and the TypeScript language service actually renaming a symbol) is
 the rehearsed run reported with the task: it is too expensive for the CI, which needs seconds, so
 this file stubs the language tool and proves the parts this repository owns: map parsing (with and
-without the anchor), the refusals of the contract, the refusal of a name declared in more than one
-module, the anchored rename that must leave a same-named symbol in another crate alone, the order
-of the candidates, the code scope shared with the two gates, the edit applier in both protocol
-units, the leftover decision and that `--dry-run` writes nothing.
+without the anchor), the refusals of the contract, the published-name break that `--allow-published`
+accepts, the refusal of a name declared in more than one module, the anchored rename that must leave
+a same-named symbol in another crate alone, the order of the candidates, the code scope shared with
+the two gates, the edit applier in both protocol units, the leftover decision and that `--dry-run`
+writes nothing.
 
 Run: `python3 scripts/tests/test-rename.py`.
 """
 
+import contextlib
 import importlib.util
+import io
 import shutil
 import subprocess
 import sys
@@ -100,6 +103,9 @@ class StubTools:
 
     def get_typescript(self):
         return None
+
+    def stop(self):
+        pass
 
 
 def test_map_parsing(tool, root):
@@ -439,6 +445,61 @@ def test_cli(tool, root):
     check("--help sai 0", result.returncode == 0)
 
 
+def command(tool, arguments, stub):
+    original = tool.Tools
+    tool.Tools = lambda root, verbose: stub
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = tool.main(arguments)
+    finally:
+        tool.Tools = original
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_allow_published(tool, root):
+    print("published names with --allow-published:")
+    published = tool.published_names()
+    dictionary = tool.portuguese_terms()
+    pair = {"kind": "identifier", "old": "fichas", "new": "cases", "line": 1}
+    try:
+        tool.check_identifier_pair(pair, published, dictionary)
+        check("refuses the published pair without the flag", False, "accepted")
+    except tool.Refused as error:
+        check("refuses the published pair without the flag", "published name" in str(error), str(error))
+    record = tool.check_identifier_pair(pair, published, dictionary, True)
+    check("accepts the published pair with the flag", bool(record), str(record))
+    check("the record names the class", record.get("class") == "table", str(record))
+    check(
+        "the record names the reason",
+        "published" in record.get("reason", "") and "fichas" in record.get("reason", ""),
+        str(record),
+    )
+    for new_name, label in (("banco", "a Portuguese target"), ("2Bad", "an invalid identifier")):
+        try:
+            tool.check_identifier_pair(dict(pair, new=new_name), published, dictionary, True)
+            check(f"still refuses {label}", False, "accepted")
+        except tool.Refused as error:
+            check(f"still refuses {label}", bool(str(error)), str(error))
+
+    work = root / "published-break"
+    write(work, "notes.star", "fichas = 1\n")
+    map_path = write(work, "map.tsv", "fichas -> cases\n")
+    code, out, err = command(tool, ["--map", str(map_path), "--root", str(work), "--allow-published"], StubTools(None))
+    check("the command line accepts the flag", code == 3, f"{code} {err.strip()}")
+    check("the refusal is no longer the published one", "published name" not in err, err.strip())
+    check("the accepted break is printed with its class", "(table:" in out, out.strip())
+    check(
+        "the accepted break says why it was accepted",
+        "--allow-published accepted the deliberate break" in out,
+        out.strip(),
+    )
+    portuguese = write(work, "map-pt.tsv", "fichas -> banco\n")
+    code, out, err = command(tool, ["--map", str(portuguese), "--root", str(work), "--allow-published"], StubTools(None))
+    check("the flag still refuses a Portuguese target", code == 3 and "Portuguese term" in err, f"{code} {err.strip()}")
+    check("the break is not printed when the pair is refused", "(table:" not in out, out.strip())
+
+
 def main():
     if not TOOL.exists():
         print(f"ferramenta não encontrada: {TOOL}")
@@ -458,6 +519,7 @@ def main():
         test_code_scope(tool, root)
         test_path_refusals(tool, root)
         test_cli(tool, root)
+        test_allow_published(tool, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     if failures:

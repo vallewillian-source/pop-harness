@@ -24,7 +24,10 @@ rename the wrong symbol. The tool refuses, with a message and exit code 3, a ren
 published by the contract (table, column, index, trigger, route, operationId, JSON field,
 `poph.toml` key, CLI command or flag, environment variable, metric, plugin protocol term, backup
 key, flow language word), a new name that is not a valid identifier, a new name that still carries
-a Portuguese term, and an identifier no language tool can rename safely. Exit code 4 means a
+a Portuguese term, and an identifier no language tool can rename safely. `--allow-published` is the one
+deliberate break of that rule: it accepts the rename of a published name for the mission that changes
+the contract, prints the class and the reason of every name it accepts, and keeps every other check —
+an invalid identifier, a Portuguese target and an unsafe rename are still refused. Exit code 4 means a
 leftover of the old name was found outside strings and comments after the edit; exit code 5 means
 the language tool is missing.
 
@@ -37,6 +40,8 @@ Commands:
 - `bash scripts/rename.sh --map scripts/rename-example.map`: applies the map.
 - `bash scripts/rename.sh --map ... --allow-leftover <path>`: accepts a leftover in one path, for
   a file that the language tool cannot see (generated data, a frozen example) and is printed.
+- `bash scripts/rename.sh --map ... --allow-published`: accepts a published name, printing its class
+  and reason, for the one break the contract mission makes on purpose.
 """
 
 import argparse
@@ -55,7 +60,9 @@ ROOT = Path(__file__).resolve().parent.parent
 COMMENTS_SCANNER = ROOT / "scripts" / "strip-comments.py"
 GLOSSARY_TOOL = ROOT / "scripts" / "glossary-terms.py"
 NAMES_GATE = ROOT / "scripts" / "check_names.py"
+NAMES_MAP = ROOT / "scripts" / "english-names.tsv"
 TS_HELPER = ROOT / "scripts" / "rename_ts.mjs"
+UNKNOWN_CLASS = "unclassified published name"
 
 RUST_SUFFIXES = (".rs",)
 TS_SUFFIXES = (".ts", ".tsx", ".mts", ".cts")
@@ -655,14 +662,37 @@ def declared_units(root, found, count):
     return units
 
 
+def english_kinds():
+    """Class the dictionary gives each name, so an accepted break can say what it touched.
+
+    `scripts/english-names.tsv` is read here and not imported: the dictionary is a data file and this
+    tool only needs the class column of it, one row per source.
+    """
+    kinds = {}
+    try:
+        lines = NAMES_MAP.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return kinds
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 4:
+            continue
+        kinds.setdefault(fields[0].strip(), fields[2].strip())
+    return kinds
+
+
 def published_names():
-    inventory = glossary.published_inventory()
+    """Every published name, with the class of the dictionary and the reason the gate keeps it."""
+    kinds = english_kinds()
     names = {}
+    inventory = glossary.published_inventory()
     for _, value, reason in names_gate.generated_entries(inventory):
-        names.setdefault(value.lower(), reason)
+        names.setdefault(value.lower(), {"class": kinds.get(value, UNKNOWN_CLASS), "reason": reason})
     for kind, value, reason in names_gate.MANUAL_ENTRIES:
         if kind == "name":
-            names.setdefault(value.lower(), reason)
+            names.setdefault(value.lower(), {"class": kinds.get(value, UNKNOWN_CLASS), "reason": reason})
     return names
 
 
@@ -672,23 +702,31 @@ def portuguese_terms():
     return names_gate.build_dictionary(entries, allowed)
 
 
-def check_identifier_pair(pair, published, dictionary):
+def check_identifier_pair(pair, published, dictionary, allow_published=False):
+    """Refuses a pair the contract or the gate forbids; returns the record of an accepted break.
+
+    With `allow_published` the published-name refusal becomes a record: the caller prints the class
+    and the reason and the rename goes on. Everything else is checked the same way either way.
+    """
     old, new = pair["old"], pair["new"]
     if not IDENTIFIER.match(new):
         raise Refused(f"rename: {new!r} is not a valid identifier (line {pair['line']})")
     if old == new:
         raise Refused(f"rename: {old!r} is mapped to itself (line {pair['line']})")
-    reason = published.get(old.lower())
-    if reason:
-        raise Refused(
-            f"rename: refuses {old!r}: published name ({reason}); contract names keep the current value (P5)"
-        )
+    record = published.get(old.lower())
+    if record is not None:
+        if not allow_published:
+            raise Refused(
+                f"rename: refuses {old!r}: published name ({record['reason']}); "
+                "contract names keep the current value (P5)"
+            )
     terms = [term for term in names_gate.split_identifier(new) if term in dictionary]
     if terms:
         raise Refused(
             f"rename: refuses {new!r}: it still carries a Portuguese term "
             f"({', '.join(sorted({dictionary[term] for term in terms}))}); the identifier gate would fail"
         )
+    return record
 
 
 class Snapshot:
@@ -951,6 +989,12 @@ def main(argv):
         default=[],
         help="path prefix where a leftover of the old name is accepted and printed",
     )
+    parser.add_argument(
+        "--allow-published",
+        dest="allow_published",
+        action="store_true",
+        help="accepts the rename of a published name, printing its class and reason, for the contract break",
+    )
     parser.add_argument("--verbose", action="store_true", help="prints the language tool status")
     arguments = parser.parse_args(argv)
 
@@ -980,7 +1024,12 @@ def main(argv):
     try:
         for pair in pairs:
             if pair["kind"] == "identifier":
-                check_identifier_pair(pair, published, dictionary)
+                record = check_identifier_pair(pair, published, dictionary, arguments.allow_published)
+                if record is not None:
+                    print(
+                        f"rename: {pair['old']} -> {pair['new']} is a published name "
+                        f"({record['class']}: {record['reason']}); --allow-published accepted the deliberate break"
+                    )
     except Refused as error:
         print(str(error), file=sys.stderr)
         return EXIT_REFUSED

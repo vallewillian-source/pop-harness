@@ -171,6 +171,7 @@ docs/images/console-modelo-e-jev.png	docs/images/console-model-and-jev.png	file_
 docs/images/console-organizacoes.png	docs/images/console-orgs.png	file_path	file path
 docs/images/console-produtos.png	docs/images/console-products.png	file_path	file path
 scripts/pendentes-comentario.txt	scripts/pending-comment.txt	file_path	file path
+scripts/pendentes-ingles.txt	scripts/pendentes-ingles.txt	file_path	generated baseline; removed by EN-23 when the count reaches zero
 scripts/pendentes-nomes.txt	scripts/pending-names.txt	file_path	file path
 tests/contratos/base/LEIAME.md	tests/contracts/base/README.md	file_path	file path
 tests/contratos/base/api/agent-files-content.json	tests/contracts/base/api/agent-files-content.json	file_path	file path
