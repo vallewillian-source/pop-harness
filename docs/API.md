@@ -22,26 +22,137 @@ parado e suba de novo
 
 The administrative router and OpenAPI registration live in [`crates/poph-server/src/api/mod.rs`](../crates/poph-server/src/api/mod.rs). Handlers declare their published operation IDs and schema names explicitly so Rust module and function names can change independently of the generated Console client.
 
-## Autenticação
+## Authentication
 
-Tudo em `/admin/v1` pede `Authorization: Bearer <valor>`. São dois tipos de token:
+Every route under `/admin/v1` requires `Authorization: Bearer <value>`. `[auth].mode` selects where that
+value comes from. The default, `token`, is the single local user with an administrative token, and it is
+what an existing installation already runs.
 
-| Tipo | Formato | Onde vive | Alcance |
+### Identity modes
+
+| `[auth].mode` | Accepts | Administrative token | Global token |
 | --- | --- | --- | --- |
-| **de org** | `poph_<uuid do token>_<segredo>` | `admin_tokens` (hash argon2 do segredo) | só a própria org |
-| **global** | `pophg_<segredo>` | configuração `[admin].tokens_globais` (hash) | todas as orgs |
+| `token` (default) | administrative tokens, org and global | yes | `[admin].tokens_globais` |
+| `external` | JWTs from the configured issuer only | no, `401 unauthorized` | refused at startup |
+| `token+external` | both, for migration only | yes | `[admin].tokens_globais` |
 
-- O token de org é criado por `poph --offline --org <slug> token create --label <rótulo>`. O valor
-  em claro aparece **uma única vez**, na saída da criação; nenhum comando e nenhuma rota o
-  devolvem depois (o banco guarda só o hash do segredo).
-- A API acha o registro pelo uuid que vai no valor e confere o segredo contra o argon2
-  (`spawn_blocking`, porque o argon2 é caro de propósito).
-- Token de org **não** cria nem remove orgs e tokens (`403`), e recebe `403` ao pedir outra org.
-- Token revogado (`poph token delete`) deixa de autenticar na hora.
-- There is no token update: the secret never changes. To replace a token, create another one and revoke
-  the previous one.
-- Tokens criados antes deste formato (hash do valor inteiro, sem uuid no valor) **não autenticam**
-  mais: recrie-os com `poph token create`. O registro antigo pode ser revogado normalmente.
+```toml
+[auth]
+mode = "token"            # default: single local user, administrative token
+# mode = "external"       # external JWT only; administrative tokens are refused
+# mode = "token+external" # migration: accepts both
+
+[auth.external]
+issuer             = "https://auth.example.com"
+audience           = "pop-harness"
+jwks_url           = "https://auth.example.com/.well-known/jwks.json"
+# jwks_file        = "/etc/pop-harness/jwks.json"   # for an isolated network; use one or the other
+org_claim          = "org_id"
+roles_claim        = "roles"
+scope_claim        = "scope"
+platform_scopes    = ["poph:platform"]
+clock_skew_seconds = 60   # 0 to 300
+
+[auth.external.levels]    # external role to level; a role that is not mapped is denied
+viewer   = "read"
+operator = "write"
+manager  = "write"
+admin    = "admin"
+owner    = "admin"
+service  = "write"
+```
+
+- `external` refuses to start while `[admin].tokens_globais` is not empty: a global token would bypass tenant
+  isolation. `token+external` accepts the two modes together and logs a warning; it exists only while an
+  installation migrates.
+- With `token+external`, an administrative token keeps the format and the scope it has in `token` mode.
+- `jwks_url` and `jwks_file` are exclusive; with neither, the server refuses the configuration.
+
+### Administrative tokens (`token` and `token+external`)
+
+| Type | Format | Where it lives | Scope |
+| --- | --- | --- | --- |
+| **org** | `poph_<token uuid>_<secret>` | `admin_tokens` (Argon2 hash of the secret) | its own org only |
+| **global** | `pophg_<secret>` | `[admin].tokens_globais` (hash) | every org |
+
+- The org token is created by `poph --offline --org <slug> token create --label <label>`. The clear value
+  appears **once**, in the creation output; no command and no route return it afterwards (the database keeps
+  only the hash of the secret).
+- The API finds the record by the uuid in the value and checks the secret against the Argon2 hash
+  (`spawn_blocking`, because Argon2 is expensive on purpose).
+- An org token **does not** create or remove orgs and tokens (`403`), and receives `403` when it asks for
+  another org.
+- A revoked token (`poph token delete`) stops authenticating immediately.
+- There is no token update: the secret never changes. To replace a token, create another one and revoke the
+  previous one.
+- Tokens created before this format (hash of the whole value, no uuid in the value) **no longer authenticate**:
+  create them again with `poph token create`. The old record can still be revoked normally.
+
+### External identity (`external` and `token+external`)
+
+The external token is a JWT signed with EdDSA (Ed25519), `typ = JWT`, and `kid` naming the key in the JWKS. The
+key set comes from `jwks_url` or from `jwks_file`; when a `kid` is unknown, the verifier fetches the key set once
+more before refusing the token. There is no shared secret and no token issued by the server.
+
+Accepted claims:
+
+| Claim | Type | Meaning |
+| --- | --- | --- |
+| `iss` | string | issuer URL; must equal `[auth.external].issuer` |
+| `aud` | string or array | must contain `[auth.external].audience` |
+| `sub` | string | the person (`usr_<hex>`) or the service (`client:<client_id>`) |
+| `org_id` | string, optional | active organization; absent on a platform token without an org |
+| `roles` | array | organization roles, mapped to a level by `[auth.external.levels]` |
+| `scope` | array, optional | service scopes; `platform_scopes` grants platform actions |
+| `sid` | string, optional | session id |
+| `amr` | array | authentication method, for example `pwd`, `mfa`, `client_secret` or `pat` |
+| `jti` | string | token id |
+| `iat`, `exp`, `nbf` | seconds | `exp` and `nbf` are checked with the `clock_skew_seconds` tolerance |
+
+The claim names are configurable through `org_claim`, `roles_claim` and `scope_claim`. The token carries no
+display name, organization name or Matrix user id: those come from the database, never from the token.
+
+### Organizations and levels
+
+An organization gets an external identifier in `orgs.external_tenant_id` (text, nullable, unique), accepted by
+`POST /admin/v1/orgs` and `PATCH /admin/v1/orgs/{id}`. The claim named by `org_claim` is resolved through that
+column to the organization in the Harness and compared with the organization in the path. An organization in the
+path that is not the one the claim resolves to is `403 forbidden`. A token without an organization is a platform
+token and reaches only platform actions.
+
+Permission is deny-by-default. `[auth.external.levels]` maps each external role to one of four levels; a role
+that is not mapped is denied with `403 forbidden`.
+
+| Level | Allows |
+| --- | --- |
+| `read` | `GET` routes inside the organization |
+| `write` | mutations inside the organization |
+| `admin` | administrative tokens, organization export and import, organization deletion |
+| `platform` | creating organizations and reloading the cluster; granted by the `poph:platform` scope |
+
+### Errors
+
+| Code | Status | When |
+| --- | --- | --- |
+| `unauthorized` | 401 | no token, malformed token, administrative token in `external` mode, wrong signature, `iss` or `aud` mismatch, `exp` or `nbf` outside the tolerance, unknown or revoked key, unknown or revoked administrative token |
+| `forbidden` | 403 | organization in the path differs from the one resolved from the token, role without a mapped level, action above the level, org token on a platform action without `poph:platform` |
+
+Both keep the common error format below. Only `401` carries `WWW-Authenticate`.
+
+### Audit actor
+
+`actor_id()` follows the identity origin and is what an audit row and the Case `actor_ref` record:
+
+| Identity | `actor_id()` |
+| --- | --- |
+| org administrative token | `token:<token id>` |
+| global administrative token | `global:<label>` |
+| external JWT | `user:<sub>` |
+
+### Cluster
+
+Forwarding does not change the identity model: the owning instance receives the original `Authorization` and
+verifies it with its own configuration and its own JWKS cache. See [`CLUSTER.md`](CLUSTER.md#identity-in-cluster-mode).
 
 ## Erros
 
