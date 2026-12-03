@@ -450,7 +450,7 @@ not lost, the turn does not get stuck as "in progress", the conversation goes ba
   prevents a duplicate reply (HR-12).
 - **An interrupted turn does not stay `running`.** At startup, `turn_input::recover_interrupted_turns` closes as `failed` every turn
   that is still `running` and started **up to** the startup instant, with the error `interrupted: the process crashed in the middle of the service; the
-  message was kept` (English translation of the runtime text)
+  message was kept`
   (`Turns::fail_orphans`, additive read/write, no migration). A turn opened in this instance after startup is never touched. The sweep runs
   in `serve_in`, before any service.
 - **Reply and outgoing queue in the same transaction.** The agent's reply and the `outbox` item are saved by `Messages::write_with_output` in a

@@ -929,7 +929,7 @@ The validator exists for the structure that did **not** go through the compiler 
 
 ### 10.1 Errors (they block the publication)
 
-| Code | When it appears | Message (English translation of the pt-BR text the product prints) |
+| Code | When it appears | Message the product prints |
 |---|---|---|
 | `FLX01` | invalid syntax; the parser points line and column | "Syntax error on line 12, column 5: the `[` list is not closed." |
 | `FLX02` | source above 32 KB | "The script is 41 KB and the limit is 32 KB. Shorten the instruction texts or split the flow in two." |
@@ -962,7 +962,7 @@ The validator exists for the structure that did **not** go through the compiler 
 
 ### 10.2 Warnings (they do not block)
 
-| Code | When it appears | Message (English translation of the pt-BR text the product prints) |
+| Code | When it appears | Message the product prints |
 |---|---|---|
 | `FLX51` | step without any action | "Step `confirmation` has no action: the service does not leave it. Add an `action(...)` with `goes_to`." |
 | `FLX52` | step or decision unreachable from `start` | "Step `confirmation` is not reachable from `start = "collection"`. Check the `goes_to` entries." |

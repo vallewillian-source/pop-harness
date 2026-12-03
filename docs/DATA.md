@@ -926,8 +926,10 @@ in the code.
   transaction — the atomicity is that of the caller, and the `SAVEPOINT` rolls back entirely on the first error.
 - **An editable entity has `version`**, required in the `If-Match` (`expected`): an old version returns a conflict
   (412) and writes nothing. `None` in a change field means "do not touch", never "zero it".
-- **A published name stays frozen:** table, column, index, trigger, route, `operationId`, JSON key, configuration
-  key, metric and plugin protocol term do not change with the internal code.
+- **A published name is English and changes only as a breaking change:** table, column, index, trigger, route,
+  `operationId`, JSON key, configuration key, metric and plugin protocol term are the English names of the
+  repository; changing one of them is a breaking change recorded in the release note, never part of an internal
+  refactor.
 
 ### 12.2 Retention (`retention().scan_table`)
 

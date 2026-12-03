@@ -12,7 +12,8 @@ question should go to get answered faster.
 | To report a security flaw | Privately, through [`SECURITY.md`](SECURITY.md). Do **not** use a public issue. |
 | To contribute code or documentation | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
-Questions and issues are welcome in English or Portuguese.
+Questions and issues are welcome in English. The repository is English only, with one exception: the Console
+translation catalogue under `console/src/i18n/pt-BR/`. The policy is stated in [`AGENTS.md`](AGENTS.md).
 
 ## Before opening a bug issue
 

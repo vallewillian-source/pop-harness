@@ -677,7 +677,6 @@ name	poph_errors_evolution_total	published metrica: poph_errors_evolution_total
 name	poph_errors_jev_total	published metrica: poph_errors_jev_total
 name	poph_errors_llm_total	published metrica: poph_errors_llm_total
 name	POPH_EVO_SECRET_STORE	published variavel ambiente: POPH_EVO_SECRET_STORE
-name	POPH_EVO_SEGREDO_LOJA	published variavel ambiente: POPH_EVO_SEGREDO_LOJA
 name	POPH_EVOLUTION_REAL_KEY	published variavel ambiente: POPH_EVOLUTION_REAL_KEY
 name	POPH_EVOLUTION_REAL_URL	published variavel ambiente: POPH_EVOLUTION_REAL_URL
 name	POPH_FLOWS_ACTIVE	published variavel ambiente: POPH_FLOWS_ACTIVE
@@ -711,7 +710,6 @@ name	POPH_FLOWS_MAX_TICKS_RULE	published variavel ambiente: POPH_FLOWS_MAX_TICKS
 name	poph_flows_revisions_in_cache	published metrica: poph_flows_revisions_in_cache
 name	poph_flows_revisions_in_use	published metrica: poph_flows_revisions_in_use
 name	poph_flows_rule_errors_total	published metrica: poph_flows_rule_errors_total
-name	POPH_FLUXOS_MAX_SALTOS_DECISAO	published variavel ambiente: POPH_FLUXOS_MAX_SALTOS_DECISAO
 name	poph_harness_db_bytes	published metrica: poph_harness_db_bytes
 name	POPH_HTTP_EFFECT_	published variavel ambiente: POPH_HTTP_EFFECT_
 name	POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION	published variavel ambiente: POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION
@@ -743,7 +741,6 @@ name	poph_output_queue	published metrica: poph_output_queue
 name	poph_process_memory_bytes	published metrica: poph_process_memory_bytes
 name	poph_rag_db_bytes	published metrica: poph_rag_db_bytes
 name	POPH_RAM_CAP_MB	published variavel ambiente: POPH_RAM_CAP_MB
-name	POPH_RETENCAO_DIAS	published variavel ambiente: POPH_RETENCAO_DIAS
 name	POPH_RETENTION_DAYS	published variavel ambiente: POPH_RETENTION_DAYS
 name	POPH_SERVER_ADDRESS	published variavel ambiente: POPH_SERVER_ADDRESS
 name	POPH_SERVER_PORT	published variavel ambiente: POPH_SERVER_PORT

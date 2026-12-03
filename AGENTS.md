@@ -4,13 +4,31 @@ Code map for whoever (person or AI agent) is going to change this project. Also 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for the contribution flow. To install, configure and run, read the
 [`README.md`](README.md).
 
-> **Language.** Everything in this repository is in English: code, identifiers, documentation, product text (error
-> messages, log text, the Jev and agent prompts, test data) and the names the outside sees (tables, routes, CLI
-> flags, configuration keys). The one exception is the Brazilian Portuguese translation catalogue of the Console,
-> `console/src/i18n/pt-BR/`. The rules are in full under "Rules that apply here".
+## Language policy
+
+The rule is that every artifact in this repository is in English: the code and its identifiers, the
+documentation, the product text the binary prints (error messages, log text, the Jev and agent prompts, test
+data) and every published name (tables, columns, indexes, triggers, routes, `operationId`s, JSON fields,
+`poph.toml` keys, CLI commands and flags, environment variables, metric names, plugin protocol terms and the
+words of the flow language). The only Portuguese allowed is the Console translation catalogue,
+`console/src/i18n/pt-BR/`: it is the translation of the Console interface, and the one place where Portuguese
+is the product. This section is the single statement of the policy; every other document references it.
+
+The names became English in one direction. There is no alias, no dual field and no compatibility shim: a
+database created before the rename is not migrated, and a flow script (`.star`) written before it is not
+migrated. Both are rebuilt against the current names. The release note is in [`CHANGELOG.md`](CHANGELOG.md),
+and [`docs/GLOSSARY.md`](docs/GLOSSARY.md) defines the domain terms in English.
+
+Two gates enforce the policy and track the remaining work. `bash scripts/check-english.sh` fails on Portuguese
+outside `console/src/i18n/pt-BR/`. `bash scripts/check-names.sh` fails on a Portuguese identifier: the words of
+`scripts/glossary-map.txt`, with their inflections, are refused outside `scripts/allow-names.txt`, the closed
+list of exceptions (words spelled the same in both languages, product names and the published examples), and
+outside `scripts/pending-names.txt`, the files still to be renamed, one line per file with its module and the
+count; each module task shrinks that list with `bash scripts/check-names.sh --atualizar-pendentes` on the
+commit that renames it. Strings are never read, so product text is out of it.
 
 POP Harness is independent of POP Atende. Nothing in the workspace imports POP Atende code: mentions of it
-are only in comments and test names.
+are only in documentation and test names.
 
 This directory is **its own Git repository** (`github.com/vallewillian-source/pop-harness`), used as a
 submodule by whoever consumes it. Commit and push of POP Harness happen **in here**; the consuming
@@ -25,55 +43,44 @@ no customer data, machine path or internal document entered the diff.
 2. Scope and base decisions: `docs/OVERVIEW.md` and `docs/DECISIONS.md`. Task and acceptance status:
    `ROADMAP.md`. Channel contract: `docs/CHANNEL_CONTRACT.md`. Decisions about data, API contracts and
    architecture belong to the maintainer; whoever implements does not change them alone. References to
-   "PRD §x", "D6" or "HR-xx" in docs and code comments come from the specification removed on 2026-11-21;
-   the equivalence is in `docs/OVERVIEW.md` §10, and the commit that closed each task cites it.
+   "PRD §x", "D6" or "HR-xx" in the documents come from the specification removed on 2026-11-21; the
+   equivalence is in `docs/OVERVIEW.md` §10, and the commit that closed each task cites it.
 3. There is no deploy from this project. There is no deploy script here: `scripts/build-dist.sh` only
    produces the local package. Sending to the ARM64 test machine or to production requires explicit
    authorization from the maintainer.
 
 ## Rules that apply here
 
-- **All documentation is in English.** Every document in this repository is written in English: `docs/`, the
-  root `*.md` files, `console/UX_SPEC.md` and the READMEs in the test fixtures. Do not add a document in
-  Portuguese. If a document in Portuguese is found, translate it or delete it when it is obsolete. Names
-  (`cases`, `poph case`) keep their exact spelling inside code formatting; `docs/GLOSSARY.md` lists the terms.
+- **The language rule is the policy above.** Documents, code, product text and published names follow the
+  "Language policy" section; do not restate the rule elsewhere, reference it. Names keep their exact spelling
+  inside code formatting; `docs/GLOSSARY.md` defines the domain terms.
+- **A published name is the name everywhere.** The English name of a table, route, CLI command, configuration
+  key or flow language word is the only name it has: no Portuguese variant, no alias and no compatibility
+  shim survives beside it. `scripts/english-names.tsv` records the rename that landed; it is a dictionary for
+  the tools, not a table of aliases the product accepts.
 - **Code is in English, with no comments.** Identifiers, log keys, test names and code file names are in English.
-  Comments are removed: code and configuration carry none, so the code has to read on its own; an explanation that
-  would have been a comment belongs in the matching document in `docs/`. The only exceptions are the shebang in the
-  first line of a script and a directive that breaks the tool if it goes (`# noqa`, `# type: ignore`, coverage
-  ignore markers and the like), each one in the versioned allowlist `scripts/allow-comments.txt`, one line per
-  exception with the reason. Code written from now on is born this way, including work already in progress.
-  `bash scripts/check-comments.sh` is the gate; the files still to be cleaned are listed in
-  `scripts/pending-comment.txt` (generated, one line per file with its module and the count), and each module
-  task removes its own lines on the commit that cleans them. The gate reads what the repository publishes: a file
-  kept only on this machine by `.git/info/exclude` is out, and an allowlist exception that matches nothing fails.
-  `bash scripts/check-names.sh` is the same kind of gate for identifiers: the Portuguese words of
-  `scripts/glossary-map.txt` (with their inflections) are refused outside `scripts/allow-names.txt` — the closed
-  list of section 7.2, generated from the published inventory — and outside `scripts/pending-names.txt`, which
-  each module task shrinks with `bash scripts/check-names.sh --atualizar-pendentes` on the commit that renames it.
-  Strings and comments are never read, so product text is out of it.
-- **Product text is in English.** Error messages, log message text, the Jev and agent prompts and test data are
-  written in English. The Console carries an English catalogue (`console/src/i18n/en-US/`) and a Brazilian
-  Portuguese translation (`console/src/i18n/pt-BR/`), the only Portuguese the repository keeps.
-- **Published names are in English.** Tables, columns, indexes, triggers, routes, `operationId`, JSON fields,
-  `poph.toml` keys, CLI flags and command names, environment variables, metric names, plugin protocol terms and
-  the words of the flow language are English names, like everything inside. `scripts/english-names.tsv` is the
-  dictionary that maps the old Portuguese names to them; `scripts/allow-names.txt` records the words spelled the
-  same in both languages.
+  Code and configuration carry no comment, so the code has to read on its own; an explanation that would have
+  been a comment belongs in the matching document in `docs/`. The only exceptions are the shebang in the first
+  line of a script and a directive that breaks the tool if it goes (`# noqa`, `# type: ignore`, coverage ignore
+  markers and the like), each one in the versioned allowlist `scripts/allow-comments.txt`, one line per
+  exception with the reason. `bash scripts/check-comments.sh` is the gate: a comment outside that list fails,
+  and so does an exception that matches nothing. The gate reads what the repository publishes: a file kept only
+  on this machine by `.git/info/exclude` is out.
 - **Flows are pure in the engine.** `poph-flows` decides and `poph-store` writes. A flow transition is written once, in one transaction, through `Store::executions()` (`apply_transition`). Effects are queued and delivered by the server loop, never by the engine.
 - **Secrets never leak.** Keys come only from the environment (`POPH_CIPHER_KEY`, `ANTIGRAVITY_API_KEY`,
   `TYPESAFE_API_KEY`, `EVOLUTION_API_KEY`, `POPH_CLUSTER_SECRET`). They never go into a file, log, report
   or API response. The `Sensitive` type (in `crates/poph-types/src/secret.rs`) prints `[hidden]` in
   `Debug` and `Display`. Use it for any sensitive value that passes through a log or error.
 - **Migrations.** A new migration is a file `crates/poph-store/migrations/harness/NNNN_name.sql`,
-  registered in `crates/poph-store/src/migrations.rs` with the next number. Never edit a published
-  migration — with one exception: a published migration may lose its comments and nothing else. The file name, the
-  tables, columns and indexes and the SQL itself stay exactly as they are. The runner stores the version and the
-  file name, with no checksum of the content (`crates/poph-store/src/migrations.rs`), so a database already migrated
-  sees no difference; the proof is the schema of a database migrated from scratch and of an old one, identical
-  before and after. It is applied by `poph migrate` **and also by the server** when it opens the database
-  (verified: a new database, with the server starting, already came out at version 2 without
-  `poph migrate`).
+  registered in `crates/poph-store/src/migrations.rs` with the next number. Never edit a published migration:
+  the file name, the tables, columns and indexes and the SQL itself stay exactly as they are. The runner stores
+  the version and the file name, with no checksum of the content (`crates/poph-store/src/migrations.rs`), so a
+  database already migrated sees no difference; the proof is the schema of a database migrated from scratch and
+  of an old one, identical before and after. The English rename was the one deliberate exception: the migrations
+  moved to the English names, and a database created before it is not migrated — build a new one with the server
+  or with `poph migrate` (release note in [`CHANGELOG.md`](CHANGELOG.md)). It is applied by `poph migrate` **and
+  also by the server** when it opens the database (verified: a new database, with the server starting, already
+  came out at version 2 without `poph migrate`).
 - **An org token cannot do global actions.** Creating an org, creating or revoking a global token and
   reloading the cluster require a global token. With an org token the API answers `403 forbidden`. With
   no token, `401`.
