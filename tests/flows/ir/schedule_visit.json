@@ -1,72 +1,72 @@
 {
   "schema_version": 1,
   "flow": {
-    "id": "agendar_visita",
-    "name": "Agendar visita",
-    "description": "Marca uma visita técnica no endereço do cliente."
+    "id": "schedule_visit",
+    "name": "Schedule visit",
+    "description": "Schedules a technical visit at the client address."
   },
   "trigger": {
-    "when": "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-    "not_when": "Só quer saber preço ou prazo, sem pedir visita.",
+    "when": "The client wants to schedule, reschedule or cancel a technical visit.",
+    "not_when": "They only want to know the price or deadline, without asking for a visit.",
     "examples": [
-      "queria agendar uma visita",
-      "pode vir aqui amanhã?"
+      "I wanted to schedule a visit",
+      "can you come here tomorrow?"
     ]
   },
-  "start": "coleta",
+  "start": "collect",
   "steps": [
     {
-      "id": "coleta",
-      "name": "Coletar dados",
-      "instruction": "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+      "id": "collect",
+      "name": "Collect data",
+      "instruction": "Ask for the address and the preferred period. One question at a time.",
       "action_actors": [
         "agente"
       ],
       "fields": [
         {
-          "id": "endereco",
-          "label": "Endereço completo",
+          "id": "address",
+          "label": "Full address",
           "kind": "texto",
           "required": true,
           "options": [],
           "help": null
         },
         {
-          "id": "periodo",
-          "label": "Período",
+          "id": "period",
+          "label": "Period",
           "kind": "opcao",
           "required": true,
           "options": [
-            "manhã",
-            "tarde"
+            "morning",
+            "afternoon"
           ],
           "help": null
         }
       ],
       "actions": [
         {
-          "id": "confirmar",
-          "label": "Dados completos",
+          "id": "confirm",
+          "label": "Complete data",
           "requires": [
-            "endereco",
-            "periodo"
+            "address",
+            "period"
           ],
           "actor": null,
           "goes_to": {
             "kind": "step",
-            "id": "confirmacao"
+            "id": "confirmation"
           },
           "effects": []
         },
         {
-          "id": "desistir",
-          "label": "Cliente desistiu",
+          "id": "give_up",
+          "label": "Client gave up",
           "requires": [],
           "actor": null,
           "goes_to": {
             "kind": "end",
-            "id": "desistencia",
-            "result": "Cliente desistiu",
+            "id": "gave_up",
+            "result": "Client gave up",
             "ends_service": false
           },
           "effects": []
@@ -75,9 +75,9 @@
       "on_enter": []
     },
     {
-      "id": "confirmacao",
-      "name": "Confirmar visita",
-      "instruction": "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+      "id": "confirmation",
+      "name": "Confirm visit",
+      "instruction": "Repeat the agreed address and period and ask the client to confirm.",
       "action_actors": [
         "agente"
       ],
@@ -85,13 +85,13 @@
       "actions": [
         {
           "id": "ok",
-          "label": "Visita combinada",
+          "label": "Visit arranged",
           "requires": [],
           "actor": null,
           "goes_to": {
             "kind": "end",
-            "id": "concluida",
-            "result": "Visita agendada",
+            "id": "done",
+            "result": "Visit scheduled",
             "ends_service": false
           },
           "effects": []
@@ -103,13 +103,13 @@
   "decisions": [],
   "ends": [
     {
-      "id": "desistencia",
-      "result": "Cliente desistiu",
+      "id": "gave_up",
+      "result": "Client gave up",
       "ends_service": false
     },
     {
-      "id": "concluida",
-      "result": "Visita agendada",
+      "id": "done",
+      "result": "Visit scheduled",
       "ends_service": false
     }
   ],

@@ -174,7 +174,11 @@ fn end_to_end_creates_and_lists_the_four() {
 
     let show_org = scenario.poph(&["--offline", "org", "show", "test-store"]);
     assert_eq!(exit_code(&show_org), 0);
-    assert!(text(&show_org.stdout).contains("Org loja-teste"));
+    assert!(
+        text(&show_org.stdout).contains("name: Org test-store"),
+        "{}",
+        text(&show_org.stdout)
+    );
 
     let show_category = scenario.poph(&[
         "--offline",
