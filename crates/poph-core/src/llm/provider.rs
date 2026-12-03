@@ -16,38 +16,38 @@ pub const IMAGE_MIMES: [&str; 4] = ["image/jpeg", "image/png", "image/gif", "ima
 
 pub fn validate_request(request: &Request, model_turn_refusal: bool) -> Result<(), LlmError> {
     let Some(last) = request.messages.last() else {
-        return Err(LlmError::InvalidRequest("nenhuma mensagem".to_owned()));
+        return Err(LlmError::InvalidRequest("no messages".to_owned()));
     };
     if model_turn_refusal && let Message::Assistant { .. } = last {
         return Err(LlmError::InvalidRequest(
-            "a última mensagem é do modelo e o provedor recusa esse formato (llm.model_turn_refusal = true). Termine com a instrução do usuário ou com o resultado de uma ferramenta".to_owned(),
+            "the last message is from the model and the provider refuses that format (llm.model_turn_refusal = true). End with the user instruction or with a tool result".to_owned(),
         ));
     }
 
     let mut names = HashSet::new();
     for tool in &request.tools {
         if tool.nome.trim().is_empty() {
-            return Err(LlmError::InvalidRequest("ferramenta sem nome".to_owned()));
+            return Err(LlmError::InvalidRequest("tool without a name".to_owned()));
         }
         if !names.insert(tool.nome.as_str()) {
             return Err(LlmError::InvalidRequest(format!(
-                "ferramenta repetida: {}",
+                "repeated tool: {}",
                 tool.nome
             )));
         }
     }
 
-    for mensagem in &request.messages {
-        if let Message::User(parts) = mensagem {
+    for message in &request.messages {
+        if let Message::User(parts) = message {
             for part in parts {
                 if let Part::Image { mime, bytes } = part {
                     if !IMAGE_MIMES.contains(&mime.as_str()) {
                         return Err(LlmError::InvalidRequest(format!(
-                            "tipo de imagem não aceito: {mime}"
+                            "image type not accepted: {mime}"
                         )));
                     }
                     if bytes.is_empty() {
-                        return Err(LlmError::InvalidRequest("imagem vazia".to_owned()));
+                        return Err(LlmError::InvalidRequest("empty image".to_owned()));
                     }
                 }
             }
@@ -69,9 +69,9 @@ mod tests {
 
     fn request_ending_with_model() -> Request {
         request(vec![
-            Message::User(vec![Part::Texto("oi".into())]),
+            Message::User(vec![Part::Texto("hi".into())]),
             Message::Assistant {
-                texto: "olá".into(),
+                texto: "hello".into(),
                 calls: vec![],
             },
         ])
@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn accepts_request_ending_with_tool_result() {
         let p = request(vec![
-            Message::User(vec![Part::Texto("preço?".into())]),
+            Message::User(vec![Part::Texto("price?".into())]),
             Message::Assistant {
                 texto: String::new(),
                 calls: vec![crate::llm::types::ToolCall {

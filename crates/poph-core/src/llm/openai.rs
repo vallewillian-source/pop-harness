@@ -40,19 +40,19 @@ impl OpenAiCompatibleConfig {
     pub fn from_config(llm: &LlmConfig, chave: Secret) -> Result<Self, LlmError> {
         if !poph_types::llm_provider_accepted(&llm.provider) {
             return Err(LlmError::Configuracao(format!(
-                "provedor {} não suportado; use {OPENAI_COMPATIBLE_PROVIDER} ou {ANTIGRAVITY_PROVIDER}",
+                "provider {} not supported; use {OPENAI_COMPATIBLE_PROVIDER} or {ANTIGRAVITY_PROVIDER}",
                 llm.provider
             )));
         }
         if chave.expose().trim().is_empty() {
             return Err(LlmError::Configuracao(
-                "chave de API do provedor ausente".to_owned(),
+                "provider API key missing".to_owned(),
             ));
         }
         let url_base = llm.url_base.trim_end_matches('/').to_owned();
         if !(url_base.starts_with("http://") || url_base.starts_with("https://")) {
             return Err(LlmError::Configuracao(
-                "o endereço do provedor deve começar com http:// ou https://".to_owned(),
+                "the provider address must start with http:// or https://".to_owned(),
             ));
         }
         Ok(Self {
@@ -111,19 +111,16 @@ impl OpenAiCompatibleClient {
 }
 
 fn build_http(extra_root: Option<&[u8]>) -> Result<reqwest::Client, LlmError> {
-    let mut construtor = reqwest::Client::builder();
+    let mut builder = reqwest::Client::builder();
     if let Some(der) = extra_root {
         let certificate = reqwest::Certificate::from_der(der).map_err(|error| {
-            LlmError::Configuracao(format!(
-                "raiz de confiança inválida: {}",
-                error.without_url()
-            ))
+            LlmError::Configuracao(format!("invalid trust root: {}", error.without_url()))
         })?;
-        construtor = construtor.add_root_certificate(certificate);
+        builder = builder.add_root_certificate(certificate);
     }
-    construtor
+    builder
         .build()
-        .map_err(|error| LlmError::Configuracao(format!("cliente HTTP: {}", error.without_url())))
+        .map_err(|error| LlmError::Configuracao(format!("HTTP client: {}", error.without_url())))
 }
 
 impl LlmProvider for OpenAiCompatibleClient {
@@ -141,13 +138,13 @@ async fn open_stream(inner: Arc<Inner>, request: Request) -> Result<LlmStream, L
     let permit: LlmPermit = tokio::select! {
         biased;
         _ = cancellation.wait() => return Err(LlmError::Cancelled),
-        resultado = inner.limites.acquire(request.org) => {
-            resultado.map_err(|error| inner.record_failure(error))?
+        acquired = inner.limites.acquire(request.org) => {
+            acquired.map_err(|error| inner.record_failure(error))?
         }
     };
 
     let body = build_body(&request, &inner.config);
-    let modelo = request
+    let model = request
         .modelo
         .clone()
         .unwrap_or_else(|| inner.config.modelo.clone());
@@ -156,30 +153,30 @@ async fn open_stream(inner: Arc<Inner>, request: Request) -> Result<LlmStream, L
         .await
         .map_err(|error| inner.record_failure(error))?;
 
-    tracing::debug!(model = %modelo, "resposta do LLM começou a chegar");
-    let estado = Estado {
+    tracing::debug!(model = %model, "LLM response started to arrive");
+    let state = StreamState {
         inner: Arc::clone(&inner),
         response,
         reader: SseReader::new(),
         partials: BTreeMap::new(),
         pending: VecDeque::new(),
-        motivo: None,
+        finish_reason: None,
         usage: None,
         closed: false,
         permit: Some(permit),
         cancellation,
         started,
-        modelo,
+        model,
         org: request.org,
     };
-    Ok(Box::pin(stream::unfold(estado, advance)))
+    Ok(Box::pin(stream::unfold(state, advance)))
 }
 
 impl Inner {
     fn record_failure(&self, error: LlmError) -> LlmError {
         if error != LlmError::Cancelled {
             self.metrics.llm_errors.increment(1);
-            tracing::warn!(error = %error, "chamada ao LLM falhou");
+            tracing::warn!(error = %error, "the LLM call failed");
         }
         error
     }
@@ -192,7 +189,7 @@ async fn send(
 ) -> Result<reqwest::Response, LlmError> {
     let total = inner.config.retries + 1;
     let body_text = body.to_string();
-    let mut last_error = String::from("sem resposta");
+    let mut last_error = String::from("no response");
 
     for attempt in 1..=total {
         let sending = inner
@@ -207,23 +204,23 @@ async fn send(
             .body(body_text.clone())
             .send();
 
-        let resultado = tokio::select! {
+        let outcome = tokio::select! {
             biased;
             _ = cancellation.wait() => return Err(LlmError::Cancelled),
-            resultado = sending => resultado,
+            outcome = sending => outcome,
         };
 
-        match resultado {
+        match outcome {
             Ok(response) if response.status().is_success() => return Ok(response),
             Ok(response) => {
                 let status = response.status().as_u16();
-                let texto = response.text().await.unwrap_or_default();
+                let body = response.text().await.unwrap_or_default();
                 if status == 429 || (500..=599).contains(&status) {
                     last_error = format!("HTTP {status}");
                 } else {
                     return Err(LlmError::Rejected {
                         status,
-                        mensagem: summarize_error(&texto, inner.config.chave.expose()),
+                        mensagem: summarize_error(&body, inner.config.chave.expose()),
                     });
                 }
             }
@@ -237,22 +234,22 @@ async fn send(
                     return Err(LlmError::Tls(detail));
                 }
                 last_error = if error.is_connect() {
-                    "conexão recusada".to_owned()
+                    "connection refused".to_owned()
                 } else {
-                    "falha de rede".to_owned()
+                    "network failure".to_owned()
                 };
             }
         }
 
         if attempt < total {
             let wait = retry_wait(inner.config.base_wait, attempt);
-            tracing::info!(attempt, reason = %last_error, "nova tentativa no LLM");
-            let seguir = tokio::select! {
+            tracing::info!(attempt, reason = %last_error, "new attempt on the LLM");
+            let proceed = tokio::select! {
                 biased;
                 _ = cancellation.wait() => false,
                 _ = tokio::time::sleep(wait) => true,
             };
-            if !seguir {
+            if !proceed {
                 return Err(LlmError::Cancelled);
             }
         }
@@ -268,25 +265,25 @@ fn retry_wait(base: Duration, attempt: u32) -> Duration {
     base.saturating_mul(factor).min(MAXIMUM_WAIT)
 }
 
-fn summarize_error(texto: &str, chave: &str) -> String {
-    let mensagem = serde_json::from_str::<Value>(texto)
+fn summarize_error(body: &str, key: &str) -> String {
+    let message = serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| v["error"]["message"].as_str().map(str::to_owned))
-        .unwrap_or_else(|| texto.to_owned());
-    let mut sanitized: String = mensagem.chars().take(300).collect();
-    if !chave.is_empty() {
-        sanitized = sanitized.replace(chave, "[oculto]");
+        .unwrap_or_else(|| body.to_owned());
+    let mut sanitized: String = message.chars().take(300).collect();
+    if !key.is_empty() {
+        sanitized = sanitized.replace(key, "[hidden]");
     }
     sanitized
 }
 
 pub fn build_body(request: &Request, config: &OpenAiCompatibleConfig) -> Value {
-    let modelo = request.modelo.as_deref().unwrap_or(&config.modelo);
+    let model = request.modelo.as_deref().unwrap_or(&config.modelo);
     let messages: Vec<Value> = request.messages.iter().map(message_json).collect();
     let temperature = request.temperature.unwrap_or(config.temperature);
     let max_tokens = request.max_tokens.unwrap_or(config.max_output_tokens);
     let mut body = json!({
-        "model": modelo,
+        "model": model,
         "stream": true,
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -298,12 +295,12 @@ pub fn build_body(request: &Request, config: &OpenAiCompatibleConfig) -> Value {
     body
 }
 
-fn message_json(mensagem: &Message) -> Value {
-    match mensagem {
-        Message::System(texto) => json!({"role": "system", "content": texto}),
+fn message_json(message: &Message) -> Value {
+    match message {
+        Message::System(text) => json!({"role": "system", "content": text}),
         Message::User(parts) => {
-            if let [Part::Texto(texto)] = parts.as_slice() {
-                return json!({"role": "user", "content": texto});
+            if let [Part::Texto(text)] = parts.as_slice() {
+                return json!({"role": "user", "content": text});
             }
             let content: Vec<Value> = parts.iter().map(part_json).collect();
             json!({"role": "user", "content": content})
@@ -339,7 +336,7 @@ fn message_json(mensagem: &Message) -> Value {
 
 fn part_json(part: &Part) -> Value {
     match part {
-        Part::Texto(texto) => json!({"type": "text", "text": texto}),
+        Part::Texto(text) => json!({"type": "text", "text": text}),
         Part::Image { mime, bytes } => json!({
             "type": "image_url",
             "image_url": {"url": format!("data:{mime};base64,{}", base64::encode(bytes))},
@@ -365,23 +362,23 @@ struct Partial {
     arguments: String,
 }
 
-struct Estado {
+struct StreamState {
     inner: Arc<Inner>,
     response: reqwest::Response,
     reader: SseReader,
     partials: BTreeMap<u64, Partial>,
     pending: VecDeque<Result<LlmEvent, LlmError>>,
-    motivo: Option<FinishReason>,
+    finish_reason: Option<FinishReason>,
     usage: Option<Usage>,
     closed: bool,
     permit: Option<LlmPermit>,
     cancellation: Cancellation,
     started: Instant,
-    modelo: String,
+    model: String,
     org: poph_types::OrgId,
 }
 
-async fn advance(mut e: Estado) -> Option<(Result<LlmEvent, LlmError>, Estado)> {
+async fn advance(mut e: StreamState) -> Option<(Result<LlmEvent, LlmError>, StreamState)> {
     loop {
         if let Some(item) = e.pending.pop_front() {
             if item.is_err() {
@@ -401,7 +398,7 @@ async fn advance(mut e: Estado) -> Option<(Result<LlmEvent, LlmError>, Estado)> 
                 if error.is_timeout() {
                     LlmError::TimedOut { seconds: e.inner.config.timeout.as_secs() }
                 } else {
-                    LlmError::ConnectionInterrupted("a conexão caiu no meio da resposta".to_owned())
+                    LlmError::ConnectionInterrupted("the connection dropped in the middle of the response".to_owned())
                 }
             }),
         };
@@ -429,9 +426,9 @@ async fn advance(mut e: Estado) -> Option<(Result<LlmEvent, LlmError>, Estado)> 
                     process_payload(&mut e, &payload);
                 }
                 if !e.closed {
-                    if e.motivo.is_none() {
+                    if e.finish_reason.is_none() {
                         let error = e.inner.record_failure(LlmError::InvalidResponse(
-                            "a resposta terminou antes do fim (conexão fechada sem motivo de fim)"
+                            "the response ended before the end (connection closed without a finish reason)"
                                 .to_owned(),
                         ));
                         e.pending.push_back(Err(error));
@@ -446,21 +443,21 @@ async fn advance(mut e: Estado) -> Option<(Result<LlmEvent, LlmError>, Estado)> 
     }
 }
 
-fn process_payload(e: &mut Estado, payload: &str) {
+fn process_payload(e: &mut StreamState, payload: &str) {
     if payload == "[DONE]" {
         finish_response(e);
         return;
     }
     let Ok(value) = serde_json::from_str::<Value>(payload) else {
-        tracing::debug!("evento do stream do LLM sem JSON válido, ignorado");
+        tracing::debug!("LLM stream event without valid JSON, ignored");
         return;
     };
     if !value["error"].is_null() {
-        let mensagem = value["error"]["message"]
+        let message = value["error"]["message"]
             .as_str()
             .map(|m| summarize_error(m, e.inner.config.chave.expose()))
-            .unwrap_or_else(|| "erro sem detalhe".to_owned());
-        let error = e.inner.record_failure(LlmError::StreamError(mensagem));
+            .unwrap_or_else(|| "error without detail".to_owned());
+        let error = e.inner.record_failure(LlmError::StreamError(message));
         e.pending.push_back(Err(error));
         e.closed = true;
         e.permit = None;
@@ -474,8 +471,8 @@ fn process_payload(e: &mut Estado, payload: &str) {
     }
     let choice = &value["choices"][0];
     let delta = &choice["delta"];
-    if let Some(texto) = delta["content"].as_str().filter(|t| !t.is_empty()) {
-        e.pending.push_back(Ok(LlmEvent::Texto(texto.to_owned())));
+    if let Some(text) = delta["content"].as_str().filter(|t| !t.is_empty()) {
+        e.pending.push_back(Ok(LlmEvent::Texto(text.to_owned())));
     }
     if let Some(calls) = delta["tool_calls"].as_array() {
         for call in calls {
@@ -492,8 +489,8 @@ fn process_payload(e: &mut Estado, payload: &str) {
             }
         }
     }
-    if let Some(motivo) = choice["finish_reason"].as_str() {
-        e.motivo = Some(match motivo {
+    if let Some(reason) = choice["finish_reason"].as_str() {
+        e.finish_reason = Some(match reason {
             "stop" => FinishReason::Completed,
             "tool_calls" | "function_call" => FinishReason::ToolCalls,
             "length" => FinishReason::TokenLimit,
@@ -502,7 +499,7 @@ fn process_payload(e: &mut Estado, payload: &str) {
     }
 }
 
-fn finish_response(e: &mut Estado) {
+fn finish_response(e: &mut StreamState) {
     if e.closed {
         return;
     }
@@ -514,7 +511,7 @@ fn finish_response(e: &mut Estado) {
     for (index, partial) in partials {
         let Some(nome) = partial.nome else {
             let error = e.inner.record_failure(LlmError::InvalidResponse(
-                "chamada de ferramenta sem nome".to_owned(),
+                "tool call without a name".to_owned(),
             ));
             e.pending.push_back(Err(error));
             return;
@@ -526,7 +523,7 @@ fn finish_response(e: &mut Estado) {
                 Ok(value) => value,
                 Err(_) => {
                     let error = e.inner.record_failure(LlmError::InvalidResponse(format!(
-                        "argumentos da ferramenta {nome} não são JSON válido"
+                        "arguments of tool {nome} are not valid JSON"
                     )));
                     e.pending.push_back(Err(error));
                     return;
@@ -546,19 +543,19 @@ fn finish_response(e: &mut Estado) {
         e.inner.metrics.tokens_total.increment(usage.total());
         e.pending.push_back(Ok(LlmEvent::Usage(usage)));
     }
-    let motivo = match e.motivo.take() {
-        Some(motivo) => motivo,
+    let reason = match e.finish_reason.take() {
+        Some(reason) => reason,
         None if total_tools > 0 => FinishReason::ToolCalls,
         None => FinishReason::Completed,
     };
-    e.pending.push_back(Ok(LlmEvent::Fim(motivo)));
+    e.pending.push_back(Ok(LlmEvent::Fim(reason)));
 
     tracing::info!(
         org = %e.org,
-        model = %e.modelo,
+        model = %e.model,
         tools = total_tools,
         duration_ms = e.started.elapsed().as_millis() as u64,
-        "resposta do LLM concluída"
+        "LLM response finished"
     );
 }
 
@@ -568,7 +565,7 @@ mod tests {
 
     use super::*;
 
-    fn config(url: &str, chave: &str) -> Result<OpenAiCompatibleConfig, LlmError> {
+    fn config(url: &str, key: &str) -> Result<OpenAiCompatibleConfig, LlmError> {
         let llm = LlmConfig {
             provider: OPENAI_COMPATIBLE_PROVIDER.to_owned(),
             url_base: url.to_owned(),
@@ -581,20 +578,20 @@ mod tests {
             temperature: 0.0,
             max_output_tokens: 512,
         };
-        OpenAiCompatibleConfig::from_config(&llm, Secret::new(chave.to_owned()))
+        OpenAiCompatibleConfig::from_config(&llm, Secret::new(key.to_owned()))
     }
 
     #[test]
     fn accepts_https_rejects_invalid_address_and_empty_key() {
-        let https = config("https://exemplo.test/v1", "k").expect("https aceito");
-        assert_eq!(https.url_base, "https://exemplo.test/v1");
-        let missing_scheme = config("exemplo.test/v1", "k").unwrap_err();
+        let https = config("https://example.test/v1", "k").expect("https accepted");
+        assert_eq!(https.url_base, "https://example.test/v1");
+        let missing_scheme = config("example.test/v1", "k").unwrap_err();
         assert!(
-            matches!(missing_scheme, LlmError::Configuracao(m) if m.contains("http:// ou https://"))
+            matches!(missing_scheme, LlmError::Configuracao(m) if m.contains("http:// or https://"))
         );
         assert!(config("http://127.0.0.1:8045/v1/", "").is_err());
         let llm = LlmConfig {
-            provider: "outro".to_owned(),
+            provider: "other".to_owned(),
             url_base: "http://127.0.0.1:8045/v1".to_owned(),
             api_key_env: "ANTIGRAVITY_API_KEY".to_owned(),
             refuse_model_turn: true,
@@ -610,13 +607,13 @@ mod tests {
 
     #[test]
     fn builds_body_with_image_tool_and_requested_model() {
-        let cfg = config("http://127.0.0.1:8045/v1", "segredo-de-teste").expect("config");
+        let cfg = config("http://127.0.0.1:8045/v1", "test-secret").expect("config");
         let mut request = Request::new(
             OrgId::generate(),
             vec![
-                Message::System("instruções".into()),
+                Message::System("instructions".into()),
                 Message::User(vec![
-                    Part::Texto("o que tem na foto?".into()),
+                    Part::Texto("what is in the photo?".into()),
                     Part::Image {
                         mime: "image/png".into(),
                         bytes: b"foo".to_vec(),
@@ -624,20 +621,20 @@ mod tests {
                 ]),
             ],
         );
-        request.modelo = Some("outro-modelo".into());
+        request.modelo = Some("other-model".into());
         request.tools = vec![Tool {
-            nome: "buscar".into(),
-            descricao: "busca".into(),
+            nome: "search".into(),
+            descricao: "search".into(),
             parameters: json!({"type": "object"}),
         }];
         let body = build_body(&request, &cfg);
-        assert_eq!(body["model"], "outro-modelo");
+        assert_eq!(body["model"], "other-model");
         assert_eq!(body["stream"], true);
         assert_eq!(body["messages"][0]["role"], "system");
         let parts = &body["messages"][1]["content"];
         assert_eq!(parts[1]["image_url"]["url"], "data:image/png;base64,Zm9v");
-        assert_eq!(body["tools"][0]["function"]["name"], "buscar");
-        assert!(!body.to_string().contains("segredo-de-teste"));
+        assert_eq!(body["tools"][0]["function"]["name"], "search");
+        assert!(!body.to_string().contains("test-secret"));
     }
 
     #[test]
@@ -651,9 +648,9 @@ mod tests {
 
     #[test]
     fn provider_error_does_not_echo_key() {
-        let body = r#"{"error":{"message":"chave inválida: abc-123-segredo"}}"#;
-        let texto = summarize_error(body, "abc-123-segredo");
-        assert!(!texto.contains("abc-123-segredo"));
-        assert!(texto.contains("[oculto]"));
+        let body = r#"{"error":{"message":"invalid key: abc-123-secret"}}"#;
+        let text = summarize_error(body, "abc-123-secret");
+        assert!(!text.contains("abc-123-secret"));
+        assert!(text.contains("[hidden]"));
     }
 }

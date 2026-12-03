@@ -14,8 +14,8 @@ pub enum Part {
 impl fmt::Debug for Part {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Part::Texto(texto) => write!(f, "Texto({} caracteres)", texto.chars().count()),
-            Part::Image { mime, bytes } => write!(f, "Imagem({mime}, {} bytes)", bytes.len()),
+            Part::Texto(texto) => write!(f, "Text({} characters)", texto.chars().count()),
+            Part::Image { mime, bytes } => write!(f, "Image({mime}, {} bytes)", bytes.len()),
         }
     }
 }
@@ -87,8 +87,8 @@ pub struct ModelPrice {
 
 pub fn cost_micros(usage: Usage, price: ModelPrice) -> u64 {
     let input = usage.input.saturating_mul(price.input_per_million_micros) / 1_000_000;
-    let saida = usage.saida.saturating_mul(price.output_per_million_micros) / 1_000_000;
-    input.saturating_add(saida)
+    let output = usage.saida.saturating_mul(price.output_per_million_micros) / 1_000_000;
+    input.saturating_add(output)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,14 +141,14 @@ mod tests {
 
     #[test]
     fn part_debug_does_not_show_content() {
-        let texto = Part::Texto("dado do cliente 123".to_owned());
+        let text = Part::Texto("customer data 123".to_owned());
         let image = Part::Image {
             mime: "image/png".to_owned(),
             bytes: vec![1, 2, 3],
         };
-        let saida = format!("{texto:?} {image:?}");
-        assert!(!saida.contains("dado do cliente"));
-        assert_eq!(saida, "Texto(19 caracteres) Imagem(image/png, 3 bytes)");
+        let output = format!("{text:?} {image:?}");
+        assert!(!output.contains("customer data"));
+        assert_eq!(output, "Text(17 characters) Image(image/png, 3 bytes)");
     }
 
     #[test]

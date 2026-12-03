@@ -23,7 +23,7 @@ impl LlmLimiter {
     pub fn new(global_concurrency: usize, org_concurrency: usize) -> Result<Self, LlmError> {
         if global_concurrency == 0 || org_concurrency == 0 {
             return Err(LlmError::Configuracao(
-                "limites de simultaneidade devem ser maiores que zero".to_owned(),
+                "the concurrency limits must be greater than zero".to_owned(),
             ));
         }
         Ok(Self {
@@ -83,23 +83,23 @@ mod tests {
 
     #[tokio::test]
     async fn saturated_org_does_not_delay_another_org() {
-        let limiter = LlmLimiter::new(10, 1).expect("limites válidos");
+        let limiter = LlmLimiter::new(10, 1).expect("valid limits");
         let a = OrgId::generate();
         let b = OrgId::generate();
 
-        let _hold_a = limiter.acquire(a).await.expect("primeira de A");
+        let _hold_a = limiter.acquire(a).await.expect("first hold of A");
         assert_eq!(limiter.available_for_org(a), 0);
 
         let wait_a = tokio::time::timeout(Duration::from_millis(50), limiter.acquire(a));
-        assert!(wait_a.await.is_err(), "A deveria esperar a própria vaga");
+        assert!(wait_a.await.is_err(), "A should wait for its own slot");
 
         let b_ok = tokio::time::timeout(Duration::from_millis(200), limiter.acquire(b)).await;
-        assert!(b_ok.is_ok(), "B não pode esperar por causa de A");
+        assert!(b_ok.is_ok(), "B cannot wait because of A");
     }
 
     #[tokio::test]
     async fn global_limit_applies_across_orgs_and_releases_on_completion() {
-        let limiter = LlmLimiter::new(2, 5).expect("limites válidos");
+        let limiter = LlmLimiter::new(2, 5).expect("valid limits");
         let p1 = limiter.acquire(OrgId::generate()).await.expect("1");
         let _p2 = limiter.acquire(OrgId::generate()).await.expect("2");
         assert_eq!(limiter.available_globally(), 0);
@@ -110,7 +110,7 @@ mod tests {
         );
         assert!(
             third.await.is_err(),
-            "o global de 2 não pode deixar passar a 3ª"
+            "the global limit of 2 cannot let the 3rd through"
         );
 
         drop(p1);

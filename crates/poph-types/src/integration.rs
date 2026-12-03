@@ -39,22 +39,22 @@ impl Manifest {
     pub fn validate(&self) -> Result<(), IntegrationError> {
         if self.name.trim().is_empty() {
             return Err(IntegrationError::HandshakeRefused {
-                reason: "o manifesto não traz o nome do plugin".to_owned(),
+                reason: "the manifest does not carry the plugin name".to_owned(),
             });
         }
         if self.kind.trim().is_empty() {
             return Err(IntegrationError::HandshakeRefused {
-                reason: "o manifesto não traz o tipo (`kind`) da integração".to_owned(),
+                reason: "the manifest does not carry the integration kind (`kind`)".to_owned(),
             });
         }
         if self.configuration.0.is_null() {
             return Err(IntegrationError::HandshakeRefused {
-                reason: "o manifesto não traz o JSON Schema da configuração".to_owned(),
+                reason: "the manifest does not carry the configuration JSON Schema".to_owned(),
             });
         }
-        self.configuration.validate("configuração")?;
+        self.configuration.validate("configuration")?;
         if !self.secrets.0.is_null() {
-            self.secrets.validate("segredos")?;
+            self.secrets.validate("secrets")?;
         }
         Ok(())
     }
@@ -115,21 +115,21 @@ impl JsonSchema {
     pub fn validate(&self, label: &'static str) -> Result<(), IntegrationError> {
         let mut reason = None;
         match self.0.as_object() {
-            None => reason = Some("não é um objeto JSON"),
+            None => reason = Some("it is not a JSON object"),
             Some(object) => {
                 if object.get("type").and_then(|t| t.as_str()) != Some("object") {
-                    reason = Some("`type` não é \"object\"");
+                    reason = Some("`type` is not \"object\"");
                 } else if let Some(properties) = object.get("properties")
                     && !properties.is_object()
                 {
-                    reason = Some("`properties` não é um objeto");
+                    reason = Some("`properties` is not an object");
                 }
             }
         }
         match reason {
             None => Ok(()),
             Some(reason) => Err(IntegrationError::HandshakeRefused {
-                reason: format!("o JSON Schema de {label} é inválido: {reason}"),
+                reason: format!("the JSON Schema of {label} is invalid: {reason}"),
             }),
         }
     }
@@ -191,17 +191,17 @@ impl InboundEvent {
     pub fn validate(&self) -> Result<(), IntegrationError> {
         if self.id_externo.trim().is_empty() {
             return Err(IntegrationError::Protocol {
-                reason: "evento de entrada sem `id_externo`".to_owned(),
+                reason: "inbound event without `id_externo`".to_owned(),
             });
         }
         if self.peer.trim().is_empty() {
             return Err(IntegrationError::Protocol {
-                reason: "evento de entrada sem `peer`".to_owned(),
+                reason: "inbound event without `peer`".to_owned(),
             });
         }
         if self.occurred_at <= 0 {
             return Err(IntegrationError::Protocol {
-                reason: "evento de entrada sem `ocorrido_em` válido".to_owned(),
+                reason: "inbound event without a valid `ocorrido_em`".to_owned(),
             });
         }
         for attachment in &self.attachments {
@@ -242,12 +242,14 @@ impl InboundAttachment {
             } => {
                 if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
                     return Err(IntegrationError::Protocol {
-                        reason: format!("anexo `{name}` com sha256 inválido (esperado 64 hexa)"),
+                        reason: format!(
+                            "attachment `{name}` with an invalid sha256 (expected 64 hex digits)"
+                        ),
                     });
                 }
                 if *size_bytes == 0 {
                     return Err(IntegrationError::Protocol {
-                        reason: format!("anexo `{name}` com tamanho zero"),
+                        reason: format!("attachment `{name}` with size zero"),
                     });
                 }
                 (name, mime)
@@ -259,7 +261,7 @@ impl InboundAttachment {
             } => {
                 if data_base64.is_empty() {
                     return Err(IntegrationError::Protocol {
-                        reason: format!("anexo `{name}` sem conteúdo"),
+                        reason: format!("attachment `{name}` without content"),
                     });
                 }
                 (name, mime)
@@ -267,7 +269,7 @@ impl InboundAttachment {
         };
         if name.trim().is_empty() || mime.trim().is_empty() {
             return Err(IntegrationError::Protocol {
-                reason: "anexo sem nome ou sem tipo MIME".to_owned(),
+                reason: "attachment without a name or without a MIME type".to_owned(),
             });
         }
         Ok(())
@@ -424,7 +426,7 @@ impl fmt::Debug for Handshake {
             .field("config", &self.config)
             .field(
                 "segredos",
-                &format_args!("{} chave(s) [oculto]", self.secrets.len()),
+                &format_args!("{} key(s) [hidden]", self.secrets.len()),
             )
             .finish()
     }
@@ -544,28 +546,28 @@ pub trait Integration: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum IntegrationError {
-    #[error("não consegui iniciar o plugin `{program}`: {reason}")]
+    #[error("could not start the plugin `{program}`: {reason}")]
     StartFailed { program: String, reason: String },
 
-    #[error("protocolo incompatível: o host fala {expected} e o plugin falou {received}")]
+    #[error("incompatible protocol: the host speaks {expected} and the plugin spoke {received}")]
     IncompatibleProtocol { expected: u32, received: u32 },
 
-    #[error("handshake recusado: {reason}")]
+    #[error("handshake refused: {reason}")]
     HandshakeRefused { reason: String },
 
-    #[error("protocolo de plugin inválido: {reason}")]
+    #[error("invalid plugin protocol: {reason}")]
     Protocol { reason: String },
 
-    #[error("mensagem de {bytes} bytes passa do limite de {cap} bytes")]
+    #[error("message of {bytes} bytes goes past the limit of {cap} bytes")]
     MessageTooLarge { bytes: usize, cap: usize },
 
-    #[error("integração indisponível: {reason}")]
+    #[error("integration unavailable: {reason}")]
     Unavailable { reason: String },
 
-    #[error("tempo esgotado em {operation} depois de {limit_ms} ms")]
+    #[error("timed out in {operation} after {limit_ms} ms")]
     Timeout { operation: String, limit_ms: u64 },
 
-    #[error("o plugin recusou {operation}: {code} ({message})")]
+    #[error("the plugin refused {operation}: {code} ({message})")]
     Refused {
         operation: String,
         code: String,
@@ -573,10 +575,10 @@ pub enum IntegrationError {
         transient: bool,
     },
 
-    #[error("integração caída depois de {failures} falhas seguidas: {reason}")]
+    #[error("integration down after {failures} failures in a row: {reason}")]
     Down { failures: u32, reason: String },
 
-    #[error("integração encerrada")]
+    #[error("integration closed")]
     Closed,
 }
 
@@ -637,12 +639,12 @@ mod tests {
         let mut manifest = sample_manifest();
         manifest.configuration = JsonSchema(serde_json::json!({"type": "array"}));
         let error = manifest.validate().unwrap_err();
-        assert!(error.to_string().contains("configuração"), "{error}");
+        assert!(error.to_string().contains("configuration"), "{error}");
     }
 
     #[test]
     fn handshake_hides_secrets_in_debug() {
-        let secret = "tok-super-secreto-123".to_owned();
+        let secret = "super-secret-tok-123".to_owned();
         let handshake = Handshake {
             protocol: PROTOCOL_VERSION,
             integration: IntegrationId::generate(),
@@ -652,8 +654,8 @@ mod tests {
             secrets: BTreeMap::from([("token".to_owned(), secret.clone())]),
         };
         let text = format!("{handshake:?} {handshake:#?}");
-        assert!(!text.contains(&secret), "debug vazou: {text}");
-        assert!(text.contains("1 chave(s) [oculto]"), "{text}");
+        assert!(!text.contains(&secret), "debug leaked: {text}");
+        assert!(text.contains("1 key(s) [hidden]"), "{text}");
 
         let json = serde_json::to_string(&handshake).unwrap();
         assert!(json.contains(&secret));
@@ -666,7 +668,7 @@ mod tests {
             id_externo: "abc-1".to_owned(),
             peer: "5511999999999".to_owned(),
             remetente: None,
-            text: "oi".to_owned(),
+            text: "hi".to_owned(),
             attachments: vec![InboundAttachment::Blob {
                 name: "manual.pdf".to_owned(),
                 mime: "application/pdf".to_owned(),
@@ -702,17 +704,17 @@ mod tests {
             command: OutboundCommand::Text(SendText {
                 idempotency: "turno:0".to_owned(),
                 peer: "5511".to_owned(),
-                text: "oi".to_owned(),
+                text: "hi".to_owned(),
             }),
         };
         let json = serde_json::to_value(&command).unwrap();
         assert_eq!(json["tipo"], "comando");
         assert_eq!(json["id"], 7);
         assert_eq!(json["comando"]["tipo"], "enviar_texto");
-        assert_eq!(json["comando"]["texto"], "oi");
+        assert_eq!(json["comando"]["texto"], "hi");
 
         let response: PluginMessage = serde_json::from_str(
-            r#"{"tipo":"resultado","id":7,"ok":false,"erro":{"codigo":"401","mensagem":"sessão caiu","transitorio":false}}"#,
+            r#"{"tipo":"resultado","id":7,"ok":false,"erro":{"codigo":"401","mensagem":"session dropped","transitorio":false}}"#,
         )
         .unwrap();
         assert!(matches!(response, PluginMessage::Result { ok: false, .. }));
@@ -726,7 +728,7 @@ mod tests {
     fn transient_error_is_recognised() {
         assert!(
             IntegrationError::Timeout {
-                operation: "comando".to_owned(),
+                operation: "command".to_owned(),
                 limit_ms: 10
             }
             .is_transient()
@@ -742,7 +744,7 @@ mod tests {
             IntegrationError::Refused {
                 operation: "enviar_texto".to_owned(),
                 code: "429".to_owned(),
-                message: "devagar".to_owned(),
+                message: "slow down".to_owned(),
                 transient: true,
             }
             .is_transient()
