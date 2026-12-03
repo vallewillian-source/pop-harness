@@ -33,7 +33,7 @@ function PanelOrg() {
 }
 
 function fieldToken() {
-    return screen.getByLabelText(/Token administrativo/) as HTMLInputElement;
+    return screen.getByLabelText(/Token de acesso/) as HTMLInputElement;
 }
 
 function serveOrgs(items: { id: string; name: string; slug: string; status: string }[]) {
@@ -73,10 +73,17 @@ describe("Login", () => {
         expect(fieldToken().type).toBe("password");
     });
 
-    it("mostra o aviso de uso interno", () => {
+    it("mostra o aviso de uso interno e cobre token administrativo e token de identidade externa", () => {
         build();
 
-        expect(screen.getByText("Acesso administrativo por token. Uso interno.")).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Acesso por token administrativo ou por token de identidade externa. Uso interno.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/Token administrativo gerado com `poph token`/)).toBeInTheDocument();
+        expect(screen.getByText(/token de identidade externa emitido pela instância/)).toBeInTheDocument();
+        expect(screen.getByText(/Token de identidade externa segue as organizações/)).toBeInTheDocument();
     });
 
     it("o botão de mostrar token alterna a visibilidade do campo", async () => {
@@ -131,6 +138,18 @@ describe("Login", () => {
         expect(await screen.findByText("painel da organização org_1")).toBeInTheDocument();
     });
 
+    it("token de identidade externa sem prefixo entra e recebe escopo de organização", async () => {
+        serveOrgs([{ id: "org_1", name: "Loja Antiga", slug: "loja-antiga", status: "active" }]);
+        build();
+
+        await signInWith("eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c3JfMSJ9.c2lnbmF0dXJl");
+
+        expect(await screen.findByText("painel da organização org_1")).toBeInTheDocument();
+        const recorded = JSON.parse(window.sessionStorage.getItem("poph-console.sessao") ?? "{}");
+        expect(recorded.token).toBe("eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c3JfMSJ9.c2lnbmF0dXJl");
+        expect(recorded.scope).toBe("org");
+    });
+
     it("token recusado mostra o erro no campo e não navega", async () => {
         const servidor = new FakeServer();
         servidor
@@ -141,7 +160,7 @@ describe("Login", () => {
         await signInWith("pophg_errado");
 
         expect(
-            await screen.findByText(/Token administrativo inválido ou revogado/),
+            await screen.findByText(/Token inválido ou revogado/),
         ).toBeInTheDocument();
         expect(screen.queryByText("lista de organizações")).toBeNull();
         expect(fieldToken()).toBeInTheDocument();
@@ -170,10 +189,10 @@ describe("Login", () => {
             screen.getByRole("heading", { level: 1, name: "POP Harness Console" }),
         ).toBeInTheDocument();
         expect(
-            screen.getByText("Token-based administrative access. Internal use."),
+            screen.getByText("Access with an administrative token or an external identity token. Internal use."),
         ).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Sign in to Console" })).toBeInTheDocument();
-        expect(screen.getByLabelText(/Administrative token/)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Access token/)).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "English (United States)" })).toHaveAttribute(
             "aria-pressed",
             "true",
