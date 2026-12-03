@@ -13,6 +13,7 @@ use poph_store::Store;
 use poph_types::config::{AuthMode, ExternalAuthConfig};
 use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry};
 
+use crate::auth_external::{ExternalAuthConfig as ExternalVerifierConfig, ExternalJwtVerifier};
 use crate::cipher::CipherKey;
 use crate::cluster::LiveCluster;
 use crate::evolution::{EvolutionChannel, EvolutionRuntime};
@@ -61,6 +62,7 @@ pub struct ServerState {
     pub metrics: BaseMetrics,
     pub global_tokens: Vec<GlobalToken>,
     pub auth: AuthSettings,
+    pub external_verifier: Option<Arc<ExternalJwtVerifier>>,
     pub started_at: SystemTime,
     pub evolution_channels: Arc<Vec<EvolutionChannel>>,
     evolution_runtime: Option<Arc<EvolutionRuntime>>,
@@ -88,6 +90,25 @@ pub struct ServerState {
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
 
+fn build_external_verifier(
+    config: Option<&ExternalAuthConfig>,
+) -> Result<Option<Arc<ExternalJwtVerifier>>, String> {
+    let Some(config) = config else {
+        return Ok(None);
+    };
+    let verifier = ExternalVerifierConfig::new(&config.issuer, &config.audience)
+        .with_clock_skew_seconds(config.clock_skew_seconds);
+    if let Some(url) = config.jwks_url.as_deref() {
+        return Ok(Some(Arc::new(ExternalJwtVerifier::from_url(verifier, url))));
+    }
+    if let Some(path) = config.jwks_file.as_deref() {
+        return Ok(Some(Arc::new(ExternalJwtVerifier::from_file(
+            verifier, path,
+        ))));
+    }
+    Err("[auth.external] requires jwks_url or jwks_file".to_owned())
+}
+
 impl ServerState {
     pub fn new(store: Arc<Store>, config: HarnessConfig) -> Result<Self, String> {
         let mut global_tokens = Vec::with_capacity(config.admin.tokens_globais.len());
@@ -110,6 +131,7 @@ impl ServerState {
             );
         }
         let auth = AuthSettings::from_config(&config);
+        let external_verifier = build_external_verifier(auth.external.as_ref())?;
         if auth.accepts_tokens() && auth.accepts_external() && !global_tokens.is_empty() {
             tracing::warn!(
                 "[auth].mode = \"token+external\" keeps global tokens alongside external \
@@ -141,6 +163,7 @@ impl ServerState {
             metrics,
             global_tokens,
             auth,
+            external_verifier,
             started_at: SystemTime::now(),
             evolution_channels: Arc::new(Vec::new()),
             evolution_runtime: None,

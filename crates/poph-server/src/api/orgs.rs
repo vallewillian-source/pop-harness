@@ -230,13 +230,14 @@ pub async fn list(
     Query(query): Query<OrgsQuery>,
     header: HeaderMap,
 ) -> Result<Json<OrgsListJson>, ApiError> {
-    if let Some(own_org) = identity.org {
+    if let Some(own_org) = identity.org() {
         let org = state.store.orgs().get(own_org)?;
         return Ok(Json(OrgsListJson::local(ListJson {
             items: items_with_active_agents(&state, std::slice::from_ref(&org), None)?,
             next_cursor: None,
         })));
     }
+    identity.require_global()?;
     if query.cluster.unwrap_or(false) {
         return list_in_cluster(&state, &header).await.map(Json);
     }
