@@ -13,30 +13,30 @@ VOLATILE_REGIONS = {
         {"name": "Login: porta da instância", "box": (645, 512, 690, 528)},
     ],
 
-    "02-orgs-lista.png": [
+    "02-orgs-list.png": [
         {"name": "Topbar: chip de memória/engine", "box": (1040, 10, 1280, 48)},
         {"name": "Orgs: telemetria (uptime/RAM)", "box": (1160, 180, 1420, 205)},
     ],
 
-    "03-orgs-inspetor.png": [
+    "03-orgs-inspector.png": [
         {"name": "Topbar: chip de memória/engine", "box": (1040, 10, 1280, 48)},
         {"name": "Orgs: telemetria (uptime/RAM)", "box": (780, 225, 1040, 250)},
     ],
 
-    "04-agente-instrucoes.png": [],
+    "04-agent-instructions.png": [],
 
-    "05-agente-base-conhecimento.png": [],
+    "05-agent-knowledge-base.png": [],
 
-    "06-chat-teste.png": [],
+    "06-chat-test.png": [],
 
-    "07-operacao.png": [
+    "07-operation.png": [
         {"name": "Topbar: chip de memória/engine", "box": (1040, 10, 1280, 48)},
         {"name": "Operação: timestamp de atualização", "box": (1170, 100, 1304, 136)},
         {"name": "Operação: tempo no ar", "box": (730, 298, 880, 318)},
         {"name": "Operação: memória usada pelo processo", "box": (730, 663, 880, 683)},
     ],
 
-    "08-agente-instrucoes-1280.png": [],
+    "08-agent-instructions-1280.png": [],
 }
 
 def compare_dirs(dir1, dir2):

@@ -180,7 +180,7 @@ describe("textos da tela", () => {
     it("linhas: todo departamento ativo aparece; espaço de departamento arquivado não some", () => {
         const activeList = DEPARTMENTS.items as Parameters<typeof buildRows>[0];
         const rows = buildRows(activeList, [SPACE_SUPPORT]);
-        expect(rows.map((row) => [row.nome, row.espaco !== null])).toEqual([
+        expect(rows.map((row) => [row.nome, row.space !== null])).toEqual([
             ["Vendas", false],
             ["Suporte", true],
         ]);

@@ -176,7 +176,7 @@ impl Scenario {
     async fn new(label: &str) -> Self {
         let dir = test_dir(label);
         let dados = dir.join("dados");
-        let bytes = fixture("tabela.pdf");
+        let bytes = fixture("table.pdf");
 
         let (org, agente, file_id) = {
             let store = Store::open_at(&dados.join("harness.db"), &dados.join("rag.db"))

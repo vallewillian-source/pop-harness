@@ -455,12 +455,12 @@ async fn test_conversation_gets_sse_in_order_and_attachment_text_in_prompt() {
     let c = Scenario::new("stream", default_script(), true).await;
     let conversa = c.create_conversation().await;
 
-    let docx = fixture("procedimento.docx");
+    let docx = fixture("procedure.docx");
     let response = c
         .send(
             &conversa,
             Some("qual o prazo?"),
-            &[("procedimento.docx", &docx)],
+            &[("procedure.docx", &docx)],
         )
         .await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -476,10 +476,7 @@ async fn test_conversation_gets_sse_in_order_and_attachment_text_in_prompt() {
     let events = events(&body);
 
     assert_eq!(events[0].nome, "mensagem", "eventos: {}", body);
-    assert_eq!(
-        events[0].dados["attachments"][0]["name"],
-        "procedimento.docx"
-    );
+    assert_eq!(events[0].dados["attachments"][0]["name"], "procedure.docx");
     assert_eq!(events[0].dados["attachments"][0]["extraction_status"], "ok");
     let expected: Vec<String> = ["mensagem", "inicio", "texto", "texto", "fim"]
         .iter()
@@ -508,7 +505,7 @@ async fn test_conversation_gets_sse_in_order_and_attachment_text_in_prompt() {
     let messages = history["messages"].as_array().expect("mensagens");
     assert_eq!(messages.len(), 2, "{history}");
     assert_eq!(messages[0]["direction"], "in");
-    assert_eq!(messages[0]["attachments"][0]["name"], "procedimento.docx");
+    assert_eq!(messages[0]["attachments"][0]["name"], "procedure.docx");
     assert_eq!(messages[0]["attachments"][0]["has_text"], true);
     assert_eq!(messages[1]["direction"], "out");
     assert_eq!(messages[1]["text"], RESPONSE_TEXT);
