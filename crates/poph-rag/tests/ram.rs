@@ -25,7 +25,7 @@ async fn ram_latency_and_log_without_model_path() {
     let open_start = Instant::now();
     let modelo = OrtEmbedder::open_model(
         &ModelConfig {
-            diretorio: folder,
+            directory: folder,
             threads: 4,
         },
         None,

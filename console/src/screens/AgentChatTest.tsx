@@ -149,7 +149,7 @@ export function AgentChatTest() {
     const [nameOrg, setOrgName] = useState<string | null>(null);
     const [errorLoad, setLoadError] = useState<string | null>(null);
 
-    const [conversas, setConversations] = useState<TestConversation[]>([]);
+    const [conversations, setConversations] = useState<TestConversation[]>([]);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [loadingList, setLoadingList] = useState(true);
     const [errorList, setListError] = useState<string | null>(null);
@@ -296,8 +296,8 @@ export function AgentChatTest() {
     }, [orgId, agentId, openConversation]);
 
     useEffect(() => {
-        const registro = recordRef.current;
-        if (registro) registro.scrollTop = registro.scrollHeight;
+        const registration = recordRef.current;
+        if (registration) registration.scrollTop = registration.scrollHeight;
     }, [transcript, turno]);
 
     async function loadMore() {
@@ -725,9 +725,9 @@ export function AgentChatTest() {
                         </SofaButton>
                     </div>
 
-                    {loadingList && conversas.length === 0 ? (
+                    {loadingList && conversations.length === 0 ? (
                         <SofaSkeleton lines={4} />
-                    ) : errorList && conversas.length === 0 ? (
+                    ) : errorList && conversations.length === 0 ? (
                         <SofaErrorState
                             title={t("testChat.listErrorTitle")}
                             description={t("testChat.listErrorDescription")}
@@ -742,11 +742,11 @@ export function AgentChatTest() {
                                 },
                             }}
                         />
-                    ) : conversas.length === 0 ? (
+                    ) : conversations.length === 0 ? (
                         <p className="poph-chat-test__empty">{t("testChat.listEmpty")}</p>
                     ) : (
                         <ul className="poph-chat-test__items" aria-label={t("testChat.conversationsListLabel")}>
-                            {conversas.map((conversa) => {
+                            {conversations.map((conversa) => {
                                 const selected = conversa.id === active;
                                 return (
                                     <li key={conversa.id}>

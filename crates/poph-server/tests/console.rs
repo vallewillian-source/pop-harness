@@ -12,7 +12,7 @@ struct Scenario {
     base: String,
     client: Client,
     folder: PathBuf,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 impl Scenario {
@@ -32,7 +32,7 @@ impl Scenario {
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
 
         let store = std::sync::Arc::new(Store::open(&config).expect("abre o banco"));
         let estado = ServerState::new(store, config).expect("estado do servidor");
@@ -40,8 +40,8 @@ impl Scenario {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel();
+        let address = listener.local_addr().expect("endereço local");
+        let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
                 let _ = signal.await;
@@ -50,13 +50,13 @@ impl Scenario {
         });
 
         let scenario = Self {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
                 .expect("cliente HTTP"),
             folder,
-            desligar: Some(desligar),
+            disable: Some(disable),
         };
         scenario.wait_until_up().await;
         scenario
@@ -95,8 +95,8 @@ impl Scenario {
 
 impl Drop for Scenario {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         let _ = fs::remove_dir_all(&self.folder);
     }

@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
-use poph_flows::compilador::Limites;
+use poph_flows::compiler::Limites;
 use poph_flows::ir::Rule;
 use poph_flows::rules::{
-    DEADLINE_TOLERANCE, Dados, MAX_NESTING, RULE_DEADLINE, RuleError, RuleEvaluator, RuleLimits,
+    DEADLINE_TOLERANCE, Data, MAX_NESTING, RULE_DEADLINE, RuleError, RuleEvaluator, RuleLimits,
     evaluate, snapshot_from_json,
 };
 use poph_types::DomainError;
@@ -58,7 +58,7 @@ def ecoa(dados):
     return dados["relato"]["resumo"] == "__import__('os').system('ls')"
 "#;
 
-fn dados(json: &str) -> Dados {
+fn dados(json: &str) -> Data {
     snapshot_from_json(json).expect("dados de teste válidos")
 }
 

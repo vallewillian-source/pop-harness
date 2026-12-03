@@ -134,7 +134,7 @@ async fn handle(
     let who = query(&raw_query, "user_id").unwrap_or_default();
 
     match (method.as_str(), parts.as_slice()) {
-        ("POST", [registro]) if registro == "register" => {
+        ("POST", [registration]) if registration == "register" => {
             let localpart = body["username"].as_str().unwrap_or_default();
             let id = format!("@{localpart}:{SERVIDOR}");
             if guard.users.contains_key(&id) {
@@ -197,7 +197,7 @@ async fn handle(
             }
             respond(200, json!({ "room_id": room }))
         }
-        ("GET", [diretorio, room, alias]) if diretorio == "directory" && room == "room" => {
+        ("GET", [directory, room, alias]) if directory == "directory" && room == "room" => {
             match guard.aliases.get(alias) {
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => respond(
@@ -288,7 +288,7 @@ async fn handle(
         ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    if !target.messages.iter().any(|(ja, _, _)| ja == txn) {
+                    if !target.messages.iter().any(|(already, _, _)| already == txn) {
                         target.messages.push((txn.clone(), tipo.clone(), body));
                     }
                     respond(200, json!({ "event_id": format!("$msg_{txn}") }))
@@ -307,9 +307,9 @@ async fn handle(
 }
 
 struct Synapse {
-    endereco: String,
+    address: String,
     state: Arc<Mutex<FakeState>>,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 impl Synapse {
@@ -321,8 +321,8 @@ impl Synapse {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("porta efêmera");
-        let endereco = format!("http://{}", listener.local_addr().expect("endereço"));
-        let (desligar, signal) = oneshot::channel();
+        let address = format!("http://{}", listener.local_addr().expect("endereço"));
+        let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app)
                 .with_graceful_shutdown(async {
@@ -331,9 +331,9 @@ impl Synapse {
                 .await;
         });
         Self {
-            endereco,
+            address,
             state,
-            desligar: Some(desligar),
+            disable: Some(disable),
         }
     }
 
@@ -352,7 +352,7 @@ impl Synapse {
         let response = client
             .post(format!(
                 "{}/_matrix/client/v3/createRoom?user_id={}",
-                self.endereco,
+                self.address,
                 urlencoding(as_user)
             ))
             .bearer_auth(AS_TOKEN)
@@ -374,8 +374,8 @@ impl Synapse {
 
 impl Drop for Synapse {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
     }
 }
@@ -423,7 +423,7 @@ impl Scenario {
             interval_ms: 50,
             ..MatrixConfig::default()
         });
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
 
         let clock = Arc::new(AtomicI64::new(1_000_000));
         let own_clock = Arc::clone(&clock);
@@ -573,8 +573,8 @@ async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta efêmera");
-    let endereco = format!("http://{}", listener.local_addr().expect("endereço"));
-    let (desligar, signal) = oneshot::channel();
+    let address = format!("http://{}", listener.local_addr().expect("endereço"));
+    let (disable, signal) = oneshot::channel();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
             .with_graceful_shutdown(async {
@@ -582,7 +582,7 @@ async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
             })
             .await;
     });
-    (endereco, desligar)
+    (address, disable)
 }
 
 struct FakeResponse {
@@ -688,7 +688,7 @@ async fn org_state_reports_backlog_failures_and_etag() {
         .expect("falha da outra org");
 
     let state = scenario.state();
-    let (base, desligar) = serve(state).await;
+    let (base, disable) = serve(state).await;
     let route = format!("/admin/v1/orgs/{org}/matrix");
     let response = request(&base, HttpMethod::GET, &route, Some(&token), None, None).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.text);
@@ -719,13 +719,13 @@ async fn org_state_reports_backlog_failures_and_etag() {
         "o estado não pode trazer telefone nem texto de cliente"
     );
 
-    let _ = desligar.send(());
+    let _ = disable.send(());
 }
 
 #[tokio::test]
 async fn org_state_says_connected_when_probe_reaches_synapse() {
     let synapse = Synapse::start().await;
-    let scenario = Scenario::new("conectado", synapse.endereco.clone());
+    let scenario = Scenario::new("conectado", synapse.address.clone());
     let org = scenario.org("conectado");
     let token = scenario.token(org, "conectado");
 
@@ -740,7 +740,7 @@ async fn org_state_says_connected_when_probe_reaches_synapse() {
         },
     )
     .expect("módulo ligado");
-    let (base, desligar) = serve(state.clone()).await;
+    let (base, disable) = serve(state.clone()).await;
     wait_until("sonda falar com o Synapse falso", || {
         state.matrix_connected() == Some(true)
     })
@@ -760,7 +760,7 @@ async fn org_state_says_connected_when_probe_reaches_synapse() {
     );
 
     running.stop().await;
-    let _ = desligar.send(());
+    let _ = disable.send(());
 }
 
 #[tokio::test]
@@ -769,7 +769,7 @@ async fn enabling_and_disabling_require_if_match_and_keep_cutoff() {
     let org = scenario.org("liga");
     let token = scenario.token(org, "liga");
     let state = scenario.state();
-    let (base, desligar) = serve(state).await;
+    let (base, disable) = serve(state).await;
     let route = format!("/admin/v1/orgs/{org}/matrix");
 
     let without = request(
@@ -870,7 +870,7 @@ async fn enabling_and_disabling_require_if_match_and_keep_cutoff() {
     );
     assert!(!disabled.text.contains(&token), "token de org não vaza");
 
-    let _ = desligar.send(());
+    let _ = disable.send(());
 }
 
 #[tokio::test]
@@ -880,7 +880,7 @@ async fn token_of_other_org_and_missing_org() {
     let org_b = scenario.org("b");
     let token_a = scenario.token(org_a, "a");
     let state = scenario.state();
-    let (base, desligar) = serve(state).await;
+    let (base, disable) = serve(state).await;
 
     let from_b = format!("/admin/v1/orgs/{org_b}/matrix");
     let without_token = request(&base, HttpMethod::GET, &from_b, None, None, None).await;
@@ -946,13 +946,13 @@ async fn token_of_other_org_and_missing_org() {
     .await;
     assert_eq!(owner.status, StatusCode::OK);
 
-    let _ = desligar.send(());
+    let _ = disable.send(());
 }
 
 #[tokio::test]
 async fn department_space_is_created_once_enabled_and_disabled() {
     let synapse = Synapse::start().await;
-    let scenario = Scenario::new("espacos", synapse.endereco.clone());
+    let scenario = Scenario::new("espacos", synapse.address.clone());
     let org = scenario.org("espacos");
     let token = scenario.token(org, "espacos");
     let commercial = scenario.department(org, "Comercial");
@@ -960,7 +960,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
 
     let mut state = scenario.state();
     state.set_matrix_spaces(Arc::new(scenario.spaces()));
-    let (base, desligar) = serve(state).await;
+    let (base, disable) = serve(state).await;
     let route = format!("/admin/v1/orgs/{org}/matrix/spaces");
 
     let created = request(
@@ -1111,7 +1111,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
     .await;
     assert_eq!(foreign.status, StatusCode::NOT_FOUND, "{}", foreign.text);
 
-    let _ = desligar.send(());
+    let _ = disable.send(());
 }
 
 #[tokio::test]
@@ -1124,7 +1124,7 @@ async fn module_off_refuses_space_and_reports_null_connected() {
     let mut config = scenario.config.clone();
     config.matrix = None;
     let state = ServerState::new(Arc::clone(&scenario.store), config).expect("estado sem módulo");
-    let (base, desligar) = serve(state).await;
+    let (base, disable) = serve(state).await;
 
     let route = format!("/admin/v1/orgs/{org}/matrix");
     let response = request(&base, HttpMethod::GET, &route, Some(&token), None, None).await;
@@ -1147,5 +1147,5 @@ async fn module_off_refuses_space_and_reports_null_connected() {
     assert_eq!(space.status, StatusCode::CONFLICT, "{}", space.text);
     assert_eq!(space.json["code"], json!("matrix_desligado"));
 
-    let _ = desligar.send(());
+    let _ = disable.send(());
 }

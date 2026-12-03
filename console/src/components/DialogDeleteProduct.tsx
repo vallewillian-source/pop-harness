@@ -106,9 +106,9 @@ export function DialogDeleteProduct({
             forceOnlyAfterRefusal
             labelForce={labelForce}
             descriptionForce={translate("products.deleteForceDescription")}
-            onConfirm={async (forcar) => {
+            onConfirm={async (force) => {
                 try {
-                    const resultado = await deleteProduct(org, product.id, forcar);
+                    const resultado = await deleteProduct(org, product.id, force);
                     noticeRef.current = resultado.index_warning ?? null;
                 } catch (failure) {
                     if (failure instanceof ApiError && failure.status === 409) {

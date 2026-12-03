@@ -2,7 +2,7 @@
 """Fast fake Synapse for the Matrix memory and throughput measurement (MX-30).
 
 Runs in its own process, so its memory does not enter the RSS of `poph serve`.
-It answers the same routes as the fake used by the module's tests (`crates/poph-server/tests/matrix_inicio.rs`):
+It answers the same routes as the fake used by the module's tests (`crates/poph-server/tests/matrix_beginning.rs`):
 user registration, profile and display name, room creation with alias, invite, join, members, state, send with
 `txnId` deduplication, and the `/_matrix/client/versions` probe.
 

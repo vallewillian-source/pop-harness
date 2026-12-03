@@ -5,10 +5,10 @@ use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::base_knowledge::KnowledgeBase;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::providers::{Providers, ResolvedProvider};
-use poph_agent::turno::{AdjustmentsFlow, DefaultRegistry, TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{AdjustmentsFlow, DefaultRegistry, TurnEngine, TurnOptions, TurnProcessor};
 use poph_agent::{KnowledgeSearcher, ProductCatalog, ProductSearcher, QueryKnowledge, record_with};
 use poph_core::llm::{LlmLimiter, LlmProvider, OpenAiCompatibleClient, OpenAiCompatibleConfig};
 use poph_flows::cache::RevisionCache;
@@ -102,7 +102,7 @@ fn turn_registry(
     };
     let search: Arc<dyn KnowledgeSearcher> = Arc::clone(base) as Arc<dyn KnowledgeSearcher>;
     let products: Arc<dyn ProductSearcher> = Arc::clone(catalog) as Arc<dyn ProductSearcher>;
-    let registry = QueryKnowledge::registro(Arc::clone(&hot), search);
+    let registry = QueryKnowledge::registration(Arc::clone(&hot), search);
     record_with(registry, hot, products)
 }
 
@@ -174,7 +174,7 @@ pub fn assemble(
     };
 
     let http_tools =
-        poph_agent::turno::HttpToolRegistry::from_config(&configuration.http_tools, |name| {
+        poph_agent::turn::HttpToolRegistry::from_config(&configuration.http_tools, |name| {
             config::llm_key(environment, name)
         })?;
     let mut engine = TurnEngine::new(
@@ -240,8 +240,8 @@ pub fn assemble(
         None => AdjustmentsFlow::of_config(&configuration.flows),
     };
     let registry =
-        poph_agent::turno::register_flow_tools_with(registry, Arc::clone(&store), flow_adjustments);
-    let registry = poph_agent::turno::register_closing_tool(registry, Arc::clone(&store));
+        poph_agent::turn::register_flow_tools_with(registry, Arc::clone(&store), flow_adjustments);
+    let registry = poph_agent::turn::register_closing_tool(registry, Arc::clone(&store));
     match (&base, &catalog) {
         (Some(base), Some(catalog)) => {
             let search: Arc<dyn KnowledgeSearcher> = Arc::clone(base) as Arc<dyn KnowledgeSearcher>;

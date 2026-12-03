@@ -7,7 +7,7 @@ use poph_types::FieldKind;
 use crate::diagnostics::{Code, Diagnostic};
 use crate::ir::{Destination, Effect, Etapa, Ir, Rule};
 
-pub const MAX_NOS: usize = crate::compilador::form::MAX_NOS;
+pub const MAX_NOS: usize = crate::compiler::form::MAX_NOS;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Departamento {
@@ -22,7 +22,7 @@ pub struct Resolution {
     pub department_id: Option<String>,
 }
 
-pub fn validar(ir: &Ir) -> Vec<Diagnostic> {
+pub fn validate(ir: &Ir) -> Vec<Diagnostic> {
     let mut validator = Validator::new(ir);
     validator.check_stages();
     validator.check_decisions();
@@ -480,7 +480,7 @@ impl<'a> Validator<'a> {
     ) {
         let path = sub(path, field);
         let ir = self.ir;
-        for variable in crate::compilador::form::variables(text) {
+        for variable in crate::compiler::form::variables(text) {
             let Some((prefix, name)) = variable.split_once('.') else {
                 self.error_at(
                     Code::InvalidVariable,

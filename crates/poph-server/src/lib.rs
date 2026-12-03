@@ -89,13 +89,13 @@ where
 }
 
 pub async fn serve<F>(
-    endereco: std::net::SocketAddr,
+    address: std::net::SocketAddr,
     estado: ServerState,
     desligamento: F,
 ) -> std::io::Result<()>
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    let listener = TcpListener::bind(endereco).await?;
+    let listener = TcpListener::bind(address).await?;
     serve_at(listener, estado, desligamento).await
 }

@@ -180,7 +180,7 @@ describe("textos da tela", () => {
     it("linhas: todo departamento ativo aparece; espaço de departamento arquivado não some", () => {
         const activeList = DEPARTMENTS.items as Parameters<typeof buildRows>[0];
         const rows = buildRows(activeList, [SPACE_SUPPORT]);
-        expect(rows.map((row) => [row.nome, row.espaco !== null])).toEqual([
+        expect(rows.map((row) => [row.nome, row.space !== null])).toEqual([
             ["Vendas", false],
             ["Suporte", true],
         ]);
@@ -348,9 +348,9 @@ describe("módulo nesta organização", () => {
     });
 
     it("botão fica travado enquanto a gravação não volta", async () => {
-        let liberar: () => void = () => {};
+        let release: () => void = () => {};
         const pending = new Promise<void>((resolver) => {
-            liberar = resolver;
+            release = resolver;
         });
         vi.stubGlobal(
             "fetch",
@@ -376,7 +376,7 @@ describe("módulo nesta organização", () => {
 
         expect(await screen.findByRole("button", { name: "Ligar módulo Matrix" })).toBeDisabled();
         await act(async () => {
-            liberar();
+            release();
         });
         expect(await screen.findByRole("button", { name: "Desligar módulo" })).toBeInTheDocument();
     });

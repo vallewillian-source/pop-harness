@@ -11,7 +11,7 @@ async fn vectors_match_spike_reference() {
     };
     let modelo = OrtEmbedder::open_model(
         &ModelConfig {
-            diretorio: folder,
+            directory: folder,
             threads: 4,
         },
         None,
@@ -41,7 +41,7 @@ async fn batch_and_single_text_return_same_vector() {
     };
     let modelo = OrtEmbedder::open_model(
         &ModelConfig {
-            diretorio: folder,
+            directory: folder,
             threads: 4,
         },
         None,
@@ -72,7 +72,7 @@ async fn repeated_text_returns_same_vector() {
     };
     let modelo = OrtEmbedder::open_model(
         &ModelConfig {
-            diretorio: folder,
+            directory: folder,
             threads: 4,
         },
         None,

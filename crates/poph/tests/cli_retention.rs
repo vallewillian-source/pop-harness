@@ -208,10 +208,10 @@ const MODULE_TABLES: &[&str] = &[
 const DAY_MS: i64 = 86_400_000;
 
 fn now_ms() -> i64 {
-    let desde = std::time::SystemTime::now()
+    let since = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("relógio depois de 1970");
-    i64::try_from(desde.as_millis()).expect("instante em ms")
+    i64::try_from(since.as_millis()).expect("instante em ms")
 }
 
 fn snapshot(connection: &rusqlite::Connection, tabelas: &[&str]) -> Vec<(String, Vec<String>)> {

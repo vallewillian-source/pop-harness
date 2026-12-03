@@ -36,7 +36,7 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    pub fn validar(&self) -> Result<(), IntegrationError> {
+    pub fn validate(&self) -> Result<(), IntegrationError> {
         if self.name.trim().is_empty() {
             return Err(IntegrationError::HandshakeRefused {
                 reason: "o manifesto não traz o nome do plugin".to_owned(),
@@ -52,9 +52,9 @@ impl Manifest {
                 reason: "o manifesto não traz o JSON Schema da configuração".to_owned(),
             });
         }
-        self.configuration.validar("configuração")?;
+        self.configuration.validate("configuração")?;
         if !self.secrets.0.is_null() {
-            self.secrets.validar("segredos")?;
+            self.secrets.validate("segredos")?;
         }
         Ok(())
     }
@@ -112,7 +112,7 @@ impl JsonSchema {
         Self(serde_json::json!({"type": "object", "properties": {}}))
     }
 
-    pub fn validar(&self, label: &'static str) -> Result<(), IntegrationError> {
+    pub fn validate(&self, label: &'static str) -> Result<(), IntegrationError> {
         let mut reason = None;
         match self.0.as_object() {
             None => reason = Some("não é um objeto JSON"),
@@ -188,7 +188,7 @@ pub struct InboundEvent {
 }
 
 impl InboundEvent {
-    pub fn validar(&self) -> Result<(), IntegrationError> {
+    pub fn validate(&self) -> Result<(), IntegrationError> {
         if self.id_externo.trim().is_empty() {
             return Err(IntegrationError::Protocol {
                 reason: "evento de entrada sem `id_externo`".to_owned(),
@@ -205,7 +205,7 @@ impl InboundEvent {
             });
         }
         for attachment in &self.attachments {
-            attachment.validar()?;
+            attachment.validate()?;
         }
         Ok(())
     }
@@ -232,7 +232,7 @@ pub enum InboundAttachment {
 }
 
 impl InboundAttachment {
-    fn validar(&self) -> Result<(), IntegrationError> {
+    fn validate(&self) -> Result<(), IntegrationError> {
         let (name, mime) = match self {
             InboundAttachment::Blob {
                 name,
@@ -619,7 +619,7 @@ mod tests {
 
     #[test]
     fn valid_manifest_passes() {
-        assert_eq!(sample_manifest().validar(), Ok(()));
+        assert_eq!(sample_manifest().validate(), Ok(()));
     }
 
     #[test]
@@ -627,7 +627,7 @@ mod tests {
         let mut manifest = sample_manifest();
         manifest.kind = "  ".to_owned();
         assert!(matches!(
-            manifest.validar(),
+            manifest.validate(),
             Err(IntegrationError::HandshakeRefused { .. })
         ));
     }
@@ -636,7 +636,7 @@ mod tests {
     fn schema_that_is_not_object_is_rejected() {
         let mut manifest = sample_manifest();
         manifest.configuration = JsonSchema(serde_json::json!({"type": "array"}));
-        let error = manifest.validar().unwrap_err();
+        let error = manifest.validate().unwrap_err();
         assert!(error.to_string().contains("configuração"), "{error}");
     }
 
@@ -676,12 +676,12 @@ mod tests {
             occurred_at: 1_795_140_000_000,
             metadata: serde_json::Value::Null,
         };
-        assert_eq!(event.validar(), Ok(()));
+        assert_eq!(event.validate(), Ok(()));
 
         let mut without_id = event.clone();
         without_id.id_externo = String::new();
         assert!(matches!(
-            without_id.validar(),
+            without_id.validate(),
             Err(IntegrationError::Protocol { .. })
         ));
 
@@ -692,7 +692,7 @@ mod tests {
             sha256: "abc".to_owned(),
             size_bytes: 10,
         }];
-        assert!(short_sha.validar().is_err());
+        assert!(short_sha.validate().is_err());
     }
 
     #[test]

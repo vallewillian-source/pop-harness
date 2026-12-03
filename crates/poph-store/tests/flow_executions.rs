@@ -213,13 +213,13 @@ fn transition_partial(etapa: &str) -> FlowTransition {
     }
 }
 
-fn transition_advance(de: &str, para: &str) -> FlowTransition {
+fn transition_advance(of: &str, para: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
             no_atual: para.to_owned(),
             dados_json: format!(
-                "{{\"{de}\":{{\"endereco\":\"Rua das Flores, 10\"}},\"{para}\":{{}}}}"
+                "{{\"{of}\":{{\"endereco\":\"Rua das Flores, 10\"}},\"{para}\":{{}}}}"
             ),
             acting_actors: Vec::new(),
             result: None,
@@ -229,12 +229,12 @@ fn transition_advance(de: &str, para: &str) -> FlowTransition {
             TransitionEvent {
                 tipo: RecordEventKind::ActionExecuted,
                 ator_tipo: EventActor::Attendant,
-                payload_json: format!("{{\"etapa\":\"{de}\",\"acao\":\"confirmar\"}}"),
+                payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirmar\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::StepCompleted,
                 ator_tipo: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{de}\",\"acao\":\"confirmar\"}}"),
+                payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirmar\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::StepEntered,
@@ -249,12 +249,12 @@ fn transition_advance(de: &str, para: &str) -> FlowTransition {
     }
 }
 
-fn transition_completes(de: &str) -> FlowTransition {
+fn transition_completes(of: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Completed,
             no_atual: "concluida".to_owned(),
-            dados_json: format!("{{\"{de}\":{{\"endereco\":\"Rua das Flores, 10\"}}}}"),
+            dados_json: format!("{{\"{of}\":{{\"endereco\":\"Rua das Flores, 10\"}}}}"),
             acting_actors: Vec::new(),
             result: Some("Visita agendada".to_owned()),
             reason: None,
@@ -263,7 +263,7 @@ fn transition_completes(de: &str) -> FlowTransition {
             TransitionEvent {
                 tipo: RecordEventKind::StepCompleted,
                 ator_tipo: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{de}\"}}"),
+                payload_json: format!("{{\"etapa\":\"{of}\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::ExecutionCompleted,

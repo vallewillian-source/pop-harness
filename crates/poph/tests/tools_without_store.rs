@@ -92,7 +92,7 @@ fn evento(fluxo: &mut TcpStream, object: Value) {
 
 fn fake_provider(file_id: String) -> (u16, Arc<Mutex<Vec<Value>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta do provedor falso");
-    let porta = listener.local_addr().expect("endereço do provedor").port();
+    let port = listener.local_addr().expect("endereço do provedor").port();
     let requests = Arc::new(Mutex::new(Vec::new()));
     let stored = Arc::clone(&requests);
     thread::spawn(move || {
@@ -147,7 +147,7 @@ fn fake_provider(file_id: String) -> (u16, Arc<Mutex<Vec<Value>>>) {
             let _ = fluxo.flush();
         }
     });
-    (porta, requests)
+    (port, requests)
 }
 
 fn multipart(texto: &str) -> (String, Vec<u8>) {
@@ -176,7 +176,7 @@ impl Scenario {
     async fn new(label: &str) -> Self {
         let dir = test_dir(label);
         let dados = dir.join("dados");
-        let bytes = fixture("tabela.pdf");
+        let bytes = fixture("table.pdf");
 
         let (org, agente, file_id) = {
             let store = Store::open_at(&dados.join("harness.db"), &dados.join("rag.db"))
@@ -242,14 +242,14 @@ impl Scenario {
         };
 
         let (llm_port, requests) = fake_provider(file_id.clone());
-        let porta = {
+        let port = {
             let listener = TcpListener::bind("127.0.0.1:0").expect("porta do servidor");
             listener.local_addr().expect("endereço do servidor").port()
         };
 
         let mut config = HarnessConfig::default();
         config.data.directory = dados.clone();
-        config.server.port = porta;
+        config.server.port = port;
         config.llm.url_base = format!("http://127.0.0.1:{llm_port}/v1");
         config.llm.retries = 0;
         config.llm.timeout_seconds = 10;
@@ -278,7 +278,7 @@ impl Scenario {
 
         let scenario = Self {
             dir,
-            base: format!("http://127.0.0.1:{porta}"),
+            base: format!("http://127.0.0.1:{port}"),
             org: org.to_string(),
             agente: agente.to_string(),
             file_id,
@@ -497,13 +497,13 @@ async fn without_embedding_model_disabled_tool_stays_out() {
     };
 
     let (llm_port, requests) = fake_provider("nao-usado".to_owned());
-    let porta = {
+    let port = {
         let listener = TcpListener::bind("127.0.0.1:0").expect("porta do servidor");
         listener.local_addr().expect("endereço").port()
     };
     let mut config = HarnessConfig::default();
     config.data.directory = dados;
-    config.server.port = porta;
+    config.server.port = port;
     config.llm.url_base = format!("http://127.0.0.1:{llm_port}/v1");
     config.llm.retries = 0;
     config.turn.dispatch_interval_ms = 100;
@@ -528,7 +528,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
             .expect("sobe o poph serve"),
     );
 
-    let base = format!("http://127.0.0.1:{porta}");
+    let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()

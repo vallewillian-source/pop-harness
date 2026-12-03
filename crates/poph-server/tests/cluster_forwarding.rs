@@ -115,7 +115,7 @@ fn prepare_instance(label: &str) -> InstanceSetup {
         label: "teste".to_owned(),
         hash: hash_argon2(TOKEN_GLOBAL),
     }];
-    config.validar().expect("configuração válida");
+    config.validate().expect("configuração válida");
     let store = Arc::new(Store::open(&config).expect("abre o banco"));
     InstanceSetup {
         store,

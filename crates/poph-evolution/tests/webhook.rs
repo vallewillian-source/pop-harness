@@ -43,7 +43,7 @@ fn plain_text_becomes_a_normalized_event() {
     assert_eq!(inbound.event.occurred_at, 1_795_000_000_000);
     assert_eq!(inbound.event.attachments.len(), 0);
     assert!(inbound.attachments.is_empty());
-    assert_eq!(inbound.event.validar(), Ok(()));
+    assert_eq!(inbound.event.validate(), Ok(()));
 }
 
 #[test]

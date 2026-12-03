@@ -324,7 +324,7 @@ async fn attend(
         ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    if !target.messages.iter().any(|(ja, _, _)| ja == txn) {
+                    if !target.messages.iter().any(|(already, _, _)| already == txn) {
                         target.messages.push((txn.clone(), kind.clone(), body));
                     }
                     reply(200, json!({ "event_id": format!("$msg_{txn}") }))

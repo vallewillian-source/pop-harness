@@ -4,7 +4,7 @@ use poph_store::{CartSummary, LIMIT_QUANTITY, Store, StoreError};
 use poph_types::{DomainError, ProductId};
 use serde_json::{Value, json};
 
-use crate::turno::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
+use crate::turn::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
 
 pub const NAME_ADD: &str = "cart_add_item";
 pub const NAME_REMOVE: &str = "cart_remove_item";
@@ -35,8 +35,8 @@ impl ToolCart {
 pub fn register(base: DefaultRegistry, store: Arc<Store>) -> DefaultRegistry {
     [Acao::Add, Acao::Remove, Acao::Summary, Acao::Clean]
         .into_iter()
-        .fold(base, |registro, acao| {
-            registro.com(ToolCart::create(Arc::clone(&store), acao))
+        .fold(base, |registration, acao| {
+            registration.with(ToolCart::create(Arc::clone(&store), acao))
         })
 }
 

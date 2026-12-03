@@ -141,8 +141,8 @@ export function DialogDeleteCategory({
             allowForce={!withoutLink}
             labelForce={labelForce}
             descriptionForce={translate("structure.deleteCatForceDescription")}
-            onConfirm={async (forcar) => {
-                await deleteCategory(org, category.id, forcar);
+            onConfirm={async (force) => {
+                await deleteCategory(org, category.id, force);
             }}
             onDelete={onDelete}
         />

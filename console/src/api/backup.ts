@@ -16,9 +16,9 @@ export function exportPath(org: string, withConversations: boolean): string {
     return withConversations ? `${base}?com_conversas=true` : base;
 }
 
-export function importPath(org: string, sobrescrever = false): string {
+export function importPath(org: string, overwrite = false): string {
     const base = `/admin/v1/orgs/${encodeURIComponent(org)}/backup/import`;
-    return sobrescrever ? `${base}?sobrescrever=true` : base;
+    return overwrite ? `${base}?sobrescrever=true` : base;
 }
 
 export type ExportedFile = { blob: Blob; nome: string };
@@ -84,9 +84,9 @@ function readImportReport(raw: unknown): ImportReport {
 export async function importOrg(
     org: string,
     texto: string,
-    sobrescrever = false,
+    overwrite = false,
 ): Promise<ImportReport> {
-    const raw = await request<unknown>(importPath(org, sobrescrever), {
+    const raw = await request<unknown>(importPath(org, overwrite), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: texto,

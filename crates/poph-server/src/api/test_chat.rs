@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures::stream;
-use poph_agent::turno::{TransportConsole, TurnEvent, TurnInput, TurnObserver, TurnSummary};
+use poph_agent::turn::{TransportConsole, TurnEvent, TurnInput, TurnObserver, TurnSummary};
 use poph_files::{Content, FileError};
 use poph_store::{
     AttachmentRecord, Conversa, Direction, Mensagem, NewChannelAttachment, NewConversation,

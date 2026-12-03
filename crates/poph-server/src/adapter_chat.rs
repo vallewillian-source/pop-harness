@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use poph_agent::turno::{Desfecho, TurnEvent, TurnInput, TurnObserver};
+use poph_agent::turn::{Desfecho, TurnEvent, TurnInput, TurnObserver};
 use poph_store::{AdapterTurnKey, AdapterTurnOutcome, AdapterTurnProgress, Store};
 use poph_types::TurnId;
 

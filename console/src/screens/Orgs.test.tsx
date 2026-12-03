@@ -409,8 +409,8 @@ describe("Orgs", () => {
         const reached: HTMLElement[] = [];
         for (let step = 0; step < 20; step += 1) {
             await user.tab();
-            const ativo = document.activeElement;
-            if (ativo instanceof HTMLElement) reached.push(ativo);
+            const active = document.activeElement;
+            if (active instanceof HTMLElement) reached.push(active);
             if (reached.includes(link) && reached.includes(gatilho)) break;
         }
         expect(reached).toContain(link);
@@ -528,9 +528,9 @@ describe("Orgs", () => {
 
     it("copiar põe o comando no clipboard e anuncia Copiado", async () => {
         const user = userEvent.setup();
-        const escrever = vi.fn().mockResolvedValue(undefined);
+        const write = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, "clipboard", {
-            value: { writeText: escrever },
+            value: { writeText: write },
             configurable: true,
         });
         prepareSession("pophg_teste", "global", [ACTIVE]);
@@ -547,7 +547,7 @@ describe("Orgs", () => {
 
         await user.click(within(drawer).getByRole("button", { name: "Copiar comando" }));
 
-        expect(escrever).toHaveBeenCalledWith("poph chat --org loja-antiga atendente-demo");
+        expect(write).toHaveBeenCalledWith("poph chat --org loja-antiga atendente-demo");
         expect(await within(drawer).findByRole("status")).toHaveTextContent("Copiado");
     });
 

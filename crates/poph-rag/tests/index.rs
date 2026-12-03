@@ -348,7 +348,7 @@ async fn same_item_id_in_distinct_orgs_stays_isolated() {
     let agent_a = AgentId::generate();
     let agent_b = AgentId::generate();
     let shared = KnowledgeItemId::generate();
-    let de = |texto: &str| ItemRag {
+    let of = |texto: &str| ItemRag {
         id: shared,
         title: "Mesmo".to_owned(),
         texto: texto.to_owned(),
@@ -356,17 +356,17 @@ async fn same_item_id_in_distinct_orgs_stays_isolated() {
     };
 
     index
-        .index_agent(org_a, agent_a, &[de("texto da org A")])
+        .index_agent(org_a, agent_a, &[of("texto da org A")])
         .await
         .expect("A");
     let report_b = index
-        .index_agent(org_b, agent_b, &[de("texto da org B")])
+        .index_agent(org_b, agent_b, &[of("texto da org B")])
         .await
         .expect("B");
     assert_eq!(report_b.new_items, 1, "a org B não reaproveita o item da A");
 
     index
-        .index_agent(org_a, agent_a, &[de("texto da org A revisado")])
+        .index_agent(org_a, agent_a, &[of("texto da org A revisado")])
         .await
         .expect("A revisado");
     let from_b = index.list_chunks(org_b, agent_b).expect("lista B");

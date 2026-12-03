@@ -72,8 +72,8 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
         setName(org?.name ?? "");
         setSlug(org?.slug ?? "");
         setSituation(org?.status ?? "active");
-        const dias = org ? retentionDays(org) : undefined;
-        setRetention(dias === undefined ? "" : String(dias));
+        const days = org ? retentionDays(org) : undefined;
+        setRetention(days === undefined ? "" : String(days));
         setVersion(org?.version ?? 0);
         setErrors({});
         setErrorGeneral(null);
@@ -81,7 +81,7 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
         setSending(false);
     }, [isOpen, org]);
 
-    function validar(): Errors {
+    function validate(): Errors {
         const freshItems: Errors = {};
         if (!nome.trim()) {
             freshItems.nome = t("orgs.formNameRequired");
@@ -92,8 +92,8 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
             freshItems.slug = t("orgs.formSlugInvalid");
         }
         if (retencao.trim()) {
-            const dias = Number(retencao);
-            if (!Number.isInteger(dias) || dias < 0) {
+            const days = Number(retencao);
+            if (!Number.isInteger(days) || days < 0) {
                 freshItems.retencao = t("orgs.formRetentionInvalid");
             }
         }
@@ -121,18 +121,18 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
 
     async function save(evento?: FormEvent) {
         evento?.preventDefault();
-        const freshItems = validar();
+        const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);
         if (Object.keys(freshItems).length > 0) return;
 
-        const dias = retencao.trim() ? Number(retencao) : null;
+        const days = retencao.trim() ? Number(retencao) : null;
         setSending(true);
         try {
             if (!org) {
                 const config: Record<string, unknown> = {};
-                if (dias !== null) config["retention_days"] = dias;
+                if (days !== null) config["retention_days"] = days;
                 const created = await createOrg({
                     name: nome.trim(),
                     ...(slug.trim() ? { slug: slug.trim() } : {}),
@@ -146,7 +146,7 @@ export function ModalOrg({ opened: isOpen, onClose, org, onSave }: ModalOrgProps
             const changed = await updateOrg(org.id, versao, {
                 name: nome.trim(),
                 status: situacao,
-                config: withRetention(org.config as Record<string, unknown>, dias),
+                config: withRetention(org.config as Record<string, unknown>, days),
             });
             onSave(changed);
             onClose();

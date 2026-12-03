@@ -1,7 +1,7 @@
 use blake3 as _;
 
 pub mod cache;
-pub mod compilador;
+pub mod compiler;
 pub mod diagnostics;
 pub mod diff;
 pub mod engine;
@@ -16,7 +16,7 @@ pub use cache::{
     DEFAULT_CAP_MB, ENTRY_FIXED_COST, MAX_BATCH_WAIT, Metrics, RevisionCache, RevisionKey,
     WEIGHT_FACTOR, entry_weight, sha256_of_source,
 };
-pub use compilador::{Compiled, Limites, LoadFailure, compile, load};
+pub use compiler::{Compiled, Limites, LoadFailure, compile, load};
 pub use diagnostics::{Code, Diagnostic, Severity};
 pub use diff::{Change, ChangeType, Impact, diff};
 pub use engine::{
@@ -26,5 +26,5 @@ pub use engine::{
 pub use formatter::{FormatFailure, WIDTH, format, format_with, print};
 pub use ir::Ir;
 pub use prompt::{BLOCK_CAP, render_block, stage_block};
-pub use rules::{Dados, RuleError, RuleEvaluator, RuleLimits, evaluate, snapshot_from_json};
-pub use validator::{Departamento, MAX_NOS, Resolution, resolve_departments, validar};
+pub use rules::{Data, RuleError, RuleEvaluator, RuleLimits, evaluate, snapshot_from_json};
+pub use validator::{Departamento, MAX_NOS, Resolution, resolve_departments, validate};

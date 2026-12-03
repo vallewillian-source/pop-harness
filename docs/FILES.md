@@ -81,7 +81,7 @@ Linking to `dados.blobs` (the data section of `HarnessConfig`, in `poph-types`) 
 
 ## `poph-extrator` program
 
-It comes from the same crate (`src/bin/poph-extrator.rs`). It must be **next to** the `poph` executable.
+It comes from the same crate (`src/bin/poph-extractor.rs`). It must be **next to** the `poph` executable.
 `cargo build --workspace --release` builds both. If it is missing, PDF and Office receipt is refused with a clear
 message ("file reading program unavailable"); images do not depend on it.
 

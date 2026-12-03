@@ -38,7 +38,7 @@ pub struct ListArgs {
         long,
         help = "Só Fichas abertas a partir deste instante, em milissegundos desde 1970"
     )]
-    pub desde: Option<i64>,
+    pub since: Option<i64>,
 
     #[arg(long, default_value_t = 50, help = "Quantas Fichas trazer (1 a 200)")]
     pub limit: u32,
@@ -101,7 +101,7 @@ fn listar(store: &Store, org: OrgId, args: ListArgs) -> Result<ExitCode, String>
             Some(texto) => Some(texto.trim().to_owned()),
             None => None,
         },
-        since: args.desde,
+        since: args.since,
     };
     let fichas = store
         .cases()

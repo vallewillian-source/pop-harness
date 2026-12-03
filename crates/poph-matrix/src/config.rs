@@ -73,7 +73,7 @@ impl MatrixModule {
         if !config.enabled {
             return Ok(None);
         }
-        config.validar()?;
+        config.validate()?;
         let secrets = MatrixSecrets::of(search)?;
         Ok(Some(Self { config, secrets }))
     }

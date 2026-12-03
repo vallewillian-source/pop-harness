@@ -392,10 +392,10 @@ fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Create
         agent_type: args.kind,
         category: args.category,
         default_department: args.department,
-        provedor: args.provider,
+        provider: args.provider,
         modelo: args.model,
-        temperatura: args.temperature,
-        max_tokens_saida: args.max_output_tokens,
+        temperature: args.temperature,
+        max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
         grouping_window_ms: args.grouping_window_ms,
         max_tool_rounds: args.max_tool_rounds,
@@ -558,10 +558,10 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
         default_department: args.department,
         handoff_active: args.handoff,
         handoff_department: args.handoff_department,
-        provedor: args.provider,
+        provider: args.provider,
         modelo: args.model,
-        temperatura: args.temperature,
-        max_tokens_saida: args.max_output_tokens,
+        temperature: args.temperature,
+        max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
         grouping_window_ms: args.grouping_window_ms,
         max_tool_rounds: args.max_tool_rounds,
@@ -927,13 +927,13 @@ fn agent_text(agent: &Agent, categories: &[ProductCategoryId]) -> String {
         },
         handoff,
         agent.modelo,
-        agent.provedor,
+        agent.provider,
         agent
-            .temperatura
+            .temperature
             .map(|value| value.to_string())
             .unwrap_or_else(|| "padrão".to_owned()),
         agent
-            .max_tokens_saida
+            .max_output_tokens
             .map(|value| value.to_string())
             .unwrap_or_else(|| "padrão".to_owned()),
         agent.max_context_tokens,
@@ -970,10 +970,10 @@ fn agent_json(agent: &Agent) -> Value {
         "default_department_id": agent.default_department.map(|id| id.to_string()),
         "human_handoff_enabled": agent.handoff_active,
         "human_handoff_department_id": agent.handoff_department.map(|id| id.to_string()),
-        "provider": agent.provedor,
+        "provider": agent.provider,
         "model": agent.modelo,
-        "temperature": agent.temperatura,
-        "max_output_tokens": agent.max_tokens_saida,
+        "temperature": agent.temperature,
+        "max_output_tokens": agent.max_output_tokens,
         "max_context_messages": agent.max_context_messages,
         "max_context_tokens": agent.max_context_tokens,
         "grouping_window_ms": agent.grouping_window_ms,

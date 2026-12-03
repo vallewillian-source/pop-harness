@@ -243,8 +243,8 @@ export function formatToolContent(texto: string): string {
     }
     const items = tokensJson(texto);
     let saida = "";
-    let nivel = 0;
-    const newLine = () => `\n${"  ".repeat(nivel)}`;
+    let level = 0;
+    const newLine = () => `\n${"  ".repeat(level)}`;
     items.forEach((item, index) => {
         const previous = index > 0 ? items[index - 1] : undefined;
         if (item === "," || item === ":") {
@@ -255,7 +255,7 @@ export function formatToolContent(texto: string): string {
             if (previous === "{" || previous === "[") {
                 saida += item;
             } else {
-                nivel -= 1;
+                level -= 1;
                 saida += `${newLine()}${item}`;
             }
             return;
@@ -263,7 +263,7 @@ export function formatToolContent(texto: string): string {
         if (previous === ":") saida += " ";
         else if (previous === ",") saida += newLine();
         else if (previous === "{" || previous === "[") {
-            nivel += 1;
+            level += 1;
             saida += newLine();
         }
         saida += item;

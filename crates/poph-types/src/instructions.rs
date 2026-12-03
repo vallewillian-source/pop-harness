@@ -175,7 +175,7 @@ impl StructuredInstructions {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned())
     }
 
-    pub fn validar(&self) -> Result<(), DomainError> {
+    pub fn validate(&self) -> Result<(), DomainError> {
         self.validate_with_tools(|_| false)
     }
 

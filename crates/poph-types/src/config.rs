@@ -411,7 +411,7 @@ impl Default for FlowsConfig {
 }
 
 impl FlowsConfig {
-    pub fn validar(&self) -> DomainResult<()> {
+    pub fn validate(&self) -> DomainResult<()> {
         validate_flows(self)
     }
 }
@@ -515,7 +515,7 @@ impl Default for MatrixConfig {
 }
 
 impl MatrixConfig {
-    pub fn validar(&self) -> DomainResult<()> {
+    pub fn validate(&self) -> DomainResult<()> {
         validate_matrix(self)
     }
 }
@@ -607,7 +607,7 @@ impl HarnessConfig {
             .validate_with_tools(|name| declared.is_some_and(|tools| tools.contains_key(name)))
     }
 
-    pub fn validar(&self) -> DomainResult<()> {
+    pub fn validate(&self) -> DomainResult<()> {
         validate_server(&self.server)?;
         validate_data(&self.data)?;
         validate_log(&self.log)?;
@@ -650,7 +650,7 @@ impl HarnessConfig {
             validate_evolution_instances(&evolution.instances)?;
         }
         if let Some(matrix) = &self.matrix {
-            matrix.validar()?;
+            matrix.validate()?;
         }
         validate_flows(&self.flows)?;
         Ok(())
@@ -1417,7 +1417,7 @@ impl ClusterConfig {
         problems
     }
 
-    pub fn validar(&self) -> DomainResult<()> {
+    pub fn validate(&self) -> DomainResult<()> {
         let problems = self.problems();
         if problems.is_empty() {
             Ok(())
@@ -1511,7 +1511,7 @@ mod tests {
 
     #[test]
     fn defaults_are_valid() {
-        assert_eq!(HarnessConfig::default().validar(), Ok(()));
+        assert_eq!(HarnessConfig::default().validate(), Ok(()));
     }
 
     fn http_effect_config(kind: &str, definition: HttpEffectConfig) -> HarnessConfig {
@@ -1534,15 +1534,15 @@ mod tests {
     #[test]
     fn http_effects_accept_calendar_and_parked_schedule_kinds() {
         let cfg = http_effect_config("sincronizar_agenda", valid_http_effect());
-        assert_eq!(cfg.validar(), Ok(()));
+        assert_eq!(cfg.validate(), Ok(()));
         let cfg = http_effect_config("agendar_transicao", valid_http_effect());
-        assert_eq!(cfg.validar(), Ok(()));
+        assert_eq!(cfg.validate(), Ok(()));
     }
 
     #[test]
     fn http_effects_refuse_kinds_without_http_delivery() {
         let cfg = http_effect_config("notificar_whatsapp", valid_http_effect());
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "http_effects"),
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
@@ -1553,7 +1553,7 @@ mod tests {
         let mut definition = valid_http_effect();
         definition.timeout_ms = 0;
         let cfg = http_effect_config("sincronizar_agenda", definition);
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.timeout_ms")
             }
@@ -1563,7 +1563,7 @@ mod tests {
         let mut definition = valid_http_effect();
         definition.authorization_env = "POPH_HTTP_TOOL_CALENDAR".to_owned();
         let cfg = http_effect_config("sincronizar_agenda", definition);
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.authorization_env")
             }
@@ -1576,7 +1576,7 @@ mod tests {
         let mut definition = valid_http_effect();
         definition.url = "pop-api-cases.internal/calendar".to_owned();
         let cfg = http_effect_config("sincronizar_agenda", definition);
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.url")
             }
@@ -1588,7 +1588,7 @@ mod tests {
     fn model_failure_out_of_range_names_the_field() {
         let mut cfg = HarnessConfig::default();
         cfg.turn.model_failure_attempts = 0;
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "turno.tentativas_falha_modelo")
             }
@@ -1596,7 +1596,7 @@ mod tests {
         }
         let mut cfg = HarnessConfig::default();
         cfg.turn.model_failure_delay_ms = 999;
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "turno.atraso_falha_modelo_ms")
             }
@@ -1608,7 +1608,7 @@ mod tests {
     fn out_of_range_port_names_the_field() {
         let mut cfg = HarnessConfig::default();
         cfg.server.port = 80;
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "servidor.porta"),
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
@@ -1619,7 +1619,7 @@ mod tests {
         let mut cfg = HarnessConfig::default();
         cfg.limits.concurrent_turns = 10;
         cfg.limits.concurrent_turns_per_org = 11;
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "limites.turnos_simultaneos_por_org")
             }
@@ -1631,7 +1631,7 @@ mod tests {
     fn url_without_http_scheme_is_rejected() {
         let mut cfg = HarnessConfig::default();
         cfg.llm.url_base = "127.0.0.1:8045/v1".to_owned();
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "llm.url_base"),
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
@@ -1643,7 +1643,7 @@ mod tests {
         cfg.llm.provider = "openai_compativel".to_owned();
         cfg.llm.api_key_env = "MINHA_CHAVE_LLM".to_owned();
         cfg.llm.refuse_model_turn = false;
-        cfg.validar().expect("configuração válida");
+        cfg.validate().expect("configuração válida");
         assert_eq!(cfg.llm.api_key_env, "MINHA_CHAVE_LLM");
         assert!(!cfg.llm.refuse_model_turn);
     }
@@ -1652,7 +1652,7 @@ mod tests {
     fn empty_or_unknown_provider_rejected_with_clear_message() {
         let mut cfg = HarnessConfig::default();
         cfg.llm.provider = String::new();
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
                 assert_eq!(field, "llm.provedor");
                 assert!(reason.contains("vazio"), "{reason}");
@@ -1661,7 +1661,7 @@ mod tests {
         }
 
         cfg.llm.provider = "openai".to_owned();
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
                 assert_eq!(field, "llm.provedor");
                 assert!(reason.contains("openai_compativel"), "{reason}");
@@ -1685,7 +1685,7 @@ mod tests {
                 ..ProviderConfig::default()
             },
         );
-        cfg.validar().expect("configuração válida");
+        cfg.validate().expect("configuração válida");
         let effective = cfg
             .effective_provider("openai-forte")
             .expect("provedor existe");
@@ -1709,7 +1709,7 @@ mod tests {
             let mut cfg = HarnessConfig::default();
             cfg.providers
                 .insert(name.to_owned(), ProviderConfig::default());
-            match cfg.validar() {
+            match cfg.validate() {
                 Err(DomainError::Validation { field, reason }) => {
                     assert_eq!(field, "provedores", "nome `{name}`");
                     assert!(
@@ -1734,7 +1734,7 @@ mod tests {
                 ..ProviderConfig::default()
             },
         );
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
                 assert_eq!(field, "provedores");
                 assert!(reason.contains("url_base"), "{reason}");
@@ -1752,7 +1752,7 @@ mod tests {
                 ..ProviderConfig::default()
             },
         );
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
                 assert_eq!(field, "provedores");
                 assert!(reason.contains("chave_env"), "{reason}");
@@ -1788,7 +1788,7 @@ mod tests {
         for name in ["", "MINHA CHAVE", "1_CHAVE"] {
             let mut cfg = HarnessConfig::default();
             cfg.llm.api_key_env = name.to_owned();
-            match cfg.validar() {
+            match cfg.validate() {
                 Err(DomainError::Validation { field, .. }) => assert_eq!(field, "llm.chave_env"),
                 other => panic!("esperado erro de validação para `{name}`, veio {other:?}"),
             }
@@ -1818,7 +1818,7 @@ mod tests {
             label: "console".to_owned(),
             hash: "texto-em-claro".to_owned(),
         });
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
                 assert_eq!(field, "admin.tokens_globais[].hash");
                 assert!(reason.contains("argon2"), "motivo: {reason}");
@@ -1834,7 +1834,7 @@ mod tests {
             label: "console".to_owned(),
             hash: "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA".to_owned(),
         });
-        assert_eq!(cfg.validar(), Ok(()));
+        assert_eq!(cfg.validate(), Ok(()));
     }
 }
 
@@ -1897,7 +1897,7 @@ mod cluster_tests {
 
     #[test]
     fn good_map_is_valid() {
-        assert_eq!(example().validar(), Ok(()));
+        assert_eq!(example().validate(), Ok(()));
     }
 
     #[test]
@@ -1905,7 +1905,7 @@ mod cluster_tests {
         let empty = ClusterConfig::default();
         assert!(empty.empty());
         assert!(!empty.declares_cluster());
-        assert_eq!(empty.validar(), Ok(()));
+        assert_eq!(empty.validate(), Ok(()));
         assert_eq!(empty.org_instance("org_01"), None);
     }
 
@@ -2007,10 +2007,10 @@ mod cluster_tests {
             }],
             ..Default::default()
         };
-        assert_eq!(single.validar(), Ok(()));
+        assert_eq!(single.validate(), Ok(()));
         assert_eq!(single.org_instance("org_nova"), Some("a"));
         single.default_instance = Some("a".to_owned());
-        assert_eq!(single.validar(), Ok(()));
+        assert_eq!(single.validate(), Ok(()));
     }
 
     #[test]
@@ -2061,7 +2061,7 @@ mod matrix_tests {
     }
 
     fn error_field(cfg: &HarnessConfig) -> &'static str {
-        match cfg.validar() {
+        match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => field,
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
@@ -2069,23 +2069,23 @@ mod matrix_tests {
 
     #[test]
     fn enabled_section_validates() {
-        assert_eq!(config_with(enabled_matrix()).validar(), Ok(()));
+        assert_eq!(config_with(enabled_matrix()).validate(), Ok(()));
         let mut with_port = enabled_matrix();
         with_port.server_name = "localhost:18008".to_owned();
-        assert_eq!(config_with(with_port).validar(), Ok(()));
+        assert_eq!(config_with(with_port).validate(), Ok(()));
     }
 
     #[test]
     fn absent_section_keeps_module_off() {
         let cfg = HarnessConfig::default();
         assert!(cfg.matrix.is_none());
-        assert_eq!(cfg.validar(), Ok(()));
+        assert_eq!(cfg.validate(), Ok(()));
     }
 
     #[test]
     fn disabled_section_checks_nothing() {
         let cfg = config_with(MatrixConfig::default());
-        assert_eq!(cfg.validar(), Ok(()));
+        assert_eq!(cfg.validate(), Ok(()));
 
         let disabled_with_garbage = MatrixConfig {
             enabled: false,
@@ -2097,7 +2097,7 @@ mod matrix_tests {
             agent_power: 200,
             attachment_retention_days: 0,
         };
-        assert_eq!(config_with(disabled_with_garbage).validar(), Ok(()));
+        assert_eq!(config_with(disabled_with_garbage).validate(), Ok(()));
     }
 
     #[test]
@@ -2118,7 +2118,7 @@ mod matrix_tests {
             matrix.homeserver_url = address.to_owned();
             let cfg = config_with(matrix);
             assert_eq!(error_field(&cfg), "matrix.homeserver_url");
-            let message = cfg.validar().unwrap_err().to_string();
+            let message = cfg.validate().unwrap_err().to_string();
             if !address.is_empty() {
                 assert!(
                     !message.contains(address),
@@ -2135,7 +2135,7 @@ mod matrix_tests {
             matrix.prefix = prefix.to_owned();
             let cfg = config_with(matrix);
             assert_eq!(error_field(&cfg), "matrix.prefixo");
-            let message = cfg.validar().unwrap_err().to_string();
+            let message = cfg.validate().unwrap_err().to_string();
             if !prefix.is_empty() {
                 assert!(
                     !message.contains(prefix),
@@ -2146,7 +2146,7 @@ mod matrix_tests {
         for prefix in ["ph", "a", "0123456789ab"] {
             let mut matrix = enabled_matrix();
             matrix.prefix = prefix.to_owned();
-            assert_eq!(config_with(matrix).validar(), Ok(()), "prefixo {prefix}");
+            assert_eq!(config_with(matrix).validate(), Ok(()), "prefixo {prefix}");
         }
     }
 
@@ -2246,7 +2246,7 @@ mod flows_tests {
         }
     }
 
-    fn com(flows: FlowsConfig) -> HarnessConfig {
+    fn with(flows: FlowsConfig) -> HarnessConfig {
         HarnessConfig {
             flows,
             ..Default::default()
@@ -2254,7 +2254,7 @@ mod flows_tests {
     }
 
     fn error_field(flows: FlowsConfig) -> &'static str {
-        match com(flows).validar() {
+        match with(flows).validate() {
             Err(DomainError::Validation { field, .. }) => field,
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
@@ -2278,7 +2278,7 @@ mod flows_tests {
     fn absent_section_uses_default_and_passes() {
         let cfg = HarnessConfig::default();
         assert_eq!(cfg.flows, FlowsConfig::default());
-        assert_eq!(cfg.validar(), Ok(()));
+        assert_eq!(cfg.validate(), Ok(()));
     }
 
     #[test]
@@ -2286,9 +2286,9 @@ mod flows_tests {
         for (name, min, max) in RANGES {
             let mut flows = FlowsConfig::default();
             set(&mut flows, name, *min);
-            assert_eq!(com(flows.clone()).validar(), Ok(()), "{name} no mínimo");
+            assert_eq!(with(flows.clone()).validate(), Ok(()), "{name} no mínimo");
             set(&mut flows, name, *max);
-            assert_eq!(com(flows).validar(), Ok(()), "{name} no máximo");
+            assert_eq!(with(flows).validate(), Ok(()), "{name} no máximo");
         }
     }
 
@@ -2317,7 +2317,7 @@ mod flows_tests {
             max_nodes: 61,
             ..FlowsConfig::default()
         };
-        let error = com(flows).validar().expect_err("61 nós passa do limite");
+        let error = with(flows).validate().expect_err("61 nós passa do limite");
         let text = error.to_string();
         assert!(text.contains("fluxos.max_nos"), "{text}");
         assert!(text.contains("1 a 60"), "{text}");
@@ -2333,7 +2333,7 @@ mod flows_tests {
             revision_cache_mb: 0,
             ..FlowsConfig::default()
         };
-        assert_eq!(com(flows).validar(), Ok(()));
+        assert_eq!(with(flows).validate(), Ok(()));
     }
 
     #[test]

@@ -15,19 +15,19 @@ use crate::support::{
 #[derive(Debug, Subcommand)]
 pub enum CategoryAction {
     #[command(about = "Cria uma categoria de produto na org")]
-    Create(CriarCategoria),
+    Create(CreateCategory),
     #[command(about = "Lista as categorias da org (primeira página, por id)")]
     List(ListCategories),
     #[command(about = "Mostra uma categoria")]
     Show(CategoryReference),
     #[command(about = "Altera uma categoria com `--if-match`")]
-    Update(AtualizarCategoria),
+    Update(UpdateCategory),
     #[command(about = "Exclui a categoria (e os produtos dela). Exige `--force`")]
     Delete(DeleteCategory),
 }
 
 #[derive(Debug, Args)]
-pub struct CriarCategoria {
+pub struct CreateCategory {
     #[arg(
         long,
         help = "Nome (até 120 caracteres; não pode repetir na org, sem diferenciar maiúsculas)"
@@ -64,7 +64,7 @@ pub struct CategoryReference {
 }
 
 #[derive(Debug, Args)]
-pub struct AtualizarCategoria {
+pub struct UpdateCategory {
     #[arg(value_name = "CATEGORIA", help = "Id (UUID v7) da categoria")]
     pub category: String,
 
@@ -116,7 +116,7 @@ pub fn run(
     }
 }
 
-fn criar(store: &Store, org: OrgId, args: CriarCategoria) -> ExitCode {
+fn criar(store: &Store, org: OrgId, args: CreateCategory) -> ExitCode {
     let nome = match validate_text("nome", &args.name, 120) {
         Ok(nome) => nome,
         Err(error) => return failure(error),
@@ -173,7 +173,7 @@ fn mostrar(store: &Store, org: OrgId, args: CategoryReference) -> ExitCode {
     saida(&category, args.json, "")
 }
 
-fn atualizar(store: &Store, org: OrgId, args: AtualizarCategoria) -> ExitCode {
+fn atualizar(store: &Store, org: OrgId, args: UpdateCategory) -> ExitCode {
     let id: ProductCategoryId = match parse_id(&args.category) {
         Ok(id) => id,
         Err(error) => return failure(error),

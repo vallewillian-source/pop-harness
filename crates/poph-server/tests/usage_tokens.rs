@@ -52,7 +52,7 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(GLOBAL_TOKEN),
         }];
-        config.validar().expect("valid configuration");
+        config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
         let estado = ServerState::new(Arc::clone(&store), config).expect("server state");

@@ -102,11 +102,11 @@ async fn start_fake_evolution() -> (String, Arc<AtomicUsize>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta efêmera da Evolution falsa");
-    let endereco = listener.local_addr().expect("endereço da Evolution falsa");
+    let address = listener.local_addr().expect("endereço da Evolution falsa");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    (format!("http://{endereco}"), downloads)
+    (format!("http://{address}"), downloads)
 }
 
 struct Scenario {
@@ -118,7 +118,7 @@ struct Scenario {
     agente: AgentId,
     integracao: IntegrationId,
     downloads: Arc<AtomicUsize>,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 struct Response {
@@ -144,7 +144,7 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7480;
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
 
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
         let org = store
@@ -215,8 +215,8 @@ impl Scenario {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel();
+        let address = listener.local_addr().expect("endereço local");
+        let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
                 let _ = signal.await;
@@ -225,7 +225,7 @@ impl Scenario {
         });
 
         let scenario = Self {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
@@ -236,7 +236,7 @@ impl Scenario {
             agente,
             integracao,
             downloads,
-            desligar: Some(desligar),
+            disable: Some(disable),
         };
         scenario.wait_until_up().await;
         scenario
@@ -354,8 +354,8 @@ impl Scenario {
 
 impl Drop for Scenario {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         let _ = fs::remove_dir_all(&self.folder);
     }
@@ -772,9 +772,9 @@ async fn logs_and_responses_carry_no_phone_or_key() {
     assert_eq!(refusal.status, StatusCode::UNAUTHORIZED);
 
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let registro = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
     assert!(
-        registro.contains("mensagem do WhatsApp registrada"),
+        registration.contains("mensagem do WhatsApp registrada"),
         "a captura de logs precisa ter visto a entrega"
     );
     for forbidden in [
@@ -784,7 +784,7 @@ async fn logs_and_responses_carry_no_phone_or_key() {
         WEBHOOK_SECRET,
         "oi, sou o cliente de teste",
     ] {
-        assert!(!registro.contains(forbidden), "log vazou `{forbidden}`");
+        assert!(!registration.contains(forbidden), "log vazou `{forbidden}`");
     }
     no_client_data(&response);
     no_client_data(&refusal);
@@ -798,8 +798,8 @@ async fn connection_state_leaves_one_log_line_with_new_state() {
     assert_eq!(response.body["efeito"], "estado");
 
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let registro = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
-    let line = registro
+    let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    let line = registration
         .lines()
         .find(|line| {
             line.contains("estado de conexão do WhatsApp atualizado")
@@ -817,7 +817,7 @@ async fn connection_state_leaves_one_log_line_with_new_state() {
     );
     assert!(line.contains("loja"), "a linha não diz a instância: {line}");
     for forbidden in [PHONE, "@s.whatsapp.net", EVOLUTION_KEY, WEBHOOK_SECRET] {
-        assert!(!registro.contains(forbidden), "log vazou `{forbidden}`");
+        assert!(!registration.contains(forbidden), "log vazou `{forbidden}`");
     }
     no_client_data(&response);
 }
@@ -844,7 +844,7 @@ fn instancia(secret_env: &str) -> EvolutionInstanceConfig {
 #[test]
 fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
     let config = config_with_instances(vec![instancia("POPH_EVO_SEGREDO_LOJA")]);
-    config.validar().expect("configuração válida");
+    config.validate().expect("configuração válida");
 
     let with_value = channels_from_config(
         &config,
@@ -871,13 +871,13 @@ fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
 
     let mut lowercase = config_with_instances(vec![instancia("poph_evo_segredo")]);
     assert!(
-        lowercase.validar().is_err(),
+        lowercase.validate().is_err(),
         "nome de variável em minúsculas é recusado"
     );
     lowercase.evolution.as_mut().unwrap().instances[0].secret_env = "POPH_EVO_OK".to_owned();
     lowercase.evolution.as_mut().unwrap().instances[0].instance = "loja/../x".to_owned();
     assert!(
-        lowercase.validar().is_err(),
+        lowercase.validate().is_err(),
         "nome de instância com barra é recusado"
     );
 }
@@ -888,14 +888,14 @@ fn configuration_rejects_repeated_instance_in_same_org() {
     let mut repeated = one.clone();
     repeated.integration_id = IntegrationId::generate().to_string();
     let config = config_with_instances(vec![one, repeated]);
-    assert!(config.validar().is_err());
+    assert!(config.validate().is_err());
 }
 
 #[test]
 fn invalid_id_message_does_not_pass_configuration() {
     let mut config = config_with_instances(vec![instancia("POPH_EVO_A")]);
     config.evolution.as_mut().unwrap().instances[0].org_id = "nao-e-um-id".to_owned();
-    assert!(config.validar().is_err());
+    assert!(config.validate().is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1120,17 +1120,17 @@ async fn customer_name_appears_in_no_log_or_response() {
     .await;
 
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let registro = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
     assert!(
-        registro.contains("mensagem do WhatsApp registrada"),
+        registration.contains("mensagem do WhatsApp registrada"),
         "a captura de logs precisa ter visto a entrega"
     );
     assert!(
-        !registro.contains(NOME),
+        !registration.contains(NOME),
         "o nome do cliente vazou para o log"
     );
     assert!(
-        !registro.contains("OUTRO-CANARIO-MX32"),
+        !registration.contains("OUTRO-CANARIO-MX32"),
         "o nome do cliente vazou para o log na falha"
     );
 }

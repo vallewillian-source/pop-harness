@@ -22,7 +22,7 @@ const JID: &str = "5511987650000@s.whatsapp.net";
 struct Setup {
     dir: PathBuf,
     org: OrgId,
-    porta: u16,
+    port: u16,
 }
 
 fn free_port() -> u16 {
@@ -67,10 +67,10 @@ fn prepare(label: &str) -> Setup {
         .expect("id da integração");
     drop(store);
 
-    let porta = free_port();
+    let port = free_port();
     let texto = format!(
         "[dados]\ndiretorio = \"{dados}\"\n\n\
-         [servidor]\nporta = {porta}\n\n\
+         [servidor]\nporta = {port}\n\n\
          [log]\nnivel = \"info\"\n\n\
          [evolution]\nurl_base = \"http://127.0.0.1:18081\"\n\n\
          [[evolution.instancias]]\norg_id = \"{org}\"\ninstancia = \"loja\"\n\
@@ -78,7 +78,7 @@ fn prepare(label: &str) -> Setup {
         dados = dir.join("dados").display(),
     );
     fs::write(dir.join("poph.toml"), texto).expect("grava a configuração");
-    Setup { dir, org, porta }
+    Setup { dir, org, port }
 }
 
 struct Servidor {
@@ -145,14 +145,14 @@ impl Drop for Servidor {
 }
 
 fn http(
-    porta: u16,
+    port: u16,
     method: &str,
     path: &str,
     headers: &[(&str, &str)],
     body: &str,
 ) -> (u16, String) {
     let mut connection =
-        TcpStream::connect((Ipv4Addr::LOCALHOST, porta)).expect("conecta ao servidor");
+        TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("conecta ao servidor");
     connection
         .set_read_timeout(Some(Duration::from_secs(10)))
         .expect("tempo limite de leitura");
@@ -184,18 +184,18 @@ fn http(
     (status, format!("{response}\n{body}"))
 }
 
-fn wait_until_up(porta: u16) {
+fn wait_until_up(port: u16) {
     for _ in 0..200 {
-        if let Ok(connection) = TcpStream::connect((Ipv4Addr::LOCALHOST, porta)) {
+        if let Ok(connection) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
             drop(connection);
-            let (status, _) = http(porta, "GET", "/healthz", &[], "");
+            let (status, _) = http(port, "GET", "/healthz", &[], "");
             if status == 200 {
                 return;
             }
         }
         thread::sleep(Duration::from_millis(50));
     }
-    panic!("o servidor não subiu na porta {porta}");
+    panic!("o servidor não subiu na porta {port}");
 }
 
 fn text_event() -> String {
@@ -219,12 +219,12 @@ fn text_event() -> String {
 fn server_logs_webhook_operation_without_sensitive_data() {
     let setup = prepare("ok");
     let servidor = start(&setup);
-    wait_until_up(setup.porta);
+    wait_until_up(setup.port);
 
     let path = format!("/webhook/evolution/{}/loja", setup.org);
     let body = text_event();
     let (ok, ok_response) = http(
-        setup.porta,
+        setup.port,
         "POST",
         &path,
         &[("X-Evolution-Webhook-Secret", SECRET)],
@@ -233,7 +233,7 @@ fn server_logs_webhook_operation_without_sensitive_data() {
     assert_eq!(ok, 200, "entrega com segredo certo: {ok_response}");
 
     let (wrong, wrong_response) = http(
-        setup.porta,
+        setup.port,
         "POST",
         &path,
         &[("X-Evolution-Webhook-Secret", WRONG_SECRET)],
@@ -241,18 +241,18 @@ fn server_logs_webhook_operation_without_sensitive_data() {
     );
     assert_eq!(wrong, 401, "entrega com segredo errado: {wrong_response}");
 
-    let registro = servidor.stop();
+    let registration = servidor.stop();
     let _ = fs::remove_dir_all(&setup.dir);
 
     assert!(
-        registro.contains("servidor no ar"),
-        "a linha de subida não apareceu: o log não está sendo capturado\n{registro}"
+        registration.contains("servidor no ar"),
+        "a linha de subida não apareceu: o log não está sendo capturado\n{registration}"
     );
     assert!(
-        registro.contains("mensagem do WhatsApp registrada"),
-        "a entrada do webhook não deixou rastro\n{registro}"
+        registration.contains("mensagem do WhatsApp registrada"),
+        "a entrada do webhook não deixou rastro\n{registration}"
     );
-    let row = registro
+    let row = registration
         .lines()
         .find(|row| row.contains("mensagem do WhatsApp registrada"))
         .unwrap_or_default();
@@ -273,8 +273,8 @@ fn server_logs_webhook_operation_without_sensitive_data() {
     ];
     for forbidden_item in forbidden {
         assert!(
-            !registro.contains(forbidden_item),
-            "o log vazou `{forbidden_item}`:\n{registro}"
+            !registration.contains(forbidden_item),
+            "o log vazou `{forbidden_item}`:\n{registration}"
         );
         assert!(
             !ok_response.contains(forbidden_item) && !wrong_response.contains(forbidden_item),
@@ -298,11 +298,11 @@ fn state_event() -> String {
 fn server_logs_connection_state_without_sensitive_data() {
     let setup = prepare("estado");
     let servidor = start(&setup);
-    wait_until_up(setup.porta);
+    wait_until_up(setup.port);
 
     let path = format!("/webhook/evolution/{}/loja", setup.org);
     let (status, response) = http(
-        setup.porta,
+        setup.port,
         "POST",
         &path,
         &[("X-Evolution-Webhook-Secret", SECRET)],
@@ -313,20 +313,20 @@ fn server_logs_connection_state_without_sensitive_data() {
         "entrega de estado com segredo certo: {response}"
     );
 
-    let registro = servidor.stop();
+    let registration = servidor.stop();
     let _ = fs::remove_dir_all(&setup.dir);
 
     assert!(
-        registro.contains("servidor no ar"),
-        "a linha de subida não apareceu: o log não está sendo capturado\n{registro}"
+        registration.contains("servidor no ar"),
+        "a linha de subida não apareceu: o log não está sendo capturado\n{registration}"
     );
-    let row = registro
+    let row = registration
         .lines()
         .find(|row| row.contains("estado de conexão do WhatsApp atualizado"))
         .unwrap_or_default();
     assert!(
         !row.is_empty(),
-        "a atualização de estado não deixou rastro\n{registro}"
+        "a atualização de estado não deixou rastro\n{registration}"
     );
     assert!(
         row.contains("connected"),
@@ -336,8 +336,8 @@ fn server_logs_connection_state_without_sensitive_data() {
 
     for forbidden_item in [SECRET, EVOLUTION_KEY, INSTANCE_TOKEN] {
         assert!(
-            !registro.contains(forbidden_item),
-            "o log vazou `{forbidden_item}`:\n{registro}"
+            !registration.contains(forbidden_item),
+            "o log vazou `{forbidden_item}`:\n{registration}"
         );
     }
 }

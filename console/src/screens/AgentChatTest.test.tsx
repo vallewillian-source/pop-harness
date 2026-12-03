@@ -719,10 +719,10 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
     });
 
     it("resposta que chega depois de fechar a prévia não reabre a imagem", async () => {
-        let liberar: () => void = () => undefined;
+        let release: () => void = () => undefined;
         reportResponse = () =>
             new Promise<Response>((resolver) => {
-                liberar = () => resolver(content(PNG, "image/png", 'inline; filename="laudo.png"'));
+                release = () => resolver(content(PNG, "image/png", 'inline; filename="laudo.png"'));
             });
         const user = userEvent.setup();
         build();
@@ -732,7 +732,7 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
         await user.keyboard("{Escape}");
         await waitFor(() => expect(screen.queryByText("Carregando a imagem…")).not.toBeInTheDocument());
 
-        liberar();
+        release();
         await new Promise((resolver) => setTimeout(resolver, 30));
         expect(screen.queryByRole("img", { name: "Imagem enviada pelo cliente: laudo.png" })).not.toBeInTheDocument();
     });

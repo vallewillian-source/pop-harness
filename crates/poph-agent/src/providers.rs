@@ -68,8 +68,8 @@ impl Providers {
         if choice.is_empty() || poph_types::llm_provider_accepted(choice) {
             return Ok(self.default.clone());
         }
-        if let Some(provedor) = self.named.get(choice) {
-            return Ok(provedor.clone());
+        if let Some(provider) = self.named.get(choice) {
+            return Ok(provider.clone());
         }
         let declared = self.names();
         let list = if declared.is_empty() {
@@ -96,7 +96,7 @@ mod tests {
         ])]))
     }
 
-    fn registro() -> Providers {
+    fn registration() -> Providers {
         let default = ResolvedProvider::new("antigravity2api", fake("padrao"), "modelo-padrao");
         let mut named = BTreeMap::new();
         named.insert(
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn empty_name_of_protocolo_caem_default() {
-        let provider = registro();
+        let provider = registration();
         for choice in ["", "  ", "antigravity2api", "openai_compativel"] {
             let resolvido = provider.resolver(choice).expect("resolve no padrão");
             assert_eq!(resolvido.nome(), "antigravity2api");
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn name_declared_returns_o_client_dele() {
-        let provider = registro();
+        let provider = registration();
         let resolvido = provider.resolver("openai").expect("resolve o nomeado");
         assert_eq!(resolvido.nome(), "openai");
         assert_eq!(resolvido.modelo(), "gpt-de-teste");
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn name_unknown_error_claro_with_disponiveis() {
-        let provider = registro();
+        let provider = registration();
         let error = provider.resolver("inexistente").expect_err("recusa");
         let texto = error.to_string();
         assert!(texto.contains("inexistente"), "{texto}");

@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions,
     TurnSummary,
 };
@@ -59,7 +59,7 @@ struct Scenario {
     store: Arc<Store>,
     org: OrgId,
     agente: AgentId,
-    provedor: Arc<FakeProvider>,
+    provider: Arc<FakeProvider>,
 }
 
 impl Scenario {
@@ -121,7 +121,7 @@ impl Scenario {
                 )
                 .expect("liga o handoff");
         }
-        let provedor = Arc::new(FakeProvider::with_scripts(
+        let provider = Arc::new(FakeProvider::with_scripts(
             (0..8).map(|_| script(REPLY_MODEL)).collect(),
         ));
         Self {
@@ -129,7 +129,7 @@ impl Scenario {
             store,
             org,
             agente,
-            provedor,
+            provider,
         }
     }
 
@@ -203,7 +203,7 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            Arc::clone(&self.provedor) as Arc<dyn poph_core::llm::LlmProvider>,
+            Arc::clone(&self.provider) as Arc<dyn poph_core::llm::LlmProvider>,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
@@ -369,7 +369,7 @@ async fn transfers_with_guidance_not_calls_model() {
         .await;
 
     assert!(
-        scenario.provedor.received().is_empty(),
+        scenario.provider.received().is_empty(),
         "conversa transferida não pode chamar o LLM"
     );
     assert_eq!(summary.estado, TurnState::Completed);
@@ -408,7 +408,7 @@ async fn transfers_with_guidance_not_calls_model() {
     let records = scenario.audit();
     let transfer = records
         .iter()
-        .find(|registro| registro.acao == "transfer")
+        .find(|registration| registration.acao == "transfer")
         .expect("a transferência é auditada");
     assert_eq!(transfer.ator_tipo, "system");
     assert_eq!(transfer.entity, "conversation");
@@ -493,7 +493,7 @@ async fn transferred_not_answers_until_reopen() {
     let gatilho = scenario.say(conversa, "quero falar com uma pessoa, tem uma cobra aqui");
     let first = scenario.turno(&engine, conversa, gatilho).await;
     assert_eq!(first.estado, TurnState::Completed);
-    assert_eq!(scenario.provedor.received().len(), 0);
+    assert_eq!(scenario.provider.received().len(), 0);
 
     let second_trigger = scenario.say(conversa, "alguém aí?");
     let second = scenario.turno(&engine, conversa, second_trigger).await;
@@ -502,7 +502,7 @@ async fn transferred_not_answers_until_reopen() {
         second.error.unwrap_or_default().contains("transferred"),
         "o motivo do turno ignorado diz que a conversa está transferida"
     );
-    assert_eq!(scenario.provedor.received().len(), 0);
+    assert_eq!(scenario.provider.received().len(), 0);
     let texts: Vec<String> = scenario
         .conversation_recorded(conversa)
         .into_iter()
@@ -519,7 +519,7 @@ async fn transferred_not_answers_until_reopen() {
     let third_one = scenario.turno(&engine, conversa, third_trigger).await;
     assert_eq!(third_one.estado, TurnState::Completed);
     assert_eq!(third_one.texto, REPLY_MODEL);
-    assert_eq!(scenario.provedor.received().len(), 1);
+    assert_eq!(scenario.provider.received().len(), 1);
 }
 
 #[tokio::test]
@@ -556,7 +556,7 @@ async fn error_question_risk_transfers_with_message_automatic() {
         scenario.replies_agent(conversa),
         vec![APPROVED_AUTOMATIC.to_owned()]
     );
-    assert!(scenario.provedor.received().is_empty());
+    assert!(scenario.provider.received().is_empty());
     let turno = scenario.last_turn(conversa);
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
     assert!(stored["risco"]["falha"].as_str().is_some());
@@ -615,7 +615,7 @@ async fn guidance_disabled_not_does_second_question() {
     let conversa = scenario.conversa();
     let jev = jev(G1_TRANSFER, 0.95, Some((INGESTION_RISK, 0.9)));
     let guidance = HandoffGuidance {
-        ativo: false,
+        active: false,
         ..HandoffGuidance::default()
     };
     let engine = scenario.engine(Some(engine_judge(Arc::clone(&jev))), guidance);
@@ -658,7 +658,7 @@ async fn g1_disabled_not_transfers() {
         scenario.status(conversa),
         poph_store::ConversationStatus::Open
     );
-    assert_eq!(scenario.provedor.received().len(), 1);
+    assert_eq!(scenario.provider.received().len(), 1);
     assert!(summary.jev.is_none() || summary.jev.as_ref().unwrap().decisions.is_empty());
 }
 
@@ -702,12 +702,12 @@ async fn g1_continue_answers_normally() {
             .and_then(|item| item.choice(IdGate::G1)),
         Some(G1_CONTINUE)
     );
-    assert_eq!(scenario.provedor.received().len(), 1);
+    assert_eq!(scenario.provider.received().len(), 1);
     assert!(
         !scenario
             .audit()
             .iter()
-            .any(|registro| registro.acao == "transfer")
+            .any(|registration| registration.acao == "transfer")
     );
 }
 

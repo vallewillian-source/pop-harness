@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::providers::{Providers, ResolvedProvider};
 use poph_agent::summary::SummaryOptions;
-use poph_agent::turno::{TurnEngine, TurnOptions};
+use poph_agent::turn::{TurnEngine, TurnOptions};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
 use poph_store::{AgentChange, Page};
 use poph_types::AgentId;
@@ -38,7 +38,7 @@ fn first_agent(scenario: &Scenario) -> AgentId {
         .id
 }
 
-fn define_provider_agent(scenario: &Scenario, provedor: &str) {
+fn define_provider_agent(scenario: &Scenario, provider: &str) {
     let id = first_agent(scenario);
     let agente = scenario
         .store
@@ -53,7 +53,7 @@ fn define_provider_agent(scenario: &Scenario, provedor: &str) {
             id,
             agente.version,
             AgentChange {
-                provedor: Some(provedor.to_owned()),
+                provider: Some(provider.to_owned()),
                 modelo: Some(String::new()),
                 ..AgentChange::default()
             },
@@ -109,7 +109,7 @@ impl Palco {
         )
         .with_pause(Arc::new(NoWait))
         .with_summary(SummaryOptions {
-            ativo: false,
+            active: false,
             ..SummaryOptions::default()
         })
         .with_providers(provider)

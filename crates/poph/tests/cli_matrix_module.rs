@@ -105,7 +105,7 @@ async fn handle(
     let who = query_argument(&raw_query, "user_id").unwrap_or_default();
 
     match (method.as_str(), parts.as_slice()) {
-        ("POST", [registro]) if registro == "register" => {
+        ("POST", [registration]) if registration == "register" => {
             let localpart = body["username"].as_str().unwrap_or_default();
             let id = format!("@{localpart}:{SERVIDOR}");
             if guard.users.contains_key(&id) {
@@ -167,7 +167,7 @@ async fn handle(
             }
             respond(200, json!({ "room_id": room }))
         }
-        ("GET", [diretorio, room, alias]) if diretorio == "directory" && room == "room" => {
+        ("GET", [directory, room, alias]) if directory == "directory" && room == "room" => {
             match guard.aliases.get(alias) {
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => respond(
@@ -258,7 +258,7 @@ async fn handle(
         ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    if !target.messages.iter().any(|(ja, _, _)| ja == txn) {
+                    if !target.messages.iter().any(|(already, _, _)| already == txn) {
                         target.messages.push((txn.clone(), tipo.clone(), body));
                     }
                     respond(200, json!({ "event_id": format!("$msg_{txn}") }))
@@ -541,7 +541,7 @@ fn org_and_usage_without_the_flags_give_a_clear_error() {
 #[test]
 fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     let synapse = start_synapse();
-    let scenario = Scenario::new("espaco", &synapse.endereco, true);
+    let scenario = Scenario::new("espaco", &synapse.address, true);
     scenario.create_org("vendas-mx23");
     let department = scenario.create_department("vendas-mx23", "Vendas");
 
@@ -709,7 +709,7 @@ fn space_with_module_off_refuses_with_the_instruction() {
 #[test]
 fn department_space_from_another_org_does_not_exist_for_this_org() {
     let synapse = start_synapse();
-    let scenario = Scenario::new("outra-org", &synapse.endereco, true);
+    let scenario = Scenario::new("outra-org", &synapse.address, true);
     scenario.create_org("dona-mx23");
     scenario.create_org("outra-mx23");
     let other_org_department = scenario.create_department("outra-mx23", "Financeiro");
@@ -734,7 +734,7 @@ fn department_space_from_another_org_does_not_exist_for_this_org() {
     );
     assert_eq!(spaces_in_synapse(&synapse), 0, "nada foi criado no Synapse");
 
-    let desligar = scenario.poph(
+    let disable = scenario.poph(
         &[
             "--offline",
             "--org",
@@ -747,14 +747,14 @@ fn department_space_from_another_org_does_not_exist_for_this_org() {
         ],
         true,
     );
-    assert_eq!(code(&desligar), 1);
-    assert!(text(&desligar.stderr).contains("não existe nesta org"));
+    assert_eq!(code(&disable), 1);
+    assert!(text(&disable.stderr).contains("não existe nesta org"));
 }
 
 #[test]
 fn space_refuses_combinations_and_invalid_space() {
     let synapse = start_synapse();
-    let scenario = Scenario::new("combinacoes", &synapse.endereco, true);
+    let scenario = Scenario::new("combinacoes", &synapse.address, true);
     scenario.create_org("combina-mx23");
     let department = scenario.create_department("combina-mx23", "Vendas");
 
@@ -816,14 +816,14 @@ fn space_refuses_combinations_and_invalid_space() {
 }
 
 struct Synapse {
-    endereco: String,
+    address: String,
     state: Arc<Mutex<FakeState>>,
 }
 
 fn start_synapse() -> Synapse {
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
     listener.set_nonblocking(true).expect("não bloqueante");
-    let endereco = format!("http://{}", listener.local_addr().expect("endereço"));
+    let address = format!("http://{}", listener.local_addr().expect("endereço"));
     let state = Arc::new(Mutex::new(FakeState::default()));
     let for_thread = Arc::clone(&state);
     std::thread::spawn(move || {
@@ -837,5 +837,5 @@ fn start_synapse() -> Synapse {
             let _ = axum::serve(listener, app).await;
         });
     });
-    Synapse { endereco, state }
+    Synapse { address, state }
 }

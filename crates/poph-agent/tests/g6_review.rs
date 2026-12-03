@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmError, LlmEvent, Script, Usage};
@@ -166,7 +166,7 @@ impl Scenario {
         )
         .with_pause(Arc::new(NoWait))
         .with_summary(poph_agent::summary::SummaryOptions {
-            ativo: false,
+            active: false,
             ..poph_agent::summary::SummaryOptions::default()
         });
         if let Some(jev) = jev {
@@ -330,7 +330,7 @@ const SAFE: &str = "Vou confirmar o valor com a equipe e já te respondo.";
 async fn g6_approved_keeps_reply_does_call_model() {
     let scenario = Scenario::new("aprovada");
     let jev = judge_by_text(&[(DRAFT, ("aprovada", 0.95))]);
-    let (engine, provedor) =
+    let (engine, provider) =
         scenario.engine(vec![script_text(DRAFT)], Some(engine_judge(jev, so_g6())));
 
     let gatilho = scenario.say(QUESTION);
@@ -338,15 +338,15 @@ async fn g6_approved_keeps_reply_does_call_model() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, DRAFT);
-    assert_eq!(provedor.received().len(), 1, "uma chamada ao modelo");
+    assert_eq!(provider.received().len(), 1, "uma chamada ao modelo");
     assert_eq!(scenario.outputs(), vec![DRAFT]);
     assert_eq!(scenario.queue().len(), 1, "um item na fila de saída");
     assert_eq!(scenario.metrics.revisions_g6.value(), 1);
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 0);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 0);
-    let registro = scenario.turn_stored(&summary);
-    assert!(registro.contains("\"revisao\""), "{registro}");
-    assert!(registro.contains("\"aprovada\""), "{registro}");
+    let registration = scenario.turn_stored(&summary);
+    assert!(registration.contains("\"revisao\""), "{registration}");
+    assert!(registration.contains("\"aprovada\""), "{registration}");
 }
 
 #[tokio::test]
@@ -356,7 +356,7 @@ async fn g6_rejected_regenerates_once_sends_text_new() {
         (DRAFT, ("revisar_preco", 0.91)),
         (REESCRITA, ("aprovada", 0.93)),
     ]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text(DRAFT), script_text(REESCRITA)],
         Some(engine_judge(jev, so_g6())),
     );
@@ -366,7 +366,7 @@ async fn g6_rejected_regenerates_once_sends_text_new() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, REESCRITA, "sai o texto regenerado");
-    let requests = provedor.received();
+    let requests = provider.received();
     assert_eq!(requests.len(), 2, "exatamente uma regeneração");
     let last = requests.last().expect("o pedido da regeneração");
     assert!(
@@ -380,11 +380,14 @@ async fn g6_rejected_regenerates_once_sends_text_new() {
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 1);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 0);
     assert_eq!(summary.input_tokens, 200);
-    let registro = scenario.turn_stored(&summary);
-    assert!(registro.contains("\"regenerou\":true"), "{registro}");
+    let registration = scenario.turn_stored(&summary);
     assert!(
-        registro.contains("\"segunda_escolha\":\"aprovada\""),
-        "{registro}"
+        registration.contains("\"regenerou\":true"),
+        "{registration}"
+    );
+    assert!(
+        registration.contains("\"segunda_escolha\":\"aprovada\""),
+        "{registration}"
     );
 }
 
@@ -396,7 +399,7 @@ async fn g6_two_rejections_use_reply_safe() {
         (DRAFT, ("revisar_preco", 0.91)),
         (REESCRITA, ("revisar_transferencia", 0.88)),
     ]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text(DRAFT), script_text(REESCRITA)],
         Some(engine_judge(jev, so_g6())),
     );
@@ -406,12 +409,15 @@ async fn g6_two_rejections_use_reply_safe() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, SAFE, "a resposta segura é a que sai");
-    assert_eq!(provedor.received().len(), 2, "sem terceira tentativa");
+    assert_eq!(provider.received().len(), 2, "sem terceira tentativa");
     assert_eq!(scenario.outputs(), vec![SAFE]);
     assert_eq!(scenario.queue().len(), 1);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 1);
-    let registro = scenario.turn_stored(&summary);
-    assert!(registro.contains("\"resposta_segura\":true"), "{registro}");
+    let registration = scenario.turn_stored(&summary);
+    assert!(
+        registration.contains("\"resposta_segura\":true"),
+        "{registration}"
+    );
 }
 
 #[tokio::test]
@@ -444,7 +450,7 @@ async fn g6_second_revision_without_reply_uses_safe() {
         &format!(r#"{{"resposta_segura": "{SAFE}"}}"#),
     );
     let jev = judge_failure_second(("revisar_preco", 0.92));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text(DRAFT), script_text(REESCRITA)],
         Some(engine_judge(jev, so_g6())),
     );
@@ -453,14 +459,14 @@ async fn g6_second_revision_without_reply_uses_safe() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.texto, SAFE);
-    assert_eq!(provedor.received().len(), 2);
+    assert_eq!(provider.received().len(), 2);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 1);
 }
 
 #[tokio::test]
 async fn g6_judge_out_not_reviews_keeps_reply() {
     let scenario = Scenario::new("fora");
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text(DRAFT)],
         Some(engine_judge(judge_out(), so_g6())),
     );
@@ -470,7 +476,7 @@ async fn g6_judge_out_not_reviews_keeps_reply() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, DRAFT, "Jev fora = comportamento de hoje");
-    assert_eq!(provedor.received().len(), 1, "sem regeneração");
+    assert_eq!(provider.received().len(), 1, "sem regeneração");
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 0);
 }
 
@@ -483,12 +489,12 @@ async fn g6_abstention_confidence_low_keeps_reply() {
     ] {
         let scenario = Scenario::new(label);
         let jev = judge_by_text(&table);
-        let (engine, provedor) =
+        let (engine, provider) =
             scenario.engine(vec![script_text(DRAFT)], Some(engine_judge(jev, so_g6())));
         let gatilho = scenario.say(QUESTION);
         let summary = scenario.turno(&engine, gatilho).await;
         assert_eq!(summary.texto, DRAFT, "{label}");
-        assert_eq!(provedor.received().len(), 1, "{label}: sem regeneração");
+        assert_eq!(provider.received().len(), 1, "{label}: sem regeneração");
         assert_eq!(scenario.metrics.reprovadas_g6.value(), 0, "{label}");
     }
 }
@@ -497,7 +503,7 @@ async fn g6_abstention_confidence_low_keeps_reply() {
 async fn g6_disabled_not_question_keeps_reply() {
     let scenario = Scenario::new("desligado");
     let jev = judge_by_text(&[(DRAFT, ("revisar_preco", 0.99))]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text(DRAFT)],
         Some(engine_judge(Arc::clone(&jev), JevGates::default_value())),
     );
@@ -506,7 +512,7 @@ async fn g6_disabled_not_question_keeps_reply() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.texto, DRAFT);
-    assert_eq!(provedor.received().len(), 1);
+    assert_eq!(provider.received().len(), 1);
     assert!(
         jev.requests().is_empty(),
         "o G6 desligado não pergunta nada"
@@ -522,7 +528,7 @@ async fn g6_disabled_not_question_keeps_reply() {
 async fn g6_failure_model_regeneration_keeps_reply_original() {
     let scenario = Scenario::new("falha-modelo");
     let jev = judge_by_text(&[(DRAFT, ("revisar_preco", 0.93))]);
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![
             script_text(DRAFT),
             Script::Failure(LlmError::ConnectionInterrupted("conexão caiu".to_owned())),
@@ -538,7 +544,7 @@ async fn g6_failure_model_regeneration_keeps_reply_original() {
         summary.texto, DRAFT,
         "a falha da reescrita não derruba o turno"
     );
-    assert_eq!(provedor.received().len(), 2);
+    assert_eq!(provider.received().len(), 2);
     assert_eq!(scenario.outputs(), vec![DRAFT]);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 0);
 }
@@ -615,7 +621,7 @@ async fn measurement_g6() {
             gates,
             "jev-latest",
         ));
-        let (engine, provedor) = scenario.engine(scripts.clone(), Some(engine_judge));
+        let (engine, provider) = scenario.engine(scripts.clone(), Some(engine_judge));
         for mensagem in &messages {
             let gatilho = scenario.say(mensagem);
             let summary = scenario.turno(&engine, gatilho).await;
@@ -623,7 +629,7 @@ async fn measurement_g6() {
         }
         results.push((
             label,
-            provedor.received().len(),
+            provider.received().len(),
             jev.requests().len(),
             scenario.metrics.reprovadas_g6.value(),
             scenario.metrics.responses_safe_g6.value(),
@@ -638,11 +644,11 @@ async fn measurement_g6() {
         println!("{label} | {modelo} | {revision} | {regeneracoes} | {safe_ones}");
     }
     let without = &results[0];
-    let com = &results[1];
+    let with = &results[1];
     println!(
         "acréscimo com o gate ligado: {} chamadas ao modelo (+{:.0}%) · {:.2} revisões por turno",
-        com.1 - without.1,
-        (com.1 as f64 / without.1 as f64 - 1.0) * 100.0,
-        com.2 as f64 / total as f64
+        with.1 - without.1,
+        (with.1 as f64 / without.1 as f64 - 1.0) * 100.0,
+        with.2 as f64 / total as f64
     );
 }

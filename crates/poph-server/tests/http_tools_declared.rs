@@ -9,9 +9,9 @@ use axum::{Json, Router, routing::post};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{HttpToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{HttpToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Message, Script, ToolCall};
 use poph_server::ServerState;
 use poph_store::{NewAgent, NewOrg, Page, Store};
@@ -59,7 +59,7 @@ fn invalid_and_reserved_names_are_rejected_at_configuration_load() {
     ] {
         assert!(
             matches!(
-                configured_tool(org, name, url).validar(),
+                configured_tool(org, name, url).validate(),
                 Err(DomainError::Validation { field: "http_tools", reason })
                     if reason.contains(expected)
             ),
@@ -68,13 +68,13 @@ fn invalid_and_reserved_names_are_rejected_at_configuration_load() {
     }
 
     for name in ["a_0", &"a".repeat(41), TOOL, "register_lead"] {
-        configured_tool(org, name, url).validar().expect(name);
+        configured_tool(org, name, url).validate().expect(name);
     }
 
     let mut config = configured_tool(org, TOOL, url);
     config.site_chat.allowed_tools.insert(TOOL.to_owned());
     assert!(matches!(
-        config.validar(),
+        config.validate(),
         Err(DomainError::Validation {
             field: "site_chat.allowed_tools",
             ..
@@ -153,7 +153,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .expect("hash")
             .to_string(),
     });
-    config.validar().expect("configuração válida");
+    config.validate().expect("configuração válida");
 
     let arguments = json!({"pedido": "123"});
     let fake = Arc::new(FakeProvider::with_scripts(vec![

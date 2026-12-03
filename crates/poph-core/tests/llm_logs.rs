@@ -1,4 +1,4 @@
-#[path = "apoio/mod.rs"]
+#[path = "support/mod.rs"]
 mod support;
 
 use std::io;
@@ -57,17 +57,17 @@ async fn key_stays_out_of_log_and_error() {
         .err()
         .expect("recusado");
 
-    let registro = String::from_utf8(capture.0.lock().expect("trava").clone()).expect("utf8");
+    let registration = String::from_utf8(capture.0.lock().expect("trava").clone()).expect("utf8");
     assert!(
-        registro.contains("resposta do LLM concluída"),
+        registration.contains("resposta do LLM concluída"),
         "o log de sucesso foi escrito."
     );
     assert!(
-        registro.contains("chamada ao LLM falhou"),
+        registration.contains("chamada ao LLM falhou"),
         "o log de falha foi escrito"
     );
     assert!(
-        !registro.contains(TEST_KEY),
+        !registration.contains(TEST_KEY),
         "a chave não pode ir para o log"
     );
     assert!(

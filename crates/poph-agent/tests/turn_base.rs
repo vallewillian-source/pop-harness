@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{FuturePause, NoopObserver, Pause, TurnEngine, TurnObserver, TurnOptions};
+use poph_agent::turn::{FuturePause, NoopObserver, Pause, TurnEngine, TurnObserver, TurnOptions};
 use poph_agent::{KnowledgeBase, KnowledgeSearcher, QueryKnowledge};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, Usage};
 use poph_rag::{Embedder, FakeEmbedder, Index, IndexConfig};
@@ -191,7 +191,7 @@ impl Scenario {
             script.clone(),
             script,
         ]));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = Arc::new(ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -200,7 +200,7 @@ impl Scenario {
         let limiter = Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own()));
         let lookup: Arc<dyn KnowledgeSearcher> =
             Arc::clone(&self.base) as Arc<dyn KnowledgeSearcher>;
-        let registro = QueryKnowledge::registro(Arc::clone(&config), Arc::clone(&lookup));
+        let registration = QueryKnowledge::registration(Arc::clone(&config), Arc::clone(&lookup));
         let engine = TurnEngine::new(
             Arc::clone(&self.store),
             ConfigHot::new(
@@ -209,12 +209,12 @@ impl Scenario {
                 MetricsMemory::own(),
             ),
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(FakePause))
-        .with_tools(Arc::new(registro))
+        .with_tools(Arc::new(registration))
         .with_search(lookup);
         (engine, fake)
     }
@@ -261,7 +261,7 @@ async fn chunk_base_enters_block_volatile_record_keeps_source() {
     let gatilho = scenario.say("Qual é o prazo para agendar a dedetização?");
     let summary = engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, gatilho),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, gatilho),
             &mut NoopObserver,
         )
         .await
@@ -310,7 +310,7 @@ async fn injection_item_base_not_changes_prefix_agent() {
     let gatilho = scenario.say("Qual é o prazo para agendar a dedetização?");
     engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, gatilho),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, gatilho),
             &mut NoopObserver,
         )
         .await
@@ -319,7 +319,7 @@ async fn injection_item_base_not_changes_prefix_agent() {
     let second = scenario.say("E o prazo?");
     engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, second),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, second),
             &mut NoopObserver,
         )
         .await
@@ -385,7 +385,7 @@ async fn question_without_reply_base_not_injects_block() {
     let gatilho = scenario.say("Xilofone quartzo vulcanico");
     engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, gatilho),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, gatilho),
             &mut NoopObserver,
         )
         .await
@@ -404,9 +404,9 @@ async fn question_without_reply_base_not_injects_block() {
 
 #[tokio::test]
 async fn event_base_notifies_sources() {
-    struct Collector(Vec<poph_agent::turno::TurnEvent>);
+    struct Collector(Vec<poph_agent::turn::TurnEvent>);
     impl TurnObserver for Collector {
-        fn evento(&mut self, evento: poph_agent::turno::TurnEvent) {
+        fn evento(&mut self, evento: poph_agent::turn::TurnEvent) {
             self.0.push(evento);
         }
     }
@@ -422,7 +422,7 @@ async fn event_base_notifies_sources() {
     let mut collector = Collector(Vec::new());
     engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, gatilho),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, gatilho),
             &mut collector,
         )
         .await
@@ -431,7 +431,7 @@ async fn event_base_notifies_sources() {
         .0
         .iter()
         .filter_map(|evento| match evento {
-            poph_agent::turno::TurnEvent::Base { sources } => Some(sources),
+            poph_agent::turn::TurnEvent::Base { sources } => Some(sources),
             _ => None,
         })
         .flatten()

@@ -78,7 +78,7 @@ async fn int8_quantization_preserves_search_on_spike_corpus() {
 
     let modelo = OrtEmbedder::open_model(
         &ModelConfig {
-            diretorio: folder,
+            directory: folder,
             threads: 4,
         },
         None,

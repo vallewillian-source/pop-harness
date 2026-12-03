@@ -428,7 +428,7 @@ fn release_and_withdraw_change_agent_permission() {
     publish_ok(&scenario, &org, "v1.fluxo", SCRIPT_V1);
     let agente = scenario.create_agent(&org, "Ana Atendente");
 
-    let liberar = scenario.poph(&[
+    let release = scenario.poph(&[
         "--org",
         &org,
         "flow",
@@ -437,7 +437,7 @@ fn release_and_withdraw_change_agent_permission() {
         "--fluxo",
         "agendar_visita",
     ]);
-    assert_eq!(exit_code(&liberar), 0, "{}", texto(&liberar.stderr));
+    assert_eq!(exit_code(&release), 0, "{}", texto(&release.stderr));
     let released = scenario
         .store()
         .flows()
@@ -445,7 +445,7 @@ fn release_and_withdraw_change_agent_permission() {
         .expect("lista");
     assert_eq!(released.len(), 1);
 
-    let retirar = scenario.poph(&[
+    let withdraw = scenario.poph(&[
         "--org",
         &org,
         "flow",
@@ -454,7 +454,7 @@ fn release_and_withdraw_change_agent_permission() {
         "--fluxo",
         "agendar_visita",
     ]);
-    assert_eq!(exit_code(&retirar), 0, "{}", texto(&retirar.stderr));
+    assert_eq!(exit_code(&withdraw), 0, "{}", texto(&withdraw.stderr));
     let afterwards = scenario
         .store()
         .flows()

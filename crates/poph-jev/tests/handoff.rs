@@ -70,8 +70,8 @@ fn default_texts_are_exactly_the_approved_ones() {
     assert_eq!(guidance.texto(INGESTION_RISK), APPROVED_INGESTION);
     assert_eq!(guidance.texto(ANIMAL_RISK), APPROVED_ANIMAL);
     assert_eq!(guidance.texto(OTHER_RISK), APPROVED_OTHER);
-    assert_eq!(guidance.mensagem_automatica, APPROVED_AUTO_MESSAGE);
-    assert!(guidance.ativo);
+    assert_eq!(guidance.automatic_message, APPROVED_AUTO_MESSAGE);
+    assert!(guidance.active);
     assert!((guidance.confidence - 0.5).abs() < f64::EPSILON);
     assert_eq!(guidance.timeout, Duration::from_secs(4));
 }
@@ -210,7 +210,7 @@ async fn without_reliable_decision_gives_no_guidance() {
 
     let disabled = HandoffGuidance::default();
     let disabled = HandoffGuidance {
-        ativo: false,
+        active: false,
         ..disabled
     };
     assert_eq!(disabled.reliable_type(&risk), None);

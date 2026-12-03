@@ -6,9 +6,9 @@ use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo, ReceivedMessage};
 use poph_agent::library::{self, NAME_TOOL};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     DefaultRegistry, FuturePause, InternalTool, NoopObserver, Pause, ToolContext, ToolRegistry,
     TurnEngine, TurnOptions, TurnProcessor, UseTools,
 };
@@ -168,12 +168,12 @@ impl Scenario {
         }
     }
 
-    fn registro(&self) -> DefaultRegistry {
+    fn registration(&self) -> DefaultRegistry {
         library::register(DefaultRegistry::new(), Arc::clone(&self.store))
     }
 
     fn tool(&self) -> Arc<dyn InternalTool> {
-        self.registro()
+        self.registration()
             .tool(NAME_TOOL)
             .expect("ferramenta registrada")
     }
@@ -194,7 +194,7 @@ impl Scenario {
 
     fn engine(&self, scripts: Vec<Script>) -> (TurnEngine, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -205,12 +205,12 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(FakePause));
-        let engine = engine.with_tools(Arc::new(self.registro()) as Arc<dyn ToolRegistry>);
+        let engine = engine.with_tools(Arc::new(self.registration()) as Arc<dyn ToolRegistry>);
         (engine, fake)
     }
 
@@ -235,11 +235,11 @@ impl Scenario {
             .id
     }
 
-    async fn run_turn(&self, engine: &TurnEngine) -> poph_agent::turno::TurnSummary {
+    async fn run_turn(&self, engine: &TurnEngine) -> poph_agent::turn::TurnSummary {
         let mensagem = self.say("manda o catálogo por favor");
         engine
             .run(
-                poph_agent::turno::TurnInput::new(self.org, self.conversa, mensagem),
+                poph_agent::turn::TurnInput::new(self.org, self.conversa, mensagem),
                 &mut NoopObserver,
             )
             .await

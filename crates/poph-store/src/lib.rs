@@ -70,9 +70,9 @@ pub struct Store {
 
 impl Store {
     pub fn open(config: &HarnessConfig) -> Resultado<Self> {
-        let diretorio = &config.data.directory;
-        std::fs::create_dir_all(diretorio).map_err(|error| StoreError::OpenFailed {
-            path: diretorio.display().to_string(),
+        let directory = &config.data.directory;
+        std::fs::create_dir_all(directory).map_err(|error| StoreError::OpenFailed {
+            path: directory.display().to_string(),
             reason: error.to_string(),
         })?;
         Self::open_at(&config.harness_db(), &config.rag_db())

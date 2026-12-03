@@ -12,9 +12,9 @@ use axum::{Json, Router};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, Usage};
 use poph_evolution::webhook::SECRET_HEADER;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
@@ -140,11 +140,11 @@ async fn start_fake_evolution(evo: FakeEvolution) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta efêmera da Evolution falsa");
-    let endereco = listener.local_addr().expect("endereço da Evolution falsa");
+    let address = listener.local_addr().expect("endereço da Evolution falsa");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    format!("http://{endereco}")
+    format!("http://{address}")
 }
 
 struct Scenario {
@@ -250,12 +250,12 @@ impl Scenario {
 
     fn fluxo(
         &self,
-        registro: &Registry,
+        registration: &Registry,
         scripts: Vec<Script>,
         options: FlowOptions,
     ) -> (Fluxo, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -266,9 +266,9 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
-            MetricsTurn::register(registro).expect("métricas do turno"),
+            MetricsTurn::register(registration).expect("métricas do turno"),
         );
         let processor = Arc::new(TurnProcessor::new(Arc::new(engine)));
         let actors = Actors::new(
@@ -280,7 +280,7 @@ impl Scenario {
             Arc::clone(&self.store),
             actors,
             options,
-            MetricsFlow::register(registro).expect("métricas da fila"),
+            MetricsFlow::register(registration).expect("métricas da fila"),
         );
         processor.attach_io(fluxo.clone());
         (fluxo, fake)
@@ -312,8 +312,8 @@ impl Scenario {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel::<()>();
+        let address = listener.local_addr().expect("endereço local");
+        let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
                 let _ = signal.await;
@@ -321,11 +321,11 @@ impl Scenario {
             .await;
         });
         Servidor {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::new(),
             org: self.org,
             llm,
-            desligar: Some(desligar),
+            disable: Some(disable),
         }
     }
 
@@ -389,7 +389,7 @@ struct Servidor {
     client: Client,
     org: OrgId,
     llm: Option<Arc<FakeProvider>>,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 impl Servidor {
@@ -423,9 +423,9 @@ impl Servidor {
         self.llm.as_ref().map_or(0, |llm| llm.received().len())
     }
 
-    async fn desligar(mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+    async fn disable(mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         tokio::time::sleep(Duration::from_millis(60)).await;
     }
@@ -553,7 +553,7 @@ async fn client_message_becomes_reply_via_evolution_once() {
         );
     }
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -581,7 +581,7 @@ async fn redelivery_of_same_event_does_not_open_second_turn() {
     );
     assert_eq!(scenario.stored_replies().len(), 1);
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -650,7 +650,7 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
     );
     assert_eq!(scenario.stored_replies().len(), 1);
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -715,7 +715,7 @@ async fn device_message_is_not_answered_by_agent() {
     let last = turns.last().expect("há turno");
     assert_eq!(last.state, TurnState::Skipped);
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -782,7 +782,7 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
         "o texto do cliente não vai para o log"
     );
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -803,7 +803,7 @@ async fn without_turn_message_stays_queued_and_is_answered_on_start() {
         "a mensagem segue na fila, sem ser perdida"
     );
     assert!(scenario.evo.sends().is_empty());
-    stopped.desligar().await;
+    stopped.disable().await;
 
     let servidor = scenario.start(vec![response(REPLY)], true).await;
     wait("a resposta da fila sair", || {
@@ -814,7 +814,7 @@ async fn without_turn_message_stays_queued_and_is_answered_on_start() {
     assert_eq!(scenario.evo.sends().len(), 1);
     assert_eq!(scenario.pending_inputs(), 0);
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -871,7 +871,7 @@ async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
     assert_eq!(sends.len(), 1, "sai uma vez, na retomada");
     assert!(sends[0].body.to_string().contains(REPLY));
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -940,7 +940,7 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
     .await;
     assert_eq!(scenario.stored_replies().len(), 2);
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -959,7 +959,7 @@ async fn turn_metrics_appear_in_metrics() {
     assert_eq!(metric_value(&texto, "poph_turnos_concluidos_total"), 1.0);
     assert_eq!(metric_value(&texto, "poph_turnos_falhos_total"), 0.0);
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 fn provider_failure() -> Script {
@@ -1025,7 +1025,7 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
         );
     }
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -1069,7 +1069,7 @@ async fn model_failure_exhausted_sends_nothing_and_logs_reason() {
         );
     }
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }
 
 #[tokio::test]
@@ -1118,5 +1118,5 @@ async fn provider_refusal_401_does_not_retry_warns_operation_and_sends_nothing()
         );
     }
 
-    servidor.desligar().await;
+    servidor.disable().await;
 }

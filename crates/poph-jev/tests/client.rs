@@ -34,16 +34,16 @@ fn status(code: u16) -> Script {
 
 fn servidor(script: Vec<Script>) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    let porta = listener.local_addr().expect("endereço local").port();
+    let port = listener.local_addr().expect("endereço local").port();
     let received = Arc::new(Mutex::new(Vec::new()));
-    let registro = Arc::clone(&received);
+    let registration = Arc::clone(&received);
     std::thread::spawn(move || {
         for step in script {
             let Ok((fluxo, _)) = listener.accept() else {
                 return;
             };
             let request = read_request(&fluxo);
-            if let Ok(mut guard) = registro.lock() {
+            if let Ok(mut guard) = registration.lock() {
                 guard.push(request);
             }
             if !step.delay.is_zero() {
@@ -52,7 +52,7 @@ fn servidor(script: Vec<Script>) -> (String, Arc<Mutex<Vec<String>>>) {
             let _ = respond(&fluxo, step.code, &step.body);
         }
     });
-    (format!("http://127.0.0.1:{porta}"), received)
+    (format!("http://127.0.0.1:{port}"), received)
 }
 
 fn read_request(fluxo: &TcpStream) -> String {
@@ -91,13 +91,13 @@ fn respond(mut fluxo: &TcpStream, code: u16, body: &str) -> std::io::Result<()> 
     fluxo.flush()
 }
 
-fn config(url_base: &str, timeout_ms: u64, retentativas: u32) -> JevClientConfig {
+fn config(url_base: &str, timeout_ms: u64, retries: u32) -> JevClientConfig {
     let jev = JevConfig {
         enabled: true,
         url_base: url_base.to_owned(),
         model: "jev-latest".to_owned(),
         timeout_seconds: 8,
-        retries: retentativas,
+        retries,
         ..JevConfig::default()
     };
     JevClientConfig::from_config(&jev, Secret::new(CHAVE.to_owned()))

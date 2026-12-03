@@ -32,7 +32,7 @@ pub struct ConfigEvolution {
     pub url_base: String,
     pub instancia: String,
     pub timeout: Duration,
-    pub retentativas: u32,
+    pub retries: u32,
     pub origin: Option<String>,
     pub metrics: Option<BaseMetrics>,
     key: Secret,
@@ -65,7 +65,7 @@ impl ConfigEvolution {
             url_base,
             instancia,
             timeout: Duration::from_secs(20),
-            retentativas: 1,
+            retries: 1,
             origin: None,
             metrics: None,
             key,
@@ -77,8 +77,8 @@ impl ConfigEvolution {
         self
     }
 
-    pub fn with_retries(mut self, retentativas: u32) -> Self {
-        self.retentativas = retentativas.min(1);
+    pub fn with_retries(mut self, retries: u32) -> Self {
+        self.retries = retries.min(1);
         self
     }
 
@@ -451,7 +451,7 @@ impl EvolutionClient {
     ) -> Result<Value, EvolutionError> {
         let url = format!("{}{}", self.0.config.url_base, path);
         let retries = match retry {
-            RetryPolicy::Allowed => self.0.config.retentativas,
+            RetryPolicy::Allowed => self.0.config.retries,
             RetryPolicy::Never => 0,
         };
         let mut last: Option<EvolutionError> = None;

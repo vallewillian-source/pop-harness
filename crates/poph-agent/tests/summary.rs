@@ -7,10 +7,10 @@ use futures::future::BoxFuture;
 use futures::stream;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::context::{COST_BY_MESSAGE, estimate_tokens};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::summary::{self, Summary, SummaryOptions};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{
@@ -245,15 +245,15 @@ impl Scenario {
     }
 
     fn summary_conversation(&self, conversa: ConversationId) -> Summary {
-        let registro = self
+        let registration = self
             .store
             .conversations()
             .get(self.org, conversa)
             .expect("lê a conversa");
-        Summary::decode(registro.summary.as_deref())
+        Summary::decode(registration.summary.as_deref())
     }
 
-    fn engine(&self, provedor: Arc<dyn LlmProvider>, summary: SummaryOptions) -> TurnEngine {
+    fn engine(&self, provider: Arc<dyn LlmProvider>, summary: SummaryOptions) -> TurnEngine {
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -264,7 +264,7 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
@@ -421,7 +421,7 @@ async fn failure_summary_not_crashes_turn() {
         .expect("lê a auditoria");
     let failures = records
         .iter()
-        .filter(|registro| registro.acao == "resumo_falhou")
+        .filter(|registration| registration.acao == "resumo_falhou")
         .count();
     assert!(
         failures >= 1,
@@ -472,7 +472,7 @@ async fn summary_not_increases_time_turn() {
     const TURNS: usize = 5;
 
     let scenario = Scenario::new("medicao");
-    let provedor: Arc<dyn LlmProvider> = Arc::new(ProviderSlow {
+    let provider: Arc<dyn LlmProvider> = Arc::new(ProviderSlow {
         latency: LATENCY,
         calls: AtomicU64::new(0),
     });
@@ -484,10 +484,10 @@ async fn summary_not_increases_time_turn() {
             let conversa = scenario.conversa();
             scenario.history_initial(conversa, 0, 40);
             let options = SummaryOptions {
-                ativo: linked,
+                active: linked,
                 ..SummaryOptions::default()
             };
-            let engine = scenario.engine(Arc::clone(&provedor), options);
+            let engine = scenario.engine(Arc::clone(&provider), options);
             let mut times = Vec::new();
             for turno in 0..TURNS {
                 let gatilho = scenario.say(conversa, texto(40 + turno + round * 10));
@@ -531,11 +531,11 @@ async fn conversation_long_without_summary_reaches_window() {
     let conversa = scenario.conversa();
     scenario.history_initial(conversa, 0, 300);
     let gatilho = scenario.say(conversa, texto(300));
-    let provedor: Arc<dyn LlmProvider> = Arc::new(ProviderSlow {
+    let provider: Arc<dyn LlmProvider> = Arc::new(ProviderSlow {
         latency: Duration::ZERO,
         calls: AtomicU64::new(0),
     });
-    let engine = scenario.engine(Arc::clone(&provedor), SummaryOptions::default());
+    let engine = scenario.engine(Arc::clone(&provider), SummaryOptions::default());
 
     let resultado = scenario.turno(&engine, conversa, gatilho).await;
     assert_eq!(resultado.estado, TurnState::Completed);

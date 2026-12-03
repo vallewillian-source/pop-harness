@@ -31,8 +31,8 @@ export type ModalStructureProps = {
     org: string;
     opened: boolean;
     onClose: () => void;
-    registro: Registro | null;
-    onSave: (registro: Registro) => void;
+    registration: Registro | null;
+    onSave: (registration: Registro) => void;
 };
 
 type Errors = {
@@ -60,11 +60,11 @@ export function ModalStructure({
     org,
     opened: isOpen,
     onClose,
-    registro,
+    registration,
     onSave,
 }: ModalStructureProps) {
     const { translate } = useI18n();
-    const editing = registro !== null;
+    const editing = registration !== null;
     const [nome, setName] = useState("");
     const [descricao, setDescription] = useState("");
     const [situacao, setSituation] = useState("active");
@@ -76,17 +76,17 @@ export function ModalStructure({
 
     useEffect(() => {
         if (!isOpen) return;
-        setName(registro?.name ?? "");
-        setDescription(registro?.description ?? "");
-        setSituation(registro?.status ?? "active");
-        setVersion(registro?.version ?? 0);
+        setName(registration?.name ?? "");
+        setDescription(registration?.description ?? "");
+        setSituation(registration?.status ?? "active");
+        setVersion(registration?.version ?? 0);
         setErrors({});
         setErrorGeneral(null);
         setConflict(null);
         setSending(false);
-    }, [isOpen, registro]);
+    }, [isOpen, registration]);
 
-    function validar(): Errors {
+    function validate(): Errors {
         const freshItems: Errors = {};
         if (!nome.trim()) {
             freshItems.nome =
@@ -114,7 +114,7 @@ export function ModalStructure({
 
     async function save(evento?: FormEvent) {
         evento?.preventDefault();
-        const freshItems = validar();
+        const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);
@@ -122,7 +122,7 @@ export function ModalStructure({
 
         setSending(true);
         try {
-            if (!registro) {
+            if (!registration) {
                 const created = await createStructure(tipo, org, {
                     name: nome.trim(),
                     description: descricao,
@@ -132,7 +132,7 @@ export function ModalStructure({
                 return;
             }
 
-            const changed = await updateStructure(tipo, org, registro.id, versao, {
+            const changed = await updateStructure(tipo, org, registration.id, versao, {
                 name: nome.trim(),
                 description: descricao,
                 status: situacao,
@@ -140,10 +140,10 @@ export function ModalStructure({
             onSave(changed);
             onClose();
         } catch (failure) {
-            if (failure instanceof ApiError && failure.status === 412 && registro) {
+            if (failure instanceof ApiError && failure.status === 412 && registration) {
                 let versionCurrent: number | undefined;
                 try {
-                    const current = await getStructure(tipo, org, registro.id);
+                    const current = await getStructure(tipo, org, registration.id);
                     versionCurrent = current.version;
                 } catch {
                 }
@@ -190,7 +190,7 @@ export function ModalStructure({
             title={title}
             description={
                 editing
-                    ? translate("structure.modalDescriptionEdit", { name: registro?.name ?? "" })
+                    ? translate("structure.modalDescriptionEdit", { name: registration?.name ?? "" })
                     : tipo === "categoria"
                       ? translate("structure.modalDescriptionNewCategory")
                       : translate("structure.modalDescriptionNewDepartment")

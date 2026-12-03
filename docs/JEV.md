@@ -1442,7 +1442,7 @@ G1 text in the Harness is **byte by byte** the production one:
 | b | "When in doubt …, prefer to continue" at the **end of the transfer criteria** | **in the main instruction** (top) | at the top it weighs in every case and pushed towards "continuar" exactly where dissatisfaction and urgency were lost |
 | c | "or **the customer's repeated request** remains unsolved **by the assistant**" | "a customer request remains unsolved" | it weakened the condition of a repeated request |
 
-The lock is the test `crates/poph-jev/tests/instrucao_g1.rs`: it compares the instruction and the two criteria with the
+The lock is the test `crates/poph-jev/tests/instruction_g1.rs`: it compares the instruction and the two criteria with the
 production literals and, when the POP Atende tree is next to it, checks the excerpts against the file itself.
 "Improving" the wording of the gate without measuring starts failing the test.
 
@@ -1530,7 +1530,7 @@ added were three lines, and only in the criteria (the text that describes each o
 Addition (a) **is not** an unconditional transfer: the text ties the risk to the `situacoes_de_handoff` of the company,
 as the maintainer decided on 20/11/2026. Without the configured situation, the behaviour is the previous one.
 
-The lock is `crates/poph-jev/tests/instrucao_g1.rs`, test
+The lock is `crates/poph-jev/tests/instruction_g1.rs`, test
 `criteria_do_g1_sao_as_de_producao_com_os_tres_acrescimos`: it compares the exact criteria (production + the three
 additions, without excess or lack) and each addition alone, failing with the name of what disappeared. Checked by
 removing each of the three on purpose: the test fails saying which one left.

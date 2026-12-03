@@ -83,7 +83,7 @@ export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: Moda
         setErrors((current) => ({ ...current, file: errorSize(file.size) ?? undefined }));
     }
 
-    function validar(): Errors {
+    function validate(): Errors {
         const freshItems: Errors = {};
         if (!chosen) {
             freshItems.file = t("files.chooseFile");
@@ -104,7 +104,7 @@ export function ModalFile({ org, agente, opened: isOpen, onClose, onSend }: Moda
 
     async function send(evento?: FormEvent) {
         evento?.preventDefault();
-        const freshItems = validar();
+        const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         if (Object.keys(freshItems).length > 0 || !chosen) return;

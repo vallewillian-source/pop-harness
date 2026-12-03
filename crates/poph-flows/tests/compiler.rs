@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use poph_flows::compilador::MAX_FONTE_BYTES;
+use poph_flows::compiler::MAX_FONTE_BYTES;
 use poph_flows::{Code, Compiled, Limites, LoadFailure, compile, load};
 
 const BASE: &str = r#"fluxo(
@@ -32,7 +32,7 @@ fn compiles(fonte: &str) -> Compiled {
 
 fn example(nome: &str) -> String {
     let path = format!(
-        "{}/../../tests/fluxos/exemplos/{nome}",
+        "{}/../../tests/flows/examples/{nome}",
         env!("CARGO_MANIFEST_DIR")
     );
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
@@ -518,9 +518,9 @@ fn inventario() {
 #[test]
 fn three_examples_compile_to_golden_ir() {
     for nome in [
-        "agendar_visita.star",
-        "triagem_suporte.star",
-        "confirmar_entrega.star",
+        "schedule_visit.star",
+        "triage_support.star",
+        "confirm_delivery.star",
     ] {
         let fonte = example(nome);
         let compiled = compiles(&fonte);
@@ -531,7 +531,7 @@ fn three_examples_compile_to_golden_ir() {
         );
         let ir = compiled.ir.expect("o exemplo tem de gerar IR");
         let path = format!(
-            "{}/../../tests/fluxos/ir/{}.json",
+            "{}/../../tests/flows/ir/{}.json",
             env!("CARGO_MANIFEST_DIR"),
             nome.trim_end_matches(".star")
         );
@@ -558,9 +558,9 @@ fn expected_json(path: &str) -> String {
 #[ignore]
 fn generates_golden() {
     for nome in [
-        "agendar_visita.star",
-        "triagem_suporte.star",
-        "confirmar_entrega.star",
+        "schedule_visit.star",
+        "triage_support.star",
+        "confirm_delivery.star",
     ] {
         let fonte = example(nome);
         let compiled = compiles(&fonte);
@@ -571,7 +571,7 @@ fn generates_golden() {
         );
         let ir = compiled.ir.expect("o exemplo tem de gerar IR");
         let path = format!(
-            "{}/../../tests/fluxos/ir/{}.json",
+            "{}/../../tests/flows/ir/{}.json",
             env!("CARGO_MANIFEST_DIR"),
             nome.trim_end_matches(".star")
         );
@@ -589,7 +589,7 @@ fn generates_golden() {
 
 #[test]
 fn two_compilations_produce_same_ir_byte_for_byte() {
-    for nome in ["triagem_suporte.star", "confirmar_entrega.star"] {
+    for nome in ["triage_support.star", "confirm_delivery.star"] {
         let fonte = example(nome);
         let first_pass = compiles(&fonte).ir.expect("IR").to_json();
         let second_pass = compiles(&fonte).ir.expect("IR").to_json();
@@ -599,7 +599,7 @@ fn two_compilations_produce_same_ir_byte_for_byte() {
 
 #[test]
 fn two_threads_compile_same_text_with_same_ir() {
-    let fonte = example("triagem_suporte.star");
+    let fonte = example("triage_support.star");
     let expected_json = compiles(&fonte).ir.expect("IR").to_json();
     let results: Vec<String> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..4)
@@ -729,7 +729,7 @@ fn load_limits_are_really_enabled() {
 
 #[test]
 fn load_accepts_ir_that_came_from_own_text() {
-    let fonte = example("agendar_visita.star");
+    let fonte = example("schedule_visit.star");
     let ir = compiles(&fonte).ir.expect("IR");
     let loaded = load(&ir, &fonte, &limites()).expect("a IR do texto tem de carregar");
     assert_eq!(loaded, ir);
@@ -737,7 +737,7 @@ fn load_accepts_ir_that_came_from_own_text() {
 
 #[test]
 fn load_refuses_tampered_ir_with_divergent_ir() {
-    let fonte = example("agendar_visita.star");
+    let fonte = example("schedule_visit.star");
     let mut ir = compiles(&fonte).ir.expect("IR");
     ir.stages[1].actions[0].label = "Visita combinada (adulterado)".to_owned();
     match load(&ir, &fonte, &limites()) {
@@ -754,7 +754,7 @@ fn load_refuses_tampered_ir_with_divergent_ir() {
 
 #[test]
 fn load_refuses_text_that_does_not_compile() {
-    let fonte = example("agendar_visita.star");
+    let fonte = example("schedule_visit.star");
     let ir = compiles(&fonte).ir.expect("IR");
     let quebrado = fonte.replace("inicio = \"coleta\",", "");
     match load(&ir, &quebrado, &limites()) {
@@ -771,7 +771,7 @@ fn load_refuses_text_that_does_not_compile() {
 
 #[test]
 fn ir_ignores_unknown_field_on_read() {
-    let fonte = example("agendar_visita.star");
+    let fonte = example("schedule_visit.star");
     let ir = compiles(&fonte).ir.expect("IR");
     let mut json: serde_json::Value = serde_json::from_str(&ir.to_json()).expect("JSON");
     json["campo_do_futuro"] = serde_json::json!({"qualquer": "coisa"});

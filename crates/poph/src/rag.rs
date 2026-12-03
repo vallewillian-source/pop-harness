@@ -7,13 +7,13 @@ use poph_types::HarnessConfig;
 
 pub fn open_index(config: &HarnessConfig, store: &Arc<Store>) -> Result<Index, String> {
     let modelo = ModelConfig {
-        diretorio: config.models(),
+        directory: config.models(),
         ..ModelConfig::default()
     };
     let embedder = OrtEmbedder::open_model(&modelo, None).map_err(|error| {
         format!(
             "modelo de embedding indisponível em {} ({error}); rode `poph model install`",
-            modelo.diretorio.display()
+            modelo.directory.display()
         )
     })?;
     let embedder: Arc<dyn Embedder> = Arc::new(embedder);
@@ -76,13 +76,13 @@ pub fn open_queued_knowledge_base(
     org: poph_types::OrgId,
 ) -> Result<Arc<KnowledgeBase>, String> {
     let modelo = ModelConfig {
-        diretorio: config.models(),
+        directory: config.models(),
         ..ModelConfig::default()
     };
     let base = OrtEmbedder::open_model(&modelo, None).map_err(|error| {
         format!(
             "modelo de embedding indisponível em {} ({error}); rode `poph model install`",
-            modelo.diretorio.display()
+            modelo.directory.display()
         )
     })?;
     let identity = base.identity().clone();

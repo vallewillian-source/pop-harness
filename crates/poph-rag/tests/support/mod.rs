@@ -25,7 +25,7 @@ pub fn available_model(test_name: &str) -> Option<PathBuf> {
 }
 
 pub fn reference_vectors() -> (Vec<String>, Vec<Vec<f32>>) {
-    let raw: Value = serde_json::from_str(include_str!("../fixtures/vetores_referencia_int8.json"))
+    let raw: Value = serde_json::from_str(include_str!("../fixtures/vectors_reference_int8.json"))
         .expect("fixture de referência é JSON válido");
     let texts = raw["textos"]
         .as_array()

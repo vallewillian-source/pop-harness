@@ -73,7 +73,7 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
         setSending(false);
     }, [isOpen, group]);
 
-    function validar(): Errors {
+    function validate(): Errors {
         const freshItems: Errors = {};
         if (!nome.trim()) {
             freshItems.nome = t("knowledge.groupNameRequired");
@@ -101,7 +101,7 @@ export function ModalGroup({ org, opened: isOpen, onClose, group, onSave }: Moda
 
     async function save(evento?: FormEvent) {
         evento?.preventDefault();
-        const freshItems = validar();
+        const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);

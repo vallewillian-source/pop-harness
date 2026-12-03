@@ -170,7 +170,7 @@ pub fn load(file: Option<&Path>, environment: &Environment) -> Result<HarnessCon
         Ok(config) => config,
         Err(_) => return Err(find_invalid_source(&base, &sources)),
     };
-    config.validar()?;
+    config.validate()?;
     Ok(config)
 }
 

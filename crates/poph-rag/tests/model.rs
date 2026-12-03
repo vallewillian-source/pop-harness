@@ -39,7 +39,7 @@ fn wrong_checksum_blocks_model_startup_with_clear_error() {
 
     let error = OrtEmbedder::open_model(
         &ModelConfig {
-            diretorio: folder.path().to_path_buf(),
+            directory: folder.path().to_path_buf(),
             threads: 4,
         },
         None,
@@ -79,7 +79,7 @@ fn missing_model_suggests_running_install() {
 
     let error = OrtEmbedder::open_model(
         &ModelConfig {
-            diretorio: folder.path().to_path_buf(),
+            directory: folder.path().to_path_buf(),
             threads: 4,
         },
         None,

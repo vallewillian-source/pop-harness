@@ -298,7 +298,7 @@ export function ExportImportOrganization({ org }: SectionBackupProps) {
         setFile(chosen);
     }
 
-    async function runImport(sobrescrever: boolean) {
+    async function runImport(overwrite: boolean) {
         if (!file) return;
         setImporting(true);
         setReport(null);
@@ -306,7 +306,7 @@ export function ExportImportOrganization({ org }: SectionBackupProps) {
         setRefusal(null);
         try {
             const texto = await readFileText(file);
-            const resultado = await importOrg(org, texto, sobrescrever);
+            const resultado = await importOrg(org, texto, overwrite);
             setReport(resultado);
             setFile(null);
             setFileRefused(false);

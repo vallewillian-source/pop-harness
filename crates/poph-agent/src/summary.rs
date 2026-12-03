@@ -11,7 +11,7 @@ use tokio::sync::Semaphore;
 
 use crate::context::{COST_BY_MESSAGE, build as build_window, estimate_tokens};
 use crate::error::{AgentError, Resultado};
-use crate::limites::Limiter;
+use crate::limits::Limiter;
 
 const VERSAO_FORMATO: u64 = 1;
 
@@ -199,7 +199,7 @@ pub fn window_maximum(max_messages: u32) -> u32 {
 
 #[derive(Debug, Clone)]
 pub struct SummaryOptions {
-    pub ativo: bool,
+    pub active: bool,
     pub wait_provider: Duration,
     pub time_maximum: Duration,
     pub tokens_output: u32,
@@ -208,7 +208,7 @@ pub struct SummaryOptions {
 impl Default for SummaryOptions {
     fn default() -> Self {
         Self {
-            ativo: true,
+            active: true,
             wait_provider: Duration::from_secs(1),
             time_maximum: Duration::from_secs(90),
             tokens_output: 400,
@@ -218,7 +218,7 @@ impl Default for SummaryOptions {
 
 pub struct Resumidor {
     store: Arc<Store>,
-    provedor: Arc<dyn LlmProvider>,
+    provider: Arc<dyn LlmProvider>,
     limiter: Arc<Limiter>,
     options: SummaryOptions,
     by_org: Mutex<HashMap<OrgId, Arc<Semaphore>>>,
@@ -228,13 +228,13 @@ pub struct Resumidor {
 impl Resumidor {
     pub fn new(
         store: Arc<Store>,
-        provedor: Arc<dyn LlmProvider>,
+        provider: Arc<dyn LlmProvider>,
         limiter: Arc<Limiter>,
         options: SummaryOptions,
     ) -> Self {
         Self {
             store,
-            provedor,
+            provider,
             limiter,
             options,
             by_org: Mutex::new(HashMap::new()),
@@ -247,7 +247,7 @@ impl Resumidor {
     }
 
     pub fn schedule(self: &Arc<Self>, org: OrgId, conversa: ConversationId, modelo: String) {
-        if !self.options.ativo || !lock(&self.in_course).insert(conversa) {
+        if !self.options.active || !lock(&self.in_course).insert(conversa) {
             return;
         }
         let this = Arc::clone(self);
@@ -325,9 +325,9 @@ impl Resumidor {
     }
 
     async fn round(&self, org: OrgId, conversa: ConversationId, modelo: &str) -> Resultado<Round> {
-        let registro = self.store.conversations().get(org, conversa)?;
-        let agente = self.store.agents().get(org, registro.agent_id)?;
-        let current = Summary::decode(registro.summary.as_deref());
+        let registration = self.store.conversations().get(org, conversa)?;
+        let agente = self.store.agents().get(org, registration.agent_id)?;
+        let current = Summary::decode(registration.summary.as_deref());
         let last = self.store.messages().last_set(org, conversa, CAP_READ)?;
         if last.is_empty() {
             return Ok(Round::Nothing);
@@ -386,7 +386,7 @@ impl Resumidor {
 
         let slot = match self
             .limiter
-            .acquire_provider(&agente.provedor, self.options.wait_provider)
+            .acquire_provider(&agente.provider, self.options.wait_provider)
             .await
         {
             Ok(slot) => slot,
@@ -456,12 +456,12 @@ impl Resumidor {
             ],
         );
         request.modelo = Some(modelo.to_owned());
-        request.temperatura = Some(0.2);
+        request.temperature = Some(0.2);
         request.max_tokens = Some(self.options.tokens_output);
 
-        let provedor = Arc::clone(&self.provedor);
+        let provider = Arc::clone(&self.provider);
         let call = async move {
-            let mut fluxo = provedor
+            let mut fluxo = provider
                 .stream(request)
                 .await
                 .map_err(|error| AgentError::Internal(format!("resumo: {error}")))?;

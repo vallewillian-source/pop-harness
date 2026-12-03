@@ -279,11 +279,11 @@ export function validateModel(
     const deletedForGood = (campo: ModelField) =>
         texto[campo].trim() === "" && base[campo].trim() !== "";
 
-    const temperatura = texto.temperature.trim();
+    const temperature = texto.temperature.trim();
     if (deletedForGood("temperature")) {
         errors.temperature = translate("modelJev.validationTemperatureLocked");
-    } else if (temperatura !== "") {
-        const n = typedNumber(temperatura);
+    } else if (temperature !== "") {
+        const n = typedNumber(temperature);
         if (!Number.isFinite(n) || n < LIMIT_TEMPERATURE_MIN || n > LIMIT_TEMPERATURE_MAX) {
             errors.temperature = translate("modelJev.validationTemperatureRange");
         }

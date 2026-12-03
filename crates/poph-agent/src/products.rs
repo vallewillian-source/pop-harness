@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::cart::format_brl;
 use crate::config_hot::ConfigHot;
 use crate::error::{AgentError, Resultado};
-use crate::turno::{DefaultRegistry, InternalTool, ProductUsed, ToolContext, ToolFuture};
+use crate::turn::{DefaultRegistry, InternalTool, ProductUsed, ToolContext, ToolFuture};
 
 pub const NAME_TOOL: &str = "buscar_produto";
 
@@ -257,8 +257,11 @@ impl SearchProduct {
         Arc::new(Self { config, catalog })
     }
 
-    pub fn registro(config: Arc<ConfigHot>, catalog: Arc<dyn ProductSearcher>) -> DefaultRegistry {
-        DefaultRegistry::new().com(Self::new(config, catalog) as Arc<dyn InternalTool>)
+    pub fn registration(
+        config: Arc<ConfigHot>,
+        catalog: Arc<dyn ProductSearcher>,
+    ) -> DefaultRegistry {
+        DefaultRegistry::new().with(Self::new(config, catalog) as Arc<dyn InternalTool>)
     }
 }
 
@@ -392,12 +395,12 @@ pub fn record_with(
     catalog: Arc<dyn ProductSearcher>,
 ) -> DefaultRegistry {
     let store = catalog.store();
-    let registro = base.com(SearchProduct::new_as_tool(config, catalog));
+    let registration = base.with(SearchProduct::new_as_tool(config, catalog));
     match store {
         Some(store) => {
-            crate::library::register(crate::cart::register(registro, store.clone()), store)
+            crate::library::register(crate::cart::register(registration, store.clone()), store)
         }
-        None => registro,
+        None => registration,
     }
 }
 

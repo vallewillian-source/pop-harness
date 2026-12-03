@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
@@ -196,7 +196,7 @@ impl Scenario {
         )
         .with_pause(Arc::new(NoWait))
         .with_summary(poph_agent::summary::SummaryOptions {
-            ativo: false,
+            active: false,
             ..poph_agent::summary::SummaryOptions::default()
         });
         if let Some(jev) = jev {
@@ -400,9 +400,9 @@ async fn register_not_changes_reply_records_classification() {
         vec!["Não posso ajudar com isso.".to_owned()]
     );
     assert_eq!(scenario.metrics.g7_detectados.value(), 1);
-    let registro: serde_json::Value =
+    let registration: serde_json::Value =
         serde_json::from_str(&scenario.turn_stored(&summary)).expect("JSON");
-    let g7 = registro["decisoes"]
+    let g7 = registration["decisoes"]
         .as_array()
         .expect("decisões")
         .iter()
@@ -462,9 +462,9 @@ async fn transfer_uses_path_g1_not_calls_model() {
         poph_store::ConversationStatus::Transferred
     );
     assert_eq!(scenario.metrics.g7_transfer.value(), 1);
-    let registro: serde_json::Value =
+    let registration: serde_json::Value =
         serde_json::from_str(&scenario.turn_stored(&summary)).expect("JSON");
-    assert_eq!(registro["transferencia"]["gate"], "g7");
+    assert_eq!(registration["transferencia"]["gate"], "g7");
 }
 
 #[tokio::test]

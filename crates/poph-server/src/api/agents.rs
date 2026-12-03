@@ -55,7 +55,7 @@ fn agent_json(a: &Agente) -> Value {
         "description":a.description,"status":a.status.as_text(),"abre_turno":a.can_open_turn(),
         "agent_type":a.agent_type,"category":a.category,"default_department_id":a.default_department.map(|v|v.to_string()),
         "human_handoff_enabled":a.handoff_active,"human_handoff_department_id":a.handoff_department.map(|v|v.to_string()),
-        "provider":a.provedor,"model":a.modelo,"temperature":a.temperatura,"max_output_tokens":a.max_tokens_saida,
+        "provider":a.provider,"model":a.modelo,"temperature":a.temperature,"max_output_tokens":a.max_output_tokens,
         "max_context_messages":a.max_context_messages,"max_context_tokens":a.max_context_tokens,
         "grouping_window_ms":a.grouping_window_ms,"max_tool_rounds":a.max_tool_rounds,
         "max_tool_calls_per_message":a.max_tools_per_message,"rag_top_k":a.rag_top_k,
@@ -208,13 +208,13 @@ pub async fn create(
         if let Err(error) = e.config.validate_provider_choice(&x) {
             return Err(ApiError::validation("provider", error.to_string()));
         }
-        n.provedor = x;
+        n.provider = x;
     }
     if let Some(x) = d.model {
         n.modelo = x;
     }
-    n.temperatura = d.temperature;
-    n.max_tokens_saida = d.max_output_tokens;
+    n.temperature = d.temperature;
+    n.max_output_tokens = d.max_output_tokens;
     if let Some(x) = d.max_context_tokens {
         n.max_context_tokens = x;
     }
@@ -291,10 +291,10 @@ pub async fn update(
         default_department: dep(d.department)?,
         handoff_active: d.handoff,
         handoff_department: dep(d.handoff_department)?,
-        provedor: d.provider,
+        provider: d.provider,
         modelo: d.model,
-        temperatura: d.temperature,
-        max_tokens_saida: d.max_output_tokens,
+        temperature: d.temperature,
+        max_output_tokens: d.max_output_tokens,
         max_context_tokens: d.max_context_tokens,
         grouping_window_ms: d.grouping_window_ms,
         max_tool_rounds: d.max_tool_rounds,
@@ -309,10 +309,10 @@ pub async fn update(
         || m.default_department.is_some()
         || m.handoff_active.is_some()
         || m.handoff_department.is_some()
-        || m.provedor.is_some()
+        || m.provider.is_some()
         || m.modelo.is_some()
-        || m.temperatura.is_some()
-        || m.max_tokens_saida.is_some()
+        || m.temperature.is_some()
+        || m.max_output_tokens.is_some()
         || m.max_context_tokens.is_some()
         || m.grouping_window_ms.is_some()
         || m.max_tool_rounds.is_some()

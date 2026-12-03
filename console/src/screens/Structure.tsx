@@ -283,7 +283,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                 tipo={tipo}
                 org={org}
                 opened={edit.opened}
-                registro={edit.registro}
+                registration={edit.registro}
                 onClose={() => setEdit({ opened: false, registro: null })}
                 onSave={onSaveRecord}
             />

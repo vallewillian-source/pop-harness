@@ -1,4 +1,4 @@
-#[path = "apoio/mod.rs"]
+#[path = "support/mod.rs"]
 mod support;
 
 use std::time::Duration;

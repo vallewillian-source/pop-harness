@@ -4,7 +4,7 @@ use std::fmt;
 use poph_types::ActionActor;
 use starlark::syntax::ast::{Argument, AstLiteral, AstNoPayload, AstStmt, CallArgsP, Expr, Stmt};
 
-use crate::compilador::{Limites, compile};
+use crate::compiler::{Limites, compile};
 use crate::diagnostics::Diagnostic;
 use crate::ir::{Acao, Campo, Decisao, Destination, Effect, Etapa, Gatilho, Ir, Rule};
 use crate::language::parse_ast;

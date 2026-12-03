@@ -38,7 +38,7 @@ describe("ModalEstrutura", () => {
                 tipo="categoria"
                 org="org_1"
                 opened
-                registro={null}
+                registration={null}
                 onClose={onClose}
                 onSave={onSave}
             />,
@@ -61,7 +61,7 @@ describe("ModalEstrutura", () => {
                 tipo="categoria"
                 org="org_1"
                 opened
-                registro={null}
+                registration={null}
                 onClose={vi.fn()}
                 onSave={vi.fn()}
             />,
@@ -78,7 +78,7 @@ describe("ModalEstrutura", () => {
                 tipo="departamento"
                 org="org_1"
                 opened
-                registro={null}
+                registration={null}
                 onClose={vi.fn()}
                 onSave={vi.fn()}
             />,
@@ -109,7 +109,7 @@ describe("ModalEstrutura", () => {
                 tipo="departamento"
                 org="org_1"
                 opened
-                registro={null}
+                registration={null}
                 onClose={vi.fn()}
                 onSave={vi.fn()}
             />,
@@ -155,7 +155,7 @@ describe("ModalEstrutura", () => {
                 tipo="categoria"
                 org="org_1"
                 opened
-                registro={CATEGORY}
+                registration={CATEGORY}
                 onClose={onClose}
                 onSave={onSave}
             />,
@@ -192,7 +192,7 @@ describe("ModalEstrutura", () => {
                 tipo="categoria"
                 org="org_1"
                 opened
-                registro={CATEGORY}
+                registration={CATEGORY}
                 onClose={vi.fn()}
                 onSave={vi.fn()}
             />,

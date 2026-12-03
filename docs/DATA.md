@@ -876,7 +876,7 @@ at the moment of the notice marks nothing either: the next pass tries again. A d
 
 The `matrix_*` tables (including `matrix_avisos_falha`) stay outside the org backup (see `BACKUP.md`).
 
-Proofs: `crates/poph-server/tests/matrix_falhas_aviso.rs` (definitive failure with a single notice, process restart
+Proofs: `crates/poph-server/tests/matrix_failure_notice.rs` (definitive failure with a single notice, process restart
 without repeating, transient followed by success without a notice, Synapse down postpones and the next pass notifies,
 attempts exhausted with its own reason, conversation without a room, output that is not human, org turned off, canary
 of text, phone and token, and the background loop that stops on the request).

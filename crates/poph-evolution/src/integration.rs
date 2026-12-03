@@ -426,7 +426,7 @@ mod tests {
         assert!(manifest.capabilities.text);
         assert!(manifest.capabilities.file_in);
         assert!(manifest.capabilities.file_out);
-        assert_eq!(manifest.validar(), Ok(()));
+        assert_eq!(manifest.validate(), Ok(()));
     }
 
     #[test]

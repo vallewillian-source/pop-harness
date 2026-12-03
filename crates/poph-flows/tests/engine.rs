@@ -1158,7 +1158,7 @@ fn missing_fields_lists_only_required_in_script_order() {
         ],
         Vec::new(),
     );
-    let mut dados = poph_flows::Dados::new();
+    let mut dados = poph_flows::Data::new();
     dados.insert(
         "coleta".to_owned(),
         json!({ "endereco": "Rua G", "bairro": "Centro" }),
@@ -1447,7 +1447,7 @@ fn same_entry_produces_same_result() {
 #[test]
 fn golden_ir_schedule_visit_runs_from_start_to_end_of_step() {
     let path = format!(
-        "{}/../../tests/fluxos/ir/agendar_visita.json",
+        "{}/../../tests/flows/ir/schedule_visit.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let texto = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));

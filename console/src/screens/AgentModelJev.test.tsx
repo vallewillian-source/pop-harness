@@ -224,11 +224,11 @@ describe("Aba Modelo e Jev", () => {
     it("temperatura já definida não volta a vazio pela tela: avisa, sem chamar a API", async () => {
         const servidor = serverWith({ agente: agentJson({ temperature: 0.7 }) });
         build();
-        const temperatura = await screen.findByLabelText("Temperatura");
-        expect(temperatura).toHaveValue("0.7");
+        const temperature = await screen.findByLabelText("Temperatura");
+        expect(temperature).toHaveValue("0.7");
         const user = userEvent.setup();
 
-        await user.clear(temperatura);
+        await user.clear(temperature);
         await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
 
         expect(await screen.findByText(/a tela não volta ao padrão do servidor/)).toBeInTheDocument();

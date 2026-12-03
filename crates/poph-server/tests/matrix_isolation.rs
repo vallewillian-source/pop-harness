@@ -495,7 +495,7 @@ impl Scenario {
             interval_ms: 50,
             ..MatrixConfig::default()
         });
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
 
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
 

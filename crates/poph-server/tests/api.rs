@@ -55,7 +55,7 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validar().expect("configuração válida");
+        config.validate().expect("configuração válida");
 
         let store = std::sync::Arc::new(Store::open(&config).expect("abre o banco"));
         let server_state =
@@ -2498,7 +2498,7 @@ async fn reindex_with_real_model_makes_item_searchable_and_preserves_unchanged_i
     assert_eq!(body["indexed"]["itens_inalterados"], 1);
     assert_eq!(body["indexed"]["embeddings_gerados"], 0);
     let cfg = poph_rag::ModelConfig {
-        diretorio: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/modelos"),
+        directory: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/modelos"),
         ..Default::default()
     };
     let model = poph_rag::OrtEmbedder::open_model(&cfg, None).unwrap();

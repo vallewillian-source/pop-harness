@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{FuturePause, NoopObserver, Pause, TurnEngine, TurnOptions};
+use poph_agent::turn::{FuturePause, NoopObserver, Pause, TurnEngine, TurnOptions};
 use poph_agent::{ProductCatalog, ProductSearcher, SearchProduct};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, ToolCall};
 use poph_rag::{Embedder, FakeEmbedder, Index, IndexConfig};
@@ -145,7 +145,7 @@ impl Scenario {
 
     fn engine(&self, scripts: Vec<Script>) -> (TurnEngine, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -158,13 +158,13 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(FakePause));
-        let registro = SearchProduct::registro(Arc::clone(engine.hot_config()), catalog);
-        let engine = engine.with_tools(Arc::new(registro));
+        let registration = SearchProduct::registration(Arc::clone(engine.hot_config()), catalog);
+        let engine = engine.with_tools(Arc::new(registration));
         (engine, fake)
     }
 
@@ -232,7 +232,7 @@ async fn turn_records_product_used_with_price_record() {
     let mensagem = scenario.say("quanto custa a dedetização de baratas?");
     let summary = engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
             &mut NoopObserver,
         )
         .await
@@ -275,7 +275,7 @@ async fn turn_without_product_keeps_record_empty() {
     let mensagem = scenario.say("oi");
     engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
             &mut NoopObserver,
         )
         .await

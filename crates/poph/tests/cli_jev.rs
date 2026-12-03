@@ -8,13 +8,13 @@ const CHAVE: &str = "chave-de-teste-nao-vaza";
 
 fn jev_server(choice: &'static str, confidence: f64, usage: Option<(u64, u64)>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    let porta = listener.local_addr().expect("endereço").port();
+    let port = listener.local_addr().expect("endereço").port();
     std::thread::spawn(move || {
         for fluxo in listener.incoming().flatten() {
             let _ = handle(&fluxo, choice, confidence, usage);
         }
     });
-    porta
+    port
 }
 
 fn handle(
@@ -75,7 +75,7 @@ fn handle(
 
 struct Scenario {
     dir: PathBuf,
-    porta: u16,
+    port: u16,
 }
 
 impl Scenario {
@@ -92,13 +92,13 @@ impl Scenario {
         let dir = std::env::temp_dir().join(format!("poph-cli-jev-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
-        let porta = jev_server(choice, confidence, usage);
+        let port = jev_server(choice, confidence, usage);
         let config = format!(
-            "[dados]\ndiretorio = \"{}\"\n\n[jev]\nativo = true\nurl_base = \"http://127.0.0.1:{porta}\"\n",
+            "[dados]\ndiretorio = \"{}\"\n\n[jev]\nativo = true\nurl_base = \"http://127.0.0.1:{port}\"\n",
             dir.join("dados").display()
         );
         fs::write(dir.join("poph.toml"), config).expect("configuração");
-        Self { dir, porta }
+        Self { dir, port }
     }
 
     fn write_dataset(&self, content: &str) -> PathBuf {
@@ -121,7 +121,7 @@ impl Scenario {
     }
 
     fn jev_url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.porta)
+        format!("http://127.0.0.1:{}", self.port)
     }
 }
 

@@ -14,9 +14,9 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 const CHAVE: &str = "chave-do-jev-https-nao-pode-vazar";
 
 const CA: &[u8] = include_bytes!("fixtures/tls/ca.der");
-const SERVER_IP: &[u8] = include_bytes!("fixtures/tls/servidor-ip.der");
-const SERVER_NAME: &[u8] = include_bytes!("fixtures/tls/servidor-nome.der");
-const SERVER_KEY: &[u8] = include_bytes!("fixtures/tls/servidor-chave.der");
+const SERVER_IP: &[u8] = include_bytes!("fixtures/tls/server-ip.der");
+const SERVER_NAME: &[u8] = include_bytes!("fixtures/tls/server-name.der");
+const SERVER_KEY: &[u8] = include_bytes!("fixtures/tls/server-key.der");
 
 const BODY: &str = r#"{"answers":{"g1_transferir":{"type":"choice","choice":"continuar_agente","probabilities":{"continuar_agente":0.95},"confidence":0.95}},"usage":{"input_tokens":20,"output_tokens":4}}"#;
 
@@ -24,13 +24,13 @@ fn metrics() -> BaseMetrics {
     BaseMetrics::register(&Registry::new()).expect("métricas base")
 }
 
-fn config(url_base: &str, retentativas: u32) -> JevClientConfig {
+fn config(url_base: &str, retries: u32) -> JevClientConfig {
     let jev = JevConfig {
         enabled: true,
         url_base: url_base.to_owned(),
         model: "jev-latest".to_owned(),
         timeout_seconds: 8,
-        retries: retentativas,
+        retries,
         ..JevConfig::default()
     };
     JevClientConfig::from_config(&jev, Secret::new(CHAVE.to_owned()))
@@ -64,7 +64,7 @@ fn tls_server(certificate: &'static [u8]) -> (String, Arc<AtomicUsize>) {
             .expect("configuração TLS de teste"),
     );
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    let porta = listener.local_addr().expect("endereço").port();
+    let port = listener.local_addr().expect("endereço").port();
     let connections = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&connections);
     std::thread::spawn(move || {
@@ -75,7 +75,7 @@ fn tls_server(certificate: &'static [u8]) -> (String, Arc<AtomicUsize>) {
             std::thread::spawn(move || serve_tls(tls, connection));
         }
     });
-    (format!("https://127.0.0.1:{porta}"), connections)
+    (format!("https://127.0.0.1:{port}"), connections)
 }
 
 fn serve_tls(tls: Arc<ServerConfig>, connection: TcpStream) {
@@ -190,7 +190,7 @@ async fn server_name_mismatch_is_refused() {
 #[tokio::test]
 async fn http_still_works() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    let porta = listener.local_addr().expect("endereço").port();
+    let port = listener.local_addr().expect("endereço").port();
     std::thread::spawn(move || {
         if let Ok((mut connection, _)) = listener.accept() {
             let mut buf = [0u8; 4096];
@@ -202,8 +202,8 @@ async fn http_still_works() {
             let _ = connection.write_all(answer.as_bytes());
         }
     });
-    let client = JevClient::new(config(&format!("http://127.0.0.1:{porta}"), 0), metrics())
-        .expect("cliente");
+    let client =
+        JevClient::new(config(&format!("http://127.0.0.1:{port}"), 0), metrics()).expect("cliente");
 
     let batch = client
         .judge(sample_request())

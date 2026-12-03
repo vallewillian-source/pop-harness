@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PENDING_DEFAULT = "scripts/pendentes-comentario.txt"
+PENDING_DEFAULT = "scripts/pending-comment.txt"
 ALLOW_LIST_DEFAULT = "scripts/allow-comments.txt"
 SCANNER_DEFAULT = "scripts/strip-comments.py"
 UNKNOWN_MODULE = "-"
@@ -51,7 +51,7 @@ MODULE_RULES = (
     ("console/src/screens/", "M13c"),
     ("console/", "M13d"),
     ("scripts/", "M14"),
-    ("tests/fluxos/", "M06b"),
+    ("tests/flows/", "M06b"),
     ("tests/matrix/", "M07b"),
 )
 

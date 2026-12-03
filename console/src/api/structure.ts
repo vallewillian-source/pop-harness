@@ -89,8 +89,8 @@ export async function deleteDepartment(org: string, id: string): Promise<void> {
     await request<void>(path(org, "departamento", id), { method: "DELETE" });
 }
 
-export async function deleteCategory(org: string, id: string, forcar: boolean): Promise<void> {
-    const suffix = forcar ? "?force=true" : "";
+export async function deleteCategory(org: string, id: string, force: boolean): Promise<void> {
+    const suffix = force ? "?force=true" : "";
     await request<void>(`${path(org, "categoria", id)}${suffix}`, { method: "DELETE" });
 }
 

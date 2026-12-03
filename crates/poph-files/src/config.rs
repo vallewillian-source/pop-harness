@@ -33,7 +33,7 @@ impl FileConfig {
         }
     }
 
-    pub fn validar(&self) -> Result<(), FileError> {
+    pub fn validate(&self) -> Result<(), FileError> {
         if self.byte_limit == 0 || self.byte_limit > MAX_FILE_LIMIT {
             return Err(FileError::Configuracao(format!(
                 "o limite de arquivo precisa estar entre 1 byte e {} MB",

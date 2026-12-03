@@ -57,8 +57,8 @@ struct Labeled {
     tags: Vec<String>,
 }
 
-fn fixtura() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
-    let raw: Value = serde_json::from_str(include_str!("fixtures/produtos_rotulados.json"))
+fn fixture() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
+    let raw: Value = serde_json::from_str(include_str!("fixtures/products_labeled.json"))
         .expect("fixtura é JSON válido");
     let products = raw["produtos"]
         .as_array()
@@ -117,7 +117,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
     let Some(model_folder) = available_model("produtos_hibrida") else {
         return;
     };
-    let (products, queries) = fixtura();
+    let (products, queries) = fixture();
     assert_eq!(products.len(), 12, "a fixtura tem 12 produtos");
     assert_eq!(queries.len(), 20, "a fixtura tem 20 consultas");
 
@@ -125,7 +125,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
     let embedder: Arc<dyn Embedder> = Arc::new(
         OrtEmbedder::open_model(
             &ModelConfig {
-                diretorio: model_folder,
+                directory: model_folder,
                 ..ModelConfig::default()
             },
             None,

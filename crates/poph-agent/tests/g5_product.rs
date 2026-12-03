@@ -8,12 +8,12 @@ use poph_agent::base_knowledge::{
     KnowledgeSearcher, QueryKnowledge, RecoveredPassage, SearchFuture, SearchParameters,
 };
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{
     FoundProduct, FutureProducts, ProductParameters, ProductSearcher, SearchProduct,
 };
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, ToolCall, Usage};
@@ -279,13 +279,13 @@ impl Scenario {
         .with_pause(Arc::new(NoWait))
         .with_search(Arc::clone(&self.lookup))
         .with_products(Arc::clone(&self.catalog));
-        let registro =
-            QueryKnowledge::registro(Arc::clone(engine.hot_config()), Arc::clone(&self.lookup))
-                .com(SearchProduct::new(
+        let registration =
+            QueryKnowledge::registration(Arc::clone(engine.hot_config()), Arc::clone(&self.lookup))
+                .with(SearchProduct::new(
                     Arc::clone(engine.hot_config()),
                     Arc::clone(&self.catalog),
                 ));
-        engine = engine.with_tools(Arc::new(registro));
+        engine = engine.with_tools(Arc::new(registration));
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);
         }
@@ -384,7 +384,7 @@ async fn g5_chooses_product_skips_tool() {
         "g5_produto",
         cheap.as_str(),
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text(
             "A dedetização de baratas custa R$ 180,00 por visita.",
         )],
@@ -397,11 +397,11 @@ async fn g5_chooses_product_skips_tool() {
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
     assert_eq!(summary.timings.tool_rounds, 0);
     assert_eq!(
-        provedor.received().len(),
+        provider.received().len(),
         1,
         "uma chamada ao modelo, sem ferramenta"
     );
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     let prompt = text_prompt(request);
     assert!(
         prompt.contains(NAME_CHEAP),
@@ -477,7 +477,7 @@ async fn g5_id_out_candidates_never_injected_code() {
     let jev: Arc<dyn GateEvaluator> = Arc::new(JevInventor {
         product: "p-de-outra-org".to_owned(),
     });
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Vou confirmar o valor com a equipe.")],
         Some(jev),
     );
@@ -486,7 +486,7 @@ async fn g5_id_out_candidates_never_injected_code() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     let prompt = text_prompt(request);
     assert!(
         !prompt.contains(PRICE_CHEAP),
@@ -504,7 +504,7 @@ async fn g5_id_invented_keeps_behaviour_today() {
         "g5_produto",
         "p-produto-que-nao-existe",
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Vou confirmar o valor com a equipe.")],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
@@ -513,7 +513,7 @@ async fn g5_id_invented_keeps_behaviour_today() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     let prompt = text_prompt(request);
     assert!(
         !prompt.contains(NAME_CHEAP),
@@ -532,7 +532,7 @@ async fn g5_id_invented_keeps_behaviour_today() {
 async fn g5_none_keeps_behaviour_today() {
     let scenario = Scenario::new("nenhum", false);
     let jev = Arc::new(FakeJev::with_choices(choices(&[("g5_produto", G5_NONE)])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Posso ajudar com o prazo e o orçamento.")],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
@@ -541,7 +541,7 @@ async fn g5_none_keeps_behaviour_today() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     assert!(!text_prompt(request).contains(PRICE_TERMITES));
     let tools = names_tools(request);
     assert!(tools.contains(&"buscar_produto".to_owned()), "{tools:?}");
@@ -570,7 +570,7 @@ async fn g5_confidence_low_keeps_behaviour_today() {
             ..BatchResponse::default()
         })
     }));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Vou verificar o valor.")],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
@@ -579,7 +579,7 @@ async fn g5_confidence_low_keeps_behaviour_today() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     assert!(!text_prompt(request).contains(PRICE_CHEAP));
     assert!(names_tools(request).contains(&"buscar_produto".to_owned()));
 }
@@ -591,7 +591,7 @@ async fn g5_judge_out_ar_keeps_behaviour_today() {
         code: 503,
         motivo: "Service Unavailable".to_owned(),
     }));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Olá! Como posso ajudar?")],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
@@ -600,7 +600,7 @@ async fn g5_judge_out_ar_keeps_behaviour_today() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     assert!(!text_prompt(request).contains(PRICE_CHEAP));
     assert!(names_tools(request).contains(&"buscar_produto".to_owned()));
 }
@@ -615,7 +615,7 @@ async fn g5_judge_not_answers_deadline_keeps_behaviour_today() {
             ..JevOptions::default()
         }),
     );
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Vou confirmar o valor com a equipe.")],
         Some(evaluator),
     );
@@ -624,7 +624,7 @@ async fn g5_judge_not_answers_deadline_keeps_behaviour_today() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     assert!(!text_prompt(request).contains(PRICE_CHEAP));
     assert!(names_tools(request).contains(&"buscar_produto".to_owned()));
     let jev = summary
@@ -641,7 +641,7 @@ async fn g5_judge_not_answers_deadline_keeps_behaviour_today() {
 async fn g5_without_candidates_not_question() {
     let scenario = Scenario::new("vazio", true);
     let jev = Arc::new(FakeJev::with_choices(choices(&[])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Não encontrei esse produto no catálogo.")],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
@@ -655,7 +655,7 @@ async fn g5_without_candidates_not_question() {
         "sem candidatos o G5 nem é perguntado: {:?}",
         jev.requests()
     );
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     assert!(names_tools(request).contains(&"buscar_produto".to_owned()));
 }
 
@@ -663,7 +663,7 @@ async fn g5_without_candidates_not_question() {
 async fn g5_disabled_not_does_search_product_nor_question() {
     let scenario = Scenario::new("desligado", false);
     let jev = Arc::new(FakeJev::with_choices(choices(&[])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Olá! Como posso ajudar?")],
         Some(engine_judge(Arc::clone(&jev), JevGates::default())),
     );
@@ -684,7 +684,7 @@ async fn g5_disabled_not_does_search_product_nor_question() {
         0,
         "o gate desligado não faz pré-consulta"
     );
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     assert!(names_tools(request).contains(&"buscar_produto".to_owned()));
 }
 
@@ -696,7 +696,7 @@ async fn g5_tool_invented_model_not_executed() {
         "g5_produto",
         cheap.as_str(),
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![
             Script::Events(vec![
                 LlmEvent::Tool(ToolCall {
@@ -720,7 +720,7 @@ async fn g5_tool_invented_model_not_executed() {
         1,
         "só a pré-consulta do G5; a chamada inventada não busca de novo"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert_eq!(requests.len(), 2);
     let resultado = text_prompt(&requests[1]);
     assert!(
@@ -742,7 +742,7 @@ async fn g3_nothing_skips_g5() {
         g5: true,
         ..JevGates::default()
     };
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text("Oi! Tudo bem? Como posso ajudar?")],
         Some(engine_judge(Arc::clone(&jev), gates)),
     );
@@ -752,7 +752,7 @@ async fn g3_nothing_skips_g5() {
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
     assert_eq!(scenario.catalog_searches(), 0);
-    let tools = names_tools(&provedor.received()[0]);
+    let tools = names_tools(&provider.received()[0]);
     assert!(
         !tools.contains(&"buscar_produto".to_owned()),
         "o G3 em nada já tira o catálogo do turno: {tools:?}"
@@ -794,18 +794,18 @@ async fn measurement_rounds_tool_by_turn() {
     assert_eq!(without_g5.estado, poph_store::TurnState::Completed);
     assert_eq!(without_g5.timings.tool_rounds, 1, "sem o G5 há uma rodada");
 
-    let com = Scenario::new("medicao-com", false);
-    let cheap = com.cheap.to_string();
+    let with = Scenario::new("medicao-com", false);
+    let cheap = with.cheap.to_string();
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g5_produto",
         cheap.as_str(),
     )])));
-    let (engine_with, _) = com.engine(
+    let (engine_with, _) = with.engine(
         vec![script_text("A dedetização de baratas custa R$ 180,00.")],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
-    let gatilho = com.say("quanto custa para matar baratas?");
-    let with_g5 = com.turno(&engine_with, gatilho).await;
+    let gatilho = with.say("quanto custa para matar baratas?");
+    let with_g5 = with.turno(&engine_with, gatilho).await;
     assert_eq!(with_g5.estado, poph_store::TurnState::Completed);
     assert_eq!(with_g5.timings.tool_rounds, 0, "com o G5 não há rodada");
 
@@ -824,7 +824,7 @@ async fn default_installation_enables_g5_without_configure_agent() {
         ("g5_produto", cheap.as_str()),
     ])));
     let gates_default = poph_types::JevConfig::default().gates;
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![script_text(
             "A dedetização de baratas custa R$ 180,00 por visita.",
         )],
@@ -836,7 +836,7 @@ async fn default_installation_enables_g5_without_configure_agent() {
 
     assert_eq!(summary.estado, poph_store::TurnState::Completed);
     assert_eq!(summary.timings.tool_rounds, 0, "sem rodada de ferramenta");
-    let request = &provedor.received()[0];
+    let request = &provider.received()[0];
     assert!(
         text_prompt(request).contains(NAME_CHEAP),
         "o produto escolhido entra no prompt"

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::context::{build, estimate_tokens};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::MetricsMemory;
 use poph_store::{Direction, Mensagem, NewAgent, NewConversation, NewMessage, NewOrg, Role, Store};
 use poph_types::{AgentId, ConversationId, MessageId, OrgId};
@@ -388,7 +388,7 @@ async fn org_saturated_not_delays_other_org() {
             turns_by_agent: 0,
             calls_by_provider: 4,
             cap_by_provider: Default::default(),
-            taxa_por_org_por_minuto: 0,
+            rate_per_org_per_minute: 0,
         },
         MetricsMemory::own(),
     );
@@ -437,7 +437,7 @@ async fn org_saturated_not_delays_other_org() {
 async fn quota_by_minute_org_consumed_refused() {
     let limiter = Limiter::new(
         LimitOptions {
-            taxa_por_org_por_minuto: 2,
+            rate_per_org_per_minute: 2,
             ..LimitOptions::default()
         },
         MetricsMemory::own(),

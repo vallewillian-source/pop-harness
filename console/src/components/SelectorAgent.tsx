@@ -115,7 +115,7 @@ export function SelectorAgent({
     const campo = useRef<HTMLInputElement>(null);
     const [isOpen, setOpen] = useState(false);
     const [term, setTerm] = useState("");
-    const [ativo, setActive] = useState(0);
+    const [active, setActive] = useState(0);
     const [position, setPosition] = useState<Position>({ top: 0, left: 0, width: 240, maxHeight: 400 });
 
     const read = useRef(new Map<string, Agente[]>());
@@ -207,7 +207,7 @@ export function SelectorAgent({
                       normaliseSearch(agente.name).includes(target) ||
                       normaliseSearch(agente.slug).includes(target),
               );
-    const indexActive = visible.length === 0 ? -1 : Math.min(ativo, visible.length - 1);
+    const indexActive = visible.length === 0 ? -1 : Math.min(active, visible.length - 1);
     const idList = `${idBase}-lista`;
     const idOption = (positionList: number) => `${idBase}-opcao-${positionList}`;
 

@@ -26,7 +26,7 @@ Helpers: `poph` runs the binary with a clean environment, an isolated current di
 
 ## `cli_admin.rs`
 
-End to end for `poph org`, `token`, `category` and `department` (HR-08): a real process, a real database in a temporary directory, `--offline` on every command. The test organization is created by the CLI itself, except when the test needs agents — the test `agent` is created through the store, as in `cli_agente.rs`.
+End to end for `poph org`, `token`, `category` and `department` (HR-08): a real process, a real database in a temporary directory, `--offline` on every command. The test organization is created by the CLI itself, except when the test needs agents — the test `agent` is created through the store, as in `cli_agent.rs`.
 
 Helpers: the fixed UUID v4 is rejected by the CLI with a reason because it is not a v7; the temporary directory holds the data directory, and the database is created on the first CLI run; the helper opens the store directly to seed what the CLI does not create yet (such as agents); organizations are created by the CLI and the v7 UUID is read from the JSON output; `field` reads a field from the JSON output that must exist.
 
@@ -42,7 +42,7 @@ Helpers: the fixed UUID v4 is rejected by the CLI with a reason because it is no
 - `category_only_goes_with_force_and_department_goes_directly`: the refusal does not delete the category; a department leaves directly.
 - `data_from_one_org_does_not_show_in_another`: besides agents, the deletion would take categories, departments and tokens along; one organization does not see or revoke the other's data.
 
-## `cli_agente.rs`
+## `cli_agent.rs`
 
 End to end for `poph agent` and `poph instructions`: a real process, a real database in a temporary directory, a controlled environment. The organization is seeded by the store (the `poph org` command is HR-08 and does not exist in this crate yet). The secrets used here are sentinels, and the tests check that they do not appear in the output.
 
@@ -58,7 +58,7 @@ Helpers: the temporary directory holds a migrated database and an organization r
 - `help_lists_the_two_new_subcommands`.
 - `product_category_link_stays_scoped_by_org`: a category from another organization is refused, because the link does not cross isolation.
 
-## `cli_arquivo.rs`
+## `cli_file.rs`
 
 End to end for `poph file` (HR-24): a real process and a real database. Image upload does not depend on `poph-extrator`; documents (PDF/Office) depend on it and are covered by the `poph-files` crate tests. The focus here is the CLI contract: a readable refusal with exit code 1 (large file, misleading extension), a blob deduplicated by hash, `list`/`show`/`delete`, a stable `--json`, and isolation per agent.
 
@@ -114,7 +114,7 @@ Helpers: the scenario without the embedding model runs the commands and leaves t
 
 ## `cli_flow.rs`
 
-End to end for `poph flow` and `poph ficha` (FX-31): a real process and a real database in a temporary directory. The scripts and the publication rules are tested in the API (`crates/poph-server/tests/fluxos_api.rs`); here the command line is checked: exit codes, the shape of `--json`, the error messages and the effect on the database, read by the repository itself. The data is fictional.
+End to end for `poph flow` and `poph ficha` (FX-31): a real process and a real database in a temporary directory. The scripts and the publication rules are tested in the API (`crates/poph-server/tests/flows_api.rs`); here the command line is checked: exit codes, the shape of `--json`, the error messages and the effect on the database, read by the repository itself. The data is fictional.
 
 Fixtures: `SCRIPT_V1` is the same script the API uses, with the `confirmacao` step as the starting point of revision 2; `SCRIPT_V2` carries another instruction in `confirmacao`, so revision 2 changes one sentence; `BROKEN_SCRIPT` has a syntax error on line 3 (the `nome` value does not exist).
 

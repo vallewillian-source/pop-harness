@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::config_hot::ConfigHot;
 use crate::error::{AgentError, Resultado};
-use crate::turno::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
+use crate::turn::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
 
 pub const NAME_TOOL: &str = "consultar_base";
 
@@ -196,8 +196,11 @@ impl QueryKnowledge {
         Arc::new(Self { config, base })
     }
 
-    pub fn registro(config: Arc<ConfigHot>, base: Arc<dyn KnowledgeSearcher>) -> DefaultRegistry {
-        DefaultRegistry::new().com(Self::new(config, base) as Arc<dyn InternalTool>)
+    pub fn registration(
+        config: Arc<ConfigHot>,
+        base: Arc<dyn KnowledgeSearcher>,
+    ) -> DefaultRegistry {
+        DefaultRegistry::new().with(Self::new(config, base) as Arc<dyn InternalTool>)
     }
 }
 
@@ -259,5 +262,5 @@ pub fn format_passages(passages: &[RecoveredPassage]) -> String {
     if passages.is_empty() {
         return "Nenhum trecho relevante encontrado na base de conhecimento.".to_owned();
     }
-    crate::turno::block_base(passages)
+    crate::turn::block_base(passages)
 }

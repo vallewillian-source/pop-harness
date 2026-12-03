@@ -49,12 +49,12 @@ no customer data, machine path or internal document entered the diff.
   ignore markers and the like), each one in the versioned allowlist `scripts/allow-comments.txt`, one line per
   exception with the reason. Code written from now on is born this way, including work already in progress.
   `bash scripts/check-comments.sh` is the gate; the files still to be cleaned are listed in
-  `scripts/pendentes-comentario.txt` (generated, one line per file with its module and the count), and each module
+  `scripts/pending-comment.txt` (generated, one line per file with its module and the count), and each module
   task removes its own lines on the commit that cleans them. The gate reads what the repository publishes: a file
   kept only on this machine by `.git/info/exclude` is out, and an allowlist exception that matches nothing fails.
   `bash scripts/check-names.sh` is the same kind of gate for identifiers: the Portuguese words of
   `scripts/glossary-map.txt` (with their inflections) are refused outside `scripts/allow-names.txt` — the closed
-  list of section 7.2, generated from the published inventory — and outside `scripts/pendentes-nomes.txt`, which
+  list of section 7.2, generated from the published inventory — and outside `scripts/pending-names.txt`, which
   each module task shrinks with `bash scripts/check-names.sh --atualizar-pendentes` on the commit that renames it.
   Strings and comments are never read, so product text is out of it.
 - **Product text is in Portuguese.** Error messages, log message text, the Jev and agent prompts, the Console UI
@@ -126,8 +126,8 @@ check it against the table. Two rules the table makes clear:
 
 | Subject | Code | Doc |
 |---|---|---|
-| Turn: from message to reply | `poph-agent/src/turno/`, `poph-server/src/turn_input.rs`, `whatsapp_output.rs` | `docs/TURN.md`, `docs/INPUT_AND_OUTPUT.md` |
-| Concurrency: one actor per conversation, queues, limits | `poph-agent/src/atores.rs`, `limites.rs`, `config_quente.rs` | `docs/MEMORY_AND_CONCURRENCY.md` |
+| Turn: from message to reply | `poph-agent/src/turn/`, `poph-server/src/turn_input.rs`, `whatsapp_output.rs` | `docs/TURN.md`, `docs/INPUT_AND_OUTPUT.md` |
+| Concurrency: one actor per conversation, queues, limits | `poph-agent/src/atores.rs`, `limits.rs`, `config_quente.rs` | `docs/MEMORY_AND_CONCURRENCY.md` |
 | Context and rolling summary | `poph-agent/src/contexto.rs`, `resumo.rs` | `docs/SUMMARY.md` |
 | Knowledge base and hybrid search | `poph-agent/src/base_conhecimento.rs`, `poph-rag` | `docs/KNOWLEDGE_BASE.md` |
 | Products and `buscar_produto` | `poph-agent/src/produtos.rs`, `carrinho.rs` | `docs/PRODUCTS.md` |
@@ -148,9 +148,9 @@ check it against the table. Two rules the table makes clear:
 | Per-department spaces (what the agent sees organised in Element) | `poph-matrix/src/espacos.rs` (`PortaEspacos` port, implemented by `poph-server` over `store.matrix()`) | `docs/DATA.md` §11.4 |
 | Matrix module wiring in the server (starts, degrades, per-org on/off, ordered stop) | `poph-server/src/matrix_beginning.rs` (composition root; `SpaceStorePort` over `store.matrix()`) | `docs/INPUT_AND_OUTPUT.md` §8, `docs/API.md` |
 | Overview, base decisions, status | (no code) | `docs/OVERVIEW.md`, `docs/DECISIONS.md`, `ROADMAP.md` |
-| Flows and Cases (language, compiler, engine, effects, API and CLI) | `crates/poph-flows/`; `poph-store` (`fichas`, `fluxos`, `fluxo_*`); `poph-agent` (`turno/flow*.rs`); `poph-server` (`api/fichas.rs`, `api/fluxos.rs`) | `docs/FLOWS.md` (overview, operation, limits); `docs/FLOW_LANGUAGE.md` (language, IR and diagnostics) |
+| Flows and Cases (language, compiler, engine, effects, API and CLI) | `crates/poph-flows/`; `poph-store` (`fichas`, `fluxos`, `fluxo_*`); `poph-agent` (`turn/flow*.rs`); `poph-server` (`api/fichas.rs`, `api/fluxos.rs`) | `docs/FLOWS.md` (overview, operation, limits); `docs/FLOW_LANGUAGE.md` (language, IR and diagnostics) |
 | Databases, schema and migrations | `poph-store/` (`migrations.rs`, `migrations/harness/`, `writer.rs`) | `docs/DATA.md` |
-| Agents and instructions | `poph-agent/src/compositor.rs`, `poph-server/src/api/instrucoes.rs` | `docs/AGENTS_AND_INSTRUCTIONS.md` |
+| Agents and instructions | `poph-agent/src/composer.rs`, `poph-server/src/api/instrucoes.rs` | `docs/AGENTS_AND_INSTRUCTIONS.md` |
 
 When changing the Jev: it chooses, ranks or abstains. The backend validates and executes. A Jev failure
 must never become an effect. This principle is in `docs/JEV.md`.

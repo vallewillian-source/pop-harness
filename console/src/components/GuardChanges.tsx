@@ -19,7 +19,7 @@ export type RecordGuard = {
 };
 
 type Context = {
-    register: (registro: RecordGuard | null) => void;
+    register: (registration: RecordGuard | null) => void;
     tryNavigate: (para: string) => boolean;
 };
 
@@ -58,19 +58,19 @@ function targetLink(evento: MouseEvent): string | null {
 export function GuardChangesProvider({ children }: { children: ReactNode }) {
     const { translate } = useI18n();
     const navigate = useNavigate();
-    const registro = useRef<RecordGuard | null>(null);
+    const registration = useRef<RecordGuard | null>(null);
     const [destination, setTarget] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
 
     const register = useCallback((fresh: RecordGuard | null) => {
-        registro.current = fresh;
+        registration.current = fresh;
     }, []);
 
-    const dirty = destination === null ? (registro.current?.dirty ?? false) : true;
+    const dirty = destination === null ? (registration.current?.dirty ?? false) : true;
 
     useEffect(() => {
         const onExit = (evento: BeforeUnloadEvent) => {
-            if (!registro.current?.dirty) return;
+            if (!registration.current?.dirty) return;
             evento.preventDefault();
             evento.returnValue = "";
         };
@@ -80,7 +80,7 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         const onClick = (evento: MouseEvent) => {
-            if (!registro.current?.dirty) return;
+            if (!registration.current?.dirty) return;
             const para = targetLink(evento);
             if (!para) return;
             evento.preventDefault();
@@ -93,7 +93,7 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
 
     const tryNavigate = useCallback(
         (para: string) => {
-            if (registro.current?.dirty) {
+            if (registration.current?.dirty) {
                 setTarget(para);
                 return false;
             }
@@ -107,15 +107,15 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
 
     async function saveExit() {
         const target = destination;
-        if (!target || !registro.current) return;
+        if (!target || !registration.current) return;
         setSaving(true);
         try {
-            const canExit = await registro.current.save();
+            const canExit = await registration.current.save();
             if (!canExit) {
                 setTarget(null);
                 return;
             }
-            registro.current = null;
+            registration.current = null;
             setTarget(null);
             navigate(target);
         } finally {
@@ -149,7 +149,7 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
                             variant="danger"
                             disabled={saving}
                             onClick={() => {
-                                registro.current = null;
+                                registration.current = null;
                                 const target = destination;
                                 setTarget(null);
                                 if (target) navigate(target);
