@@ -33,23 +33,23 @@ async fn exact_search_over_hundred_thousand_int8_chunks() {
         },
     )
     .expect("open the rag.db");
-    let (org, agente) = (OrgId::generate(), AgentId::generate());
+    let (org, agent) = (OrgId::generate(), AgentId::generate());
 
     let items: Vec<ItemRag> = (0..CHUNKS)
         .map(|n| ItemRag {
             id: KnowledgeItemId::generate(),
             title: format!("Item {n}"),
-            texto: format!(
+            text: format!(
                 "Text of item number {n}, with the word{} and the term group{}.",
                 n % 997,
                 n % 53
             ),
-            versao: 1,
+            version: 1,
         })
         .collect();
     let start = Instant::now();
     let report = index
-        .index_agent(org, agente, &items)
+        .index_agent(org, agent, &items)
         .await
         .expect("index 100 thousand items");
     let indexing_seconds = start.elapsed().as_secs_f64();
@@ -57,7 +57,7 @@ async fn exact_search_over_hundred_thousand_int8_chunks() {
 
     let start = Instant::now();
     index
-        .search_vector(org, agente, "word5 group3", 3)
+        .search_vector(org, agent, "word5 group3", 3)
         .await
         .expect("first search");
     let load_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -74,7 +74,7 @@ async fn exact_search_over_hundred_thousand_int8_chunks() {
         );
         let start = Instant::now();
         let hits = index
-            .search_vector(org, agente, &query, 3)
+            .search_vector(org, agent, &query, 3)
             .await
             .expect("search");
         timings_ms.push(start.elapsed().as_secs_f64() * 1000.0);
@@ -109,8 +109,8 @@ async fn exact_search_over_hundred_thousand_int8_chunks() {
         .map(|n| ItemRag {
             id: KnowledgeItemId::generate(),
             title: format!("Item {n}"),
-            texto: format!("Text of item number {n}, with the word{}.", n % 97),
-            versao: 1,
+            text: format!("Text of item number {n}, with the word{}.", n % 97),
+            version: 1,
         })
         .collect();
     index

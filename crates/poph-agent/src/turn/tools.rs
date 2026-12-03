@@ -13,9 +13,9 @@ pub type ToolFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send
 #[derive(Debug, Clone)]
 pub struct ToolContext {
     pub org: OrgId,
-    pub conversa: ConversationId,
-    pub agente: AgentId,
-    pub turno: TurnId,
+    pub conversation: ConversationId,
+    pub agent: AgentId,
+    pub turn: TurnId,
     pub usage: Arc<UseTools>,
 }
 
@@ -65,7 +65,7 @@ impl UseTools {
             .clone()
     }
 
-    pub fn vazio(&self) -> bool {
+    pub fn empty(&self) -> bool {
         self.products
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -85,7 +85,7 @@ pub const REASON_LIMIT_OF_CALLS: &str = "limite_de_chamadas";
 pub const REASON_OUTSIDE_DO_TURN: &str = "fora_do_turno";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Desfecho {
+pub enum Outcome {
     Executed,
     Refused(&'static str),
 }
@@ -95,9 +95,9 @@ pub struct CallRecorded {
     pub nome: String,
     #[serde(rename = "rodada")]
     pub round: u32,
-    pub ordem: u32,
-    pub estado: &'static str,
-    pub motivo: Option<&'static str>,
+    pub order: u32,
+    pub state: &'static str,
+    pub reason: Option<&'static str>,
     #[serde(rename = "duracao_ms")]
     pub duration_ms: u64,
     #[serde(rename = "argumentos")]
@@ -119,25 +119,25 @@ impl RecordCalls {
         &self,
         nome: &str,
         round: u32,
-        desfecho: Desfecho,
+        outcome: Outcome,
         duration: Duration,
         arguments: &serde_json::Value,
         resultado: &str,
     ) {
         let mut list = self.calls.lock().unwrap_or_else(|error| error.into_inner());
-        let ordem = u32::try_from(list.len())
+        let order = u32::try_from(list.len())
             .unwrap_or(u32::MAX)
             .saturating_add(1);
-        let (estado, motivo) = match desfecho {
-            Desfecho::Executed => ("executada", None),
-            Desfecho::Refused(motivo) => ("recusada", Some(motivo)),
+        let (state, reason) = match outcome {
+            Outcome::Executed => ("executada", None),
+            Outcome::Refused(reason) => ("recusada", Some(reason)),
         };
         list.push(CallRecorded {
             nome: nome.to_owned(),
             round,
-            ordem,
-            estado,
-            motivo,
+            order,
+            state,
+            reason,
             duration_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
             arguments: summary_of_arguments(arguments),
             resultado: cut(resultado),
@@ -155,7 +155,7 @@ impl RecordCalls {
         serde_json::to_value(self.calls()).unwrap_or_else(|_| serde_json::Value::Array(Vec::new()))
     }
 
-    pub fn vazio(&self) -> bool {
+    pub fn empty(&self) -> bool {
         self.calls
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -179,13 +179,13 @@ fn draft(value: &serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => serde_json::Value::Object(
             map.iter()
-                .map(|(chave, value)| {
-                    let value = if key_sensitive(chave) {
+                .map(|(key, value)| {
+                    let value = if key_sensitive(key) {
                         serde_json::Value::String("[redigido]".to_owned())
                     } else {
                         draft(value)
                     };
-                    (chave.clone(), value)
+                    (key.clone(), value)
                 })
                 .collect(),
         ),
@@ -196,7 +196,7 @@ fn draft(value: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-fn key_sensitive(chave: &str) -> bool {
+fn key_sensitive(key: &str) -> bool {
     const SENSIVEIS: &[&str] = &[
         "senha",
         "token",
@@ -209,17 +209,17 @@ fn key_sensitive(chave: &str) -> bool {
         "authorization",
         "credencial",
     ];
-    let lowercase = chave.to_lowercase();
+    let lowercase = key.to_lowercase();
     SENSIVEIS.iter().any(|word| lowercase.contains(word))
 }
 
-pub fn cut(texto: &str) -> String {
-    if texto.chars().count() <= CAP_SUMMARY_TOOL {
-        return texto.to_owned();
+pub fn cut(text: &str) -> String {
+    if text.chars().count() <= CAP_SUMMARY_TOOL {
+        return text.to_owned();
     }
-    let mut saida: String = texto.chars().take(CAP_SUMMARY_TOOL).collect();
-    saida.push_str(MARK_OF_CUTOFF);
-    saida
+    let mut output: String = text.chars().take(CAP_SUMMARY_TOOL).collect();
+    output.push_str(MARK_OF_CUTOFF);
+    output
 }
 
 pub trait InternalTool: Send + Sync {
@@ -345,7 +345,7 @@ mod tests {
         registration.register(
             "consultar_base",
             0,
-            Desfecho::Executed,
+            Outcome::Executed,
             Duration::from_millis(7),
             &serde_json::json!({"consulta": "deadline"}),
             "Deadline of 5 business days.",
@@ -354,9 +354,9 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].nome, "consultar_base");
         assert_eq!(calls[0].round, 0);
-        assert_eq!(calls[0].ordem, 1);
-        assert_eq!(calls[0].estado, "executada");
-        assert_eq!(calls[0].motivo, None);
+        assert_eq!(calls[0].order, 1);
+        assert_eq!(calls[0].state, "executada");
+        assert_eq!(calls[0].reason, None);
         assert_eq!(calls[0].duration_ms, 7);
         assert!(calls[0].arguments.contains("deadline"));
         assert_eq!(calls[0].resultado, "Deadline of 5 business days.");
@@ -368,14 +368,14 @@ mod tests {
         registration.register(
             "cart_add_item",
             1,
-            Desfecho::Refused(REASON_NOT_ENABLED),
+            Outcome::Refused(REASON_NOT_ENABLED),
             Duration::ZERO,
             &serde_json::Value::Null,
             "error: the `cart_add_item` tool is not enabled for this agent",
         );
         let calls = registration.calls();
-        assert_eq!(calls[0].estado, "recusada");
-        assert_eq!(calls[0].motivo, Some(REASON_NOT_ENABLED));
+        assert_eq!(calls[0].state, "recusada");
+        assert_eq!(calls[0].reason, Some(REASON_NOT_ENABLED));
         assert_eq!(calls[0].duration_ms, 0);
     }
 
@@ -417,7 +417,7 @@ mod tests {
         registration.register(
             "consultar_base",
             0,
-            Desfecho::Executed,
+            Outcome::Executed,
             Duration::ZERO,
             &serde_json::json!({}),
             "ok",

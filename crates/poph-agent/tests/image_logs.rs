@@ -23,7 +23,7 @@ impl io::Write for Capture {
 }
 
 impl Capture {
-    fn texto(&self) -> String {
+    fn text(&self) -> String {
         let bytes = self.0.lock().expect("trava").clone();
         String::from_utf8_lossy(&bytes).into_owned()
     }
@@ -51,7 +51,7 @@ async fn image_client_not_goes_for_log() {
     missing.without_blob = true;
     let mut large = Attachment::image("foto-grande.png", b"x");
     large.size_declared = Some(MAX_BYTES_PER_IMAGE + 1);
-    let gatilho = scenario.speak_with_files(
+    let trigger = scenario.speak_with_files(
         "olha as fotos e o contrato",
         vec![
             Attachment::image("foto-boa.png", &secret),
@@ -62,15 +62,15 @@ async fn image_client_not_goes_for_log() {
     );
     let (engine, fake) = scenario.engine(true);
 
-    let summary = scenario.turno(&engine, gatilho).await;
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed, "{:?}", summary.error);
+    assert_eq!(summary.state, TurnState::Completed, "{:?}", summary.error);
 
     let request = &fake.received()[0];
     let found: Vec<&Vec<u8>> = request
         .messages
         .iter()
-        .filter_map(|mensagem| match mensagem {
+        .filter_map(|message| match message {
             Message::User(parts) => Some(parts),
             _ => None,
         })
@@ -86,7 +86,7 @@ async fn image_client_not_goes_for_log() {
         "only the good image goes to the model"
     );
 
-    let log = capture.texto();
+    let log = capture.text();
     assert!(
         log.contains("image omitted from the turn")
             && log.contains("could not read the attachment image"),

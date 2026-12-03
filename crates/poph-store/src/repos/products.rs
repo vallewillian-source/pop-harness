@@ -208,8 +208,8 @@ impl Products<'_> {
                     nome,
                     slug,
                     aliases,
-                    change.description.map(|texto| texto.trim().to_owned()),
-                    change.price_text.map(|texto| texto.trim().to_owned()),
+                    change.description.map(|text| text.trim().to_owned()),
+                    change.price_text.map(|text| text.trim().to_owned()),
                     change.price_cents,
                     change.unit.as_deref().map(text_or_null),
                     change.includes.as_deref().map(text_or_null),
@@ -335,7 +335,7 @@ impl Products<'_> {
                     id: column_id(row, 0)?,
                     name: nome.clone(),
                     category: row.get(2)?,
-                    texto: index_text(
+                    text: index_text(
                         &nome,
                         &serde_json::from_str::<Vec<String>>(&aliases).unwrap_or_default(),
                         &descricao,
@@ -353,7 +353,7 @@ impl Products<'_> {
     }
 
     pub fn active_by_ids(&self, org: OrgId, ids: &[ProductId]) -> Resultado<Vec<Product>> {
-        let mut saida = Vec::with_capacity(ids.len());
+        let mut output = Vec::with_capacity(ids.len());
         for id in ids {
             let text_org = org.to_string();
             let text_id = id.to_string();
@@ -370,10 +370,10 @@ impl Products<'_> {
                 .map_err(StoreError::from)
             })?;
             if let Some(product) = finding {
-                saida.push(product);
+                output.push(product);
             }
         }
-        Ok(saida)
+        Ok(output)
     }
 
     pub fn active_of_category(
@@ -432,17 +432,17 @@ impl Products<'_> {
 }
 
 pub fn index_text(nome: &str, aliases: &[String], descricao: &str, tags: &[String]) -> String {
-    let mut texto = nome.to_owned();
+    let mut text = nome.to_owned();
     if !aliases.is_empty() {
-        texto.push_str(&format!("\nAlso known as: {}", aliases.join(", ")));
+        text.push_str(&format!("\nAlso known as: {}", aliases.join(", ")));
     }
     if !descricao.trim().is_empty() {
-        texto.push_str(&format!("\nDescription: {}", descricao.trim()));
+        text.push_str(&format!("\nDescription: {}", descricao.trim()));
     }
     if !tags.is_empty() {
-        texto.push_str(&format!("\nTags: {}", tags.join(", ")));
+        text.push_str(&format!("\nTags: {}", tags.join(", ")));
     }
-    texto
+    text
 }
 
 fn validate_name(nome: &str) -> Resultado<String> {
@@ -503,8 +503,8 @@ fn list_json(items: &[String]) -> String {
     serde_json::to_string(&clean_rows).unwrap_or_else(|_| "[]".to_owned())
 }
 
-fn text_or_null(texto: &str) -> Option<String> {
-    let clean_value = texto.trim();
+fn text_or_null(text: &str) -> Option<String> {
+    let clean_value = text.trim();
     (!clean_value.is_empty()).then(|| clean_value.to_owned())
 }
 

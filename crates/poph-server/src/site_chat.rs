@@ -132,8 +132,8 @@ struct SiteObserver<'a> {
 }
 
 impl TurnObserver for SiteObserver<'_> {
-    fn evento(&mut self, event: TurnEvent) {
-        if let TurnEvent::Texto(text) = event {
+    fn event(&mut self, event: TurnEvent) {
+        if let TurnEvent::Text(text) = event {
             match self.store.site_chat().delta(self.key, text) {
                 Ok(()) => self.workers.signal(self.key),
                 Err(error) => {

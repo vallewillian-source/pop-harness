@@ -46,16 +46,16 @@ impl Revisions<'_> {
                 reason: "the schema version starts at 1".to_owned(),
             }));
         }
-        let definicao_json = check_ir(&publication.definicao_json, schema_versao)?;
-        let resolucoes_json = check_resolutions(&publication.resolucoes_json)?;
-        let ator_tipo = check_actor(&publication.ator_tipo)?;
+        let definition_json = check_ir(&publication.definition_json, schema_versao)?;
+        let resolutions_json = check_resolutions(&publication.resolutions_json)?;
+        let actor_kind = check_actor(&publication.actor_kind)?;
         let actor_id = publication
             .actor_id
             .map(|id| id.trim().to_owned())
             .filter(|id| !id.is_empty());
 
         let fonte = publication.fonte;
-        let fonte_sha256 = sha256_hex(fonte.as_bytes());
+        let source_sha256 = sha256_hex(fonte.as_bytes());
         let expected = publication.expected;
         let expected_i64 = i64::try_from(expected).unwrap_or(i64::MAX);
         let now = self.0.now();
@@ -78,7 +78,7 @@ impl Revisions<'_> {
                     conn, "flows", "flow", &text_flow, &text_org, expected,
                 ));
             }
-            let numero: i64 = conn
+            let number: i64 = conn
                 .query_row(
                     "SELECT current_revision FROM flows WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_flow],
@@ -86,12 +86,12 @@ impl Revisions<'_> {
                 )
                 .map_err(StoreError::from)?;
 
-            let revisao_id = RevisionId::generate();
+            let revision_id = RevisionId::generate();
             let detail = serde_json::json!({
-                "revisao": numero,
-                "revisao_id": revisao_id.to_string(),
+                "revisao": number,
+                "revisao_id": revision_id.to_string(),
                 "schema_versao": schema_versao,
-                "fonte_sha256": fonte_sha256,
+                "fonte_sha256": source_sha256,
             });
             conn.execute(
                 "INSERT INTO audit_log
@@ -101,7 +101,7 @@ impl Revisions<'_> {
                 params![
                     AuditId::generate().to_string(),
                     text_org,
-                    ator_tipo,
+                    actor_kind,
                     actor_id,
                     ACTION_PUBLISH,
                     text_flow,
@@ -119,22 +119,22 @@ impl Revisions<'_> {
                      schema_versao, published_at, published_by, resolutions_json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
-                    revisao_id.to_string(),
+                    revision_id.to_string(),
                     text_org,
                     text_flow,
-                    numero,
+                    number,
                     fonte,
-                    fonte_sha256,
-                    definicao_json,
+                    source_sha256,
+                    definition_json,
                     i64::from(schema_versao),
                     now,
-                    ator_tipo,
-                    resolucoes_json
+                    actor_kind,
+                    resolutions_json
                 ],
             )
             .map_err(|error| StoreError::from_write("number", error))?;
 
-            read_by_number(conn, &text_org, &text_flow, numero)?.ok_or_else(|| {
+            read_by_number(conn, &text_org, &text_flow, number)?.ok_or_else(|| {
                 StoreError::Internal(
                     "the revision was written and did not come back on read".to_owned(),
                 )
@@ -142,15 +142,15 @@ impl Revisions<'_> {
         })
     }
 
-    pub fn get(&self, org: OrgId, flow: FlowId, numero: u64) -> Resultado<FlowRevision> {
+    pub fn get(&self, org: OrgId, flow: FlowId, number: u64) -> Resultado<FlowRevision> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
-        let number_i64 = i64::try_from(numero).unwrap_or(i64::MAX);
+        let number_i64 = i64::try_from(number).unwrap_or(i64::MAX);
         let found = self.0.read(move |conn| {
             belongs(conn, "flows", "flow", &text_org, &text_flow)?;
             read_by_number(conn, &text_org, &text_flow, number_i64)
         })?;
-        require(found, "flow revision", &numero.to_string())
+        require(found, "flow revision", &number.to_string())
     }
 
     pub fn get_by_id(&self, org: OrgId, revision: RevisionId) -> Resultado<FlowRevision> {
@@ -172,7 +172,7 @@ impl Revisions<'_> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
         self.0.read(move |conn| {
-            let numero: Option<Option<i64>> = conn
+            let number: Option<Option<i64>> = conn
                 .query_row(
                     "SELECT current_revision FROM flows WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_flow],
@@ -180,17 +180,17 @@ impl Revisions<'_> {
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            match numero {
+            match number {
                 None => Err(StoreError::Domain(DomainError::NotFound {
                     entity: "flow",
                     id: text_flow.clone(),
                 })),
                 Some(None) => Ok(None),
-                Some(Some(numero)) => read_by_number(conn, &text_org, &text_flow, numero)?
+                Some(Some(number)) => read_by_number(conn, &text_org, &text_flow, number)?
                     .map_or_else(
                         || {
                             Err(StoreError::Internal(format!(
-                                "the flow {text_flow} points to revision {numero}, which does not \
+                                "the flow {text_flow} points to revision {number}, which does not \
                                  exist"
                             )))
                         },
@@ -209,7 +209,7 @@ impl Revisions<'_> {
     ) -> Resultado<Vec<FlowRevision>> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
-        let after = after.map(|numero| i64::try_from(numero).unwrap_or(i64::MAX));
+        let after = after.map(|number| i64::try_from(number).unwrap_or(i64::MAX));
         let limit = i64::from(limit.clamp(1, 500));
         self.0.read(move |conn| {
             belongs(conn, "flows", "flow", &text_org, &text_flow)?;
@@ -236,22 +236,22 @@ fn read_by_number(
     conn: &Connection,
     org: &str,
     flow: &str,
-    numero: i64,
+    number: i64,
 ) -> Resultado<Option<FlowRevision>> {
     conn.query_row(
         &format!(
             "SELECT {COLUMNS} FROM flow_revisions
               WHERE org_id = ?1 AND flow_id = ?2 AND number = ?3"
         ),
-        params![org, flow, numero],
+        params![org, flow, number],
         revision_row,
     )
     .optional()
     .map_err(StoreError::from)
 }
 
-fn check_ir(definicao_json: &str, schema_versao: u32) -> Resultado<String> {
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_str(definicao_json) else {
+fn check_ir(definition_json: &str, schema_versao: u32) -> Resultado<String> {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str(definition_json) else {
         return Err(StoreError::Domain(DomainError::Validation {
             field: "definition_json",
             reason: "the IR enters as a JSON object already validated by the caller".to_owned(),
@@ -269,16 +269,16 @@ fn check_ir(definicao_json: &str, schema_versao: u32) -> Resultado<String> {
             }));
         }
     }
-    Ok(definicao_json.to_owned())
+    Ok(definition_json.to_owned())
 }
 
-fn check_resolutions(resolucoes_json: &str) -> Resultado<String> {
-    let texto = resolucoes_json.trim();
-    if texto.is_empty() {
+fn check_resolutions(resolutions_json: &str) -> Resultado<String> {
+    let text = resolutions_json.trim();
+    if text.is_empty() {
         return Ok("{}".to_owned());
     }
     if !matches!(
-        serde_json::from_str::<serde_json::Value>(texto),
+        serde_json::from_str::<serde_json::Value>(text),
         Ok(serde_json::Value::Object(_))
     ) {
         return Err(StoreError::Domain(DomainError::Validation {
@@ -286,11 +286,11 @@ fn check_resolutions(resolucoes_json: &str) -> Resultado<String> {
             reason: "the resolutions enter as a JSON object (e.g. department name → id)".to_owned(),
         }));
     }
-    Ok(texto.to_owned())
+    Ok(text.to_owned())
 }
 
-fn check_actor(ator_tipo: &str) -> Resultado<String> {
-    let actor = ator_tipo.trim();
+fn check_actor(actor_kind: &str) -> Resultado<String> {
+    let actor = actor_kind.trim();
     if ACTORS_OF_AUDIT.contains(&actor) {
         return Ok(actor.to_owned());
     }
@@ -307,14 +307,14 @@ fn revision_row(row: &Row<'_>) -> rusqlite::Result<FlowRevision> {
     Ok(FlowRevision {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
-        fluxo_id: column_id(row, 2)?,
-        numero: column_u64(row, 3)?,
+        flow_id: column_id(row, 2)?,
+        number: column_u64(row, 3)?,
         fonte: row.get(4)?,
-        fonte_sha256: row.get(5)?,
-        definicao_json: row.get(6)?,
+        source_sha256: row.get(5)?,
+        definition_json: row.get(6)?,
         schema_versao: column_u32(row, 7)?,
-        publicada_em: row.get(8)?,
-        publicada_por: row.get(9)?,
-        resolucoes_json: row.get(10)?,
+        published_at: row.get(8)?,
+        published_by: row.get(9)?,
+        resolutions_json: row.get(10)?,
     })
 }

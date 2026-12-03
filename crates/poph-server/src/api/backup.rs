@@ -276,7 +276,7 @@ pub async fn import(
     let BackupDocument {
         snapshot,
         blobs,
-        com_conversas: include_conversations,
+        with_conversations: include_conversations,
     } = document;
     let state = e.clone();
     let result = tokio::task::spawn_blocking(move || {
@@ -356,10 +356,10 @@ fn file_refused(error: backup_document::DocumentError) -> ApiError {
             "invalid_backup",
             format!("the body is not a POP Harness backup ({error})"),
         ),
-        backup_document::DocumentError::Formato(_) => {
+        backup_document::DocumentError::Format(_) => {
             ApiError::new(StatusCode::BAD_REQUEST, "invalid_backup", error.to_string())
         }
-        backup_document::DocumentError::Versao {
+        backup_document::DocumentError::Version {
             read: read_version,
             entendida: supported_version,
         } => ApiError::new(StatusCode::BAD_REQUEST, "invalid_backup", error.to_string())

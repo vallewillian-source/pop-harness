@@ -106,7 +106,7 @@ impl Scenario {
         flow
     }
 
-    fn revision(&self, org: &str, flow: &str, numero: i64) -> String {
+    fn revision(&self, org: &str, flow: &str, number: i64) -> String {
         let revision = new_id();
         self.conn
             .execute(
@@ -114,7 +114,7 @@ impl Scenario {
                     (id, org_id, flow_id, number, fonte, source_sha256, definition_json,
                      published_at, published_by)
                  VALUES (?1, ?2, ?3, ?4, 'flow(id = \"x\")', 'sha', '{}', 1, 'cli')",
-                rusqlite::params![revision, org, flow, numero],
+                rusqlite::params![revision, org, flow, number],
             )
             .expect("revision");
         revision
@@ -298,17 +298,17 @@ fn migration_creates_six_tables_with_columns_and_indexes() {
         "the agent filter index needs the three columns"
     );
 
-    for gatilho in [
+    for trigger in [
         "tr_flow_revisions_without_update",
         "tr_flow_revisions_without_delete",
     ] {
         let exists = count_rows(
             &scenario.conn,
             &format!(
-                "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = '{gatilho}'"
+                "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = '{trigger}'"
             ),
         );
-        assert_eq!(exists, 1, "trigger {gatilho} was not created");
+        assert_eq!(exists, 1, "trigger {trigger} was not created");
     }
 }
 
@@ -647,7 +647,7 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
 
     for status in ExecutionStatus::ALL {
         let case = scenario.case(&org, &agent);
-        let finalizada_em = if *status == ExecutionStatus::Active {
+        let finished_at = if *status == ExecutionStatus::Active {
             None
         } else {
             Some(9_i64)
@@ -666,7 +666,7 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
                     flow,
                     revision,
                     status.as_text(),
-                    finalizada_em
+                    finished_at
                 ],
             )
             .unwrap_or_else(|error| panic!("status {status} refused by the database: {error}"));
@@ -704,8 +704,8 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
             .iter()
             .enumerate()
         {
-            let chave = index * 3 + position + 1;
-            let enviado_em = if *state == EffectState::Sent {
+            let key = index * 3 + position + 1;
+            let sent_at = if *state == EffectState::Sent {
                 Some(3_i64)
             } else {
                 None
@@ -722,10 +722,10 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
                         org,
                         case,
                         execution,
-                        format!("effect-{chave}"),
+                        format!("effect-{key}"),
                         tipo,
                         state.as_text(),
-                        enviado_em
+                        sent_at
                     ],
                 )
                 .unwrap_or_else(|error| panic!("effect {tipo}/{state} refused: {error}"));
@@ -1003,7 +1003,7 @@ fn seed_effects_version_19(conn: &Connection) {
             None,
         ),
     ];
-    for (index, (estado, tipo, tentativas, failure, next_try, sent_at)) in
+    for (index, (state, tipo, attempts, failure, next_try, sent_at)) in
         effects.iter().enumerate()
     {
         conn.execute(
@@ -1018,14 +1018,14 @@ fn seed_effects_version_19(conn: &Connection) {
                 execution,
                 format!("effect-{}", index + 1),
                 tipo,
-                estado,
-                tentativas,
+                state,
+                attempts,
                 failure,
                 next_try,
                 sent_at
             ],
         )
-        .unwrap_or_else(|error| panic!("effect {estado} refused: {error}"));
+        .unwrap_or_else(|error| panic!("effect {state} refused: {error}"));
     }
 }
 
@@ -1056,12 +1056,12 @@ fn upgrade_from_version_19_keeps_effect_rows_and_indexes_and_accepts_new_types()
         )
     };
     assert_eq!(rows_before.len(), 4, "{rows_before:?}");
-    for estado in ["pendente", "enviando", "enviado", "falhou"] {
+    for state in ["pendente", "enviando", "enviado", "falhou"] {
         assert!(
             rows_before
                 .iter()
-                .any(|row| row.contains(&format!("|{estado}|"))),
-            "state {estado} is missing before the migration"
+                .any(|row| row.contains(&format!("|{state}|"))),
+            "state {state} is missing before the migration"
         );
     }
     assert_eq!(indexes_before.len(), 4, "{indexes_before:?}");

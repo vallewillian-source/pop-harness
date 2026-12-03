@@ -718,7 +718,7 @@ impl Actor {
                 self.failures = 0;
                 let _ = reply.send(Ok(health));
             }
-            PluginMessage::Evento { evento: event } => match event.validate() {
+            PluginMessage::Event { event: event } => match event.validate() {
                 Ok(()) => {
                     self.shared.counters.increment(&self.shared.counters.events);
                     self.sink.receive(IntegrationEvent::Inbound(event));
@@ -730,9 +730,9 @@ impl Actor {
                     tracing::debug!(target: "poph_plugins", %error, "invalid inbound event ignored");
                 }
             },
-            PluginMessage::State { estado: state } => {
+            PluginMessage::State { state: state } => {
                 self.shared.counters.increment(&self.shared.counters.states);
-                self.sink.receive(IntegrationEvent::Estado(state));
+                self.sink.receive(IntegrationEvent::State(state));
             }
             PluginMessage::Error {
                 code,
@@ -742,7 +742,7 @@ impl Actor {
                 self.shared.counters.increment(&self.shared.counters.junk);
                 tracing::debug!(target: "poph_plugins", %code, %message, transient, "error reported by the plugin");
                 self.sink
-                    .receive(IntegrationEvent::Estado(poph_types::StateEvent::Error {
+                    .receive(IntegrationEvent::State(poph_types::StateEvent::Error {
                         code,
                         message,
                         transient,

@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use clap::{Args, Subcommand};
 use poph_retention::config::days_of_org;
 use poph_retention::{
-    ExecutionReport, HarnessDatabase, Options, OrgReport, Situacao, Warehouse, run_all, run_org,
+    ExecutionReport, HarnessDatabase, Options, OrgReport, Situation, Warehouse, run_all, run_org,
 };
 use poph_store::Store;
 use poph_types::HarnessConfig;
@@ -101,7 +101,7 @@ fn run_sweep(
     let has_failure = report
         .orgs
         .iter()
-        .any(|org| org.situacao == Situacao::Failed);
+        .any(|org| org.situation == Situation::Failed);
     if has_failure {
         ExitCode::from(1)
     } else {
@@ -204,14 +204,14 @@ fn print_run(report: &ExecutionReport) {
 }
 
 fn print_org(org: &OrgReport, simulation: bool) {
-    let status_label = match org.situacao {
-        Situacao::Swept if simulation => "simulated",
-        Situacao::Swept => "swept",
-        Situacao::Skipped => "skipped",
-        Situacao::Failed => "error",
+    let status_label = match org.situation {
+        Situation::Swept if simulation => "simulated",
+        Situation::Swept => "swept",
+        Situation::Skipped => "skipped",
+        Situation::Failed => "error",
     };
     println!("Org {}: {status_label}", org.slug);
-    if let Some(days) = org.dias {
+    if let Some(days) = org.days {
         if days == 0 {
             println!("  Retention: never delete");
         } else {
@@ -227,11 +227,11 @@ fn print_org(org: &OrgReport, simulation: bool) {
         println!(
             "  {history_label}: {} messages, {} attachments, {} turns, {} inbox entries, {} outbox entries, {} conversations",
             database.messages,
-            database.anexos,
+            database.attachments,
             database.turns,
             database.inbox,
             database.outbox,
-            database.conversas
+            database.conversations
         );
         if !database.conversation_ids.is_empty() {
             println!(
@@ -250,7 +250,7 @@ fn print_org(org: &OrgReport, simulation: bool) {
         };
         println!("  Files without owner: {files}");
     }
-    if let Some(reason) = &org.motivo {
+    if let Some(reason) = &org.reason {
         println!("  Reason: {reason}");
     }
     println!();

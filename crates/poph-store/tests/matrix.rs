@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::migrations::migrate;
 use poph_store::{
-    Agente, Conversa, Departamento, Direction, HARNESS_MIGRATIONS, NewAgent, NewConversation,
+    Agent, Conversation, Department, Direction, HARNESS_MIGRATIONS, NewAgent, NewConversation,
     NewDepartment, NewMessage, NewOrg, Org, Origin, Role, SpaceOrigin, StateRoom, Store,
     StoreError, file_version,
 };
@@ -94,7 +94,7 @@ fn create_org(store: &Store, slug: &str) -> Org {
         .expect("creates the org")
 }
 
-fn create_agent(store: &Store, org: &Org, slug: &str) -> Agente {
+fn create_agent(store: &Store, org: &Org, slug: &str) -> Agent {
     store
         .agents()
         .create(
@@ -108,7 +108,7 @@ fn create_agent(store: &Store, org: &Org, slug: &str) -> Agente {
         .expect("creates the agent")
 }
 
-fn create_conversation(store: &Store, org: &Org, agent: &Agente) -> Conversa {
+fn create_conversation(store: &Store, org: &Org, agent: &Agent) -> Conversation {
     store
         .conversations()
         .create(
@@ -116,15 +116,15 @@ fn create_conversation(store: &Store, org: &Org, agent: &Agente) -> Conversa {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "cli".to_owned(),
-                peer_externo: Some("test".to_owned()),
+                channel: "cli".to_owned(),
+                external_peer: Some("test".to_owned()),
                 target_department: None,
             },
         )
         .expect("creates the conversation")
 }
 
-fn create_department(store: &Store, org: &Org, nome: &str) -> Departamento {
+fn create_department(store: &Store, org: &Org, nome: &str) -> Department {
     store
         .departments()
         .create(
@@ -137,7 +137,7 @@ fn create_department(store: &Store, org: &Org, nome: &str) -> Departamento {
         .expect("creates the department")
 }
 
-fn write_message(store: &Store, org: &Org, conversation: &Conversa, texto: &str) -> MessageId {
+fn write_message(store: &Store, org: &Org, conversation: &Conversation, text: &str) -> MessageId {
     store
         .messages()
         .write(
@@ -146,11 +146,11 @@ fn write_message(store: &Store, org: &Org, conversation: &Conversa, texto: &str)
                 conversation_id: conversation.id,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: texto.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
             },
         )
@@ -173,7 +173,7 @@ fn migration_creates_five_tables_of_module() {
     let scenario = Scenario::new("schema");
     let store = scenario.store();
 
-    let tabelas = store.tables().expect("lists tables");
+    let tables = store.tables().expect("lists tables");
     for expected in [
         "matrix_orgs",
         "matrix_rooms",
@@ -182,8 +182,8 @@ fn migration_creates_five_tables_of_module() {
         "matrix_failures",
     ] {
         assert!(
-            tabelas.iter().any(|table| table == expected),
-            "table {expected} not created; existing: {tabelas:?}"
+            tables.iter().any(|table| table == expected),
+            "table {expected} not created; existing: {tables:?}"
         );
     }
     assert_eq!(
@@ -254,8 +254,8 @@ fn deleting_org_deletes_rows_of_five_tables() {
         let org = create_org(store, slug);
         let agent = create_agent(store, &org, slug);
         let conversation = create_conversation(store, &org, &agent);
-        let departamento = create_department(store, &org, "Sales");
-        let mensagem = write_message(store, &org, &conversation, "oi");
+        let department = create_department(store, &org, "Sales");
+        let message = write_message(store, &org, &conversation, "oi");
 
         store.matrix().enable(org.id).expect("enables");
         store
@@ -266,7 +266,7 @@ fn deleting_org_deletes_rows_of_five_tables() {
             .matrix()
             .ensure_space(
                 org.id,
-                departamento.id,
+                department.id,
                 &format!("!space-{slug}:test"),
                 &format!("#space-{slug}:test"),
                 SpaceOrigin::Automatic,
@@ -278,7 +278,7 @@ fn deleting_org_deletes_rows_of_five_tables() {
             .expect("message cursor");
         store
             .matrix()
-            .register_failure(org.id, mensagem, "M_UNKNOWN", 1)
+            .register_failure(org.id, message, "M_UNKNOWN", 1)
             .expect("failure");
         orgs.push(org);
     }
@@ -829,24 +829,24 @@ fn failure_of_same_message_updates_instead_of_duplicating() {
     let scenario = Scenario::new("failures");
     let store = scenario.store();
     let org = create_org(store, "org");
-    let mensagem = MessageId::generate();
+    let message = MessageId::generate();
 
     scenario.clock.define(1_000);
     let first = store
         .matrix()
-        .register_failure(org.id, mensagem, "M_UNKNOWN", 1)
+        .register_failure(org.id, message, "M_UNKNOWN", 1)
         .expect("first failure");
-    assert_eq!(first.motivo, "M_UNKNOWN");
+    assert_eq!(first.reason, "M_UNKNOWN");
     assert_eq!(first.attempts, 1);
     assert_eq!(first.created_at, 1_000);
 
     scenario.clock.define(2_000);
     let second = store
         .matrix()
-        .register_failure(org.id, mensagem, "timeout", 3)
+        .register_failure(org.id, message, "timeout", 3)
         .expect("second failure");
     assert_eq!(second.id, first.id, "it is the same row");
-    assert_eq!(second.motivo, "timeout");
+    assert_eq!(second.reason, "timeout");
     assert_eq!(second.attempts, 3);
     assert_eq!(second.created_at, 1_000, "the creation stays");
     assert_eq!(second.updated_at, 2_000);
@@ -858,20 +858,20 @@ fn failure_of_same_message_updates_instead_of_duplicating() {
     assert!(
         store
             .matrix()
-            .remove_failure(org.id, mensagem)
+            .remove_failure(org.id, message)
             .expect("remove")
     );
     assert!(
         !store
             .matrix()
-            .remove_failure(org.id, mensagem)
+            .remove_failure(org.id, message)
             .expect("removes again")
     );
     assert_eq!(store.matrix().count_failures(org.id).expect("counts"), 0);
 
     let empty = store
         .matrix()
-        .register_failure(org.id, mensagem, "  ", 1)
+        .register_failure(org.id, message, "  ", 1)
         .expect_err("empty reason");
     assert!(matches!(
         empty,
@@ -879,7 +879,7 @@ fn failure_of_same_message_updates_instead_of_duplicating() {
     ));
     let long = store
         .matrix()
-        .register_failure(org.id, mensagem, &"x".repeat(65), 1)
+        .register_failure(org.id, message, &"x".repeat(65), 1)
         .expect_err("long reason");
     assert!(matches!(
         long,
@@ -951,7 +951,7 @@ fn ensure_space_is_idempotent_per_department_and_refuses_space_of_another() {
             SpaceOrigin::Linked,
         )
         .expect("support space");
-    assert_eq!(another.departamento, support.id);
+    assert_eq!(another.department, support.id);
     assert_eq!(store.matrix().list_spaces(org.id).expect("lists").len(), 2);
 }
 
@@ -1065,11 +1065,11 @@ fn message_delay_counts_only_what_still_needs_mirroring() {
                 conversation_id: conversation.id,
                 direction: Direction::Outbound,
                 role: Role::Tool,
-                texto: "tool call".to_owned(),
+                text: "tool call".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
             },
         )
@@ -1088,7 +1088,7 @@ fn message_delay_counts_only_what_still_needs_mirroring() {
         .since(0, 10)
         .expect("reads the messages")
         .into_iter()
-        .find(|mensagem| mensagem.id == first)
+        .find(|message| message.id == first)
         .expect("first message in the incremental read")
         .rowid;
     let later = store

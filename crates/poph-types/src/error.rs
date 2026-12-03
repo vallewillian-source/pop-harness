@@ -39,21 +39,21 @@ pub enum DomainError {
     #[error("case {id} is closed: a new message opens another case")]
     RecordClosed { id: String },
 
-    #[error("case {ficha_id} already has execution {execucao_id} active")]
+    #[error("case {case_id} already has execution {execution_id} active")]
     ExecutionAlreadyActive {
-        ficha_id: String,
-        execucao_id: String,
+        case_id: String,
+        execution_id: String,
     },
 
-    #[error("flow {fluxo_id} is not granted to agent {agent_id}")]
-    FlowNotAllowed { fluxo_id: String, agent_id: String },
+    #[error("flow {flow_id} is not granted to agent {agent_id}")]
+    FlowNotAllowed { flow_id: String, agent_id: String },
 
     #[error("action `{action}` refused: {reason}")]
     InvalidAction { action: String, reason: String },
 
-    #[error("fields refused in case {ficha_id}: {}", .errors.join("; "))]
+    #[error("fields refused in case {case_id}: {}", .errors.join("; "))]
     InvalidFields {
-        ficha_id: String,
+        case_id: String,
         errors: Vec<String>,
     },
 
@@ -63,8 +63,8 @@ pub enum DomainError {
     #[error("conversation {id} is closed: the customer's next message opens another one")]
     ConversationClosed { id: String },
 
-    #[error("the stored structure of flow {fluxo} does not match the text: {reason}")]
-    IrDivergent { fluxo: String, reason: String },
+    #[error("the stored structure of flow {flow} does not match the text: {reason}")]
+    IrDivergent { flow: String, reason: String },
 
     #[error("invalid rule: {reason}")]
     InvalidRule { reason: String },
@@ -140,15 +140,15 @@ mod tests {
             ),
             (
                 DomainError::ExecutionAlreadyActive {
-                    ficha_id: "case-1".to_owned(),
-                    execucao_id: "exec-1".to_owned(),
+                    case_id: "case-1".to_owned(),
+                    execution_id: "exec-1".to_owned(),
                 },
                 "execution_active",
                 409,
             ),
             (
                 DomainError::FlowNotAllowed {
-                    fluxo_id: "flow-1".to_owned(),
+                    flow_id: "flow-1".to_owned(),
                     agent_id: "agent-1".to_owned(),
                 },
                 "flow_not_allowed",
@@ -164,7 +164,7 @@ mod tests {
             ),
             (
                 DomainError::InvalidFields {
-                    ficha_id: "case-1".to_owned(),
+                    case_id: "case-1".to_owned(),
                     errors: vec!["period: option `afternoon` does not exist".to_owned()],
                 },
                 "invalid_fields",
@@ -188,7 +188,7 @@ mod tests {
             ),
             (
                 DomainError::IrDivergent {
-                    fluxo: "agendar_visita".to_owned(),
+                    flow: "agendar_visita".to_owned(),
                     reason: "the steps differ from recompiling the text".to_owned(),
                 },
                 "ir_divergent",
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn invalid_fields_lists_every_error() {
         let error = DomainError::InvalidFields {
-            ficha_id: "case-1".to_owned(),
+            case_id: "case-1".to_owned(),
             errors: vec![
                 "period: option `afternoon` does not exist".to_owned(),
                 "postal_code: required".to_owned(),
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn flow_not_allowed_names_flow_and_agent() {
         let error = DomainError::FlowNotAllowed {
-            fluxo_id: "flow-9".to_owned(),
+            flow_id: "flow-9".to_owned(),
             agent_id: "agent-3".to_owned(),
         };
         let text = error.to_string();

@@ -75,8 +75,8 @@ fn seeds_conversations_for_memory_measurement() {
                 NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(format!("5511{:09}", index)),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(format!("5511{:09}", index)),
                     target_department: None,
                 },
             )
@@ -91,9 +91,9 @@ fn seeds_conversations_for_memory_measurement() {
                         conversation_id: conversation,
                         direction: Direction::Inbound,
                         role: Role::User,
-                        origin: Origin::Agente,
+                        origin: Origin::Agent,
                         author_name: None,
-                        texto: format!("mensagem {n} do cliente {index}"),
+                        text: format!("mensagem {n} do cliente {index}"),
                         attachments_json: "[]".to_owned(),
                         external_id: None,
                         turn_id: None,

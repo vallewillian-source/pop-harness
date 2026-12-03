@@ -218,7 +218,7 @@ fn org_state(state: &ServerState, org: OrgId) -> Result<Response, ApiError> {
         .matrix()
         .list_failures(org, 1)?
         .first()
-        .map(|failure| failure.motivo.clone());
+        .map(|failure| failure.reason.clone());
     let body = MatrixStateJson {
         org_id: org.to_string(),
         enabled: line.linked,
@@ -273,11 +273,11 @@ pub async fn list_space(
         .list_spaces(org)?
         .iter()
         .map(|space| SpaceJson {
-            department_id: space.departamento.to_string(),
+            department_id: space.department.to_string(),
             department_name: state
                 .store
                 .departments()
-                .get(org, space.departamento)
+                .get(org, space.department)
                 .ok()
                 .map(|department| department.name),
             space_room_id: space.room_id.clone(),

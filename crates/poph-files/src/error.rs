@@ -4,7 +4,7 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum FileError {
     #[error("the file is empty")]
-    Vazio,
+    Empty,
 
     #[error("the file has {size_mb} MB and the limit is {limit_mb} MB; it was not written")]
     Large { size_mb: f64, limit_mb: f64 },
@@ -28,5 +28,5 @@ pub enum FileError {
     WriteOutcome(String),
 
     #[error("invalid file configuration: {0}")]
-    Configuracao(String),
+    Configuration(String),
 }

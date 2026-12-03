@@ -12,8 +12,8 @@ pub struct NodeCount {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OperationalSummary {
-    pub open_fichas: u64,
-    pub closed_fichas: u64,
+    pub open_cases: u64,
+    pub closed_cases: u64,
     pub open_conversations: u64,
     pub avg_resolution_ms: Option<f64>,
     pub active_flow_nodes: Vec<NodeCount>,
@@ -82,8 +82,8 @@ impl Analytics<'_> {
             }
 
             Ok(OperationalSummary {
-                open_fichas: open,
-                closed_fichas: closed,
+                open_cases: open,
+                closed_cases: closed,
                 open_conversations,
                 avg_resolution_ms: average,
                 active_flow_nodes,

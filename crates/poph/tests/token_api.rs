@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 
 struct Scenario {
     dir: PathBuf,
-    dados: PathBuf,
+    data: PathBuf,
 }
 
 impl Scenario {
@@ -20,9 +20,9 @@ impl Scenario {
         let dir =
             std::env::temp_dir().join(format!("poph-token-api-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let dados = dir.join("dados");
-        fs::create_dir_all(&dados).expect("pasta de dados");
-        Self { dir, dados }
+        let data = dir.join("dados");
+        fs::create_dir_all(&data).expect("pasta de dados");
+        Self { dir, data }
     }
 
     fn poph(&self, args: &[&str]) -> Output {
@@ -30,13 +30,13 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DATA_DIRECTORY", &self.dados)
+            .env("POPH_DATA_DIRECTORY", &self.data)
             .output()
             .expect("executa o poph")
     }
 
     fn create_org(&self, slug: &str) -> String {
-        let saida = self.poph(&[
+        let output = self.poph(&[
             "--offline",
             "org",
             "create",
@@ -46,15 +46,15 @@ impl Scenario {
             slug,
             "--json",
         ]);
-        assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-        json(&saida)["org"]["id"]
+        assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
+        json(&output)["org"]["id"]
             .as_str()
             .expect("id da org")
             .to_owned()
     }
 
     fn create_token(&self, slug: &str) -> String {
-        let saida = self.poph(&[
+        let output = self.poph(&[
             "--offline",
             "--org",
             slug,
@@ -64,8 +64,8 @@ impl Scenario {
             "api",
             "--json",
         ]);
-        assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-        json(&saida)["valor_do_token"]
+        assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
+        json(&output)["valor_do_token"]
             .as_str()
             .expect("valor do token")
             .to_owned()
@@ -73,17 +73,17 @@ impl Scenario {
 
     async fn start_server(&self) -> (String, oneshot::Sender<()>) {
         let mut config = HarnessConfig::default();
-        config.data.directory = self.dados.clone();
+        config.data.directory = self.data.clone();
         config.validate().expect("valid configuration");
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado = ServerState::new(store, config).expect("estado do servidor");
+        let state = ServerState::new(store, config).expect("estado do servidor");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("ephemeral port");
         let address = listener.local_addr().expect("local address");
         let (disable, shutdown) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = shutdown.await;
             })
             .await;
@@ -110,17 +110,17 @@ impl Drop for Scenario {
     }
 }
 
-fn exit_code(saida: &Output) -> i32 {
-    saida.status.code().unwrap_or(-1)
+fn exit_code(output: &Output) -> i32 {
+    output.status.code().unwrap_or(-1)
 }
 
-fn texto(bytes: &[u8]) -> String {
+fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn json(saida: &Output) -> Value {
-    serde_json::from_str(&texto(&saida.stdout))
-        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", texto(&saida.stdout)))
+fn json(output: &Output) -> Value {
+    serde_json::from_str(&text(&output.stdout))
+        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", text(&output.stdout)))
 }
 
 async fn request(client: &reqwest::Client, url: &str, token: &str) -> (StatusCode, Value) {
@@ -173,7 +173,7 @@ async fn token_created_by_cli_authenticates_against_api() {
     let (status, _) = request(&client, &format!("{base}/admin/v1/orgs"), &missing).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let listar = scenario.poph(&[
+    let list = scenario.poph(&[
         "--offline",
         "--org",
         "test-store",
@@ -181,13 +181,13 @@ async fn token_created_by_cli_authenticates_against_api() {
         "list",
         "--json",
     ]);
-    assert_eq!(exit_code(&listar), 0, "{}", texto(&listar.stderr));
+    assert_eq!(exit_code(&list), 0, "{}", text(&list.stderr));
     assert!(
-        !texto(&listar.stdout).contains(secret),
+        !text(&list.stdout).contains(secret),
         "o segredo vazou na lista: {}",
-        texto(&listar.stdout)
+        text(&list.stdout)
     );
-    let mostrar = scenario.poph(&[
+    let show = scenario.poph(&[
         "--offline",
         "--org",
         "test-store",
@@ -196,8 +196,8 @@ async fn token_created_by_cli_authenticates_against_api() {
         id,
         "--json",
     ]);
-    assert_eq!(exit_code(&mostrar), 0, "{}", texto(&mostrar.stderr));
-    assert!(!texto(&mostrar.stdout).contains(secret));
+    assert_eq!(exit_code(&show), 0, "{}", text(&show.stderr));
+    assert!(!text(&show.stdout).contains(secret));
 
     let _ = disable.send(());
 }

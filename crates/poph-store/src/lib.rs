@@ -255,12 +255,12 @@ impl Store {
         AdapterChat(self)
     }
 
-    pub fn conversations(&self) -> Conversas<'_> {
-        Conversas(self)
+    pub fn conversations(&self) -> Conversations<'_> {
+        Conversations(self)
     }
 
-    pub fn cases(&self) -> Fichas<'_> {
-        Fichas(self)
+    pub fn cases(&self) -> Cases<'_> {
+        Cases(self)
     }
 
     pub fn sla_analytics(&self) -> SlaAnalytics<'_> {
@@ -279,8 +279,8 @@ impl Store {
         Analytics(self)
     }
 
-    pub fn flows(&self) -> Fluxos<'_> {
-        Fluxos(self)
+    pub fn flows(&self) -> Flows<'_> {
+        Flows(self)
     }
 
     pub fn revisions(&self) -> Revisions<'_> {
@@ -315,8 +315,8 @@ impl Store {
         Audit(self)
     }
 
-    pub fn retention(&self) -> Retencao<'_> {
-        Retencao(self)
+    pub fn retention(&self) -> Retention<'_> {
+        Retention(self)
     }
 
     pub fn carts(&self) -> Carts<'_> {

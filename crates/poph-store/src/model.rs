@@ -181,7 +181,7 @@ pub struct ProductForIndex {
     pub id: ProductId,
     pub name: String,
     pub category: String,
-    pub texto: String,
+    pub text: String,
     pub version: u64,
 }
 
@@ -225,7 +225,7 @@ fn without_accent(character: char) -> char {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Departamento {
+pub struct Department {
     pub id: DepartmentId,
     pub org_id: OrgId,
     pub name: String,
@@ -250,7 +250,7 @@ pub struct DepartmentChange {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Agente {
+pub struct Agent {
     pub id: AgentId,
     pub org_id: OrgId,
     pub name: String,
@@ -263,7 +263,7 @@ pub struct Agente {
     pub handoff_active: bool,
     pub handoff_department: Option<DepartmentId>,
     pub provider: String,
-    pub modelo: String,
+    pub model: String,
     pub temperature: Option<f64>,
     pub max_output_tokens: Option<i64>,
     pub max_context_messages: u32,
@@ -279,7 +279,7 @@ pub struct Agente {
     pub updated_at: i64,
 }
 
-impl Agente {
+impl Agent {
     pub fn can_open_turn(&self) -> bool {
         self.status.is_active()
     }
@@ -294,7 +294,7 @@ pub struct NewAgent {
     pub category: String,
     pub default_department: Option<DepartmentId>,
     pub provider: String,
-    pub modelo: String,
+    pub model: String,
     pub temperature: Option<f64>,
     pub max_output_tokens: Option<i64>,
     pub max_context_tokens: u32,
@@ -315,7 +315,7 @@ impl Default for NewAgent {
             category: "generic".to_owned(),
             default_department: None,
             provider: "antigravity2api".to_owned(),
-            modelo: "gemini-3.8-flash-tiered".to_owned(),
+            model: "gemini-3.8-flash-tiered".to_owned(),
             temperature: None,
             max_output_tokens: None,
             max_context_tokens: 64_000,
@@ -337,7 +337,7 @@ pub struct AgentChange {
     pub handoff_active: Option<bool>,
     pub handoff_department: Option<DepartmentId>,
     pub provider: Option<String>,
-    pub modelo: Option<String>,
+    pub model: Option<String>,
     pub temperature: Option<f64>,
     pub max_output_tokens: Option<i64>,
     pub max_context_tokens: Option<u32>,
@@ -390,13 +390,13 @@ impl ConversationStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Conversa {
+pub struct Conversation {
     pub id: ConversationId,
     pub org_id: OrgId,
     pub agent_id: AgentId,
     pub integration_id: Option<IntegrationId>,
-    pub canal: String,
-    pub peer_externo: Option<String>,
+    pub channel: String,
+    pub external_peer: Option<String>,
     pub status: ConversationStatus,
     pub target_department: Option<DepartmentId>,
     pub summary: Option<String>,
@@ -411,8 +411,8 @@ pub struct Conversa {
 pub struct NewConversation {
     pub agent_id: AgentId,
     pub integration_id: Option<IntegrationId>,
-    pub canal: String,
-    pub peer_externo: Option<String>,
+    pub channel: String,
+    pub external_peer: Option<String>,
     pub target_department: Option<DepartmentId>,
 }
 
@@ -464,7 +464,7 @@ impl Role {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
-    Agente,
+    Agent,
     Human,
     Device,
 }
@@ -472,7 +472,7 @@ pub enum Origin {
 impl Origin {
     pub fn as_text(self) -> &'static str {
         match self {
-            Origin::Agente => "agent",
+            Origin::Agent => "agent",
             Origin::Human => "human",
             Origin::Device => "device",
         }
@@ -480,7 +480,7 @@ impl Origin {
 
     pub fn from_text(value: &str) -> Resultado<Self> {
         match value {
-            "agent" => Ok(Origin::Agente),
+            "agent" => Ok(Origin::Agent),
             "human" => Ok(Origin::Human),
             "device" => Ok(Origin::Device),
             other => Err(StoreError::Internal(format!(
@@ -491,7 +491,7 @@ impl Origin {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Mensagem {
+pub struct Message {
     pub id: MessageId,
     pub org_id: OrgId,
     pub conversation_id: ConversationId,
@@ -499,7 +499,7 @@ pub struct Mensagem {
     pub role: Role,
     pub origin: Origin,
     pub author_name: Option<String>,
-    pub texto: String,
+    pub text: String,
     pub attachments_json: String,
     pub external_id: Option<String>,
     pub turn_id: Option<TurnId>,
@@ -536,8 +536,8 @@ pub struct HumanResponseWithFile<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HumanRecording {
-    pub mensagem: Mensagem,
-    pub saida: OutboxItem,
+    pub message: Message,
+    pub output: OutboxItem,
     pub just_transferred: bool,
 }
 
@@ -556,25 +556,25 @@ pub struct NewMessage {
     pub role: Role,
     pub origin: Origin,
     pub author_name: Option<String>,
-    pub texto: String,
+    pub text: String,
     pub attachments_json: String,
     pub external_id: Option<String>,
     pub turn_id: Option<TurnId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ficha {
+pub struct Case {
     pub id: RecordId,
     pub org_id: OrgId,
     pub conversation_id: Option<ConversationId>,
     pub agent_id: AgentId,
-    pub canal: String,
-    pub peer_externo: Option<String>,
+    pub channel: String,
+    pub external_peer: Option<String>,
     pub status: RecordStatus,
-    pub aberta_em: i64,
-    pub fechada_em: Option<i64>,
-    pub fechada_por: Option<ClosedBy>,
-    pub fechada_motivo: Option<String>,
+    pub opened_at: i64,
+    pub closed_at: Option<i64>,
+    pub closed_by: Option<ClosedBy>,
+    pub closed_reason: Option<String>,
     pub version: u64,
 }
 
@@ -582,53 +582,53 @@ pub struct Ficha {
 pub struct NewRecord {
     pub conversation_id: Option<ConversationId>,
     pub agent_id: AgentId,
-    pub canal: String,
-    pub peer_externo: Option<String>,
+    pub channel: String,
+    pub external_peer: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordEvent {
     pub id: RecordEventId,
     pub org_id: OrgId,
-    pub ficha_id: RecordId,
-    pub execucao_id: Option<ExecutionId>,
+    pub case_id: RecordId,
+    pub execution_id: Option<ExecutionId>,
     pub seq: i64,
     pub tipo: RecordEventKind,
-    pub ator_tipo: EventActor,
-    pub ator_ref: Option<String>,
+    pub actor_kind: EventActor,
+    pub actor_ref: Option<String>,
     pub payload_json: String,
-    pub chave_idempotencia: Option<String>,
+    pub idempotency_key: Option<String>,
     pub created_at: i64,
 }
 
 #[derive(Debug, Clone)]
 pub struct NewRecordEvent<'a> {
-    pub execucao_id: Option<ExecutionId>,
+    pub execution_id: Option<ExecutionId>,
     pub tipo: RecordEventKind,
-    pub ator_tipo: EventActor,
-    pub ator_ref: Option<&'a str>,
+    pub actor_kind: EventActor,
+    pub actor_ref: Option<&'a str>,
     pub payload_json: String,
-    pub chave_idempotencia: Option<&'a str>,
+    pub idempotency_key: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecordFilter {
     pub status: Option<RecordStatus>,
     pub agent: Option<AgentId>,
-    pub canal: Option<String>,
+    pub channel: Option<String>,
     pub since: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fluxo {
+pub struct Flow {
     pub id: FlowId,
     pub org_id: OrgId,
     pub slug: String,
     pub name: String,
     pub description: String,
     pub status: Status,
-    pub rascunho_fonte: String,
-    pub revisao_atual: Option<u64>,
+    pub draft_source: String,
+    pub current_revision: Option<u64>,
     pub version: u64,
 }
 
@@ -637,7 +637,7 @@ pub struct NewFlow {
     pub slug: String,
     pub name: String,
     pub description: String,
-    pub rascunho_fonte: String,
+    pub draft_source: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -645,7 +645,7 @@ pub struct FlowChange {
     pub name: Option<String>,
     pub description: Option<String>,
     pub status: Option<Status>,
-    pub rascunho_fonte: Option<String>,
+    pub draft_source: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -657,25 +657,25 @@ pub struct FlowFilter {
 pub struct FlowRevision {
     pub id: RevisionId,
     pub org_id: OrgId,
-    pub fluxo_id: FlowId,
-    pub numero: u64,
+    pub flow_id: FlowId,
+    pub number: u64,
     pub fonte: String,
-    pub fonte_sha256: String,
-    pub definicao_json: String,
+    pub source_sha256: String,
+    pub definition_json: String,
     pub schema_versao: u32,
-    pub publicada_em: i64,
-    pub publicada_por: String,
-    pub resolucoes_json: String,
+    pub published_at: i64,
+    pub published_by: String,
+    pub resolutions_json: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RevisionPublication {
     pub expected: u64,
     pub fonte: String,
-    pub definicao_json: String,
+    pub definition_json: String,
     pub schema_versao: Option<u32>,
-    pub resolucoes_json: String,
-    pub ator_tipo: String,
+    pub resolutions_json: String,
+    pub actor_kind: String,
     pub actor_id: Option<String>,
 }
 
@@ -683,16 +683,16 @@ pub struct RevisionPublication {
 pub struct Execution {
     pub id: ExecutionId,
     pub org_id: OrgId,
-    pub ficha_id: RecordId,
-    pub fluxo_id: FlowId,
-    pub revisao_id: RevisionId,
+    pub case_id: RecordId,
+    pub flow_id: FlowId,
+    pub revision_id: RevisionId,
     pub status: ExecutionStatus,
-    pub no_atual: String,
-    pub dados_json: String,
+    pub current_node: String,
+    pub data_json: String,
     pub result: Option<String>,
-    pub motivo_fim: Option<String>,
-    pub iniciada_em: i64,
-    pub finalizada_em: Option<i64>,
+    pub end_reason: Option<String>,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
     pub version: u64,
 }
 
@@ -700,13 +700,13 @@ pub struct Execution {
 pub struct ExecutionStep {
     pub id: String,
     pub org_id: OrgId,
-    pub execucao_id: ExecutionId,
+    pub execution_id: ExecutionId,
     pub no_id: String,
-    pub ordem: i64,
+    pub order: i64,
     pub status: StepStatus,
-    pub dados_json: String,
+    pub data_json: String,
     pub acting_actors: Vec<ActionActor>,
-    pub entrou_em: i64,
+    pub entered_at: i64,
     pub concluiu_em: Option<i64>,
 }
 
@@ -714,24 +714,24 @@ pub struct ExecutionStep {
 pub struct FlowEffect {
     pub id: EffectId,
     pub org_id: OrgId,
-    pub ficha_id: RecordId,
-    pub execucao_id: ExecutionId,
+    pub case_id: RecordId,
+    pub execution_id: ExecutionId,
     pub key: String,
     pub tipo: String,
     pub payload_json: String,
     pub state: EffectState,
     pub attempts: u32,
-    pub ultimo_erro: Option<String>,
-    pub proxima_tentativa: Option<i64>,
-    pub enviado_em: Option<i64>,
+    pub last_error: Option<String>,
+    pub next_attempt: Option<i64>,
+    pub sent_at: Option<i64>,
     pub created_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecutionState {
     pub status: ExecutionStatus,
-    pub no_atual: String,
-    pub dados_json: String,
+    pub current_node: String,
+    pub data_json: String,
     pub acting_actors: Vec<ActionActor>,
     pub result: Option<String>,
     pub reason: Option<String>,
@@ -740,7 +740,7 @@ pub struct ExecutionState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransitionEvent {
     pub tipo: RecordEventKind,
-    pub ator_tipo: EventActor,
+    pub actor_kind: EventActor,
     pub payload_json: String,
 }
 
@@ -773,17 +773,17 @@ pub struct ExecutionStart<'a> {
     pub flow: FlowId,
     pub revision: RevisionId,
     pub actor: EventActor,
-    pub ator_ref: Option<&'a str>,
+    pub actor_ref: Option<&'a str>,
     pub jev_decision: Option<JevDecision<'a>>,
     pub initial_state: ExecutionState,
     pub inbound_effects: Vec<TransitionEffect>,
-    pub chave_idempotencia: Option<&'a str>,
+    pub idempotency_key: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct TransitionExtras<'a> {
-    pub ator_ref: Option<&'a str>,
-    pub fechada_por: Option<ClosedBy>,
+    pub actor_ref: Option<&'a str>,
+    pub closed_by: Option<ClosedBy>,
     pub close_reason: Option<&'a str>,
 }
 
@@ -806,7 +806,7 @@ pub struct InboxItem {
     pub received_at: i64,
     pub processed_at: Option<i64>,
     pub attempts: u32,
-    pub ultimo_erro: Option<String>,
+    pub last_error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -829,7 +829,7 @@ pub struct NewInboxItemWithMessage {
     pub event_json: String,
     pub conversation_id: ConversationId,
     pub message_id: MessageId,
-    pub texto: String,
+    pub text: String,
     pub attachments_json: String,
 }
 
@@ -837,7 +837,7 @@ pub struct NewInboxItemWithMessage {
 pub struct ReceivedWithMessage {
     pub situation: Received,
     pub item: InboxItem,
-    pub mensagem: Mensagem,
+    pub message: Message,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -882,9 +882,9 @@ pub struct OutboxItem {
     pub content_json: String,
     pub state: OutboxState,
     pub attempts: u32,
-    pub ultimo_erro: Option<String>,
+    pub last_error: Option<String>,
     pub created_at: i64,
-    pub enviado_em: Option<i64>,
+    pub sent_at: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -928,7 +928,7 @@ impl TurnState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Turno {
+pub struct Turn {
     pub id: TurnId,
     pub org_id: OrgId,
     pub conversation_id: ConversationId,
@@ -950,9 +950,9 @@ pub struct Turno {
 pub struct AuditEntry {
     pub id: poph_types::AuditId,
     pub org_id: Option<OrgId>,
-    pub ator_tipo: String,
+    pub actor_kind: String,
     pub actor_id: Option<String>,
-    pub acao: String,
+    pub action: String,
     pub entity: String,
     pub entity_id: Option<String>,
     pub detail_json: String,
@@ -992,9 +992,9 @@ impl TurnFinalization {
 
 #[derive(Debug, Clone, Default)]
 pub struct NewAuditEntry {
-    pub ator_tipo: String,
+    pub actor_kind: String,
     pub actor_id: Option<String>,
-    pub acao: String,
+    pub action: String,
     pub entity: String,
     pub entity_id: Option<String>,
     pub detail_json: String,
@@ -1111,11 +1111,11 @@ pub struct NewChannelAttachment {
 pub struct NewChannelInboxItem {
     pub integration_id: poph_types::IntegrationId,
     pub agent_id: poph_types::AgentId,
-    pub canal: String,
+    pub channel: String,
     pub external_id: String,
     pub peer: String,
     pub event_json: String,
-    pub texto: String,
+    pub text: String,
     pub attachments: Vec<NewChannelAttachment>,
     pub customer_name: Option<String>,
 }
@@ -1124,17 +1124,17 @@ pub struct NewChannelInboxItem {
 pub struct NewDeviceMessage {
     pub integration_id: poph_types::IntegrationId,
     pub agent_id: poph_types::AgentId,
-    pub canal: String,
+    pub channel: String,
     pub peer: String,
     pub external_id: String,
-    pub texto: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct ReceivedFromDevice {
     pub situation: Received,
     pub conversation: ConversationId,
-    pub mensagem: Mensagem,
+    pub message: Message,
     pub just_transferred: bool,
 }
 

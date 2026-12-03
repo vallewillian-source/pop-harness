@@ -7,7 +7,7 @@ use super::cases::register_event_conn;
 use super::{belongs, column_id, column_status, column_u64, conflict_or_missing};
 use crate::Store;
 use crate::error::{Resultado, StoreError};
-use crate::model::{FlowChange, FlowFilter, Fluxo, NewFlow, NewRecordEvent, Page, Status};
+use crate::model::{FlowChange, FlowFilter, Flow, NewFlow, NewRecordEvent, Page, Status};
 
 pub const CAP_FLOWS_BY_AGENT: u32 = 20;
 
@@ -16,10 +16,10 @@ pub const REASON_EXCLUSION_FLOW: &str = "fluxo_excluido";
 const COLUMNS: &str = "id, org_id, slug, nome, descricao, status, draft_source, current_revision,
     version";
 
-pub struct Fluxos<'a>(pub(crate) &'a Store);
+pub struct Flows<'a>(pub(crate) &'a Store);
 
-impl Fluxos<'_> {
-    pub fn create(&self, org: OrgId, new: NewFlow) -> Resultado<Fluxo> {
+impl Flows<'_> {
+    pub fn create(&self, org: OrgId, new: NewFlow) -> Resultado<Flow> {
         validate_slug(&new.slug)?;
         validate_name(&new.name)?;
         let id = FlowId::generate();
@@ -36,7 +36,7 @@ impl Fluxos<'_> {
                     new.slug,
                     new.name,
                     new.description,
-                    new.rascunho_fonte
+                    new.draft_source
                 ],
             )
             .map_err(|error| {
@@ -51,7 +51,7 @@ impl Fluxos<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: FlowId) -> Resultado<Fluxo> {
+    pub fn get(&self, org: OrgId, id: FlowId) -> Resultado<Flow> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -66,7 +66,7 @@ impl Fluxos<'_> {
         super::require(located, "flow", &id.to_string())
     }
 
-    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Option<Fluxo>> {
+    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Option<Flow>> {
         let text_org = org.to_string();
         let text_slug = slug.to_owned();
         self.0.read(move |conn| {
@@ -80,7 +80,7 @@ impl Fluxos<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, filter: &FlowFilter, page: Page) -> Resultado<Vec<Fluxo>> {
+    pub fn list(&self, org: OrgId, filter: &FlowFilter, page: Page) -> Resultado<Vec<Flow>> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(org.to_string())];
@@ -127,7 +127,7 @@ impl Fluxos<'_> {
         id: FlowId,
         expected: u64,
         change: FlowChange,
-    ) -> Resultado<Fluxo> {
+    ) -> Resultado<Flow> {
         if change.status == Some(Status::Archived) {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "status",
@@ -156,7 +156,7 @@ impl Fluxos<'_> {
                     change.name,
                     change.description,
                     status,
-                    change.rascunho_fonte,
+                    change.draft_source,
                     expected_i64
                 ],
             )
@@ -214,12 +214,12 @@ impl Fluxos<'_> {
                     &text_org,
                     case,
                     &NewRecordEvent {
-                        execucao_id: execution.parse::<ExecutionId>().ok(),
+                        execution_id: execution.parse::<ExecutionId>().ok(),
                         tipo: RecordEventKind::ExecutionAbandoned,
-                        ator_tipo: EventActor::System,
-                        ator_ref: None,
+                        actor_kind: EventActor::System,
+                        actor_ref: None,
                         payload_json: format!("{{\"motivo\":\"{REASON_EXCLUSION_FLOW}\"}}"),
-                        chave_idempotencia: None,
+                        idempotency_key: None,
                     },
                     now,
                 )?;
@@ -282,7 +282,7 @@ impl Fluxos<'_> {
         })
     }
 
-    pub fn list_from_agent(&self, org: OrgId, agent: AgentId) -> Resultado<Vec<Fluxo>> {
+    pub fn list_from_agent(&self, org: OrgId, agent: AgentId) -> Resultado<Vec<Flow>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -494,18 +494,18 @@ fn agent_version_advances(conn: &Connection, org: &str, agent: &str, now: i64) -
     Ok(())
 }
 
-fn row(row: &Row<'_>) -> rusqlite::Result<Fluxo> {
-    Ok(Fluxo {
+fn row(row: &Row<'_>) -> rusqlite::Result<Flow> {
+    Ok(Flow {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
         slug: row.get(2)?,
         name: row.get(3)?,
         description: row.get(4)?,
         status: column_status(row, 5)?,
-        rascunho_fonte: row.get(6)?,
-        revisao_atual: row
+        draft_source: row.get(6)?,
+        current_revision: row
             .get::<_, Option<i64>>(7)?
-            .map(|numero| numero.max(0) as u64),
+            .map(|number| number.max(0) as u64),
         version: column_u64(row, 8)?,
     })
 }

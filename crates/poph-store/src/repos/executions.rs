@@ -42,14 +42,14 @@ impl Executions<'_> {
         let text_flow = beginning.flow.to_string();
         let text_revision = beginning.revision.to_string();
         let actor = beginning.actor;
-        let ator_ref = beginning.ator_ref.map(str::to_owned);
-        let decisao = beginning
+        let actor_ref = beginning.actor_ref.map(str::to_owned);
+        let decision = beginning
             .jev_decision
             .as_ref()
-            .map(|decisao| (decisao.choice.to_owned(), decisao.confidence));
+            .map(|decision| (decision.choice.to_owned(), decision.confidence));
         let state_initial = beginning.initial_state;
         let effects_entry = beginning.inbound_effects;
-        let start_key = match beginning.chave_idempotencia.map(str::trim) {
+        let start_key = match beginning.idempotency_key.map(str::trim) {
             None => None,
             Some("") => {
                 return Err(StoreError::Domain(DomainError::Validation {
@@ -59,25 +59,25 @@ impl Executions<'_> {
                         .to_owned(),
                 }));
             }
-            Some(chave) => Some(format!("inicio:{chave}")),
+            Some(key) => Some(format!("inicio:{key}")),
         };
 
         let stored = self.0.write(move |conn| {
             if let Some(marker) = start_key.as_deref()
-                && let Some(evento) = event_by_key(conn, &text_org, &text_case, marker)?
+                && let Some(event) = event_by_key(conn, &text_org, &text_case, marker)?
             {
-                let Some(execucao_id) = evento.execucao_id else {
+                let Some(execution_id) = event.execution_id else {
                     return Err(StoreError::Internal(
                         "the marked opening has no execution linked".to_owned(),
                     ));
                 };
-                let execution = read_execution(conn, &text_org, &execucao_id.to_string())?
+                let execution = read_execution(conn, &text_org, &execution_id.to_string())?
                     .ok_or_else(|| {
                         StoreError::Internal(
                             "the execution of the marked opening disappeared".to_owned(),
                         )
                     })?;
-                if execution.fluxo_id.to_string() != text_flow {
+                if execution.flow_id.to_string() != text_flow {
                     return Err(StoreError::Domain(DomainError::Conflict {
                         entity: "flow execution",
                         id: execution.id.to_string(),
@@ -143,7 +143,7 @@ impl Executions<'_> {
                 .map_err(StoreError::from)?;
             if released.is_none() {
                 return Err(StoreError::Domain(DomainError::FlowNotAllowed {
-                    fluxo_id: text_flow.clone(),
+                    flow_id: text_flow.clone(),
                     agent_id,
                 }));
             }
@@ -159,8 +159,8 @@ impl Executions<'_> {
                 .map_err(StoreError::from)?;
             if let Some(active) = active {
                 return Err(StoreError::Domain(DomainError::ExecutionAlreadyActive {
-                    ficha_id: text_case.clone(),
-                    execucao_id: active,
+                    case_id: text_case.clone(),
+                    execution_id: active,
                 }));
             }
 
@@ -195,8 +195,8 @@ impl Executions<'_> {
                     text_case,
                     text_flow,
                     text_revision,
-                    state_initial.no_atual,
-                    state_initial.dados_json,
+                    state_initial.current_node,
+                    state_initial.data_json,
                     now
                 ],
             )
@@ -211,8 +211,8 @@ impl Executions<'_> {
                     uuid::Uuid::now_v7().to_string(),
                     text_org,
                     execution,
-                    state_initial.no_atual,
-                    data_of_step(&state_initial.dados_json, &state_initial.no_atual),
+                    state_initial.current_node,
+                    data_of_step(&state_initial.data_json, &state_initial.current_node),
                     now
                 ],
             )
@@ -222,10 +222,10 @@ impl Executions<'_> {
             detail.insert("fluxo".to_owned(), Json::String(slug));
             detail.insert(
                 "etapa".to_owned(),
-                Json::String(state_initial.no_atual.clone()),
+                Json::String(state_initial.current_node.clone()),
             );
             detail.insert("ator".to_owned(), Json::String(actor.as_text().to_owned()));
-            if let Some((choice, confidence)) = decisao {
+            if let Some((choice, confidence)) = decision {
                 let mut jev = Map::new();
                 jev.insert("escolha".to_owned(), Json::String(choice));
                 if let Some(confidence) = confidence {
@@ -245,16 +245,16 @@ impl Executions<'_> {
                 &text_org,
                 &text_case,
                 &NewRecordEvent {
-                    execucao_id: Some(
+                    execution_id: Some(
                         execution
                             .parse()
                             .map_err(|error: DomainError| StoreError::Domain(error))?,
                     ),
                     tipo: RecordEventKind::FlowStarted,
-                    ator_tipo: actor,
-                    ator_ref: ator_ref.as_deref(),
+                    actor_kind: actor,
+                    actor_ref: actor_ref.as_deref(),
                     payload_json: Json::Object(detail).to_string(),
-                    chave_idempotencia: start_key.as_deref(),
+                    idempotency_key: start_key.as_deref(),
                 },
                 now,
             )?;
@@ -284,16 +284,16 @@ impl Executions<'_> {
         &self,
         org: OrgId,
         execution: ExecutionId,
-        chave_idempotencia: &str,
+        idempotency_key: &str,
     ) -> Resultado<bool> {
-        let chave = chave_idempotencia.trim();
-        if chave.is_empty() {
+        let key = idempotency_key.trim();
+        if key.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "idempotency_key",
                 reason: "provide the idempotency key of the operation".to_owned(),
             }));
         }
-        let marker = event_key(&execution.to_string(), chave, 0);
+        let marker = event_key(&execution.to_string(), key, 0);
         let text_org = org.to_string();
         self.0.read(move |conn| {
             let finding: Option<i64> = conn
@@ -313,35 +313,35 @@ impl Executions<'_> {
         org: OrgId,
         case: RecordId,
         flow: FlowId,
-        chave_idempotencia: &str,
+        idempotency_key: &str,
     ) -> Resultado<Option<Execution>> {
-        let chave = chave_idempotencia.trim();
-        if chave.is_empty() {
+        let key = idempotency_key.trim();
+        if key.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "idempotency_key",
                 reason: "the opening needs a key".to_owned(),
             }));
         }
-        let marker = format!("inicio:{chave}");
+        let marker = format!("inicio:{key}");
         let text_org = org.to_string();
         let text_case = case.to_string();
         let text_flow = flow.to_string();
         self.0.read(move |conn| {
-            let Some(evento) = event_by_key(conn, &text_org, &text_case, &marker)? else {
+            let Some(event) = event_by_key(conn, &text_org, &text_case, &marker)? else {
                 return Ok(None);
             };
-            let Some(execucao_id) = evento.execucao_id else {
+            let Some(execution_id) = event.execution_id else {
                 return Err(StoreError::Internal(
                     "the marked opening has no execution linked".to_owned(),
                 ));
             };
             let execution =
-                read_execution(conn, &text_org, &execucao_id.to_string())?.ok_or_else(|| {
+                read_execution(conn, &text_org, &execution_id.to_string())?.ok_or_else(|| {
                     StoreError::Internal(
                         "the execution of the marked opening disappeared".to_owned(),
                     )
                 })?;
-            if execution.fluxo_id.to_string() != text_flow {
+            if execution.flow_id.to_string() != text_flow {
                 return Err(StoreError::Domain(DomainError::Conflict {
                     entity: "flow execution",
                     id: execution.id.to_string(),
@@ -359,11 +359,11 @@ impl Executions<'_> {
         execution: ExecutionId,
         expected: u64,
         transition: &FlowTransition,
-        chave_idempotencia: &str,
+        idempotency_key: &str,
         extras: TransitionExtras<'_>,
     ) -> Resultado<StoredExecution> {
-        let chave = chave_idempotencia.trim();
-        if chave.is_empty() {
+        let key = idempotency_key.trim();
+        if key.is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "idempotency_key",
                 reason: "the transition needs a key: repeating the same one must return the same \
@@ -377,9 +377,9 @@ impl Executions<'_> {
         let error_of_rule = transition.rule_error;
         let transition = transition.clone();
         let metrics = self.0.execution_metrics();
-        let chave = chave.to_owned();
-        let ator_ref = extras.ator_ref.map(str::to_owned);
-        let fechada_por = extras.fechada_por.unwrap_or(ClosedBy::Flow);
+        let key = key.to_owned();
+        let actor_ref = extras.actor_ref.map(str::to_owned);
+        let closed_by = extras.closed_by.unwrap_or(ClosedBy::Flow);
         let request_reason = extras.close_reason.map(str::to_owned);
         let expected_i64 = i64::try_from(expected).unwrap_or(i64::MAX);
 
@@ -387,7 +387,7 @@ impl Executions<'_> {
             let Some(current) = read_execution(conn, &text_org, &text_execution)? else {
                 return Err(not_found("flow execution", &text_execution));
             };
-            let text_case = current.ficha_id.to_string();
+            let text_case = current.case_id.to_string();
             let new = &transition.new_state;
 
             if transition.repeated {
@@ -399,7 +399,7 @@ impl Executions<'_> {
                     repeated: true,
                 });
             }
-            let marker = event_key(&text_execution, &chave, 0);
+            let marker = event_key(&text_execution, &key, 0);
             let applied: Option<i64> = conn
                 .query_row(
                     "SELECT 1 FROM case_events
@@ -479,8 +479,8 @@ impl Executions<'_> {
                         text_org,
                         text_execution,
                         new.status.as_text(),
-                        new.no_atual,
-                        new.dados_json,
+                        new.current_node,
+                        new.data_json,
                         new.result,
                         new.reason,
                         finalised,
@@ -509,18 +509,18 @@ impl Executions<'_> {
             )?;
 
             let seq_before = last_seq(conn, &text_org, &text_case)?;
-            for (index, evento) in transition.events.iter().enumerate() {
+            for (index, event) in transition.events.iter().enumerate() {
                 register_event_conn(
                     conn,
                     &text_org,
                     &text_case,
                     &NewRecordEvent {
-                        execucao_id: Some(execution),
-                        tipo: evento.tipo,
-                        ator_tipo: evento.ator_tipo,
-                        ator_ref: ator_ref.as_deref(),
-                        payload_json: evento.payload_json.clone(),
-                        chave_idempotencia: Some(&event_key(&text_execution, &chave, index)),
+                        execution_id: Some(execution),
+                        tipo: event.tipo,
+                        actor_kind: event.actor_kind,
+                        actor_ref: actor_ref.as_deref(),
+                        payload_json: event.payload_json.clone(),
+                        idempotency_key: Some(&event_key(&text_execution, &key, index)),
                     },
                     now,
                 )?;
@@ -547,15 +547,15 @@ impl Executions<'_> {
                     )
                     .map_err(|error| StoreError::from_write("conversation", error))?;
                 }
-                let motivo = request_reason
+                let reason = request_reason
                     .or_else(|| new.result.clone())
                     .unwrap_or_else(|| "end of the flow".to_owned());
                 closed = close_case_by_id(
                     conn,
                     &text_org,
                     &text_case,
-                    fechada_por,
-                    &motivo,
+                    closed_by,
+                    &reason,
                     now,
                     metrics.as_ref(),
                 )?;
@@ -706,8 +706,8 @@ impl Executions<'_> {
     }
 }
 
-fn event_key(execution: &str, chave: &str, index: usize) -> String {
-    format!("fluxo:{execution}:{chave}#{index}")
+fn event_key(execution: &str, key: &str, index: usize) -> String {
+    format!("fluxo:{execution}:{key}#{index}")
 }
 
 fn not_found(entity: &'static str, id: &str) -> StoreError {
@@ -725,10 +725,10 @@ fn write_steps(
     events: &[TransitionEvent],
     now: i64,
 ) -> Resultado<()> {
-    for evento in events {
-        match evento.tipo {
+    for event in events {
+        match event.tipo {
             RecordEventKind::StepCompleted => {
-                let Some(etapa) = step_from_payload(&evento.payload_json) else {
+                let Some(step) = step_from_payload(&event.payload_json) else {
                     continue;
                 };
                 let actors_json: Option<String> = conn
@@ -736,7 +736,7 @@ fn write_steps(
                         "SELECT actors_that_acted_json FROM flow_execution_steps
                       WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3
                         AND status <> 'concluida' ORDER BY [order] DESC LIMIT 1",
-                        params![org, execution, etapa],
+                        params![org, execution, step],
                         |row| row.get(0),
                     )
                     .optional()
@@ -745,11 +745,11 @@ fn write_steps(
                     .as_deref()
                     .and_then(|json| serde_json::from_str(json).ok())
                     .unwrap_or_default();
-                if let Some(acao) = events.iter().find(|acao| {
-                    acao.tipo == RecordEventKind::ActionExecuted
-                        && step_from_payload(&acao.payload_json).as_deref() == Some(&etapa)
+                if let Some(action) = events.iter().find(|action| {
+                    action.tipo == RecordEventKind::ActionExecuted
+                        && step_from_payload(&action.payload_json).as_deref() == Some(&step)
                 }) {
-                    let actor = acao.ator_tipo.as_text();
+                    let actor = action.actor_kind.as_text();
                     if (actor == "agente" || actor == "atendente")
                         && !actors.iter().any(|a| a == actor)
                     {
@@ -765,15 +765,15 @@ fn write_steps(
                         AND status <> 'concluida'
                         AND [order] = (SELECT MAX([order]) FROM flow_execution_steps
                                       WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3)",
-                    params![org, execution, etapa, now, data_of_step(&new.dados_json, &etapa), actors],
+                    params![org, execution, step, now, data_of_step(&new.data_json, &step), actors],
                 )
                 .map_err(StoreError::from)?;
             }
             RecordEventKind::StepEntered => {
-                let Some(etapa) = step_from_payload(&evento.payload_json) else {
+                let Some(step) = step_from_payload(&event.payload_json) else {
                     continue;
                 };
-                let ordem: i64 = conn
+                let order: i64 = conn
                     .query_row(
                         "SELECT COALESCE(MAX([order]), 0) + 1 FROM flow_execution_steps
                           WHERE org_id = ?1 AND execution_id = ?2",
@@ -790,9 +790,9 @@ fn write_steps(
                         uuid::Uuid::now_v7().to_string(),
                         org,
                         execution,
-                        etapa,
-                        ordem,
-                        data_of_step(&new.dados_json, &etapa),
+                        step,
+                        order,
+                        data_of_step(&new.data_json, &step),
                         now
                     ],
                 )
@@ -805,9 +805,9 @@ fn write_steps(
     if new.status != ExecutionStatus::Active {
         return Ok(());
     }
-    let dados = data_of_step(&new.dados_json, &new.no_atual);
+    let data = data_of_step(&new.data_json, &new.current_node);
     let actors = serde_json::to_string(&new.acting_actors).unwrap_or_else(|_| "[]".to_owned());
-    let status = if dados == "{}" && new.acting_actors.is_empty() {
+    let status = if data == "{}" && new.acting_actors.is_empty() {
         StepStatus::Pending
     } else {
         StepStatus::Partial
@@ -821,10 +821,10 @@ fn write_steps(
         params![
             org,
             execution,
-            dados,
+            data,
             actors,
             status.as_text(),
-            new.no_atual
+            new.current_node
         ],
     )
     .map_err(StoreError::from)?;
@@ -839,8 +839,8 @@ fn write_effects(
     effects: &[TransitionEffect],
     now: i64,
 ) -> Resultado<Vec<FlowEffect>> {
-    let ficha_id: RecordId = case.parse().map_err(StoreError::Domain)?;
-    let execucao_id: ExecutionId = execution.parse().map_err(StoreError::Domain)?;
+    let case_id: RecordId = case.parse().map_err(StoreError::Domain)?;
+    let execution_id: ExecutionId = execution.parse().map_err(StoreError::Domain)?;
     let org_id: OrgId = org.parse().map_err(StoreError::Domain)?;
     let mut stored_rows = Vec::new();
     for effect in effects {
@@ -868,16 +868,16 @@ fn write_effects(
             stored_rows.push(FlowEffect {
                 id,
                 org_id,
-                ficha_id,
-                execucao_id,
+                case_id,
+                execution_id,
                 key: effect.key.clone(),
                 tipo: effect.tipo.clone(),
                 payload_json: effect.payload_json.clone(),
                 state: EffectState::Pending,
                 attempts: 0,
-                ultimo_erro: None,
-                proxima_tentativa: None,
-                enviado_em: None,
+                last_error: None,
+                next_attempt: None,
+                sent_at: None,
                 created_at: now,
             });
         }
@@ -895,8 +895,8 @@ fn read_execution(conn: &Connection, org: &str, execution: &str) -> Resultado<Op
     .map_err(StoreError::from)
 }
 
-fn data_of_step(dados_json: &str, no: &str) -> String {
-    let Ok(Json::Object(map)) = serde_json::from_str::<Json>(dados_json) else {
+fn data_of_step(data_json: &str, no: &str) -> String {
+    let Ok(Json::Object(map)) = serde_json::from_str::<Json>(data_json) else {
         return "{}".to_owned();
     };
     match map.get(no) {
@@ -916,17 +916,17 @@ fn execution_row(row: &Row<'_>) -> rusqlite::Result<Execution> {
     Ok(Execution {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
-        ficha_id: column_id(row, 2)?,
-        fluxo_id: column_id(row, 3)?,
-        revisao_id: column_id(row, 4)?,
+        case_id: column_id(row, 2)?,
+        flow_id: column_id(row, 3)?,
+        revision_id: column_id(row, 4)?,
         status: ExecutionStatus::from_text(&row.get::<_, String>(5)?)
             .map_err(|error| conversao(5, error))?,
-        no_atual: row.get(6)?,
-        dados_json: row.get(7)?,
+        current_node: row.get(6)?,
+        data_json: row.get(7)?,
         result: row.get(8)?,
-        motivo_fim: row.get(9)?,
-        iniciada_em: row.get(10)?,
-        finalizada_em: row.get(11)?,
+        end_reason: row.get(9)?,
+        started_at: row.get(10)?,
+        finished_at: row.get(11)?,
         version: column_u64(row, 12)?,
     })
 }
@@ -939,14 +939,14 @@ fn step_row(row: &Row<'_>) -> rusqlite::Result<ExecutionStep> {
     Ok(ExecutionStep {
         id: row.get(0)?,
         org_id: column_id(row, 1)?,
-        execucao_id: column_id(row, 2)?,
+        execution_id: column_id(row, 2)?,
         no_id: row.get(3)?,
-        ordem: row.get(4)?,
+        order: row.get(4)?,
         status: StepStatus::from_text(&row.get::<_, String>(5)?)
             .map_err(|error| conversao(5, error))?,
-        dados_json: row.get(6)?,
+        data_json: row.get(6)?,
         acting_actors: actors,
-        entrou_em: row.get(8)?,
+        entered_at: row.get(8)?,
         concluiu_em: row.get(9)?,
     })
 }
@@ -955,17 +955,17 @@ pub(crate) fn effect_row(row: &Row<'_>) -> rusqlite::Result<FlowEffect> {
     Ok(FlowEffect {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
-        ficha_id: column_id(row, 2)?,
-        execucao_id: column_id(row, 3)?,
+        case_id: column_id(row, 2)?,
+        execution_id: column_id(row, 3)?,
         key: row.get(4)?,
         tipo: row.get(5)?,
         payload_json: row.get(6)?,
         state: EffectState::from_text(&row.get::<_, String>(7)?)
             .map_err(|error| conversao(7, error))?,
         attempts: column_u32(row, 8)?,
-        ultimo_erro: row.get(9)?,
-        proxima_tentativa: row.get(10)?,
-        enviado_em: row.get(11)?,
+        last_error: row.get(9)?,
+        next_attempt: row.get(10)?,
+        sent_at: row.get(11)?,
         created_at: row.get(12)?,
     })
 }

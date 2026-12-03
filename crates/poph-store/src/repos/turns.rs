@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
 use crate::error::{Resultado, StoreError};
-use crate::model::{AuditEntry, NewAuditEntry, Page, TurnFinalization, TurnState, Turno};
+use crate::model::{AuditEntry, NewAuditEntry, Page, TurnFinalization, TurnState, Turn};
 use crate::repos::{belongs, column_id, id_optional};
 
 const COLUMNS_TURN: &str = "id, org_id, conversation_id, agent_id, state, jev_json,
@@ -21,7 +21,7 @@ impl Turns<'_> {
         org: OrgId,
         conversation: ConversationId,
         agent: Option<AgentId>,
-    ) -> Resultado<Turno> {
+    ) -> Resultado<Turn> {
         let id = TurnId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -49,11 +49,11 @@ impl Turns<'_> {
         self.get(org, id)
     }
 
-    pub fn finalise(&self, org: OrgId, id: TurnId, fim: TurnFinalization) -> Resultado<Turno> {
+    pub fn finalise(&self, org: OrgId, id: TurnId, end: TurnFinalization) -> Resultado<Turn> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
-        let state = fim.state.map(TurnState::as_text);
+        let state = end.state.map(TurnState::as_text);
         let effect = self.0.write(move |conn| {
             conn.execute(
                 "UPDATE turns
@@ -72,14 +72,14 @@ impl Turns<'_> {
                     text_org,
                     text_id,
                     state,
-                    fim.jev_json,
-                    fim.passages_json,
-                    fim.tools_json,
-                    fim.times_json,
-                    fim.input_tokens.map(i64::from),
-                    fim.output_tokens.map(i64::from),
-                    fim.cost_micros,
-                    fim.error,
+                    end.jev_json,
+                    end.passages_json,
+                    end.tools_json,
+                    end.times_json,
+                    end.input_tokens.map(i64::from),
+                    end.output_tokens.map(i64::from),
+                    end.cost_micros,
+                    end.error,
                     now
                 ],
             )
@@ -94,23 +94,23 @@ impl Turns<'_> {
         self.get(org, id)
     }
 
-    pub fn fail_orphans(&self, org: OrgId, motivo: &str, before: i64) -> Resultado<u64> {
+    pub fn fail_orphans(&self, org: OrgId, reason: &str, before: i64) -> Resultado<u64> {
         let now = self.0.now();
         let text_org = org.to_string();
-        let motivo = motivo.to_owned();
+        let reason = reason.to_owned();
         let effect = self.0.write(move |conn| {
             conn.execute(
                 "UPDATE turns
                     SET state = 'failed', error = ?3, finished_at = ?4
                   WHERE org_id = ?1 AND state = 'running' AND started_at <= ?2",
-                params![text_org, before, motivo, now],
+                params![text_org, before, reason, now],
             )
             .map_err(StoreError::from)
         })?;
         Ok(u64::try_from(effect).unwrap_or(u64::MAX))
     }
 
-    pub fn get(&self, org: OrgId, id: TurnId) -> Resultado<Turno> {
+    pub fn get(&self, org: OrgId, id: TurnId) -> Resultado<Turn> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -147,7 +147,7 @@ impl Turns<'_> {
         org: OrgId,
         conversation: ConversationId,
         page: Page,
-    ) -> Resultado<Vec<Turno>> {
+    ) -> Resultado<Vec<Turn>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let after = page.after.map(|id| id.to_string());
@@ -190,9 +190,9 @@ impl Audit<'_> {
         let registration = AuditEntry {
             id: AuditId::generate(),
             org_id: org,
-            ator_tipo: new.ator_tipo,
+            actor_kind: new.actor_kind,
             actor_id: new.actor_id,
-            acao: new.acao,
+            action: new.action,
             entity: new.entity,
             entity_id: new.entity_id,
             detail_json: new.detail_json,
@@ -208,9 +208,9 @@ impl Audit<'_> {
                 params![
                     for_write.id.to_string(),
                     for_write.org_id.map(|org| org.to_string()),
-                    for_write.ator_tipo,
+                    for_write.actor_kind,
                     for_write.actor_id,
-                    for_write.acao,
+                    for_write.action,
                     for_write.entity,
                     for_write.entity_id,
                     for_write.detail_json,
@@ -243,8 +243,8 @@ impl Audit<'_> {
     }
 }
 
-fn turn_row(row: &Row<'_>) -> rusqlite::Result<Turno> {
-    Ok(Turno {
+fn turn_row(row: &Row<'_>) -> rusqlite::Result<Turn> {
+    Ok(Turn {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
         conversation_id: column_id(row, 2)?,
@@ -273,9 +273,9 @@ fn audit_row(row: &Row<'_>) -> rusqlite::Result<AuditEntry> {
     Ok(AuditEntry {
         id: column_id(row, 0)?,
         org_id: id_optional(row, 1)?,
-        ator_tipo: row.get(2)?,
+        actor_kind: row.get(2)?,
         actor_id: row.get(3)?,
-        acao: row.get(4)?,
+        action: row.get(4)?,
         entity: row.get(5)?,
         entity_id: row.get(6)?,
         detail_json: row.get(7)?,

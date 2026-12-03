@@ -89,6 +89,7 @@ MANUAL_ENTRIES = (
     ("term", "e", "single letter, both languages"),
     ("term", "o", "single letter, both languages"),
     ("term", "ou", "word spelled the same in Portuguese and English"),
+    ("name", "de", "serde's `de` module in use paths and bindings, not the Portuguese preposition"),
     ("name", "ListaJson", "published OpenAPI schema prefix: the components are ListaJson_*"),
     ("path", "tests/flows/examples/schedule_visit.star", "published flow language example, frozen byte by byte"),
     ("path", "tests/flows/examples/confirm_delivery.star", "published flow language example, frozen byte by byte"),

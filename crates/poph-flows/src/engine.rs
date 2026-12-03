@@ -10,9 +10,9 @@ use poph_types::{
 use crate::ir::{Decision, Destination, Effect, Field, Ir, Step};
 use crate::rules::{Data, RuleEvaluator, canonical_text, preenchido};
 
-pub type Campos = Map<String, Json>;
+pub type Fields = Map<String, Json>;
 
-pub const MAX_SALTOS_DECISAO: usize = 10;
+pub const MAX_DECISION_HOPS: usize = 10;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Context<'a> {
@@ -28,7 +28,7 @@ impl<'a> Context<'a> {
             case_id: "",
             client_peer: "",
             evaluator,
-            max_decision_jumps: MAX_SALTOS_DECISAO,
+            max_decision_jumps: MAX_DECISION_HOPS,
         }
     }
 
@@ -49,26 +49,26 @@ impl<'a> Context<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Estado {
+pub struct State {
     pub flow_id: String,
     pub status: ExecutionStatus,
-    pub no_atual: Destination,
+    pub current_node: Destination,
     pub data: Data,
     pub actors_who_acted: Vec<ActionActor>,
     pub result: Option<String>,
-    pub motivo: Option<String>,
+    pub reason: Option<String>,
     pub keys: BTreeMap<String, Receipt>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
-    pub no_atual: Destination,
+    pub current_node: Destination,
     #[serde(rename = "aguardando")]
     pub waiting: Vec<ActionActor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Evento {
+pub struct Event {
     pub kind: RecordEventKind,
     #[serde(rename = "actor")]
     pub actor: EventActor,
@@ -77,8 +77,8 @@ pub struct Evento {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resultado {
-    pub new_state: Estado,
-    pub events: Vec<Evento>,
+    pub new_state: State,
+    pub events: Vec<Event>,
     pub effects: Vec<ProducedEffect>,
     pub waiting: Vec<ActionActor>,
     pub repeated: bool,
@@ -102,46 +102,46 @@ impl ProducedEffect {
     }
 }
 
-pub fn start(ir: &Ir) -> DomainResult<Estado> {
+pub fn start(ir: &Ir) -> DomainResult<State> {
     let step = step_by_id(ir, &ir.start)?;
-    Ok(Estado {
+    Ok(State {
         flow_id: ir.flow.id.clone(),
         status: ExecutionStatus::Active,
-        no_atual: Destination::Step {
+        current_node: Destination::Step {
             id: step.id.clone(),
         },
         data: Data::new(),
         actors_who_acted: Vec::new(),
         result: None,
-        motivo: None,
+        reason: None,
         keys: BTreeMap::new(),
     })
 }
 
 pub fn execute_action(
     ir: &Ir,
-    estado: &Estado,
+    state: &State,
     action: &str,
-    fields: &Campos,
+    fields: &Fields,
     actor: ActionActor,
-    key_idempotencia: Option<&str>,
+    idempotency_key: Option<&str>,
     context: &Context<'_>,
 ) -> DomainResult<Resultado> {
-    if estado.status != ExecutionStatus::Active {
+    if state.status != ExecutionStatus::Active {
         return Err(rejection(
             action,
             format!(
                 "the execution is {} and does not accept an action; start another flow or read the state",
-                estado.status
+                state.status
             ),
         ));
     }
 
-    if let Some(key) = key_idempotencia
-        && let Some(receipt) = estado.keys.get(key)
+    if let Some(key) = idempotency_key
+        && let Some(receipt) = state.keys.get(key)
     {
         return Ok(Resultado {
-            new_state: estado.clone(),
+            new_state: state.clone(),
             events: Vec::new(),
             effects: Vec::new(),
             waiting: receipt.waiting.clone(),
@@ -151,19 +151,19 @@ pub fn execute_action(
         });
     }
 
-    let mut work = estado.clone();
-    let mut events: Vec<Evento> = Vec::new();
+    let mut work = state.clone();
+    let mut events: Vec<Event> = Vec::new();
     let mut effects: Vec<ProducedEffect> = Vec::new();
 
-    if let Destination::Decision { .. } = work.no_atual {
-        let halted = work.no_atual.clone();
+    if let Destination::Decision { .. } = work.current_node {
+        let halted = work.current_node.clone();
         let outcome = follow(ir, &mut work, halted, context, &mut events, &mut effects)?;
         if work.status != ExecutionStatus::Active {
             return Ok(halted_result(work, events, effects, outcome.rule_error));
         }
     }
 
-    let step_id = match &work.no_atual {
+    let step_id = match &work.current_node {
         Destination::Step { id } => id.clone(),
         Destination::Decision { id } => {
             return Err(rejection(
@@ -261,13 +261,13 @@ pub fn execute_action(
 
     let author = event_actor(actor);
     if !validated.is_empty() {
-        events.push(Evento {
+        events.push(Event {
             kind: RecordEventKind::FieldsFilled,
             actor: author,
             payload: json!({ "etapa": step.id, "campos": validated }),
         });
     }
-    events.push(Evento {
+    events.push(Event {
         kind: RecordEventKind::ActionExecuted,
         actor: author,
         payload: json!({
@@ -292,7 +292,7 @@ pub fn execute_action(
             events.push(effect_event(&effect));
             effects.push(effect);
         }
-        events.push(Evento {
+        events.push(Event {
             kind: RecordEventKind::StepCompleted,
             actor: EventActor::System,
             payload: json!({ "etapa": step.id, "acao": action }),
@@ -314,11 +314,11 @@ pub fn execute_action(
         waiting
     };
 
-    if let Some(key) = key_idempotencia {
+    if let Some(key) = idempotency_key {
         new_state.keys.insert(
             key.to_owned(),
             Receipt {
-                no_atual: new_state.no_atual.clone(),
+                current_node: new_state.current_node.clone(),
                 waiting: result_waiting.clone(),
             },
         );
@@ -336,33 +336,33 @@ pub fn execute_action(
 }
 
 pub fn abandon(
-    estado: &Estado,
-    motivo: &str,
+    state: &State,
+    reason: &str,
     actor: ActionActor,
-    key_idempotencia: Option<&str>,
+    idempotency_key: Option<&str>,
 ) -> DomainResult<Resultado> {
-    let motivo = motivo.trim();
-    if motivo.is_empty() {
+    let reason = reason.trim();
+    if reason.is_empty() {
         return Err(DomainError::Validation {
             field: "motivo",
             reason: "abandon needs a reason: it is what stays in the Case history".to_owned(),
         });
     }
-    if estado.status != ExecutionStatus::Active {
+    if state.status != ExecutionStatus::Active {
         return Err(DomainError::Conflict {
             entity: "execution",
-            id: estado.no_atual.id().to_owned(),
+            id: state.current_node.id().to_owned(),
             reason: format!(
                 "the execution is already {} and cannot be abandoned",
-                estado.status
+                state.status
             ),
         });
     }
-    if let Some(key) = key_idempotencia
-        && let Some(receipt) = estado.keys.get(key)
+    if let Some(key) = idempotency_key
+        && let Some(receipt) = state.keys.get(key)
     {
         return Ok(Resultado {
-            new_state: estado.clone(),
+            new_state: state.clone(),
             events: Vec::new(),
             effects: Vec::new(),
             waiting: receipt.waiting.clone(),
@@ -372,23 +372,23 @@ pub fn abandon(
         });
     }
 
-    let no = estado.no_atual.id().to_owned();
-    let mut new_state = estado.clone();
+    let no = state.current_node.id().to_owned();
+    let mut new_state = state.clone();
     new_state.status = ExecutionStatus::Abandoned;
-    new_state.motivo = Some(motivo.to_owned());
+    new_state.reason = Some(reason.to_owned());
     new_state.actors_who_acted = Vec::new();
 
-    let events = vec![Evento {
+    let events = vec![Event {
         kind: RecordEventKind::ExecutionAbandoned,
         actor: event_actor(actor),
-        payload: json!({ "motivo": motivo, "no": no }),
+        payload: json!({ "motivo": reason, "no": no }),
     }];
 
-    if let Some(key) = key_idempotencia {
+    if let Some(key) = idempotency_key {
         new_state.keys.insert(
             key.to_owned(),
             Receipt {
-                no_atual: new_state.no_atual.clone(),
+                current_node: new_state.current_node.clone(),
                 waiting: Vec::new(),
             },
         );
@@ -423,10 +423,10 @@ struct Outcome {
 
 fn follow(
     ir: &Ir,
-    estado: &mut Estado,
+    state: &mut State,
     mut destination: Destination,
     context: &Context<'_>,
-    events: &mut Vec<Evento>,
+    events: &mut Vec<Event>,
     effects: &mut Vec<ProducedEffect>,
 ) -> DomainResult<Outcome> {
     let mut jumps = 0usize;
@@ -436,14 +436,14 @@ fn follow(
         match destination.clone() {
             Destination::Step { id } => {
                 let step = step_by_id(ir, &id)?;
-                estado.no_atual = Destination::Step { id: id.clone() };
-                estado.actors_who_acted = Vec::new();
-                events.push(Evento {
+                state.current_node = Destination::Step { id: id.clone() };
+                state.actors_who_acted = Vec::new();
+                events.push(Event {
                     kind: RecordEventKind::StepEntered,
                     actor: EventActor::System,
                     payload: json!({ "etapa": id }),
                 });
-                let entered_effects = step_effects(step, &estado.data, context);
+                let entered_effects = step_effects(step, &state.data, context);
                 for effect in entered_effects {
                     events.push(effect_event(&effect));
                     effects.push(effect);
@@ -454,13 +454,13 @@ fn follow(
                 let decision = decision_by_id(ir, &id)?;
                 if visited.contains(&id) {
                     let path = format!("{} → {id}", visited.join(" → "));
-                    let motivo = format!(
+                    let reason = format!(
                         "decision cycle: {path}; the execution stopped so it does not repeat the path (publication refuses this cycle with FLX23)"
                     );
                     return Ok(stop_with_failure(
-                        estado,
+                        state,
                         Destination::Decision { id },
-                        motivo,
+                        reason,
                         events,
                         false,
                     ));
@@ -468,26 +468,26 @@ fn follow(
                 visited.push(id.clone());
                 jumps += 1;
                 if jumps > context.max_decision_jumps {
-                    let motivo = format!(
+                    let reason = format!(
                         "the execution passed {} chained decisions (flows.max_decision_jumps); the flow structure looped",
                         context.max_decision_jumps
                     );
                     return Ok(stop_with_failure(
-                        estado,
+                        state,
                         Destination::Decision { id },
-                        motivo,
+                        reason,
                         events,
                         false,
                     ));
                 }
                 let choice = match context
                     .evaluator
-                    .evaluate(&decision.condition, &estado.data)
+                    .evaluate(&decision.condition, &state.data)
                 {
                     Ok(choice) => choice,
                     Err(error) => {
                         return Ok(stop_with_failure(
-                            estado,
+                            state,
                             Destination::Decision { id },
                             error.to_string(),
                             events,
@@ -500,7 +500,7 @@ fn follow(
                 } else {
                     decision.otherwise.clone()
                 };
-                events.push(Evento {
+                events.push(Event {
                     kind: RecordEventKind::DecisionResolved,
                     actor: EventActor::System,
                     payload: json!({ "decisao": id, "resultado": choice, "destino": branch }),
@@ -512,14 +512,14 @@ fn follow(
                 result,
                 ends_service,
             } => {
-                estado.status = ExecutionStatus::Completed;
-                estado.result = result.clone();
-                estado.no_atual = Destination::End {
+                state.status = ExecutionStatus::Completed;
+                state.result = result.clone();
+                state.current_node = Destination::End {
                     id: id.clone(),
                     result: result.clone(),
                     ends_service,
                 };
-                events.push(Evento {
+                events.push(Event {
                     kind: RecordEventKind::ExecutionCompleted,
                     actor: EventActor::System,
                     payload: json!({
@@ -538,20 +538,20 @@ fn follow(
 }
 
 fn stop_with_failure(
-    estado: &mut Estado,
+    state: &mut State,
     no: Destination,
-    motivo: String,
-    events: &mut Vec<Evento>,
+    reason: String,
+    events: &mut Vec<Event>,
     rule_error: bool,
 ) -> Outcome {
-    estado.status = ExecutionStatus::Failed;
-    estado.motivo = Some(motivo.clone());
-    estado.actors_who_acted = Vec::new();
-    estado.no_atual = no;
-    events.push(Evento {
+    state.status = ExecutionStatus::Failed;
+    state.reason = Some(reason.clone());
+    state.actors_who_acted = Vec::new();
+    state.current_node = no;
+    events.push(Event {
         kind: RecordEventKind::ExecutionFailed,
         actor: EventActor::System,
-        payload: json!({ "no": estado.no_atual.id(), "motivo": motivo }),
+        payload: json!({ "no": state.current_node.id(), "motivo": reason }),
     });
     Outcome {
         ends_service: false,
@@ -560,13 +560,13 @@ fn stop_with_failure(
 }
 
 fn halted_result(
-    estado: Estado,
-    events: Vec<Evento>,
+    state: State,
+    events: Vec<Event>,
     effects: Vec<ProducedEffect>,
     rule_error: bool,
 ) -> Resultado {
     Resultado {
-        new_state: estado,
+        new_state: state,
         events,
         effects,
         waiting: Vec::new(),
@@ -645,8 +645,8 @@ fn database_kind(kind: &str) -> &'static str {
     }
 }
 
-fn effect_event(effect: &ProducedEffect) -> Evento {
-    Evento {
+fn effect_event(effect: &ProducedEffect) -> Event {
+    Event {
         kind: RecordEventKind::EffectCreated,
         actor: EventActor::System,
         payload: json!({ "chave": effect.key, "tipo": database_kind(effect.kind()), "no": effect.no }),
@@ -654,24 +654,24 @@ fn effect_event(effect: &ProducedEffect) -> Evento {
 }
 
 fn interpolate(text: &str, data: &Data, context: &Context<'_>) -> String {
-    let mut saida = String::with_capacity(text.len());
+    let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(opening) = rest.find('{') {
-        saida.push_str(&rest[..opening]);
+        output.push_str(&rest[..opening]);
         let after = &rest[opening + 1..];
         match after.find('}') {
             Some(end) => {
-                saida.push_str(&variable_value(&after[..end], data, context));
+                output.push_str(&variable_value(&after[..end], data, context));
                 rest = &after[end + 1..];
             }
             None => {
-                saida.push_str(&rest[opening..]);
+                output.push_str(&rest[opening..]);
                 rest = "";
             }
         }
     }
-    saida.push_str(rest);
-    saida
+    output.push_str(rest);
+    output
 }
 
 fn variable_value(name: &str, data: &Data, context: &Context<'_>) -> String {
@@ -694,7 +694,7 @@ fn decision_by_id<'a>(ir: &'a Ir, id: &str) -> DomainResult<&'a Decision> {
         .iter()
         .find(|decision| decision.id == id)
         .ok_or_else(|| DomainError::IrDivergent {
-            fluxo: ir.flow.id.clone(),
+            flow: ir.flow.id.clone(),
             reason: format!("decision `{id}` does not exist in the flow structure"),
         })
 }
@@ -725,10 +725,10 @@ pub fn missing_fields(step: &Step, data: &Data) -> Vec<String> {
         .collect()
 }
 
-pub fn step_data(data: &Data, step: &str) -> Campos {
+pub fn step_data(data: &Data, step: &str) -> Fields {
     match data.get(step) {
         Some(Json::Object(map)) => map.clone(),
-        _ => Campos::new(),
+        _ => Fields::new(),
     }
 }
 
@@ -737,15 +737,15 @@ fn step_by_id<'a>(ir: &'a Ir, id: &str) -> DomainResult<&'a Step> {
         .iter()
         .find(|step| step.id == id)
         .ok_or_else(|| DomainError::IrDivergent {
-            fluxo: ir.flow.id.clone(),
+            flow: ir.flow.id.clone(),
             reason: format!("step `{id}` does not exist in the flow structure"),
         })
 }
 
-fn rejection(action: &str, motivo: String) -> DomainError {
+fn rejection(action: &str, reason: String) -> DomainError {
     DomainError::InvalidAction {
         action: action.to_owned(),
-        reason: motivo,
+        reason: reason,
     }
 }
 
@@ -767,8 +767,8 @@ fn event_actor(actor: ActionActor) -> EventActor {
     }
 }
 
-fn validate_fields(step: &Step, fields: &Campos) -> Result<Campos, Vec<String>> {
-    let mut validated = Campos::new();
+fn validate_fields(step: &Step, fields: &Fields) -> Result<Fields, Vec<String>> {
+    let mut validated = Fields::new();
     let mut errors: Vec<String> = Vec::new();
     for (key, value) in fields {
         let Some(field) = step.fields.iter().find(|candidate| candidate.id == *key) else {
@@ -779,7 +779,7 @@ fn validate_fields(step: &Step, fields: &Campos) -> Result<Campos, Vec<String>> 
             Ok(normalized) => {
                 validated.insert(key.clone(), normalized);
             }
-            Err(motivo) => errors.push(format!("{key}: {motivo}")),
+            Err(reason) => errors.push(format!("{key}: {reason}")),
         }
     }
     if errors.is_empty() {
@@ -1239,7 +1239,7 @@ mod tests {
             actions: Vec::new(),
             on_enter: Vec::new(),
         };
-        let mut fields = Campos::new();
+        let mut fields = Fields::new();
         for key in ["zeta", "alfa", "meio"] {
             fields.insert(key.to_owned(), json!("x"));
         }

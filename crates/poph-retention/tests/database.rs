@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use poph_retention::{
-    DatabaseSweep, HarnessDatabase, Options, OrgReport, RetentionError, Situacao, run_all, run_org,
+    DatabaseSweep, HarnessDatabase, Options, OrgReport, RetentionError, Situation, run_all, run_org,
 };
 use poph_store::{
     ExecutionStart, ExecutionState, NewConversation, NewFlow, RevisionPublication, Store,
@@ -416,10 +416,10 @@ fn sweeps_only_the_expired_with_exact_counts() {
 
     let report = run_org(&warehouse, org_id(&org), &options_for(30, false)).expect("sweep");
 
-    assert_eq!(report.situacao, Situacao::Swept, "{:?}", report.motivo);
+    assert_eq!(report.situation, Situation::Swept, "{:?}", report.reason);
     let database = database_of(&report);
     assert_eq!(database.messages, 3, "old messages");
-    assert_eq!(database.anexos, 2, "attachments of the old messages");
+    assert_eq!(database.attachments, 2, "attachments of the old messages");
     assert_eq!(
         database.turns, 1,
         "only the finished turn without a pending output"
@@ -427,7 +427,7 @@ fn sweeps_only_the_expired_with_exact_counts() {
     assert_eq!(database.outbox, 1, "only the old sent output");
     assert_eq!(database.inbox, 1, "only the old processed input");
     assert_eq!(
-        database.conversas, 2,
+        database.conversations, 2,
         "the empty one and the one left without messages"
     );
     assert_eq!(
@@ -464,11 +464,11 @@ fn sweeps_only_the_expired_with_exact_counts() {
     let database2 = database_of(&again);
     assert_eq!(
         database2.messages
-            + database2.anexos
+            + database2.attachments
             + database2.turns
             + database2.inbox
             + database2.outbox
-            + database2.conversas,
+            + database2.conversations,
         0
     );
 }
@@ -483,7 +483,7 @@ fn zero_retention_deletes_nothing_even_with_ten_year_old_data() {
     let report =
         run_org(&scenario.warehouse(), org_id(&org), &options_for(30, false)).expect("sweep");
 
-    assert_eq!(report.situacao, Situacao::Skipped);
+    assert_eq!(report.situation, Situation::Skipped);
     assert_eq!(report.database, None);
     assert_eq!(
         snapshot(&c, &org, ORG_TABLES),
@@ -534,7 +534,7 @@ fn simulation_changes_neither_database_nor_folder_and_counts_what_would_go() {
 
     let simulated = run_org(&warehouse, org_id(&org), &options_for(30, true)).expect("simulation");
 
-    assert_eq!(simulated.situacao, Situacao::Swept);
+    assert_eq!(simulated.situation, Situation::Swept);
     assert_eq!(simulated.deleted_files, 0);
     assert_eq!(
         snapshot(&c, &org, ORG_TABLES),
@@ -622,17 +622,17 @@ fn isolation_between_orgs_in_a_global_sweep() {
         .iter()
         .find(|r| r.org_id == bad)
         .expect("bad org");
-    assert_eq!(ok_report.situacao, Situacao::Swept);
+    assert_eq!(ok_report.situation, Situation::Swept);
     assert_eq!(database_of(ok_report).messages, 3);
-    assert_eq!(bad_report.situacao, Situacao::Failed);
+    assert_eq!(bad_report.situation, Situation::Failed);
     assert!(
         bad_report
-            .motivo
+            .reason
             .as_deref()
             .unwrap_or("")
             .contains("Nothing was deleted"),
         "{:?}",
-        bad_report.motivo
+        bad_report.reason
     );
     assert_eq!(
         snapshot(&c, &bad, ORG_TABLES),
@@ -757,11 +757,11 @@ fn audit_matches_what_was_deleted() {
     let detail = &audit[0];
     assert_eq!(detail["simulacao"], false);
     assert_eq!(detail["mensagens"], database.messages);
-    assert_eq!(detail["anexos"], database.anexos);
+    assert_eq!(detail["anexos"], database.attachments);
     assert_eq!(detail["turnos"], database.turns);
     assert_eq!(detail["inbox"], database.inbox);
     assert_eq!(detail["outbox"], database.outbox);
-    assert_eq!(detail["conversas"], database.conversas);
+    assert_eq!(detail["conversas"], database.conversations);
     assert_eq!(detail["arquivos_apagados"], report.deleted_files);
     assert_eq!(detail["arquivos_sem_dono"], report.orphan_files.len());
 }
@@ -792,8 +792,8 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "cli".to_owned(),
-                peer_externo: Some("fictional-customer".to_owned()),
+                channel: "cli".to_owned(),
+                external_peer: Some("fictional-customer".to_owned()),
                 target_department: None,
             },
         )
@@ -813,7 +813,7 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
                 slug: "schedule_visit".to_owned(),
                 name: "Schedule visit".to_owned(),
                 description: String::new(),
-                rascunho_fonte: "flow()".to_owned(),
+                draft_source: "flow()".to_owned(),
             },
         )
         .expect("flow");
@@ -826,10 +826,10 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
             RevisionPublication {
                 expected: flow.version,
                 fonte: "flow()".to_owned(),
-                definicao_json: "{}".to_owned(),
+                definition_json: "{}".to_owned(),
                 schema_versao: Some(1),
-                resolucoes_json: "{}".to_owned(),
-                ator_tipo: "cli".to_owned(),
+                resolutions_json: "{}".to_owned(),
+                actor_kind: "cli".to_owned(),
                 actor_id: None,
             },
         )
@@ -855,12 +855,12 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
                 flow: flow.id,
                 revision: revision.id,
                 actor: EventActor::Agent,
-                ator_ref: Some("fictional-agent"),
+                actor_ref: Some("fictional-agent"),
                 jev_decision: None,
                 initial_state: ExecutionState {
                     status: ExecutionStatus::Active,
-                    no_atual: "collection".to_owned(),
-                    dados_json: "{}".to_owned(),
+                    current_node: "collection".to_owned(),
+                    data_json: "{}".to_owned(),
                     acting_actors: Vec::new(),
                     result: None,
                     reason: None,
@@ -870,7 +870,7 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
                     tipo: "mensagem_ao_cliente".to_owned(),
                     payload_json: "{\"texto\":\"hello\"}".to_owned(),
                 }],
-                chave_idempotencia: None,
+                idempotency_key: None,
             },
         )
         .expect("start the execution");
@@ -883,9 +883,9 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
 
     let simulation =
         run_org(&scenario.warehouse(), org, &options_for(30, true)).expect("simulation");
-    assert_eq!(simulation.situacao, Situacao::Swept);
+    assert_eq!(simulation.situation, Situation::Swept);
     assert_eq!(
-        database_of(&simulation).conversas,
+        database_of(&simulation).conversations,
         1,
         "the empty conversation would go"
     );
@@ -901,7 +901,7 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
     );
 
     let real = run_org(&scenario.warehouse(), org, &options_for(30, false)).expect("sweep");
-    assert_eq!(database_of(&real).conversas, 1);
+    assert_eq!(database_of(&real).conversations, 1);
     assert_eq!(count_rows(&c, "conversations", &org_text), 0);
     assert_eq!(
         snapshot(&c, &org_text, FLOW_TABLES),
@@ -910,7 +910,7 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
     );
 
     assert_eq!(count_rows(&c, "cases", &org_text), 1);
-    let (situacao, conversation_of_case): (String, Option<String>) = c
+    let (situation, conversation_of_case): (String, Option<String>) = c
         .query_row(
             "SELECT status, conversation_id FROM cases WHERE org_id = ?1",
             params![org_text],
@@ -918,7 +918,7 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
         )
         .expect("Case after the sweep");
     assert_eq!(
-        situacao, "open",
+        situation, "open",
         "the attendance Case does not close on its own"
     );
     assert_eq!(

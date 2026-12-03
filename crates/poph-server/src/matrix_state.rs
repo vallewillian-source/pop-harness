@@ -250,7 +250,7 @@ impl StatePort for StateStorePort {
                 status: read.status,
                 agent: read.agent_id,
                 agent_name: agent.as_ref().map(|agent| agent.name.clone()),
-                channel: read.canal.clone(),
+                channel: read.channel.clone(),
                 client: identifier,
                 client_name: read.customer_name.clone(),
                 department_target: read.target_department.and_then(department),

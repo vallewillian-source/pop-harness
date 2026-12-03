@@ -168,10 +168,10 @@ pub struct DeclaredPlugin {
 pub struct InboundEvent {
     #[serde(rename = "integracao")]
     pub integration: IntegrationId,
-    pub id_externo: String,
+    pub external_id: String,
     pub peer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remetente: Option<String>,
+    pub sender: Option<String>,
     #[serde(default)]
     #[serde(rename = "texto")]
     pub text: String,
@@ -187,7 +187,7 @@ pub struct InboundEvent {
 
 impl InboundEvent {
     pub fn validate(&self) -> Result<(), IntegrationError> {
-        if self.id_externo.trim().is_empty() {
+        if self.external_id.trim().is_empty() {
             return Err(IntegrationError::Protocol {
                 reason: "inbound event without `id_externo`".to_owned(),
             });
@@ -455,12 +455,12 @@ pub enum PluginMessage {
         #[serde(rename = "manifesto")]
         manifest: Manifest,
     },
-    Evento {
-        evento: InboundEvent,
+    Event {
+        event: InboundEvent,
     },
     #[serde(rename = "estado")]
     State {
-        estado: StateEvent,
+        state: StateEvent,
     },
     #[serde(rename = "resultado")]
     Result {
@@ -523,7 +523,7 @@ pub trait EventSink: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq)]
 pub enum IntegrationEvent {
     Inbound(InboundEvent),
-    Estado(StateEvent),
+    State(StateEvent),
 }
 
 pub trait Integration: Send + Sync + 'static {
@@ -662,9 +662,9 @@ mod tests {
     fn valid_event_passes_and_missing_external_id_fails() {
         let event = InboundEvent {
             integration: IntegrationId::generate(),
-            id_externo: "abc-1".to_owned(),
+            external_id: "abc-1".to_owned(),
             peer: "5511999999999".to_owned(),
-            remetente: None,
+            sender: None,
             text: "hi".to_owned(),
             attachments: vec![InboundAttachment::Blob {
                 name: "manual.pdf".to_owned(),
@@ -678,7 +678,7 @@ mod tests {
         assert_eq!(event.validate(), Ok(()));
 
         let mut without_id = event.clone();
-        without_id.id_externo = String::new();
+        without_id.external_id = String::new();
         assert!(matches!(
             without_id.validate(),
             Err(IntegrationError::Protocol { .. })

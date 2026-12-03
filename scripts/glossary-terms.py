@@ -326,8 +326,8 @@ class TermReader:
                 index += 1
                 continue
             if char == "`":
-                index, modelo = self._template(source, index)
-                tokens.extend(modelo)
+                index, model = self._template(source, index)
+                tokens.extend(model)
                 previous = "string"
                 continue
             if char in "\"'":

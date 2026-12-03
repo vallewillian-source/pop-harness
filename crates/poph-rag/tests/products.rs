@@ -99,17 +99,17 @@ fn string_list(value: &Value) -> Vec<String> {
 }
 
 fn product_text(product: &Labeled) -> String {
-    let mut texto = product.nome.clone();
+    let mut text = product.nome.clone();
     if !product.aliases.is_empty() {
-        texto.push_str(&format!("\nAlso known as: {}", product.aliases.join(", ")));
+        text.push_str(&format!("\nAlso known as: {}", product.aliases.join(", ")));
     }
     if !product.descricao.trim().is_empty() {
-        texto.push_str(&format!("\nDescription: {}", product.descricao.trim()));
+        text.push_str(&format!("\nDescription: {}", product.descricao.trim()));
     }
     if !product.tags.is_empty() {
-        texto.push_str(&format!("\nTags: {}", product.tags.join(", ")));
+        text.push_str(&format!("\nTags: {}", product.tags.join(", ")));
     }
-    texto
+    text
 }
 
 #[tokio::test]
@@ -135,7 +135,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
     let (index, _) =
         Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
 
     let mut item_ids: Vec<(String, ProductId)> = Vec::new();
     let mut for_index = Vec::new();
@@ -145,12 +145,12 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
         for_index.push(ProductRag {
             id,
             nome: product.nome.clone(),
-            texto: product_text(product),
-            versao: 1,
+            text: product_text(product),
+            version: 1,
         });
     }
     index
-        .index_products(org, agente, &for_index)
+        .index_products(org, agent, &for_index)
         .await
         .expect("index the fixture");
 
@@ -171,7 +171,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
             .collect();
 
         let vector = index
-            .search_products_vector(org, agente, query, 3)
+            .search_products_vector(org, agent, query, 3)
             .await
             .expect("vector search");
         if vector.iter().any(|hit| expected.contains(&hit.product)) {
@@ -181,7 +181,7 @@ async fn product_hybrid_matches_or_beats_vector_only_in_top_three() {
         }
 
         let hybrid = index
-            .search_products(org, agente, query, &config)
+            .search_products(org, agent, query, &config)
             .await
             .expect("hybrid search");
         if hybrid.iter().any(|hit| expected.contains(&hit.product)) {
@@ -218,28 +218,28 @@ async fn changing_price_keeps_index_hash() {
     let (index, _) =
         Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
     let product = ProductRag {
         id: ProductId::generate(),
         nome: "Cockroach pest control".to_owned(),
-        texto: "Cockroach pest control\nAlso known as: cockroaches, cockroach".to_owned(),
-        versao: 1,
+        text: "Cockroach pest control\nAlso known as: cockroaches, cockroach".to_owned(),
+        version: 1,
     };
     index
-        .index_products(org, agente, std::slice::from_ref(&product))
+        .index_products(org, agent, std::slice::from_ref(&product))
         .await
         .expect("indexa");
     let before = index
-        .indexed_products(org, agente)
+        .indexed_products(org, agent)
         .expect("read the hashes");
 
     let after = index
-        .index_products(org, agente, std::slice::from_ref(&product))
+        .index_products(org, agent, std::slice::from_ref(&product))
         .await
         .expect("reindex");
     assert_eq!(after.changed_items, 0);
     assert_eq!(after.generated_embeddings, 0, "nothing was re-embedded");
-    assert_eq!(before, index.indexed_products(org, agente).expect("hashes"));
+    assert_eq!(before, index.indexed_products(org, agent).expect("hashes"));
 }
 
 #[tokio::test]
@@ -249,21 +249,21 @@ async fn product_removed_from_list_disappears_from_index() {
     let (index, _) =
         Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
     let roaches = ProductRag {
         id: ProductId::generate(),
         nome: "Cockroach pest control".to_owned(),
-        texto: "Cockroach pest control\nAlso known as: cockroaches".to_owned(),
-        versao: 1,
+        text: "Cockroach pest control\nAlso known as: cockroaches".to_owned(),
+        version: 1,
     };
     let termites = ProductRag {
         id: ProductId::generate(),
         nome: "Termite pest control".to_owned(),
-        texto: "Termite pest control\nAlso known as: termites".to_owned(),
-        versao: 1,
+        text: "Termite pest control\nAlso known as: termites".to_owned(),
+        version: 1,
     };
     index
-        .index_products(org, agente, &[roaches.clone(), termites.clone()])
+        .index_products(org, agent, &[roaches.clone(), termites.clone()])
         .await
         .expect("indexa");
     let config = SearchConfig {
@@ -272,18 +272,18 @@ async fn product_removed_from_list_disappears_from_index() {
         depth: 20,
     };
     let hits = index
-        .search_products(org, agente, "termites", &config)
+        .search_products(org, agent, "termites", &config)
         .await
         .expect("search");
     assert!(hits.iter().any(|hit| hit.product == termites.id));
 
     let report = index
-        .index_products(org, agente, std::slice::from_ref(&roaches))
+        .index_products(org, agent, std::slice::from_ref(&roaches))
         .await
         .expect("reindex");
     assert_eq!(report.removed_items, 1);
     let hits = index
-        .search_products(org, agente, "termites", &config)
+        .search_products(org, agent, "termites", &config)
         .await
         .expect("search");
     assert!(

@@ -13,7 +13,7 @@ use poph_agent::base_knowledge::{
     KnowledgeBase, KnowledgeSearcher, QueryKnowledge, SearchParameters,
 };
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{FlowOptions, Flow};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{ProductCatalog, ProductParameters, ProductSearcher, SearchProduct};
@@ -92,7 +92,7 @@ impl TestServer {
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
         config.server.port = 7490;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -526,11 +526,11 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
                 conversation_id,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: format!("anexo {marker}"),
+                text: format!("anexo {marker}"),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
             &[NewChannelAttachment {
@@ -1744,7 +1744,7 @@ impl LlmProvider for DeferredProvider {
         Box::pin(async move {
             match self.0.get() {
                 Some(fake) => fake.stream(request).await,
-                None => Err(LlmError::Configuracao(
+                None => Err(LlmError::Configuration(
                     "fake provider without a script".to_owned(),
                 )),
             }
@@ -1810,7 +1810,7 @@ async fn start_with_turn(
             ActorOptions::default(),
             MetricsMemory::own(),
         );
-        let flow = Fluxo::new(Arc::clone(store), actors, FlowOptions::default());
+        let flow = Flow::new(Arc::clone(store), actors, FlowOptions::default());
         processor.attach_io(flow.clone());
         output = Some((base, catalog));
         server_state
@@ -1909,7 +1909,7 @@ async fn llm_tools_cannot_access_other_org() {
     let scripts = vec![
         Script::Events(vec![
             tool_call("a1", "enviar_arquivo", json!({"id": b.file})),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
             tool_call(
@@ -1917,35 +1917,35 @@ async fn llm_tools_cannot_access_other_org() {
                 "cart_add_item",
                 json!({"produto_id": b.product, "quantidade": 1}),
             ),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
             tool_call("a3", "consultar_base", json!({"consulta": MARKER_B})),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
             tool_call("a4", "buscar_produto", json!({"termo": MARKER_B})),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
-            LlmEvent::Texto("I have nothing to send.".to_owned()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("I have nothing to send.".to_owned()),
+            LlmEvent::End(FinishReason::Completed),
         ]),
         Script::Events(vec![
             tool_call("b1", "enviar_arquivo", json!({"id": b.file})),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
             tool_call("b2", "consultar_base", json!({"consulta": MARKER_B})),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
             tool_call("b3", "buscar_produto", json!({"termo": MARKER_B})),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
-            LlmEvent::Texto("Pronto.".to_owned()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("Pronto.".to_owned()),
+            LlmEvent::End(FinishReason::Completed),
         ]),
     ];
     let fake = Arc::new(FakeProvider::with_scripts(scripts));
@@ -2087,7 +2087,7 @@ async fn knowledge_search_excludes_other_org_chunks() {
         .search(ob, ab, MARKER_B.to_owned(), params)
         .await
         .expect("busca B");
-    if !own_b.iter().any(|t| t.texto.contains(MARKER_B)) {
+    if !own_b.iter().any(|t| t.text.contains(MARKER_B)) {
         failures.push(
             "control: the search of B does not find its own item (the test would be empty)"
                 .to_owned(),
@@ -2097,7 +2097,7 @@ async fn knowledge_search_excludes_other_org_chunks() {
         .search(oa, aa, MARKER_A.to_owned(), params)
         .await
         .expect("busca A");
-    if !own_a.iter().any(|t| t.texto.contains(MARKER_A)) {
+    if !own_a.iter().any(|t| t.text.contains(MARKER_A)) {
         failures.push("control: the search of A does not find its own item".to_owned());
     }
 
@@ -2112,8 +2112,8 @@ async fn knowledge_search_excludes_other_org_chunks() {
             .await
             .expect("busca");
         for t in &chunks {
-            if t.texto.contains(MARKER_B) || t.title.contains(MARKER_B) {
-                failures.push(format!("{display_name}: trecho de B voltou: {}", t.texto));
+            if t.text.contains(MARKER_B) || t.title.contains(MARKER_B) {
+                failures.push(format!("{display_name}: trecho de B voltou: {}", t.text));
             }
         }
         if display_name == "org de A, agente de B" && !chunks.is_empty() {

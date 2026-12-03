@@ -258,7 +258,7 @@ async fn receive_inbound(
     let already_received = state
         .store
         .inbox()
-        .delivery_received(channel.integration, &inbound.event.id_externo)
+        .delivery_received(channel.integration, &inbound.event.external_id)
         .map_err(|error| store_failure("input query", &error))?;
     if let Some(received) = already_received {
         return Ok(Json(inbound_response(&received)));
@@ -278,11 +278,11 @@ async fn receive_inbound(
     let new = NewChannelInboxItem {
         integration_id: channel.integration,
         agent_id: integration.agent_id,
-        canal: "whatsapp".to_owned(),
-        external_id: event.id_externo,
+        channel: "whatsapp".to_owned(),
+        external_id: event.external_id,
         peer: event.peer,
         event_json,
-        texto: event.text,
+        text: event.text,
         attachments,
         customer_name,
     };
@@ -350,7 +350,7 @@ fn receive_from_device(
     let is_echo = state
         .store
         .outbox()
-        .sent_with_external_id(channel.org, &event.id_externo)
+        .sent_with_external_id(channel.org, &event.external_id)
         .map_err(|error| store_failure("outbox query", &error))?;
     if is_echo {
         tracing::debug!(
@@ -379,10 +379,10 @@ fn receive_from_device(
             NewDeviceMessage {
                 integration_id: channel.integration,
                 agent_id: integration.agent_id,
-                canal: "whatsapp".to_owned(),
+                channel: "whatsapp".to_owned(),
                 peer: event.peer,
-                external_id: event.id_externo,
-                texto: event.text,
+                external_id: event.external_id,
+                text: event.text,
             },
         )
         .map_err(|error| store_failure("device message", &error))?;
@@ -403,12 +403,12 @@ fn device_response(received: &ReceivedFromDevice) -> Value {
         "effect": "device",
         "situation": if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
         "conversation_id": received.conversation.to_string(),
-        "message_id": received.mensagem.id.to_string(),
+        "message_id": received.message.id.to_string(),
     })
 }
 
 fn received_attachment_count(received: &ReceivedWithMessage) -> usize {
-    serde_json::from_str::<Vec<String>>(&received.mensagem.attachments_json)
+    serde_json::from_str::<Vec<String>>(&received.message.attachments_json)
         .map(|ids| ids.len())
         .unwrap_or(0)
 }
@@ -418,7 +418,7 @@ fn inbound_response(received: &ReceivedWithMessage) -> Value {
         "received": true,
         "situation": if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
         "entry_id": received.item.id.to_string(),
-        "message_id": received.mensagem.id.to_string(),
+        "message_id": received.message.id.to_string(),
     })
 }
 
@@ -485,7 +485,7 @@ async fn download_attachments(
             }
         };
 
-        let metadata = file.metadados;
+        let metadata = file.metadata;
         let blob_path = metadata
             .blob_path
             .strip_prefix(&config.blob_folder)
@@ -493,7 +493,7 @@ async fn download_attachments(
             .map_err(|_| ApiError::internal())?;
         let (extracted_text, extraction_status) = match file.content {
             Content::Image { .. } => (None, "skipped"),
-            Content::Texto { envelopado, .. } => (Some(envelopado), "ok"),
+            Content::Text { envelopado, .. } => (Some(envelopado), "ok"),
             Content::NoText => (None, "failed"),
         };
         attachments.push(NewChannelAttachment {
@@ -519,7 +519,7 @@ fn download_error_category(error: &EvolutionError) -> &'static str {
 
 fn file_error_category(error: &FileError) -> &'static str {
     match error {
-        FileError::Vazio => "empty file",
+        FileError::Empty => "empty file",
         FileError::Large { .. } => "file above the limit",
         FileError::UnsupportedType(_) | FileError::MisleadingExtension { .. } => {
             "type not accepted"

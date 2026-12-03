@@ -486,7 +486,7 @@ impl AdapterChat<'_> {
             }
             let fingerprint = message_fingerprint(
                 &fresh.text,
-                Origin::Agente.as_text(),
+                Origin::Agent.as_text(),
                 fresh.author_name.as_deref(),
                 fresh.external_message_id.as_deref(),
             )?;
@@ -552,7 +552,7 @@ impl AdapterChat<'_> {
                     text_conversation,
                     fresh.text,
                     now,
-                    Origin::Agente.as_text(),
+                    Origin::Agent.as_text(),
                     fresh.author_name.as_deref()
                 ],
             )

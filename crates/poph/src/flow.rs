@@ -337,7 +337,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
             } else {
                 println!(
                     "flow `{}` created and published as revision {}.",
-                    creation.flow.slug, publication.revision.numero
+                    creation.flow.slug, publication.revision.number
                 );
                 print_diagnostics(&publication.warnings);
             }
@@ -365,7 +365,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
             } else {
                 println!(
                     "flow `{}` published as revision {}.",
-                    flow.slug, publication.revision.numero
+                    flow.slug, publication.revision.number
                 );
                 print_diagnostics(&publication.warnings);
             }
@@ -440,11 +440,11 @@ fn show(session: &Session, org: Option<&str>, args: ReferenceArgs) -> Result<Exi
     match &revision {
         Some(r) => println!(
             "  revision in force today: {} (published by {})",
-            r.numero, r.publicada_por
+            r.number, r.published_by
         ),
         None => println!("  revision in force today: none (draft only)"),
     }
-    println!("\nDraft:\n{}", flow.rascunho_fonte);
+    println!("\nDraft:\n{}", flow.draft_source);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -461,13 +461,13 @@ fn diff(session: &Session, org: Option<&str>, args: DiffArgs) -> Result<ExitCode
     }
     println!(
         "revision {} → revision {}: {} change(s).",
-        comparison.from.numero,
-        comparison.to.numero,
+        comparison.from.number,
+        comparison.to.number,
         comparison.changes.len()
     );
     println!(
         "  active conversations: {} in revision {}, {} in revision {}.",
-        comparison.active_from, comparison.from.numero, comparison.active_to, comparison.to.numero
+        comparison.active_from, comparison.from.number, comparison.active_to, comparison.to.number
     );
     for change in &comparison.changes {
         println!("  - {}", change.text);

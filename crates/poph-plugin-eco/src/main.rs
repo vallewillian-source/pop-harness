@@ -94,7 +94,7 @@ fn serve() -> i32 {
                     error: None,
                 });
                 if let Some(event) = event {
-                    respond(&PluginMessage::Evento { evento: event });
+                    respond(&PluginMessage::Event { event: event });
                 }
             }
             HostMessage::Health { id } => {
@@ -123,9 +123,9 @@ impl Echo {
         let reversed: String = text.text.chars().rev().collect();
         InboundEvent {
             integration,
-            id_externo: format!("eco-{}", text.idempotency),
+            external_id: format!("eco-{}", text.idempotency),
             peer: text.peer.clone(),
-            remetente: None,
+            sender: None,
             text: reversed,
             attachments: Vec::new(),
             occurred_at: now_ms(),

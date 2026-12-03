@@ -3,16 +3,16 @@ use thiserror::Error;
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LlmError {
     #[error("invalid LLM configuration: {0}")]
-    Configuracao(String),
+    Configuration(String),
 
     #[error("LLM request refused before sending: {0}")]
     InvalidRequest(String),
 
-    #[error("the provider refused the request (HTTP {status}): {mensagem}")]
-    Rejected { status: u16, mensagem: String },
+    #[error("the provider refused the request (HTTP {status}): {message}")]
+    Rejected { status: u16, message: String },
 
-    #[error("provider unavailable after {tentativas} attempt(s): {last_error}")]
-    Unavailable { tentativas: u32, last_error: String },
+    #[error("provider unavailable after {attempts} attempt(s): {last_error}")]
+    Unavailable { attempts: u32, last_error: String },
 
     #[error("TLS failure while talking to the provider: {0}")]
     Tls(String),

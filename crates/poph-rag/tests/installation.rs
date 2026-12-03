@@ -156,10 +156,10 @@ fn server_error_response_reports_clear_message() {
     match &error {
         RagError::Download {
             file,
-            reason: motivo,
+            reason: reason,
         } => {
             assert_eq!(file, "model.bin");
-            assert!(motivo.contains("404"), "{motivo}");
+            assert!(reason.contains("404"), "{reason}");
         }
         other => panic!("unexpected error: {other:?}"),
     }

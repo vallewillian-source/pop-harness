@@ -288,7 +288,7 @@ pub async fn create(
     let mut body = flow_with_draft_json(&creation.flow);
     match creation.publication {
         Some(done) => {
-            body["current_revision"] = json!(done.revision.numero);
+            body["current_revision"] = json!(done.revision.number);
             body["revision"] = revision_summary_json(&done.revision);
             body["warnings"] = json!(done.warnings);
             body["version"] = json!(done.flow_version);
@@ -380,7 +380,7 @@ pub async fn update(
             name: d.name,
             description: d.description,
             status,
-            rascunho_fonte: d.source,
+            draft_source: d.source,
         },
     )?;
     super::audit::register(&e, &ident, Some(org), "flow_update", "flow", id.to_string())?;
@@ -490,7 +490,7 @@ pub async fn publish(
         Err(_) => PublicationData::default(),
     };
     let flow = e.store.flows().get(org, id)?;
-    let source = data.source.unwrap_or_else(|| flow.rascunho_fonte.clone());
+    let source = data.source.unwrap_or_else(|| flow.draft_source.clone());
     let ops = FlowOperations::new(&e.store, &e.flow_cache, &e.config);
     let done = ops.publish(
         org,
@@ -552,7 +552,7 @@ pub async fn list_revisions(
     let next_cursor = if revision.len() < limit as usize {
         None
     } else {
-        revision.last().map(|r| r.numero.to_string())
+        revision.last().map(|r| r.number.to_string())
     };
     let items: Vec<Value> = revision.iter().map(revision_summary_json).collect();
     Ok(Json(ListJson { items, next_cursor }))

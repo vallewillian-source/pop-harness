@@ -3,7 +3,7 @@ use poph_flows::ir::{
     Action, Decision, Def, Destination, Effect, End, Field, Flow, Rule, SCHEMA_VERSION, Step,
     Trigger,
 };
-use poph_flows::{Code, Ir, Limites, Severity, compile};
+use poph_flows::{Code, Ir, Limits, Severity, compile};
 use poph_types::ActionActor;
 
 const EXAMPLES: [&str; 3] = [
@@ -21,7 +21,7 @@ fn example(name: &str) -> String {
 }
 
 fn compiles(source: &str) -> Ir {
-    let compiled = compile(source, &Limites::default());
+    let compiled = compile(source, &Limits::default());
     let errors: Vec<String> = compiled
         .diagnostics
         .iter()
@@ -332,7 +332,7 @@ fn random_sampling_comes_back_to_the_same_ir() {
     for case_index in 0..60 {
         let ir = generator.ir();
         let printed = print(&ir);
-        let compiled = compile(&printed, &Limites::default());
+        let compiled = compile(&printed, &Limits::default());
         let errors: Vec<String> = compiled
             .diagnostics
             .iter()

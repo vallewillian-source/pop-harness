@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-use crate::compiler::{Limites, LoadFailure, load as load_revision};
+use crate::compiler::{Limits, LoadFailure, load as load_revision};
 use crate::ir::Ir;
 
 pub const DEFAULT_CAP_MB: usize = 16;
@@ -23,23 +23,23 @@ pub fn sha256_of_source(source: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RevisionKey {
     flow_id: String,
-    numero: u32,
+    number: u32,
     hash: String,
 }
 
 impl RevisionKey {
-    pub fn new(flow_id: impl Into<String>, numero: u32, source: &str) -> Self {
+    pub fn new(flow_id: impl Into<String>, number: u32, source: &str) -> Self {
         Self {
             flow_id: flow_id.into(),
-            numero,
+            number,
             hash: sha256_of_source(source),
         }
     }
 
-    pub fn with_hash(flow_id: impl Into<String>, numero: u32, hash: impl Into<String>) -> Self {
+    pub fn with_hash(flow_id: impl Into<String>, number: u32, hash: impl Into<String>) -> Self {
         Self {
             flow_id: flow_id.into(),
-            numero,
+            number,
             hash: hash.into(),
         }
     }
@@ -48,8 +48,8 @@ impl RevisionKey {
         &self.flow_id
     }
 
-    pub fn numero(&self) -> u32 {
-        self.numero
+    pub fn number(&self) -> u32 {
+        self.number
     }
 
     pub fn hash(&self) -> &str {
@@ -291,7 +291,7 @@ impl RevisionCache {
         key: &RevisionKey,
         stored_ir: &Ir,
         source: &str,
-        limites: &Limites,
+        limits: &Limits,
     ) -> Result<Arc<Ir>, LoadFailure> {
         let wait = {
             let mut inner = self.lock();
@@ -319,12 +319,12 @@ impl RevisionCache {
             if let Some(result) = in_flight.wait_result() {
                 return result;
             }
-            let result = self.load_alone(stored_ir, source, limites);
+            let result = self.load_alone(stored_ir, source, limits);
             self.concluir(key, &result);
             return result;
         }
 
-        let result = self.load_alone(stored_ir, source, limites);
+        let result = self.load_alone(stored_ir, source, limits);
         self.concluir(key, &result);
         result
     }
@@ -333,13 +333,13 @@ impl RevisionCache {
         &self,
         stored_ir: &Ir,
         source: &str,
-        limites: &Limites,
+        limits: &Limits,
     ) -> Result<Arc<Ir>, LoadFailure> {
         {
             let mut inner = self.lock();
             inner.counters.loads += 1;
         }
-        load_revision(stored_ir, source, limites).map(Arc::new)
+        load_revision(stored_ir, source, limits).map(Arc::new)
     }
 
     fn concluir(&self, key: &RevisionKey, result: &Result<Arc<Ir>, LoadFailure>) {
@@ -363,9 +363,9 @@ impl RevisionCache {
 }
 
 impl std::fmt::Debug for RevisionCache {
-    fn fmt(&self, saida: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let metrics = self.metrics();
-        saida
+        output
             .debug_struct("RevisionCache")
             .field("byte_cap", &self.byte_cap)
             .field("entries", &metrics.entries)
@@ -393,7 +393,7 @@ mod tests {
     fn new_key_loads_the_hash_of_the_text() {
         let key = RevisionKey::new("agendar_visita", 3, "abc");
         assert_eq!(key.flow_id(), "agendar_visita");
-        assert_eq!(key.numero(), 3);
+        assert_eq!(key.number(), 3);
         assert_eq!(key.hash(), sha256_of_source("abc"));
         assert_ne!(key, RevisionKey::new("agendar_visita", 3, "abd"));
     }

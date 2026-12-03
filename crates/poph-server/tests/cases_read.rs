@@ -8,7 +8,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_server::ServerState;
 use poph_store::{
-    Conversa, ExecutionStart, ExecutionState, FlowTransition, NewConversation, NewRecord, Store,
+    Conversation, ExecutionStart, ExecutionState, FlowTransition, NewConversation, NewRecord, Store,
     StoredExecution, TransitionEvent, TransitionExtras,
 };
 use poph_types::config::GlobalTokenConfig;
@@ -55,14 +55,14 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
         config.server.port = 7482;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
         config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -70,7 +70,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -124,11 +124,11 @@ impl Scenario {
         }
         let response = request.send().await.expect("HTTP request");
         let status = response.status();
-        let texto = response.text().await.unwrap_or_default();
-        let json = if texto.trim().is_empty() {
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&texto).unwrap_or(Value::String(texto))
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
         };
         (status, json)
     }
@@ -186,13 +186,13 @@ impl Scenario {
 
     fn published_flow(&self, org: &str, slug: &str) -> (FlowId, RevisionId) {
         let conn = self.connection();
-        let fluxo = uuid::Uuid::now_v7().to_string();
+        let flow = uuid::Uuid::now_v7().to_string();
         let revision = uuid::Uuid::now_v7().to_string();
         conn.execute(
             "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
                                  current_revision, version)
              VALUES (?1, ?2, ?3, ?4, '', 'active', '', 1, 1)",
-            rusqlite::params![fluxo, org, slug, format!("Fluxo {slug}")],
+            rusqlite::params![flow, org, slug, format!("Fluxo {slug}")],
         )
         .expect("grava o fluxo");
         conn.execute(
@@ -200,70 +200,70 @@ impl Scenario {
                                         definition_json, schema_versao, published_at, published_by,
                                         resolutions_json)
              VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
-            rusqlite::params![revision, org, fluxo],
+            rusqlite::params![revision, org, flow],
         )
         .expect("writes the revision");
         (
-            fluxo.parse().expect("flow id"),
+            flow.parse().expect("flow id"),
             revision.parse().expect("revision id"),
         )
     }
 
-    fn release(&self, org: &str, agente: &str, fluxo: FlowId) {
+    fn release(&self, org: &str, agent: &str, flow: FlowId) {
         self.store
             .flows()
-            .release(parse_org(org), parse_agent(agente), fluxo)
+            .release(parse_org(org), parse_agent(agent), flow)
             .expect("grants the flow to the agent");
     }
 
-    fn standalone_case(&self, org: &str, agente: &str, canal: &str) -> RecordId {
+    fn standalone_case(&self, org: &str, agent: &str, channel: &str) -> RecordId {
         self.store
             .cases()
             .create(
                 parse_org(org),
                 NewRecord {
                     conversation_id: None,
-                    agent_id: parse_agent(agente),
-                    canal: canal.to_owned(),
-                    peer_externo: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
+                    agent_id: parse_agent(agent),
+                    channel: channel.to_owned(),
+                    external_peer: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
                 },
             )
             .expect("creates the Case")
             .id
     }
 
-    fn conversa(&self, org: &str, agente: &str, canal: &str) -> (Conversa, RecordId) {
-        let conversa = self
+    fn conversation(&self, org: &str, agent: &str, channel: &str) -> (Conversation, RecordId) {
+        let conversation = self
             .store
             .conversations()
             .create(
                 parse_org(org),
                 NewConversation {
-                    agent_id: parse_agent(agente),
+                    agent_id: parse_agent(agent),
                     integration_id: None,
-                    canal: canal.to_owned(),
-                    peer_externo: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
+                    channel: channel.to_owned(),
+                    external_peer: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
                     target_department: None,
                 },
             )
             .expect("creates the conversation");
-        let ficha = self
+        let case = self
             .store
             .cases()
-            .by_conversation(parse_org(org), conversa.id)
+            .by_conversation(parse_org(org), conversation.id)
             .expect("reads the Case")
             .expect("the conversation has a Case")
             .id;
-        (conversa, ficha)
+        (conversation, case)
     }
 
-    fn close_conversation(&self, org: &str, conversa: &Conversa) {
+    fn close_conversation(&self, org: &str, conversation: &Conversation) {
         self.store
             .conversations()
             .close_audited(
                 parse_org(org),
-                conversa.id,
-                conversa.version,
+                conversation.id,
+                conversation.version,
                 "teste-fx29".to_owned(),
             )
             .expect("closes the conversation");
@@ -272,28 +272,28 @@ impl Scenario {
     fn start_execution(
         &self,
         org: &str,
-        agente: &str,
-        ficha: RecordId,
-        fluxo: FlowId,
+        agent: &str,
+        case: RecordId,
+        flow: FlowId,
         revision: RevisionId,
     ) -> StoredExecution {
-        self.release(org, agente, fluxo);
+        self.release(org, agent, flow);
         self.store
             .executions()
             .start_execution(
                 parse_org(org),
                 ExecutionStart {
-                    chave_idempotencia: None,
-                    case: ficha,
-                    flow: fluxo,
+                    idempotency_key: None,
+                    case: case,
+                    flow: flow,
                     revision,
                     actor: EventActor::Agent,
-                    ator_ref: Some("agente-de-teste"),
+                    actor_ref: Some("agente-de-teste"),
                     jev_decision: None,
                     initial_state: ExecutionState {
                         status: ExecutionStatus::Active,
-                        no_atual: "coleta".to_owned(),
-                        dados_json: "{}".to_owned(),
+                        current_node: "coleta".to_owned(),
+                        data_json: "{}".to_owned(),
                         acting_actors: Vec::new(),
                         result: None,
                         reason: None,
@@ -308,15 +308,15 @@ impl Scenario {
         let transition = FlowTransition {
             new_state: ExecutionState {
                 status: ExecutionStatus::Active,
-                no_atual: "coleta".to_owned(),
-                dados_json: json!({ "coleta": { "name": nome } }).to_string(),
+                current_node: "coleta".to_owned(),
+                data_json: json!({ "coleta": { "name": nome } }).to_string(),
                 acting_actors: vec![ActionActor::Agent],
                 result: None,
                 reason: None,
             },
             events: vec![TransitionEvent {
                 tipo: RecordEventKind::FieldsFilled,
-                ator_tipo: EventActor::Agent,
+                actor_kind: EventActor::Agent,
                 payload_json: json!({ "step": "coleta", "campos": ["name"] }).to_string(),
             }],
             effects: Vec::new(),
@@ -333,8 +333,8 @@ impl Scenario {
                 &transition,
                 &format!("coleta-{}", uuid::Uuid::now_v7()),
                 TransitionExtras {
-                    ator_ref: None,
-                    fechada_por: None,
+                    actor_ref: None,
+                    closed_by: None,
                     close_reason: None,
                 },
             )
@@ -405,10 +405,10 @@ async fn isolated_and_combined_filters() {
     let y = c.create_agent(&org, &token, "agente-y").await;
 
     let f1 = c.standalone_case(&org, &x, "whatsapp");
-    let (conversation2, f2) = c.conversa(&org, &x, "console");
+    let (conversation2, f2) = c.conversation(&org, &x, "console");
     c.close_conversation(&org, &conversation2);
     let f3 = c.standalone_case(&org, &y, "whatsapp");
-    let (conversation4, f4) = c.conversa(&org, &y, "whatsapp");
+    let (conversation4, f4) = c.conversation(&org, &y, "whatsapp");
     c.close_conversation(&org, &conversation4);
 
     let org_b = c.create_org("filtros-b").await;
@@ -501,7 +501,7 @@ async fn isolated_and_combined_filters() {
         assert_eq!(seen.len(), expected.len(), "caso `{nome}` repetiu item");
     }
 
-    for (filter, campo) in [
+    for (filter, field) in [
         ("status=aberta", "status"),
         ("agent=nao-e-um-id", ""),
         ("channel=", "channel"),
@@ -515,8 +515,8 @@ async fn isolated_and_combined_filters() {
             matches!(code(&body), "validation_error" | "invalid_id"),
             "{filter} must come out with a validation code: {body}"
         );
-        if !campo.is_empty() {
-            assert_eq!(body["details"]["field"], campo, "{filter}: {body}");
+        if !field.is_empty() {
+            assert_eq!(body["details"]["field"], field, "{filter}: {body}");
         }
     }
 }
@@ -663,13 +663,13 @@ async fn events_in_seq_order_with_pagination() {
     let c = Scenario::new("eventos").await;
     let org = c.create_org("eventos-a").await;
     let token = c.create_token(&org).await;
-    let agente = c.create_agent(&org, &token, "agente-x").await;
-    let (fluxo, revision) = c.published_flow(&org, "schedule-visit");
-    let ficha = c.standalone_case(&org, &agente, "whatsapp");
-    let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
+    let agent = c.create_agent(&org, &token, "agente-x").await;
+    let (flow, revision) = c.published_flow(&org, "schedule-visit");
+    let case = c.standalone_case(&org, &agent, "whatsapp");
+    let stored = c.start_execution(&org, &agent, case, flow, revision);
     c.answer_name(&org, &stored, "Ana Test");
 
-    let path = format!("/admin/v1/orgs/{org}/cases/{ficha}/events");
+    let path = format!("/admin/v1/orgs/{org}/cases/{case}/events");
     let (status, all_events) = c.get(&format!("{path}?limit=200"), &token).await;
     assert_eq!(status, StatusCode::OK, "{all_events}");
     let items = all_events["items"].as_array().unwrap();
@@ -731,24 +731,24 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
     let c = Scenario::new("w6").await;
     let org = c.create_org("w6-a").await;
     let token = c.create_token(&org).await;
-    let agente = c.create_agent(&org, &token, "agente-x").await;
-    let (fluxo, revision) = c.published_flow(&org, "schedule-visit");
-    let ficha = c.standalone_case(&org, &agente, "whatsapp");
-    let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
+    let agent = c.create_agent(&org, &token, "agente-x").await;
+    let (flow, revision) = c.published_flow(&org, "schedule-visit");
+    let case = c.standalone_case(&org, &agent, "whatsapp");
+    let stored = c.start_execution(&org, &agent, case, flow, revision);
     c.answer_name(&org, &stored, "Ana Test");
 
     let (status, body) = c
-        .get(&format!("/admin/v1/orgs/{org}/cases/{ficha}"), &token)
+        .get(&format!("/admin/v1/orgs/{org}/cases/{case}"), &token)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["id"], ficha.to_string());
+    assert_eq!(body["id"], case.to_string());
     assert_eq!(body["status"], "open");
 
     let executions = body["executions"].as_array().expect("execucoes na Ficha");
     assert_eq!(executions.len(), 1, "{body}");
     let execution = &executions[0];
     assert_eq!(execution["id"], stored.execution.id.to_string());
-    assert_eq!(execution["flow_id"], fluxo.to_string());
+    assert_eq!(execution["flow_id"], flow.to_string());
     assert_eq!(execution["revision_id"], revision.to_string());
     assert_eq!(execution["status"], "ativa");
     assert_eq!(execution["current_node"], "coleta");
@@ -771,7 +771,7 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
         .expect("permissions");
     assert_eq!(released.len(), 1, "{body}");
     assert_eq!(released[0]["slug"], "schedule-visit");
-    assert_eq!(released[0]["id"], fluxo.to_string());
+    assert_eq!(released[0]["id"], flow.to_string());
 
     assert!(!body.to_string().contains("mensagem_ao_cliente"));
 }
@@ -781,15 +781,15 @@ async fn closed_case_remains_readable() {
     let c = Scenario::new("fechada").await;
     let org = c.create_org("fechada-a").await;
     let token = c.create_token(&org).await;
-    let agente = c.create_agent(&org, &token, "agente-x").await;
-    let (fluxo, revision) = c.published_flow(&org, "schedule-visit");
-    let (conversa, ficha) = c.conversa(&org, &agente, "whatsapp");
-    let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
+    let agent = c.create_agent(&org, &token, "agente-x").await;
+    let (flow, revision) = c.published_flow(&org, "schedule-visit");
+    let (conversation, case) = c.conversation(&org, &agent, "whatsapp");
+    let stored = c.start_execution(&org, &agent, case, flow, revision);
     c.answer_name(&org, &stored, "Ana Test");
-    c.close_conversation(&org, &conversa);
+    c.close_conversation(&org, &conversation);
 
     let (status, body) = c
-        .get(&format!("/admin/v1/orgs/{org}/cases/{ficha}"), &token)
+        .get(&format!("/admin/v1/orgs/{org}/cases/{case}"), &token)
         .await;
     assert_eq!(
         status,
@@ -810,7 +810,7 @@ async fn closed_case_remains_readable() {
 
     let (status, events) = c
         .get(
-            &format!("/admin/v1/orgs/{org}/cases/{ficha}/events?limit=200"),
+            &format!("/admin/v1/orgs/{org}/cases/{case}/events?limit=200"),
             &token,
         )
         .await;
@@ -833,5 +833,5 @@ async fn closed_case_remains_readable() {
         .iter()
         .map(item_id)
         .collect();
-    assert_eq!(ids, vec![ficha.to_string()]);
+    assert_eq!(ids, vec![case.to_string()]);
 }

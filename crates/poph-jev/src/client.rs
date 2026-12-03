@@ -15,15 +15,15 @@ const RETRY_WAIT: Duration = Duration::from_millis(500);
 #[derive(Clone, Debug)]
 pub struct JevClientConfig {
     pub url_base: String,
-    pub modelo: String,
+    pub model: String,
     pub timeout: Duration,
     pub retries: u32,
-    chave: Secret,
+    key: Secret,
 }
 
 impl JevClientConfig {
-    pub fn from_config(jev: &JevConfig, chave: Secret) -> Result<Self, JevError> {
-        if chave.expose().trim().is_empty() {
+    pub fn from_config(jev: &JevConfig, key: Secret) -> Result<Self, JevError> {
+        if key.expose().trim().is_empty() {
             return Err(JevError::MissingKey);
         }
         let url_base = jev.url_base.trim_end_matches('/').to_owned();
@@ -37,10 +37,10 @@ impl JevClientConfig {
         }
         Ok(Self {
             url_base,
-            modelo: jev.model.clone(),
+            model: jev.model.clone(),
             timeout: Duration::from_secs(u64::from(jev.timeout_seconds.max(1))),
             retries: jev.retries,
-            chave,
+            key,
         })
     }
 
@@ -56,16 +56,16 @@ impl JevClientConfig {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct JevRequest {
-    pub estado: Value,
-    pub modelo: String,
+    pub state: Value,
+    pub model: String,
     pub questions: BTreeMap<String, Question>,
 }
 
 impl JevRequest {
     pub fn to_json(&self) -> Value {
         json!({
-            "state": self.estado,
-            "model": self.modelo,
+            "state": self.state,
+            "model": self.model,
             "questions": self.questions,
         })
     }
@@ -164,7 +164,7 @@ async fn send_once(inner: &Inner, body: &[u8]) -> Result<BatchResponse, JevError
         .header(CONTENT_TYPE, "application/json")
         .header(
             AUTHORIZATION,
-            format!("Bearer {}", inner.config.chave.expose()),
+            format!("Bearer {}", inner.config.key.expose()),
         )
         .body(body.to_vec())
         .send()
@@ -184,14 +184,14 @@ async fn send_once(inner: &Inner, body: &[u8]) -> Result<BatchResponse, JevError
     if !code.is_success() {
         return Err(JevError::Status {
             code: code.as_u16(),
-            motivo: code.canonical_reason().unwrap_or("no reason").to_owned(),
+            reason: code.canonical_reason().unwrap_or("no reason").to_owned(),
         });
     }
-    let texto = reply
+    let text = reply
         .text()
         .await
         .map_err(|error| JevError::Network(error.without_url().to_string()))?;
-    let parsed: Value = serde_json::from_str(&texto)
+    let parsed: Value = serde_json::from_str(&text)
         .map_err(|error| JevError::InvalidResponse(format!("invalid JSON: {error}")))?;
     BatchResponse::from_json(&parsed)
 }
@@ -216,8 +216,8 @@ fn tls_failure_detail(error: &dyn std::error::Error) -> Option<String> {
         causes.push(cause.to_string());
         current = cause.source();
     }
-    let marked = |texto: &String| {
-        let lower = texto.to_ascii_lowercase();
+    let marked = |text: &String| {
+        let lower = text.to_ascii_lowercase();
         TLS_MARKERS.iter().any(|marker| lower.contains(marker))
     };
     if !causes.iter().any(marked) {
@@ -226,7 +226,7 @@ fn tls_failure_detail(error: &dyn std::error::Error) -> Option<String> {
     let detail = causes
         .iter()
         .rev()
-        .find(|texto| marked(texto))
+        .find(|text| marked(text))
         .map(String::as_str)
         .unwrap_or("TLS handshake refused");
     let no_breaks: String = detail

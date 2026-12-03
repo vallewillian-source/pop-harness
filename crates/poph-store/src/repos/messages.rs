@@ -4,7 +4,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{Resultado, StoreError};
 use crate::model::{
-    ConversationStatus, Direction, HumanRecording, HumanResponse, HumanResponseWithFile, Mensagem,
+    ConversationStatus, Direction, HumanRecording, HumanResponse, HumanResponseWithFile, Message,
     NewChannelAttachment, NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page,
     Role,
 };
@@ -24,7 +24,7 @@ struct EventHuman<'a> {
 }
 
 impl Messages<'_> {
-    pub fn write(&self, org: OrgId, fresh: NewMessage) -> Resultado<Mensagem> {
+    pub fn write(&self, org: OrgId, fresh: NewMessage) -> Resultado<Message> {
         let now = self.0.now();
         let id = MessageId::generate();
         let text_org = org.to_string();
@@ -35,7 +35,7 @@ impl Messages<'_> {
                 role,
                 origin,
                 author_name,
-                texto,
+                text,
                 attachments_json,
                 external_id,
                 turn_id,
@@ -53,10 +53,10 @@ impl Messages<'_> {
                         &conversation,
                         direction.as_text(),
                         role.as_text(),
-                        &texto,
+                        &text,
                         &attachments_json,
                         external_id.as_deref(),
-                        turn_id.map(|turno| turno.to_string()),
+                        turn_id.map(|turn| turn.to_string()),
                         now,
                         origin.as_text(),
                         author_name.as_deref()
@@ -83,7 +83,7 @@ impl Messages<'_> {
                 });
             }
 
-            Ok(Mensagem {
+            Ok(Message {
                 id,
                 org_id: org,
                 conversation_id,
@@ -91,7 +91,7 @@ impl Messages<'_> {
                 role,
                 origin,
                 author_name,
-                texto,
+                text,
                 attachments_json,
                 external_id,
                 turn_id,
@@ -105,7 +105,7 @@ impl Messages<'_> {
         org: OrgId,
         fresh: NewMessage,
         attachments: &[NewChannelAttachment],
-    ) -> Resultado<Mensagem> {
+    ) -> Resultado<Message> {
         let now = self.0.now();
         let id = MessageId::generate();
         let text_org = org.to_string();
@@ -117,7 +117,7 @@ impl Messages<'_> {
                 role,
                 origin,
                 author_name,
-                texto,
+                text,
                 attachments_json,
                 external_id,
                 turn_id,
@@ -135,10 +135,10 @@ impl Messages<'_> {
                         &conversation,
                         direction.as_text(),
                         role.as_text(),
-                        &texto,
+                        &text,
                         &attachments_json,
                         external_id.as_deref(),
-                        turn_id.map(|turno| turno.to_string()),
+                        turn_id.map(|turn| turn.to_string()),
                         now,
                         origin.as_text(),
                         author_name.as_deref()
@@ -207,7 +207,7 @@ impl Messages<'_> {
             )
             .map_err(StoreError::from)?;
 
-            Ok(Mensagem {
+            Ok(Message {
                 id,
                 org_id: org,
                 conversation_id,
@@ -215,7 +215,7 @@ impl Messages<'_> {
                 role,
                 origin,
                 author_name,
-                texto,
+                text,
                 attachments_json,
                 external_id,
                 turn_id,
@@ -228,8 +228,8 @@ impl Messages<'_> {
         &self,
         org: OrgId,
         fresh: NewMessage,
-        saida: NewOutboxItem,
-    ) -> Resultado<(Mensagem, OutboxItem)> {
+        output: NewOutboxItem,
+    ) -> Resultado<(Message, OutboxItem)> {
         let now = self.0.now();
         let id = MessageId::generate();
         let output_id = OutboxId::generate();
@@ -241,7 +241,7 @@ impl Messages<'_> {
                 role,
                 origin,
                 author_name,
-                texto,
+                text,
                 attachments_json,
                 external_id,
                 turn_id,
@@ -252,7 +252,7 @@ impl Messages<'_> {
                 seq,
                 tipo,
                 content_json,
-            } = saida;
+            } = output;
             if conversation_of_output != conversation_id || turn_id != Some(output_turn) {
                 return Err(StoreError::Internal(
                     "the reply and the outbox item must belong to the same conversation and the same turn"
@@ -272,10 +272,10 @@ impl Messages<'_> {
                     &conversation,
                     direction.as_text(),
                     role.as_text(),
-                    &texto,
+                    &text,
                     &attachments_json,
                     external_id.as_deref(),
-                    turn_id.map(|turno| turno.to_string()),
+                    turn_id.map(|turn| turn.to_string()),
                     now,
                     origin.as_text(),
                     author_name.as_deref()
@@ -331,7 +331,7 @@ impl Messages<'_> {
             };
 
             Ok((
-                Mensagem {
+                Message {
                     id,
                     org_id: org,
                     conversation_id,
@@ -339,7 +339,7 @@ impl Messages<'_> {
                     role,
                     origin,
                     author_name,
-                    texto,
+                    text,
                     attachments_json,
                     external_id,
                     turn_id,
@@ -426,7 +426,7 @@ impl Messages<'_> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
-        let evento = fresh.event_id.to_owned();
+        let event = fresh.event_id.to_owned();
         let raw = fresh.text_raw.to_owned();
         let actor = fresh.author_id.to_owned();
         let nome = fresh.author_name.to_owned();
@@ -437,7 +437,7 @@ impl Messages<'_> {
         };
         let id = MessageId::generate();
         let output_id = OutboxId::generate();
-        let turno = TurnId::generate();
+        let turn = TurnId::generate();
         self.0.write(move |conn| {
             let situation: Option<String> = conn
                 .query_row(
@@ -454,7 +454,7 @@ impl Messages<'_> {
                 .query_row(
                     "SELECT 1 FROM messages
                       WHERE org_id = ?1 AND conversation_id = ?2 AND external_id = ?3",
-                    params![&text_org, &text_conversation, &evento],
+                    params![&text_org, &text_conversation, &event],
                     |row| row.get::<_, i64>(0),
                 )
                 .optional()
@@ -482,8 +482,8 @@ impl Messages<'_> {
                     Role::Assistant.as_text(),
                     &raw,
                     &attachments_json,
-                    &evento,
-                    turno.to_string(),
+                    &event,
+                    turn.to_string(),
                     now,
                     Origin::Human.as_text(),
                     &nome
@@ -516,7 +516,7 @@ impl Messages<'_> {
 
             let new_output = NewOutboxItem {
                 conversation_id: conversation,
-                turn_id: turno,
+                turn_id: turn,
                 seq: 0,
                 tipo: output_kind.clone(),
                 content_json: content_json.clone(),
@@ -530,14 +530,14 @@ impl Messages<'_> {
                     output_id.to_string(),
                     &text_org,
                     &text_conversation,
-                    turno.to_string(),
+                    turn.to_string(),
                     &output_kind,
                     &content_json,
                     now
                 ],
             )
             .map_err(StoreError::from)?;
-            let saida = new_output_item(output_id, org, new_output, now);
+            let output = new_output_item(output_id, org, new_output, now);
 
             if just_transferred {
                 conn.execute(
@@ -578,7 +578,7 @@ impl Messages<'_> {
             .map_err(StoreError::from)?;
 
             Ok(HumanResponse::Stored(Box::new(HumanRecording {
-                mensagem: Mensagem {
+                message: Message {
                     id,
                     org_id: org,
                     conversation_id: conversation,
@@ -586,13 +586,13 @@ impl Messages<'_> {
                     role: Role::Assistant,
                     origin: Origin::Human,
                     author_name: Some(nome),
-                    texto: raw,
+                    text: raw,
                     attachments_json,
-                    external_id: Some(evento),
-                    turn_id: Some(turno),
+                    external_id: Some(event),
+                    turn_id: Some(turn),
                     created_at: now,
                 },
-                saida,
+                output,
                 just_transferred,
             })))
         })
@@ -603,7 +603,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         page: Page,
-    ) -> Resultado<Vec<Mensagem>> {
+    ) -> Resultado<Vec<Message>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let after = page.after.map(|id| id.to_string());
@@ -629,7 +629,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         limit: u32,
-    ) -> Resultado<Vec<Mensagem>> {
+    ) -> Resultado<Vec<Message>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
@@ -655,7 +655,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         id: MessageId,
-    ) -> Resultado<Mensagem> {
+    ) -> Resultado<Message> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let text_id = id.to_string();
@@ -766,7 +766,7 @@ pub struct MessageSince {
     pub role: Role,
     pub origin: Origin,
     pub author_name: Option<String>,
-    pub texto: String,
+    pub text: String,
     pub attachments_json: String,
     pub external_id: Option<String>,
     pub created_at: i64,
@@ -799,14 +799,14 @@ fn since_row(row: &Row<'_>) -> rusqlite::Result<MessageSince> {
         role,
         origin,
         author_name: row.get(7)?,
-        texto: row.get(8)?,
+        text: row.get(8)?,
         attachments_json: row.get(9)?,
         external_id: row.get(10)?,
         created_at: row.get(11)?,
     })
 }
 
-pub(crate) fn row(row: &Row<'_>) -> rusqlite::Result<Mensagem> {
+pub(crate) fn row(row: &Row<'_>) -> rusqlite::Result<Message> {
     let direction = match row.get::<_, String>(3)?.as_str() {
         "in" => Direction::Inbound,
         "out" => Direction::Outbound,
@@ -824,7 +824,7 @@ pub(crate) fn row(row: &Row<'_>) -> rusqlite::Result<Mensagem> {
     let origin = Origin::from_text(&row.get::<_, String>(10)?).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(10, rusqlite::types::Type::Text, Box::new(error))
     })?;
-    Ok(Mensagem {
+    Ok(Message {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
         conversation_id: column_id(row, 2)?,
@@ -832,7 +832,7 @@ pub(crate) fn row(row: &Row<'_>) -> rusqlite::Result<Mensagem> {
         role,
         origin,
         author_name: row.get(11)?,
-        texto: row.get(5)?,
+        text: row.get(5)?,
         attachments_json: row.get(6)?,
         external_id: row.get(7)?,
         turn_id: id_optional::<TurnId>(row, 8)?,

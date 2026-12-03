@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use poph_agent::compose_instructions;
-use poph_store::{AgentChange, Agente as Agent, Instructions, NewAgent, Page, Status, Store};
+use poph_store::{AgentChange, Agent as Agent, Instructions, NewAgent, Page, Status, Store};
 use poph_types::{
     AgentId, DepartmentId, HarnessConfig, OrgId, ProductCategoryId, StructuredInstructions,
 };
@@ -384,7 +384,7 @@ fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Create
         category: args.category,
         default_department: args.department,
         provider: args.provider,
-        modelo: args.model,
+        model: args.model,
         temperature: args.temperature,
         max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
@@ -550,7 +550,7 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
         handoff_active: args.handoff,
         handoff_department: args.handoff_department,
         provider: args.provider,
-        modelo: args.model,
+        model: args.model,
         temperature: args.temperature,
         max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
@@ -869,7 +869,7 @@ fn summary_line(agent: &Agent) -> String {
         truncate(&agent.name, 24),
         agent.slug,
         status,
-        agent.modelo
+        agent.model
     )
 }
 
@@ -917,7 +917,7 @@ fn agent_text(agent: &Agent, categories: &[ProductCategoryId]) -> String {
             "disabled"
         },
         handoff,
-        agent.modelo,
+        agent.model,
         agent.provider,
         agent
             .temperature
@@ -962,7 +962,7 @@ fn agent_json(agent: &Agent) -> Value {
         "human_handoff_enabled": agent.handoff_active,
         "human_handoff_department_id": agent.handoff_department.map(|id| id.to_string()),
         "provider": agent.provider,
-        "model": agent.modelo,
+        "model": agent.model,
         "temperature": agent.temperature,
         "max_output_tokens": agent.max_output_tokens,
         "max_context_messages": agent.max_context_messages,

@@ -108,7 +108,7 @@ impl Scenario {
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -117,7 +117,7 @@ impl Scenario {
         let store = Arc::new(Store::open(&config).expect("opens the database"));
         let secret = Secret::new(SECRET.to_owned());
         let map = load(&cluster_path, Some(&secret)).expect("valid initial map");
-        let estado = ServerState::new(Arc::clone(&store), config)
+        let state = ServerState::new(Arc::clone(&store), config)
             .expect("server state")
             .with_cluster(LiveCluster {
                 path: cluster_path.clone(),
@@ -130,7 +130,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -165,8 +165,8 @@ impl Scenario {
         panic!("server did not start");
     }
 
-    fn write_map(&self, texto: &str) {
-        fs::write(&self.cluster_path, texto).expect("escreve cluster.toml");
+    fn write_map(&self, text: &str) {
+        fs::write(&self.cluster_path, text).expect("escreve cluster.toml");
     }
 
     async fn reload(&self, token: &str) -> Response {

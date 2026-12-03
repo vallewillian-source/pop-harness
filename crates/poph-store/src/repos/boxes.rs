@@ -4,7 +4,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{Resultado, StoreError};
 use crate::model::{
-    AttachmentRecord, InboxItem, Mensagem, NewChannelInboxItem, NewDeviceMessage, NewInboxItem,
+    AttachmentRecord, InboxItem, Message, NewChannelInboxItem, NewDeviceMessage, NewInboxItem,
     NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem, OutboxState, Received,
     ReceivedFromDevice, ReceivedWithMessage, Role,
 };
@@ -36,9 +36,9 @@ pub(crate) fn new_output_item(
         content_json: fresh.content_json,
         state: OutboxState::Pending,
         attempts: 0,
-        ultimo_erro: None,
+        last_error: None,
         created_at,
-        enviado_em: None,
+        sent_at: None,
     }
 }
 
@@ -104,7 +104,7 @@ impl Inbox<'_> {
                     received_at: now,
                     processed_at: None,
                     attempts: 0,
-                    ultimo_erro: None,
+                    last_error: None,
                 },
             ))
         })
@@ -141,7 +141,7 @@ impl Inbox<'_> {
             event_json,
             conversation_id,
             message_id,
-            texto,
+            text,
             attachments_json,
         } = fresh;
         let text_integration = integration_id.to_string();
@@ -174,7 +174,7 @@ impl Inbox<'_> {
                     &text_org,
                     &text_conversation,
                     Role::User.as_text(),
-                    &texto,
+                    &text,
                     &attachments_json,
                     &external_id,
                     now
@@ -182,7 +182,7 @@ impl Inbox<'_> {
             )
             .map_err(StoreError::from)?;
 
-            let mensagem = conn
+            let message = conn
                 .query_row(
                     "SELECT id, org_id, conversation_id, direction, role, text, attachments_json,
                             external_id, turn_id, created_at, origin, author_name
@@ -219,7 +219,7 @@ impl Inbox<'_> {
                 return Ok(ReceivedWithMessage {
                     situation: Received::Duplicate,
                     item: existing,
-                    mensagem,
+                    message,
                 });
             }
 
@@ -234,9 +234,9 @@ impl Inbox<'_> {
                     received_at: now,
                     processed_at: None,
                     attempts: 0,
-                    ultimo_erro: None,
+                    last_error: None,
                 },
-                mensagem,
+                message,
             })
         })
     }
@@ -328,9 +328,9 @@ impl Inbox<'_> {
 pub struct Outbox<'a>(pub(crate) &'a Store);
 
 impl Outbox<'_> {
-    pub fn count_turn(&self, org: OrgId, turno: TurnId) -> Resultado<u64> {
+    pub fn count_turn(&self, org: OrgId, turn: TurnId) -> Resultado<u64> {
         let text_org = org.to_string();
-        let text_turn = turno.to_string();
+        let text_turn = turn.to_string();
         self.0.read(move |conn| {
             conn.query_row(
                 "SELECT COUNT(*) FROM outbox WHERE org_id = ?1 AND turn_id = ?2",
@@ -494,7 +494,7 @@ impl Outbox<'_> {
         &self,
         org: OrgId,
         id: OutboxId,
-        motivo: &str,
+        reason: &str,
         definitivo: bool,
     ) -> Resultado<()> {
         let state = if definitivo {
@@ -504,11 +504,11 @@ impl Outbox<'_> {
         };
         let text_org = org.to_string();
         let text_id = id.to_string();
-        let motivo = motivo.to_owned();
+        let reason = reason.to_owned();
         self.0.write(move |conn| {
             conn.execute(
                 "UPDATE outbox SET state = ?3, last_error = ?4 WHERE org_id = ?1 AND id = ?2",
-                params![text_org, text_id, state.as_text(), motivo],
+                params![text_org, text_id, state.as_text(), reason],
             )
             .map(|_| ())
             .map_err(StoreError::from)
@@ -630,7 +630,7 @@ fn entry_row(row: &Row<'_>) -> rusqlite::Result<InboxItem> {
         received_at: row.get(5)?,
         processed_at: row.get(6)?,
         attempts: row.get::<_, u32>(7)?,
-        ultimo_erro: row.get(8)?,
+        last_error: row.get(8)?,
     })
 }
 
@@ -651,9 +651,9 @@ pub(crate) fn output_row(row: &Row<'_>) -> rusqlite::Result<OutboxItem> {
             )
         })?,
         attempts: row.get(8)?,
-        ultimo_erro: row.get(9)?,
+        last_error: row.get(9)?,
         created_at: row.get(10)?,
-        enviado_em: row.get(11)?,
+        sent_at: row.get(11)?,
     })
 }
 
@@ -680,13 +680,13 @@ impl Inbox<'_> {
             let Some(item) = item else {
                 return Ok(None);
             };
-            let Some(mensagem) = delivery_message(conn, &text_integration, &external_id)? else {
+            let Some(message) = delivery_message(conn, &text_integration, &external_id)? else {
                 return Ok(None);
             };
             Ok(Some(ReceivedWithMessage {
                 situation: Received::Duplicate,
                 item,
-                mensagem,
+                message,
             }))
         })
     }
@@ -702,11 +702,11 @@ impl Inbox<'_> {
         let NewChannelInboxItem {
             integration_id,
             agent_id,
-            canal,
+            channel,
             external_id,
             peer,
             event_json,
-            texto,
+            text,
             attachments,
             customer_name: name_client,
         } = fresh;
@@ -740,7 +740,7 @@ impl Inbox<'_> {
                         entry_row,
                     )
                     .map_err(StoreError::from)?;
-                let mensagem = delivery_message(conn, &text_integration, &external_id)?
+                let message = delivery_message(conn, &text_integration, &external_id)?
                     .ok_or_else(|| {
                         StoreError::Internal(
                             "inbox already recorded without the matching message".to_owned(),
@@ -749,7 +749,7 @@ impl Inbox<'_> {
                 return Ok(ReceivedWithMessage {
                     situation: Received::Duplicate,
                     item,
-                    mensagem,
+                    message,
                 });
             }
 
@@ -758,7 +758,7 @@ impl Inbox<'_> {
                 &text_org,
                 &text_integration,
                 &agent_id.to_string(),
-                &canal,
+                &channel,
                 &peer,
                 now,
             )?;
@@ -778,7 +778,7 @@ impl Inbox<'_> {
                     &text_org,
                     &conversation_id,
                     Role::User.as_text(),
-                    &texto,
+                    &text,
                     &external_id,
                     now
                 ],
@@ -832,7 +832,7 @@ impl Inbox<'_> {
             )
             .map_err(StoreError::from)?;
 
-            let mensagem = conn
+            let message = conn
                 .query_row(
                     "SELECT id, org_id, conversation_id, direction, role, text, attachments_json,
                             external_id, turn_id, created_at, origin, author_name
@@ -853,9 +853,9 @@ impl Inbox<'_> {
                     received_at: now,
                     processed_at: None,
                     attempts: 0,
-                    ultimo_erro: None,
+                    last_error: None,
                 },
-                mensagem,
+                message,
             })
         })
     }
@@ -869,10 +869,10 @@ impl Inbox<'_> {
         let NewDeviceMessage {
             integration_id,
             agent_id,
-            canal,
+            channel,
             peer,
             external_id,
-            texto,
+            text,
         } = fresh;
         let text_org = org.to_string();
         let text_integration = integration_id.to_string();
@@ -891,7 +891,7 @@ impl Inbox<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             if let Some((message_id, conversation_id)) = already_stored {
-                let mensagem = conn
+                let message = conn
                     .query_row(
                         "SELECT id, org_id, conversation_id, direction, role, text,
                                 attachments_json, external_id, turn_id, created_at, origin,
@@ -904,7 +904,7 @@ impl Inbox<'_> {
                 return Ok(ReceivedFromDevice {
                     situation: Received::Duplicate,
                     conversation: conversation_of_text(&conversation_id)?,
-                    mensagem,
+                    message,
                     just_transferred: false,
                 });
             }
@@ -914,7 +914,7 @@ impl Inbox<'_> {
                 &text_org,
                 &text_integration,
                 &text_agent,
-                &canal,
+                &channel,
                 &peer,
                 now,
             )?;
@@ -930,7 +930,7 @@ impl Inbox<'_> {
                     &text_org,
                     &conversation,
                     Role::Assistant.as_text(),
-                    &texto,
+                    &text,
                     &external_id,
                     now,
                     Origin::Device.as_text()
@@ -976,7 +976,7 @@ impl Inbox<'_> {
             )
             .map_err(StoreError::from)?;
 
-            let mensagem = conn
+            let message = conn
                 .query_row(
                     "SELECT id, org_id, conversation_id, direction, role, text, attachments_json,
                             external_id, turn_id, created_at, origin, author_name
@@ -989,7 +989,7 @@ impl Inbox<'_> {
             Ok(ReceivedFromDevice {
                 situation: Received::New,
                 conversation: conversation_of_text(&conversation)?,
-                mensagem,
+                message,
                 just_transferred,
             })
         })
@@ -1001,7 +1001,7 @@ fn conversation_from_contact(
     org: &str,
     integration: &str,
     agent: &str,
-    canal: &str,
+    channel: &str,
     peer: &str,
     now: i64,
 ) -> Resultado<String> {
@@ -1029,10 +1029,10 @@ fn conversation_from_contact(
              (SELECT default_department_id FROM agents
                WHERE org_id = ?2 AND id = ?3),
              NULL, 1, ?7, ?7, NULL)",
-        params![&id, org, agent, integration, canal, peer, now],
+        params![&id, org, agent, integration, channel, peer, now],
     )
     .map_err(StoreError::from)?;
-    super::cases::create_case_for_conversation(conn, org, &id, agent, canal, Some(peer), now)?;
+    super::cases::create_case_for_conversation(conn, org, &id, agent, channel, Some(peer), now)?;
     Ok(id)
 }
 
@@ -1080,16 +1080,16 @@ fn error_code_name(error: &StoreError) -> &'static str {
 
 fn payload_of_channel_entry(
     conversation: &str,
-    mensagem: &str,
+    message: &str,
     event_json: &str,
 ) -> Resultado<String> {
-    let canal: serde_json::Value = serde_json::from_str(event_json).map_err(|error| {
+    let channel: serde_json::Value = serde_json::from_str(event_json).map_err(|error| {
         StoreError::Internal(format!("channel event does not read as JSON: {error}"))
     })?;
     serde_json::to_string(&serde_json::json!({
         "conversa": conversation,
-        "mensagem": mensagem,
-        "canal": canal,
+        "mensagem": message,
+        "canal": channel,
     }))
     .map_err(|error| StoreError::Internal(format!("inbox payload does not serialize: {error}")))
 }
@@ -1098,7 +1098,7 @@ fn delivery_message(
     conn: &rusqlite::Connection,
     integration: &str,
     external_id: &str,
-) -> Resultado<Option<Mensagem>> {
+) -> Resultado<Option<Message>> {
     conn.query_row(
         "SELECT m.id, m.org_id, m.conversation_id, m.direction, m.role, m.text, m.attachments_json,
                 m.external_id, m.turn_id, m.created_at, m.origin, m.author_name
@@ -1114,9 +1114,9 @@ fn delivery_message(
 }
 
 impl Messages<'_> {
-    pub fn attachments(&self, org: OrgId, mensagem: MessageId) -> Resultado<Vec<AttachmentRecord>> {
+    pub fn attachments(&self, org: OrgId, message: MessageId) -> Resultado<Vec<AttachmentRecord>> {
         let text_org = org.to_string();
-        let text_message = mensagem.to_string();
+        let text_message = message.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
                 "SELECT id, message_id, name, mime, size_bytes, sha256, blob_path,

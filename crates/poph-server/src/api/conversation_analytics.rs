@@ -103,7 +103,7 @@ pub async fn report(
             transferred: counts.transferred,
             closed: counts.closed,
             avg_messages_per_conversation: result.summary.avg_messages_per_conversation,
-            conversation_to_case_rate: result.summary.conversation_to_ficha_rate,
+            conversation_to_case_rate: result.summary.conversation_to_case_rate,
         },
         by_day: result
             .by_day

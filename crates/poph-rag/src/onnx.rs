@@ -114,13 +114,13 @@ impl OrtEmbedder {
         if let Some(session) = guard.as_ref() {
             return Ok(Arc::clone(session));
         }
-        let modelo = self.model_path.clone();
+        let model = self.model_path.clone();
         let tokenizer = self.tokenizer_path.clone();
         let threads = self.threads;
         let rss_before = memory::rss_bytes();
         let start = Instant::now();
         let loaded =
-            tokio::task::spawn_blocking(move || open_session(&modelo, &tokenizer, threads))
+            tokio::task::spawn_blocking(move || open_session(&model, &tokenizer, threads))
                 .await
                 .map_err(|failure| {
                     RagError::Loading(format!("load task interrupted: {failure}"))
@@ -177,7 +177,7 @@ fn process_environment() -> Result<&'static Environment, RagError> {
 }
 
 fn open_session(
-    modelo: &Path,
+    model: &Path,
     tokenizer: &Path,
     threads: usize,
 ) -> Result<LoadedSession, RagError> {
@@ -186,7 +186,7 @@ fn open_session(
     let mut builder = Session::builder(environment).map_err(session_error)?;
     builder = builder.with_intra_threads(threads).map_err(session_error)?;
     builder = builder.with_memory_pattern(false).map_err(session_error)?;
-    let session = builder.commit_from_file(modelo).map_err(session_error)?;
+    let session = builder.commit_from_file(model).map_err(session_error)?;
     Ok(LoadedSession {
         session: Mutex::new(session),
         tokenizer,
@@ -246,11 +246,11 @@ fn encode(tokenizer: &Tokenizer, texts: &[&str]) -> Result<Encoded, RagError> {
 
 impl LoadedSession {
     fn infer(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, RagError> {
-        texts.iter().map(|texto| self.infer_one(texto)).collect()
+        texts.iter().map(|text| self.infer_one(text)).collect()
     }
 
-    fn infer_one(&self, texto: &str) -> Result<Vec<f32>, RagError> {
-        let input = encode(&self.tokenizer, &[texto])?;
+    fn infer_one(&self, text: &str) -> Result<Vec<f32>, RagError> {
+        let input = encode(&self.tokenizer, &[text])?;
         let (rows, tokens) = (input.rows, input.tokens);
         let ids = Tensor::from_array(([rows, tokens], input.ids))
             .map_err(|failure| RagError::Inference(format!("ids tensor: {failure}")))?;
@@ -278,15 +278,15 @@ impl LoadedSession {
         let output_value = outputs
             .get(nome)
             .ok_or_else(|| RagError::Inference("missing model output".to_owned()))?;
-        let (shape, dados) = output_value
+        let (shape, data) = output_value
             .try_extract_tensor::<f32>()
             .map_err(|failure| RagError::Inference(format!("output reading: {failure}")))?;
         let dimensions: Vec<usize> = shape.iter().map(|d| *d as usize).collect();
 
         let vector = match dimensions.as_slice() {
-            [_, dim] if *dim == DIMENSION => normalize(dados[..*dim].to_vec()),
+            [_, dim] if *dim == DIMENSION => normalize(data[..*dim].to_vec()),
             [_, n, dim] if *dim == DIMENSION && *n == tokens => {
-                masked_mean(dados, (rows, tokens, *dim), &input.mask)
+                masked_mean(data, (rows, tokens, *dim), &input.mask)
                     .into_iter()
                     .next()
                     .ok_or_else(|| RagError::Inference("mean without vector".to_owned()))?
@@ -301,9 +301,9 @@ impl LoadedSession {
     }
 }
 
-fn masked_mean(dados: &[f32], shape: (usize, usize, usize), mask: &[i64]) -> Vec<Vec<f32>> {
+fn masked_mean(data: &[f32], shape: (usize, usize, usize), mask: &[i64]) -> Vec<Vec<f32>> {
     let (rows, tokens, dim) = shape;
-    let mut saida = Vec::with_capacity(rows);
+    let mut output = Vec::with_capacity(rows);
     for i in 0..rows {
         let mut sum = vec![0f32; dim];
         let mut token_count = 0f32;
@@ -314,7 +314,7 @@ fn masked_mean(dados: &[f32], shape: (usize, usize, usize), mask: &[i64]) -> Vec
             token_count += 1.0;
             let base = (i * tokens + j) * dim;
             for d in 0..dim {
-                sum[d] += dados[base + d];
+                sum[d] += data[base + d];
             }
         }
         if token_count > 0.0 {
@@ -322,9 +322,9 @@ fn masked_mean(dados: &[f32], shape: (usize, usize, usize), mask: &[i64]) -> Vec
                 *value /= token_count;
             }
         }
-        saida.push(normalize(sum));
+        output.push(normalize(sum));
     }
-    saida
+    output
 }
 
 fn normalize(mut vector: Vec<f32>) -> Vec<f32> {

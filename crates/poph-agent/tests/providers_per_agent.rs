@@ -16,14 +16,14 @@ use poph_store::{AgentChange, Page};
 use poph_types::AgentId;
 use support::{NoWait, Scenario};
 
-fn script(texto: &str) -> Script {
+fn script(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 10,
-            saida: 5,
+            output: 5,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -40,7 +40,7 @@ fn first_agent(scenario: &Scenario) -> AgentId {
 
 fn define_provider_agent(scenario: &Scenario, provider: &str) {
     let id = first_agent(scenario);
-    let agente = scenario
+    let agent = scenario
         .store
         .agents()
         .get(scenario.org, id)
@@ -51,10 +51,10 @@ fn define_provider_agent(scenario: &Scenario, provider: &str) {
         .update(
             scenario.org,
             id,
-            agente.version,
+            agent.version,
             AgentChange {
                 provider: Some(provider.to_owned()),
-                modelo: Some(String::new()),
+                model: Some(String::new()),
                 ..AgentChange::default()
             },
         )
@@ -122,33 +122,33 @@ async fn agent_with_provider_named_receives_reply_its() {
     define_provider_agent(&palco.scenario, "openai-forte");
     let engine = palco.engine();
 
-    let gatilho = palco.scenario.speak_with_files("oi", Vec::new());
-    let summary = palco.scenario.turno(&engine, gatilho).await;
+    let trigger = palco.scenario.speak_with_files("oi", Vec::new());
+    let summary = palco.scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.modelo, "modelo-do-forte");
+    assert_eq!(summary.model, "modelo-do-forte");
     assert_eq!(palco.designated.received().len(), 1);
     let request = &palco.designated.received()[0];
-    assert_eq!(request.modelo.as_deref(), Some("modelo-do-forte"));
+    assert_eq!(request.model.as_deref(), Some("modelo-do-forte"));
     assert!(
         palco.default.received().is_empty(),
         "the default provider should not receive a request"
     );
-    let texto = palco
+    let text = palco
         .scenario
         .store
         .messages()
         .list(
             palco.scenario.org,
-            palco.scenario.conversa,
+            palco.scenario.conversation,
             Page::with_limit(50),
         )
         .expect("lista as mensagens")
         .into_iter()
-        .filter(|mensagem| mensagem.role == poph_store::Role::Assistant)
-        .map(|mensagem| mensagem.texto)
+        .filter(|message| message.role == poph_store::Role::Assistant)
+        .map(|message| message.text)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(texto.contains("resposta do forte"), "{texto}");
+    assert!(text.contains("resposta do forte"), "{text}");
 }
 
 #[tokio::test]
@@ -157,9 +157,9 @@ async fn choice_empty_name_protocol_fall_provider_default() {
         let palco = Palco::new("padrao", "default response", "resposta do forte");
         define_provider_agent(&palco.scenario, choice);
         let engine = palco.engine();
-        let gatilho = palco.scenario.speak_with_files("oi", Vec::new());
-        let summary = palco.scenario.turno(&engine, gatilho).await;
-        assert_eq!(summary.modelo, "modelo-do-padrao", "escolha `{choice}`");
+        let trigger = palco.scenario.speak_with_files("oi", Vec::new());
+        let summary = palco.scenario.turn(&engine, trigger).await;
+        assert_eq!(summary.model, "modelo-do-padrao", "escolha `{choice}`");
         assert_eq!(palco.default.received().len(), 1, "escolha `{choice}`");
         assert!(
             palco.designated.received().is_empty(),
@@ -173,10 +173,10 @@ async fn provider_unknown_failure_turn_without_call_nobody() {
     let palco = Palco::new("desconhecido", "default response", "resposta do forte");
     define_provider_agent(&palco.scenario, "sumiu-do-toml");
     let engine = palco.engine();
-    let gatilho = palco.scenario.speak_with_files("oi", Vec::new());
-    let summary = palco.scenario.turno(&engine, gatilho).await;
+    let trigger = palco.scenario.speak_with_files("oi", Vec::new());
+    let summary = palco.scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Failed);
+    assert_eq!(summary.state, poph_store::TurnState::Failed);
     let error = summary.error.unwrap_or_default();
     assert!(error.contains("sumiu-do-toml"), "{error}");
     assert!(error.contains("openai-forte"), "{error}");

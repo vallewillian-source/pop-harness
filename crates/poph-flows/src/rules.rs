@@ -11,7 +11,7 @@ use starlark::values::list::AllocList;
 use poph_types::DomainError;
 use poph_types::config::FlowsConfig;
 
-use crate::compiler::Limites;
+use crate::compiler::Limits;
 use crate::ir::Rule;
 use crate::language::{StarlarkLimits, load_module};
 
@@ -19,7 +19,7 @@ pub type RuleError = DomainError;
 
 pub type Data = Map<String, Json>;
 
-pub const MAX_TICKS_REGRA: u64 = 10_000;
+pub const MAX_RULE_TICKS: u64 = 10_000;
 pub const MAX_HEAP_BYTES: usize = 1024 * 1024;
 pub const MAX_CALL_DEPTH: usize = 128;
 pub const RULE_DEADLINE: Duration = Duration::from_millis(200);
@@ -37,7 +37,7 @@ pub struct RuleLimits {
 impl Default for RuleLimits {
     fn default() -> Self {
         Self {
-            max_ticks: MAX_TICKS_REGRA,
+            max_ticks: MAX_RULE_TICKS,
             max_heap_bytes: MAX_HEAP_BYTES,
             max_callstack: MAX_CALL_DEPTH,
             deadline: RULE_DEADLINE,
@@ -58,14 +58,14 @@ impl RuleLimits {
 #[derive(Clone)]
 pub struct RuleEvaluator {
     module: Option<Arc<FrozenModule>>,
-    limites: RuleLimits,
+    limits: RuleLimits,
 }
 
 impl std::fmt::Debug for RuleEvaluator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RuleEvaluator")
             .field("module", &self.module.is_some())
-            .field("limits", &self.limites)
+            .field("limits", &self.limits)
             .finish()
     }
 }
@@ -74,15 +74,15 @@ impl RuleEvaluator {
     pub fn without_functions() -> Self {
         Self {
             module: None,
-            limites: RuleLimits::default(),
+            limits: RuleLimits::default(),
         }
     }
 
     pub fn new(source: &str) -> Result<Self, RuleError> {
-        Self::new_with(source, &Limites::default(), RuleLimits::default())
+        Self::new_with(source, &Limits::default(), RuleLimits::default())
     }
 
-    pub fn new_with(source: &str, load: &Limites, limites: RuleLimits) -> Result<Self, RuleError> {
+    pub fn new_with(source: &str, load: &Limits, limits: RuleLimits) -> Result<Self, RuleError> {
         let starlark = StarlarkLimits {
             max_ticks: load.max_ticks,
             max_heap_bytes: load.max_heap_bytes,
@@ -92,12 +92,12 @@ impl RuleEvaluator {
         let module = load_with_deadline(source, starlark)?;
         Ok(Self {
             module: Some(Arc::new(module)),
-            limites,
+            limits,
         })
     }
 
-    pub fn limites(&self) -> &RuleLimits {
-        &self.limites
+    pub fn limits(&self) -> &RuleLimits {
+        &self.limits
     }
 
     pub fn evaluate(&self, rule: &Rule, data: &Data) -> Result<bool, RuleError> {
@@ -160,8 +160,8 @@ impl RuleEvaluator {
                 "the rule calls `function(\"{name}\")`, but this evaluator did not load the script: use `RuleEvaluator::new`"
             ))
         })?;
-        let limites = self.limites.clone();
-        let deadline = limites.deadline;
+        let limits = self.limits.clone();
+        let deadline = limits.deadline;
         let cancelled = Arc::new(AtomicBool::new(false));
         let (output_tx, output_rx) = mpsc::channel::<FunctionOutput>();
 
@@ -169,13 +169,13 @@ impl RuleEvaluator {
         let module_name = thread_name.clone();
         let data = data.clone();
         let flag = Arc::clone(&cancelled);
-        let thread_limits = limites.clone();
+        let thread_limits = limits.clone();
         let created = std::thread::Builder::new()
             .name(format!("rule-{name}"))
             .spawn(move || {
-                let saida =
+                let output =
                     run_function(&module, &module_name, &data, &thread_limits, flag, deadline);
-                let _ = output_tx.send(saida);
+                let _ = output_tx.send(output);
             });
         if created.is_err() {
             return Err(limit(format!(
@@ -188,10 +188,10 @@ impl RuleEvaluator {
             Ok(FunctionOutput::NotBoolean) => Err(invalid(format!(
                 "function `{name}` returned something that is not `True`/`False`; a rule must decide yes or no"
             ))),
-            Ok(FunctionOutput::Failure(motivo)) => {
-                Err(invalid(format!("function `{name}` failed: {motivo}")))
+            Ok(FunctionOutput::Failure(reason)) => {
+                Err(invalid(format!("function `{name}` failed: {reason}")))
             }
-            Ok(FunctionOutput::Limit(motivo)) => Err(limit(motivo)),
+            Ok(FunctionOutput::Limit(reason)) => Err(limit(reason)),
             Err(mpsc::RecvTimeoutError::Timeout) => Err(limit(format!(
                 "function `{name}` passed the {} ms deadline",
                 deadline.as_millis()
@@ -203,14 +203,14 @@ impl RuleEvaluator {
     }
 }
 
-fn load_with_deadline(source: &str, limites: StarlarkLimits) -> Result<FrozenModule, RuleError> {
-    let deadline = limites.deadline;
+fn load_with_deadline(source: &str, limits: StarlarkLimits) -> Result<FrozenModule, RuleError> {
+    let deadline = limits.deadline;
     let (sent, recepcao) = mpsc::channel();
     let source = source.to_owned();
     std::thread::Builder::new()
         .name("flow-load".to_owned())
         .spawn(move || {
-            let _ = sent.send(load_module(&source, "flow", &limites));
+            let _ = sent.send(load_module(&source, "flow", &limits));
         })
         .map_err(|error| limit(format!("could not start the load thread: {error}")))?;
 
@@ -290,10 +290,10 @@ fn compare(
     let Some(value) = value.filter(|v| !v.is_null()) else {
         return Ok(false);
     };
-    let Some(numero) = number_of(value) else {
+    let Some(number) = number_of(value) else {
         return Ok(false);
     };
-    Ok(numero.partial_cmp(&limit) == Some(expected))
+    Ok(number.partial_cmp(&limit) == Some(expected))
 }
 
 fn contains(value: Option<&Json>, excerpt: &str) -> bool {
@@ -327,7 +327,7 @@ pub(crate) fn canonical_text(value: &Json) -> Option<String> {
         Json::Null => None,
         Json::String(text) => Some(text.trim().to_owned()),
         Json::Bool(b) => Some(if *b { "sim" } else { "nao" }.to_owned()),
-        Json::Number(numero) => Some(canonical_number(numero)),
+        Json::Number(number) => Some(canonical_number(number)),
         Json::Array(_) => None,
         Json::Object(map) => match map.get("name") {
             Some(Json::String(name)) => Some(name.trim().to_owned()),
@@ -336,11 +336,11 @@ pub(crate) fn canonical_text(value: &Json) -> Option<String> {
     }
 }
 
-fn canonical_number(numero: &serde_json::Number) -> String {
-    if let Some(integer) = numero.as_i64() {
+fn canonical_number(number: &serde_json::Number) -> String {
+    if let Some(integer) = number.as_i64() {
         return integer.to_string();
     }
-    let real = numero.as_f64().unwrap_or_default();
+    let real = number.as_f64().unwrap_or_default();
     if real == real.trunc() && real.abs() < 1e15 {
         return format!("{}", real as i64);
     }
@@ -354,7 +354,7 @@ fn canonical_number(numero: &serde_json::Number) -> String {
 
 fn number_of(value: &Json) -> Option<f64> {
     match value {
-        Json::Number(numero) => numero.as_f64(),
+        Json::Number(number) => number.as_f64(),
         Json::String(text) => text.trim().parse::<f64>().ok(),
         _ => None,
     }
@@ -414,7 +414,7 @@ fn run_function(
     module: &FrozenModule,
     name: &str,
     data: &Data,
-    limites: &RuleLimits,
+    limits: &RuleLimits,
     cancelled: Arc<AtomicBool>,
     deadline: Duration,
 ) -> FunctionOutput {
@@ -429,13 +429,13 @@ fn run_function(
     let result = Module::with_temp_heap(|module| -> Result<Option<bool>, FunctionOutput> {
         let mut evaluator = starlark::eval::Evaluator::new(&module);
         evaluator
-            .set_max_tick_count(limites.max_ticks)
+            .set_max_tick_count(limits.max_ticks)
             .map_err(|error| FunctionOutput::Failure(format!("invalid tick limit: {error}")))?;
         evaluator
-            .set_max_heap_size(limites.max_heap_bytes)
+            .set_max_heap_size(limits.max_heap_bytes)
             .map_err(|error| FunctionOutput::Failure(format!("invalid heap limit: {error}")))?;
         evaluator
-            .set_max_callstack_size(limites.max_callstack)
+            .set_max_callstack_size(limits.max_callstack)
             .map_err(|error| FunctionOutput::Failure(format!("invalid stack limit: {error}")))?;
 
         let start = Instant::now();
@@ -454,16 +454,16 @@ fn run_function(
         let value = module.heap().access_owned_frozen_value(&function);
         let raw = Json::Object(data.clone());
         let argument = starlark_value(module.heap(), &raw, 0)?;
-        let saida = evaluator
+        let output = evaluator
             .eval_function(value, &[argument], &[])
             .map_err(classify)?;
-        Ok(saida.unpack_bool())
+        Ok(output.unpack_bool())
     });
 
     match result {
         Ok(Some(value)) => FunctionOutput::Boolean(value),
         Ok(None) => FunctionOutput::NotBoolean,
-        Err(saida) => saida,
+        Err(output) => output,
     }
 }
 
@@ -493,9 +493,9 @@ fn starlark_value<'v>(
     Ok(match value {
         Json::Null => StarValue::new_none(),
         Json::Bool(b) => heap.alloc(*b),
-        Json::Number(numero) => match numero.as_i64() {
+        Json::Number(number) => match number.as_i64() {
             Some(integer) => heap.alloc(integer),
-            None => heap.alloc(numero.as_f64().unwrap_or_default()),
+            None => heap.alloc(number.as_f64().unwrap_or_default()),
         },
         Json::String(text) => heap.alloc(text.as_str()),
         Json::Array(items) => {
@@ -518,12 +518,12 @@ fn starlark_value<'v>(
     })
 }
 
-fn invalid(motivo: String) -> RuleError {
-    DomainError::InvalidRule { reason: motivo }
+fn invalid(reason: String) -> RuleError {
+    DomainError::InvalidRule { reason: reason }
 }
 
-fn limit(motivo: String) -> RuleError {
-    DomainError::RuleLimit { reason: motivo }
+fn limit(reason: String) -> RuleError {
+    DomainError::RuleLimit { reason: reason }
 }
 
 fn first_line(text: &str) -> String {

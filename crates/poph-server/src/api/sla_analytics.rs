@@ -117,7 +117,7 @@ pub async fn report(
         .stale_items
         .into_iter()
         .map(|i| StaleItem {
-            case_id: i.ficha_id,
+            case_id: i.case_id,
             conversation_id: i.conversation_id,
             channel: i.channel,
             peer: i.peer,

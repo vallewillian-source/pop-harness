@@ -47,7 +47,7 @@ fn prepare(label: &str) -> Setup {
         })
         .expect("cria a org")
         .id;
-    let agente = store
+    let agent = store
         .agents()
         .create(
             org,
@@ -59,8 +59,8 @@ fn prepare(label: &str) -> Setup {
         )
         .expect("cria o agente")
         .id;
-    let integracao: IntegrationId = store
-        .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
+    let integration: IntegrationId = store
+        .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
         .expect("creates the integration")
         .id
         .parse()
@@ -68,26 +68,26 @@ fn prepare(label: &str) -> Setup {
     drop(store);
 
     let port = free_port();
-    let texto = format!(
-        "[data]\ndirectory = \"{dados}\"\n\n\
+    let text = format!(
+        "[data]\ndirectory = \"{data}\"\n\n\
          [server]\nport = {port}\n\n\
          [log]\nlevel = \"info\"\n\n\
          [evolution]\nurl_base = \"http://127.0.0.1:18081\"\n\n\
          [[evolution.instances]]\norg_id = \"{org}\"\ninstance = \"loja\"\n\
-         integration_id = \"{integracao}\"\nsecret_env = \"{SECRET_VAR}\"\n",
-        dados = dir.join("dados").display(),
+         integration_id = \"{integration}\"\nsecret_env = \"{SECRET_VAR}\"\n",
+        data = dir.join("dados").display(),
     );
-    fs::write(dir.join("poph.toml"), texto).expect("writes the configuration");
+    fs::write(dir.join("poph.toml"), text).expect("writes the configuration");
     Setup { dir, org, port }
 }
 
-struct Servidor {
+struct Server {
     child: Child,
     error: Arc<Mutex<Vec<u8>>>,
     reader: Option<thread::JoinHandle<()>>,
 }
 
-fn start(setup: &Setup) -> Servidor {
+fn start(setup: &Setup) -> Server {
     let mut child = Command::new(env!("CARGO_BIN_EXE_poph"))
         .args(["serve", "--config", "poph.toml"])
         .current_dir(&setup.dir)
@@ -101,12 +101,12 @@ fn start(setup: &Setup) -> Servidor {
         .expect("sobe o poph serve");
 
     let error = Arc::new(Mutex::new(Vec::new()));
-    let mut saida = child.stderr.take().expect("default process error");
+    let mut output = child.stderr.take().expect("default process error");
     let stored = Arc::clone(&error);
     let reader = thread::spawn(move || {
         let mut buffer = [0u8; 4096];
         loop {
-            match saida.read(&mut buffer) {
+            match output.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => stored
                     .lock()
@@ -115,14 +115,14 @@ fn start(setup: &Setup) -> Servidor {
             }
         }
     });
-    Servidor {
+    Server {
         child,
         error,
         reader: Some(reader),
     }
 }
 
-impl Servidor {
+impl Server {
     fn log(&self) -> String {
         String::from_utf8_lossy(&self.error.lock().expect("without poison")).into_owned()
     }
@@ -137,7 +137,7 @@ impl Servidor {
     }
 }
 
-impl Drop for Servidor {
+impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -175,7 +175,7 @@ fn http(
     let status = response
         .split_whitespace()
         .nth(1)
-        .and_then(|texto| texto.parse::<u16>().ok())
+        .and_then(|text| text.parse::<u16>().ok())
         .expect("status da resposta");
     let body = response
         .split_once("\r\n\r\n")
@@ -218,7 +218,7 @@ fn text_event() -> String {
 #[test]
 fn server_logs_webhook_operation_without_sensitive_data() {
     let setup = prepare("ok");
-    let servidor = start(&setup);
+    let server = start(&setup);
     wait_until_up(setup.port);
 
     let path = format!("/webhook/evolution/{}/loja", setup.org);
@@ -244,7 +244,7 @@ fn server_logs_webhook_operation_without_sensitive_data() {
         "delivery with the wrong secret: {wrong_response}"
     );
 
-    let registration = servidor.stop();
+    let registration = server.stop();
     let _ = fs::remove_dir_all(&setup.dir);
 
     assert!(
@@ -300,7 +300,7 @@ fn state_event() -> String {
 #[test]
 fn server_logs_connection_state_without_sensitive_data() {
     let setup = prepare("state");
-    let servidor = start(&setup);
+    let server = start(&setup);
     wait_until_up(setup.port);
 
     let path = format!("/webhook/evolution/{}/loja", setup.org);
@@ -316,7 +316,7 @@ fn server_logs_connection_state_without_sensitive_data() {
         "state delivery with the right secret: {response}"
     );
 
-    let registration = servidor.stop();
+    let registration = server.stop();
     let _ = fs::remove_dir_all(&setup.dir);
 
     assert!(

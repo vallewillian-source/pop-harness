@@ -157,7 +157,7 @@ fn upload(
         Ok(received) => received,
         Err(error) => return failure(error.to_string()),
     };
-    let metadata = received.metadados;
+    let metadata = received.metadata;
     let name = if args.name.trim().is_empty() {
         metadata.original_name.clone()
     } else {

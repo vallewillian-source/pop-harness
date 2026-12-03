@@ -33,11 +33,11 @@ impl Orgs<'_> {
     }
 
     pub fn get(&self, id: OrgId) -> Resultado<Org> {
-        let texto = id.to_string();
+        let text = id.to_string();
         let found = self.0.read(move |conn| {
             conn.query_row(
                 &format!("SELECT {COLUMNS} FROM orgs WHERE id = ?1"),
-                params![texto],
+                params![text],
                 row,
             )
             .optional()
@@ -111,8 +111,8 @@ impl Orgs<'_> {
     }
 
     pub fn delete(&self, id: OrgId) -> Resultado<()> {
-        let texto = id.to_string();
-        let checked = texto.clone();
+        let text = id.to_string();
+        let checked = text.clone();
         let deleted = self.0.write(move |conn| {
             let agents: i64 = conn
                 .query_row(
@@ -143,8 +143,8 @@ impl Orgs<'_> {
     }
 
     pub fn delete_forced(&self, id: OrgId) -> Resultado<u64> {
-        let texto = id.to_string();
-        let checked = texto.clone();
+        let text = id.to_string();
+        let checked = text.clone();
         let (deleted, agents) = self.0.write(move |conn| {
             let agents: i64 = conn
                 .query_row(
@@ -161,7 +161,7 @@ impl Orgs<'_> {
         if deleted == 0 {
             return Err(StoreError::Domain(poph_types::DomainError::NotFound {
                 entity: "org",
-                id: texto,
+                id: text,
             }));
         }
         Ok(agents.max(0) as u64)
@@ -169,13 +169,13 @@ impl Orgs<'_> {
 }
 
 fn org_conflict(store: &Store, id: OrgId, expected: u64) -> StoreError {
-    let texto = id.to_string();
+    let text = id.to_string();
     let current: Result<Option<i64>, _> = store.read({
-        let texto = texto.clone();
+        let text = text.clone();
         move |conn| {
             conn.query_row(
                 "SELECT version FROM orgs WHERE id = ?1",
-                params![texto],
+                params![text],
                 |row| row.get(0),
             )
             .optional()
@@ -185,13 +185,13 @@ fn org_conflict(store: &Store, id: OrgId, expected: u64) -> StoreError {
     match current {
         Ok(Some(current)) => StoreError::Domain(poph_types::DomainError::VersionConflict {
             entity: "org",
-            id: texto,
+            id: text,
             expected,
             current: current.max(0) as u64,
         }),
         _ => StoreError::Domain(poph_types::DomainError::NotFound {
             entity: "org",
-            id: texto,
+            id: text,
         }),
     }
 }

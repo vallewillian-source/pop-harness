@@ -72,7 +72,7 @@ enum Delivery {
     },
     Whatsapp {
         channel: Arc<WhatsAppEvolution>,
-        para: String,
+        to: String,
         message: String,
     },
     Transfer {
@@ -174,7 +174,7 @@ impl FlowEffects {
         let id = effect.id;
         if effect.state == poph_types::EffectState::Pending
             && effect.attempts == 0
-            && effect.proxima_tentativa.is_none()
+            && effect.next_attempt.is_none()
         {
             self.increment(&|metrics| &metrics.pending_effects);
         }
@@ -287,7 +287,7 @@ impl FlowEffects {
                         "customer message without `texto` in the effect".to_owned(),
                     ));
                 };
-                let case = self.store.cases().get(org, effect.ficha_id)?;
+                let case = self.store.cases().get(org, effect.case_id)?;
                 let Some(conversation_id) = case.conversation_id else {
                     return Ok(Plan::Fail(
                         "the Case of the effect has no conversation (deleted by retention)"
@@ -315,13 +315,13 @@ impl FlowEffects {
                 }))
             }
             "notificar_whatsapp" => {
-                let (Some(para), Some(message)) = (text("para"), text("mensagem")) else {
+                let (Some(to), Some(message)) = (text("para"), text("mensagem")) else {
                     return Ok(Plan::Fail(
                         "notification without `para` or without `mensagem` in the effect"
                             .to_owned(),
                     ));
                 };
-                let case = self.store.cases().get(org, effect.ficha_id)?;
+                let case = self.store.cases().get(org, effect.case_id)?;
                 let Some(conversation_id) = case.conversation_id else {
                     return Ok(Plan::Fail(
                         "the Case of the effect has no conversation: there is no integration to notify"
@@ -344,7 +344,7 @@ impl FlowEffects {
                 };
                 Ok(Plan::Deliver(Delivery::Whatsapp {
                     channel,
-                    para,
+                    to,
                     message,
                 }))
             }
@@ -354,7 +354,7 @@ impl FlowEffects {
                         "handoff without `departamento` in the effect".to_owned(),
                     ));
                 };
-                let case = self.store.cases().get(org, effect.ficha_id)?;
+                let case = self.store.cases().get(org, effect.case_id)?;
                 let Some(conversation_id) = case.conversation_id else {
                     return Ok(Plan::Fail(
                         "the Case of the effect has no conversation: there is nothing to hand off"
@@ -383,14 +383,14 @@ impl FlowEffects {
                         "the schedule credential is not in the environment",
                     ));
                 }
-                let execution = self.store.executions().get(org, effect.execucao_id)?;
+                let execution = self.store.executions().get(org, effect.execution_id)?;
                 let context = CalendarContext {
                     org,
-                    ficha: effect.ficha_id,
-                    execution: effect.execucao_id,
+                    case: effect.case_id,
+                    execution: effect.execution_id,
                     effect: effect.id,
                     key: &effect.key,
-                    flow: execution.fluxo_id,
+                    flow: execution.flow_id,
                 };
                 match calendar_body(&context, &payload) {
                     Ok(body) => Ok(Plan::Deliver(Delivery::Http {
@@ -434,12 +434,12 @@ impl FlowEffects {
             }
             Delivery::Whatsapp {
                 channel,
-                para,
+                to,
                 message,
             } => {
                 let command = poph_types::SendText {
                     idempotency: format!("fluxo-efeito-{}", effect.id),
-                    peer: para,
+                    peer: to,
                     text: message,
                 };
                 match channel.send_text_receipt(command).await {
@@ -538,14 +538,14 @@ impl FlowEffects {
         })
         .to_string();
         let new = poph_store::NewRecordEvent {
-            execucao_id: Some(effect.execucao_id),
+            execution_id: Some(effect.execution_id),
             tipo: kind,
-            ator_tipo: EventActor::System,
-            ator_ref: Some("fluxo"),
+            actor_kind: EventActor::System,
+            actor_ref: Some("fluxo"),
             payload_json: payload,
-            chave_idempotencia: Some(&idempotency_key),
+            idempotency_key: Some(&idempotency_key),
         };
-        if let Err(error) = self.store.cases().register_event(org, effect.ficha_id, new) {
+        if let Err(error) = self.store.cases().register_event(org, effect.case_id, new) {
             tracing::warn!(
                 target: "poph_server::fluxos_efeitos",
                 effect_id = %effect.id,

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    Agente, CAP_FLOWS_BY_AGENT, Conversa, FlowChange, FlowFilter, Fluxo, NewAgent, NewConversation,
+    Agent, CAP_FLOWS_BY_AGENT, Conversation, FlowChange, FlowFilter, Flow, NewAgent, NewConversation,
     NewFlow, NewOrg, Org, Page, REASON_EXCLUSION_FLOW, Status, Store, StoreError,
 };
 use poph_types::{AgentId, DomainError, EventActor, FlowId, OrgId, RecordEventKind, RecordId};
@@ -52,7 +52,7 @@ impl Scenario {
             .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
         self.store()
             .agents()
             .create(
@@ -66,7 +66,7 @@ impl Scenario {
             .expect("creates the agent")
     }
 
-    fn flow(&self, org: &Org, slug: &str) -> Fluxo {
+    fn flow(&self, org: &Org, slug: &str) -> Flow {
         self.store()
             .flows()
             .create(
@@ -75,13 +75,13 @@ impl Scenario {
                     slug: slug.to_owned(),
                     name: format!("Flow {slug}"),
                     description: String::new(),
-                    rascunho_fonte: String::new(),
+                    draft_source: String::new(),
                 },
             )
             .expect("creates the flow")
     }
 
-    fn agent_version(&self, org: &Org, agent: &Agente) -> u64 {
+    fn agent_version(&self, org: &Org, agent: &Agent) -> u64 {
         self.store()
             .agents()
             .get(org.id, agent.id)
@@ -89,7 +89,7 @@ impl Scenario {
             .version
     }
 
-    fn conversation(&self, org: &Org, agent: &Agente) -> Conversa {
+    fn conversation(&self, org: &Org, agent: &Agent) -> Conversation {
         self.store()
             .conversations()
             .create(
@@ -97,8 +97,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "console".to_owned(),
-                    peer_externo: Some("client-1".to_owned()),
+                    channel: "console".to_owned(),
+                    external_peer: Some("client-1".to_owned()),
                     target_department: None,
                 },
             )
@@ -148,7 +148,7 @@ fn flow_crud_with_listing_filter_and_cursor() {
 
     let first_value = scenario.flow(&org, "schedule_visit");
     assert_eq!(first_value.status, Status::Active);
-    assert_eq!(first_value.revisao_atual, None);
+    assert_eq!(first_value.current_revision, None);
     assert_eq!(first_value.version, 1);
 
     let obtained = store.flows().get(org.id, first_value.id).expect("gets");
@@ -236,14 +236,14 @@ fn update_uses_if_match_and_refuses_old_version() {
             1,
             FlowChange {
                 name: Some("Technical visit".to_owned()),
-                rascunho_fonte: Some("flow(id = \"schedule_visit\")".to_owned()),
+                draft_source: Some("flow(id = \"schedule_visit\")".to_owned()),
                 ..FlowChange::default()
             },
         )
         .expect("with the right version it updates");
     assert_eq!(updated.version, 2);
     assert_eq!(updated.name, "Technical visit");
-    assert_eq!(updated.rascunho_fonte, "flow(id = \"schedule_visit\")");
+    assert_eq!(updated.draft_source, "flow(id = \"schedule_visit\")");
 
     let error = domain(store.flows().update(
         org.id,
@@ -439,7 +439,7 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
     ));
 
     let conn = scenario.connection();
-    let (status, motivo, finalised): (String, Option<String>, Option<i64>) = conn
+    let (status, reason, finalised): (String, Option<String>, Option<i64>) = conn
         .query_row(
             "SELECT status, end_reason, completed_at FROM flow_executions WHERE id = ?1",
             [&execution],
@@ -447,7 +447,7 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
         )
         .expect("the execution remains in the database: it is interaction history");
     assert_eq!(status, "abandonada");
-    assert_eq!(motivo.as_deref(), Some(REASON_EXCLUSION_FLOW));
+    assert_eq!(reason.as_deref(), Some(REASON_EXCLUSION_FLOW));
     assert!(finalised.is_some(), "a closed execution has an end instant");
 
     store.cases().get(org.id, case).expect("the case remains");
@@ -457,11 +457,11 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
         .expect("events");
     let abandono = events
         .iter()
-        .find(|evento| evento.tipo == RecordEventKind::ExecutionAbandoned)
+        .find(|event| event.tipo == RecordEventKind::ExecutionAbandoned)
         .expect("the abandonment enters the case timeline");
-    assert_eq!(abandono.ator_tipo, EventActor::System);
+    assert_eq!(abandono.actor_kind, EventActor::System);
     assert_eq!(
-        abandono.execucao_id.map(|id| id.to_string()),
+        abandono.execution_id.map(|id| id.to_string()),
         Some(execution.clone())
     );
     assert!(abandono.payload_json.contains(REASON_EXCLUSION_FLOW));
@@ -500,7 +500,7 @@ fn flow_cap_per_agent_refuses_21st_and_repeating_does_not_count() {
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let store = scenario.store();
-    let flows: Vec<Fluxo> = (0..21)
+    let flows: Vec<Flow> = (0..21)
         .map(|n| scenario.flow(&org, &format!("flow_{n:02}")))
         .collect();
 

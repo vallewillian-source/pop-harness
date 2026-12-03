@@ -28,7 +28,7 @@ run "console (component tests)" bash console/scripts/test.sh
 
 run "comments (remover test)" python3 scripts/tests/test-strip-comments.py
 run "comments (gate: allowlist and pending per module)" bash scripts/check-comments.sh
-run "glossary (domain terms defined in docs/GLOSSARY.md)" python3 scripts/glossary-terms.py --validar
+run "glossary (domain terms defined in docs/GLOSSARY.md)" python3 scripts/glossary-terms.py --validate
 run "names (gate: allowlist of published names and pending per module)" bash scripts/check-names.sh
 run "names (renamer test)" python3 scripts/tests/test-rename.py
 run "english (codemod test)" python3 scripts/tests/test-english-codemod.py

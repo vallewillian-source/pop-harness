@@ -107,7 +107,7 @@ impl Refusal {
         }
     }
 
-    fn mensagem(&self) -> String {
+    fn message(&self) -> String {
         let accepted_list = "PDF, Word (.docx), Excel (.xlsx or .xls), PowerPoint (.pptx) or an image (JPEG, PNG, WebP or GIF)";
         match self {
             Refusal::LegacyOffice => {
@@ -156,7 +156,7 @@ pub fn classify(bytes: &[u8], nome: &str) -> Result<Tipo, FileError> {
                     real: refusal.descricao(),
                 });
             }
-            Err(FileError::UnsupportedType(refusal.mensagem()))
+            Err(FileError::UnsupportedType(refusal.message()))
         }
         Ok(tipo) => {
             if let Some(ext) = extension.as_deref()
@@ -235,12 +235,12 @@ fn detectar(bytes: &[u8]) -> Result<Tipo, Refusal> {
 }
 
 pub(crate) fn office_by_package(bytes: &[u8]) -> Option<Tipo> {
-    let contem = |nome: &[u8]| bytes.windows(nome.len()).any(|window| window == nome);
-    if contem(b"word/document.xml") {
+    let contains = |nome: &[u8]| bytes.windows(nome.len()).any(|window| window == nome);
+    if contains(b"word/document.xml") {
         Some(Tipo::Docx)
-    } else if contem(b"xl/workbook.xml") || contem(b"xl/worksheets/") {
+    } else if contains(b"xl/workbook.xml") || contains(b"xl/worksheets/") {
         Some(Tipo::Xlsx)
-    } else if contem(b"ppt/presentation.xml") || contem(b"ppt/slides/") {
+    } else if contains(b"ppt/presentation.xml") || contains(b"ppt/slides/") {
         Some(Tipo::Pptx)
     } else {
         None
@@ -249,13 +249,13 @@ pub(crate) fn office_by_package(bytes: &[u8]) -> Option<Tipo> {
 
 fn looks_like_script(bytes: &[u8]) -> bool {
     let start = &bytes[..bytes.len().min(256)];
-    let texto = String::from_utf8_lossy(start).trim_start().to_lowercase();
-    texto.starts_with("#!")
-        || texto.starts_with("<?php")
-        || texto.starts_with("<script")
-        || texto.starts_with("@echo")
-        || texto.starts_with("set-executionpolicy")
-        || texto.starts_with("powershell")
+    let text = String::from_utf8_lossy(start).trim_start().to_lowercase();
+    text.starts_with("#!")
+        || text.starts_with("<?php")
+        || text.starts_with("<script")
+        || text.starts_with("@echo")
+        || text.starts_with("set-executionpolicy")
+        || text.starts_with("powershell")
 }
 
 fn family_of_extension(ext: &str) -> Option<Family> {
@@ -278,8 +278,8 @@ pub(crate) fn lowercase_extension(nome: &str) -> Option<String> {
     Some(ext.to_lowercase())
 }
 
-fn capitalizar(texto: &str) -> String {
-    let mut characters = texto.chars();
+fn capitalizar(text: &str) -> String {
+    let mut characters = text.chars();
     match characters.next() {
         Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
         None => String::new(),

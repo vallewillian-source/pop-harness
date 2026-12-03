@@ -7,19 +7,19 @@ use poph_core::llm::{LlmError, LlmProvider};
 pub struct ResolvedProvider {
     nome: String,
     client: Arc<dyn LlmProvider>,
-    modelo: String,
+    model: String,
 }
 
 impl ResolvedProvider {
     pub fn new(
         nome: impl Into<String>,
         client: Arc<dyn LlmProvider>,
-        modelo: impl Into<String>,
+        model: impl Into<String>,
     ) -> Self {
         Self {
             nome: nome.into(),
             client,
-            modelo: modelo.into(),
+            model: model.into(),
         }
     }
 
@@ -31,8 +31,8 @@ impl ResolvedProvider {
         Arc::clone(&self.client)
     }
 
-    pub fn modelo(&self) -> &str {
-        &self.modelo
+    pub fn model(&self) -> &str {
+        &self.model
     }
 }
 
@@ -40,7 +40,7 @@ impl std::fmt::Debug for ResolvedProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProvedorResolvido")
             .field("nome", &self.nome)
-            .field("modelo", &self.modelo)
+            .field("modelo", &self.model)
             .finish_non_exhaustive()
     }
 }
@@ -77,7 +77,7 @@ impl Providers {
         } else {
             declared.join(", ")
         };
-        Err(LlmError::Configuracao(format!(
+        Err(LlmError::Configuration(format!(
             "provider `{choice}` does not exist in this instance; use an empty value (the [llm] \
 default) or one of [providers]: {list}"
         )))
@@ -92,8 +92,8 @@ mod tests {
 
     fn fake(nome: &str) -> Arc<dyn LlmProvider> {
         Arc::new(FakeProvider::with_scripts(vec![Script::Events(vec![
-            poph_core::llm::LlmEvent::Texto(nome.to_owned()),
-            poph_core::llm::LlmEvent::Fim(FinishReason::Completed),
+            poph_core::llm::LlmEvent::Text(nome.to_owned()),
+            poph_core::llm::LlmEvent::End(FinishReason::Completed),
         ])]))
     }
 
@@ -113,7 +113,7 @@ mod tests {
         for choice in ["", "  ", "antigravity2api", "openai_compativel"] {
             let resolvido = provider.resolver(choice).expect("resolves to the default");
             assert_eq!(resolvido.nome(), "antigravity2api");
-            assert_eq!(resolvido.modelo(), "modelo-padrao");
+            assert_eq!(resolvido.model(), "modelo-padrao");
         }
     }
 
@@ -122,15 +122,15 @@ mod tests {
         let provider = registration();
         let resolvido = provider.resolver("openai").expect("resolve o nomeado");
         assert_eq!(resolvido.nome(), "openai");
-        assert_eq!(resolvido.modelo(), "gpt-de-teste");
+        assert_eq!(resolvido.model(), "gpt-de-teste");
     }
 
     #[test]
     fn name_unknown_error_claro_with_disponiveis() {
         let provider = registration();
         let error = provider.resolver("inexistente").expect_err("recusa");
-        let texto = error.to_string();
-        assert!(texto.contains("inexistente"), "{texto}");
-        assert!(texto.contains("openai"), "{texto}");
+        let text = error.to_string();
+        assert!(text.contains("inexistente"), "{text}");
+        assert!(text.contains("openai"), "{text}");
     }
 }

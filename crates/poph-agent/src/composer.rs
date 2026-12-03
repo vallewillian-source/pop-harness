@@ -1,33 +1,33 @@
 use poph_types::StructuredInstructions;
 
-pub fn compose_instructions(dados: &StructuredInstructions) -> String {
+pub fn compose_instructions(data: &StructuredInstructions) -> String {
     let mut sections: Vec<String> = Vec::new();
 
-    if !dados.identity.name.is_empty() || !dados.identity.company.is_empty() {
+    if !data.identity.name.is_empty() || !data.identity.company.is_empty() {
         let mut parts = String::new();
-        if !dados.identity.name.is_empty() {
-            parts.push_str(&dados.identity.name);
+        if !data.identity.name.is_empty() {
+            parts.push_str(&data.identity.name);
         }
-        if !dados.identity.role.is_empty() {
+        if !data.identity.role.is_empty() {
             parts.push_str(", ");
-            parts.push_str(&dados.identity.role);
+            parts.push_str(&data.identity.role);
         }
-        if !dados.identity.company.is_empty() {
+        if !data.identity.company.is_empty() {
             parts.push_str(" at ");
-            parts.push_str(&dados.identity.company);
+            parts.push_str(&data.identity.company);
         }
         sections.push(format!("# {parts}\n"));
-        if !dados.identity.company_description.is_empty() {
-            sections.push(dados.identity.company_description.clone());
+        if !data.identity.company_description.is_empty() {
+            sections.push(data.identity.company_description.clone());
         }
     }
 
-    if !dados.principles.is_empty() {
+    if !data.principles.is_empty() {
         sections.push("\n## Non-negotiable principles\n".to_owned());
-        for (index, principle) in dados.principles.iter().enumerate() {
-            let numero = index + 1;
+        for (index, principle) in data.principles.iter().enumerate() {
+            let number = index + 1;
             let rule = &principle.rule;
-            sections.push(format!("{numero}. **{rule}**"));
+            sections.push(format!("{number}. **{rule}**"));
             let contingencia = format_contingencia(&principle.fallback_action);
             if !contingencia.is_empty() {
                 sections.push(format!("   - {contingencia}"));
@@ -35,15 +35,15 @@ pub fn compose_instructions(dados: &StructuredInstructions) -> String {
         }
     }
 
-    if !dados.scope.does.is_empty() || !dados.scope.does_not.is_empty() {
+    if !data.scope.does.is_empty() || !data.scope.does_not.is_empty() {
         sections.push("\n## Scope\n".to_owned());
-        if !dados.scope.does.is_empty() {
-            sections.push(format!("**What you do:** {}\n", dados.scope.does));
+        if !data.scope.does.is_empty() {
+            sections.push(format!("**What you do:** {}\n", data.scope.does));
         }
-        if !dados.scope.does_not.is_empty() {
+        if !data.scope.does_not.is_empty() {
             sections.push(format!(
                 "**What you do NOT do:** {}\n",
-                dados.scope.does_not
+                data.scope.does_not
             ));
         }
     }
@@ -51,19 +51,19 @@ pub fn compose_instructions(dados: &StructuredInstructions) -> String {
     sections.push("\n## Tone and Communication\n".to_owned());
     sections.push(format!(
         "- Language: {}",
-        format_idioma(&dados.tone.language)
+        format_idioma(&data.tone.language)
     ));
-    sections.push(format!("- Tone: {}", format_estilo(&dados.tone.style)));
+    sections.push(format!("- Tone: {}", format_estilo(&data.tone.style)));
     sections.push(format!(
         "- Emojis: {}",
-        format_emojis(&dados.tone.emoji_policy)
+        format_emojis(&data.tone.emoji_policy)
     ));
-    sections.push(format!("- Format: {}", format_format(&dados.tone.format)));
-    if !dados.tone.extra_restrictions.is_empty() {
-        sections.push(format!("- {}", dados.tone.extra_restrictions));
+    sections.push(format!("- Format: {}", format_format(&data.tone.format)));
+    if !data.tone.extra_restrictions.is_empty() {
+        sections.push(format!("- {}", data.tone.extra_restrictions));
     }
 
-    let enabled: Vec<_> = dados.tools.iter().filter(|tool| tool.enabled).collect();
+    let enabled: Vec<_> = data.tools.iter().filter(|tool| tool.enabled).collect();
     if !enabled.is_empty() {
         sections.push("\n## Available Tools\n".to_owned());
         for tool in enabled {
@@ -77,16 +77,16 @@ pub fn compose_instructions(dados: &StructuredInstructions) -> String {
         }
     }
 
-    if !dados.extra_instructions.is_empty() {
+    if !data.extra_instructions.is_empty() {
         sections.push("\n## Additional Instructions\n".to_owned());
-        sections.push(dados.extra_instructions.clone());
+        sections.push(data.extra_instructions.clone());
     }
 
     sections.join("\n")
 }
 
-fn format_contingencia(acao: &str) -> &str {
-    match acao {
+fn format_contingencia(action: &str) -> &str {
+    match action {
         "say_dont_know" => "If you do not know, say that you do not know and record the question.",
         "transfer" => "Let the system decide the routing; you only welcome the customer.",
         "escalate" => "Record the need for supervision in an internal comment.",
@@ -122,8 +122,8 @@ fn format_emojis(policy: &str) -> &str {
     }
 }
 
-fn format_format(formato: &str) -> &str {
-    match formato {
+fn format_format(format: &str) -> &str {
+    match format {
         "simple_lists" => "Simple lists (best for WhatsApp)",
         "free_text" => "Free text",
         "tables" => "Tables",

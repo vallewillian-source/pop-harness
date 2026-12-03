@@ -1,4 +1,4 @@
-use poph_store::{Execution, ExecutionStep, Ficha, Fluxo, RecordEvent, Store, StoreError};
+use poph_store::{Execution, ExecutionStep, Case, Flow, RecordEvent, Store, StoreError};
 use poph_types::{OrgId, RecordId};
 use serde_json::{Value, json};
 
@@ -26,18 +26,18 @@ pub fn detail(store: &Store, org: OrgId, case_id: RecordId) -> Result<Value, Sto
     Ok(body)
 }
 
-pub fn case_json(case: &Ficha) -> Value {
+pub fn case_json(case: &Case) -> Value {
     json!({
         "id": case.id.to_string(),
         "conversation_id": case.conversation_id.as_ref().map(ToString::to_string),
         "agent_id": case.agent_id.to_string(),
-        "channel": case.canal,
-        "external_peer": case.peer_externo,
+        "channel": case.channel,
+        "external_peer": case.external_peer,
         "status": case.status,
-        "opened_at": case.aberta_em,
-        "closed_at": case.fechada_em,
-        "closed_by": case.fechada_por,
-        "closed_reason": case.fechada_motivo,
+        "opened_at": case.opened_at,
+        "closed_at": case.closed_at,
+        "closed_by": case.closed_by,
+        "closed_reason": case.closed_reason,
         "version": case.version,
     })
 }
@@ -45,14 +45,14 @@ pub fn case_json(case: &Ficha) -> Value {
 pub fn execution_json(execution: &Execution, stages: &[ExecutionStep]) -> Value {
     json!({
         "id": execution.id.to_string(),
-        "flow_id": execution.fluxo_id.to_string(),
-        "revision_id": execution.revisao_id.to_string(),
+        "flow_id": execution.flow_id.to_string(),
+        "revision_id": execution.revision_id.to_string(),
         "status": execution.status,
-        "current_node": execution.no_atual,
+        "current_node": execution.current_node,
         "result": execution.result,
-        "end_reason": execution.motivo_fim,
-        "started_at": execution.iniciada_em,
-        "completed_at": execution.finalizada_em,
+        "end_reason": execution.end_reason,
+        "started_at": execution.started_at,
+        "completed_at": execution.finished_at,
         "version": execution.version,
         "steps": stages.iter().map(stage_json).collect::<Vec<Value>>(),
     })
@@ -61,16 +61,16 @@ pub fn execution_json(execution: &Execution, stages: &[ExecutionStep]) -> Value 
 pub fn stage_json(stage: &ExecutionStep) -> Value {
     json!({
         "no_id": stage.no_id,
-        "order": stage.ordem,
+        "order": stage.order,
         "status": stage.status,
-        "data": parse_stored_json(&stage.dados_json),
+        "data": parse_stored_json(&stage.data_json),
         "actors_that_acted": stage.acting_actors,
-        "entered_at": stage.entrou_em,
+        "entered_at": stage.entered_at,
         "finished_at": stage.concluiu_em,
     })
 }
 
-pub fn allowed_flow_json(flow: &Fluxo) -> Value {
+pub fn allowed_flow_json(flow: &Flow) -> Value {
     json!({
         "id": flow.id.to_string(),
         "slug": flow.slug,
@@ -84,9 +84,9 @@ pub fn event_json(event: &RecordEvent) -> Value {
         "id": event.id.to_string(),
         "seq": event.seq,
         "kind": event.tipo,
-        "actor_kind": event.ator_tipo,
-        "actor_ref": event.ator_ref,
-        "execution_id": event.execucao_id.as_ref().map(ToString::to_string),
+        "actor_kind": event.actor_kind,
+        "actor_ref": event.actor_ref,
+        "execution_id": event.execution_id.as_ref().map(ToString::to_string),
         "payload": parse_stored_json(&event.payload_json),
         "created_at": event.created_at,
     })

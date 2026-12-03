@@ -16,7 +16,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     category: ProductCategoryId,
     catalog: Arc<ProductCatalog>,
 }
@@ -43,7 +43,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -74,7 +74,7 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
+            agent,
             category,
             catalog,
         }
@@ -123,7 +123,7 @@ impl Scenario {
 
     async fn synchronise(&self) {
         self.catalog
-            .synchronise_agent(self.org, self.agente)
+            .synchronise_agent(self.org, self.agent)
             .await
             .expect("synchronises the index");
     }
@@ -134,7 +134,7 @@ impl Scenario {
         catalog
             .search(
                 self.org,
-                self.agente,
+                self.agent,
                 term.to_owned(),
                 None,
                 ProductParameters {
@@ -156,9 +156,9 @@ impl Drop for Scenario {
 fn context(scenario: &Scenario, usage: Arc<UseTools>) -> ToolContext {
     ToolContext {
         org: scenario.org,
-        conversa: ConversationId::generate(),
-        agente: scenario.agente,
-        turno: TurnId::generate(),
+        conversation: ConversationId::generate(),
+        agent: scenario.agent,
+        turn: TurnId::generate(),
         usage,
     }
 }
@@ -295,7 +295,7 @@ async fn change_price_appears_reply_next_without_reindex() {
     let before = scenario
         .catalog
         .index()
-        .indexed_products(scenario.org, scenario.agente)
+        .indexed_products(scenario.org, scenario.agent)
         .expect("hashes");
     assert_eq!(scenario.search("ratos").await[0].price_cents, 25_000);
 
@@ -328,7 +328,7 @@ async fn change_price_appears_reply_next_without_reindex() {
         scenario
             .catalog
             .index()
-            .indexed_products(scenario.org, scenario.agente)
+            .indexed_products(scenario.org, scenario.agent)
             .expect("hashes"),
         "changing the price does not touch the index"
     );
@@ -462,15 +462,15 @@ async fn filter_by_category_linked() {
     assert_eq!(scenario.search("baratas").await[0].product, cheap.id);
     assert_eq!(scenario.search("ralo").await[0].product, pia.id);
 
-    let agente = scenario
+    let agent = scenario
         .store
         .agents()
-        .get(scenario.org, scenario.agente)
+        .get(scenario.org, scenario.agent)
         .expect("reads the agent");
     scenario
         .store
         .agents()
-        .define_categories(scenario.org, scenario.agente, agente.version, &[pragas])
+        .define_categories(scenario.org, scenario.agent, agent.version, &[pragas])
         .expect("vincula a categoria");
     scenario.synchronise().await;
 
@@ -491,7 +491,7 @@ async fn filter_by_category_linked() {
     let filtered = catalog
         .search(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             "baratas".to_owned(),
             Some("pragas urbanas".to_owned()),
             ProductParameters {
@@ -507,7 +507,7 @@ async fn filter_by_category_linked() {
     let negado = catalog
         .search(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             "pia".to_owned(),
             Some("plumbing".to_owned()),
             ProductParameters {

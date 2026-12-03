@@ -7,14 +7,14 @@ use tokio::sync::watch;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Part {
-    Texto(String),
+    Text(String),
     Image { mime: String, bytes: Vec<u8> },
 }
 
 impl fmt::Debug for Part {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Part::Texto(texto) => write!(f, "Text({} characters)", texto.chars().count()),
+            Part::Text(text) => write!(f, "Text({} characters)", text.chars().count()),
             Part::Image { mime, bytes } => write!(f, "Image({mime}, {} bytes)", bytes.len()),
         }
     }
@@ -38,7 +38,7 @@ pub struct ToolCall {
 pub enum Message {
     System(String),
     User(Vec<Part>),
-    Assistant { texto: String, calls: Vec<ToolCall> },
+    Assistant { text: String, calls: Vec<ToolCall> },
     Resultado { id: String, content: String },
 }
 
@@ -47,7 +47,7 @@ pub struct Request {
     pub org: OrgId,
     pub messages: Vec<Message>,
     pub tools: Vec<Tool>,
-    pub modelo: Option<String>,
+    pub model: Option<String>,
     pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
     pub cancellation: Cancellation,
@@ -59,7 +59,7 @@ impl Request {
             org,
             messages,
             tools: Vec::new(),
-            modelo: None,
+            model: None,
             temperature: None,
             max_tokens: None,
             cancellation: Cancellation::new(),
@@ -70,12 +70,12 @@ impl Request {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Usage {
     pub input: u64,
-    pub saida: u64,
+    pub output: u64,
 }
 
 impl Usage {
     pub fn total(&self) -> u64 {
-        self.input + self.saida
+        self.input + self.output
     }
 }
 
@@ -87,7 +87,7 @@ pub struct ModelPrice {
 
 pub fn cost_micros(usage: Usage, price: ModelPrice) -> u64 {
     let input = usage.input.saturating_mul(price.input_per_million_micros) / 1_000_000;
-    let output = usage.saida.saturating_mul(price.output_per_million_micros) / 1_000_000;
+    let output = usage.output.saturating_mul(price.output_per_million_micros) / 1_000_000;
     input.saturating_add(output)
 }
 
@@ -101,10 +101,10 @@ pub enum FinishReason {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LlmEvent {
-    Texto(String),
+    Text(String),
     Tool(ToolCall),
     Usage(Usage),
-    Fim(FinishReason),
+    End(FinishReason),
 }
 
 #[derive(Debug, Clone)]
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn part_debug_does_not_show_content() {
-        let text = Part::Texto("customer data 123".to_owned());
+        let text = Part::Text("customer data 123".to_owned());
         let image = Part::Image {
             mime: "image/png".to_owned(),
             bytes: vec![1, 2, 3],
@@ -159,7 +159,7 @@ mod tests {
         };
         let usage = Usage {
             input: 1_000_000,
-            saida: 2_000_000,
+            output: 2_000_000,
         };
         assert_eq!(cost_micros(usage, price), 5_300_000);
         assert_eq!(usage.total(), 3_000_000);

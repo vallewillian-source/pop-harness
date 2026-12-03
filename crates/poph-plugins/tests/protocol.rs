@@ -241,11 +241,11 @@ async fn inbound_event_and_state_arrive_normalized() {
         .iter()
         .find_map(|event| match event {
             IntegrationEvent::Inbound(inbound) => Some(inbound.clone()),
-            IntegrationEvent::Estado(_) => None,
+            IntegrationEvent::State(_) => None,
         })
         .expect("inbound event");
     assert_eq!(inbound.integration, integration);
-    assert_eq!(inbound.id_externo, "msg-fixture-7");
+    assert_eq!(inbound.external_id, "msg-fixture-7");
     assert_eq!(inbound.peer, "5511988887777");
     assert_eq!(inbound.text, "I want a quote");
     assert_eq!(inbound.occurred_at, 1_795_140_000_000);
@@ -449,7 +449,7 @@ async fn the_secret_goes_only_in_the_handshake_and_does_not_leak() {
     for event in &events {
         let json = match event {
             IntegrationEvent::Inbound(inbound) => serde_json::to_string(inbound),
-            IntegrationEvent::Estado(state) => serde_json::to_string(state),
+            IntegrationEvent::State(state) => serde_json::to_string(state),
         }
         .expect("serializable event");
         assert!(!json.contains(SECRET), "event leaked: {json}");

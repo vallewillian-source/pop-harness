@@ -5,9 +5,9 @@ use poph_jev::{
     JevRequest, JevResponse, JevState, eval::gate_override, match_candidate,
 };
 
-fn estado(departments: &[&str], texto: &str) -> JevState {
+fn state(departments: &[&str], text: &str) -> JevState {
     JevState::new("whatsapp")
-        .with_messages(vec![JevMessage::from_customer(texto)])
+        .with_messages(vec![JevMessage::from_customer(text)])
         .with_departments(departments.iter().map(|nome| (*nome).to_owned()).collect())
 }
 
@@ -31,7 +31,7 @@ fn candidates() -> Vec<String> {
 
 #[test]
 fn question_has_one_option_per_department() {
-    let question = G4.question(&estado(
+    let question = G4.question(&state(
         &["Sales", "Support", "Finance"],
         "it arrived broken",
     ));
@@ -43,80 +43,80 @@ fn question_has_one_option_per_department() {
 
 #[test]
 fn gate_does_not_apply_without_possible_choice() {
-    assert!(!G4.applies(&estado(&["Support"], "it arrived broken")));
-    assert!(!G4.applies(&estado(&[], "it arrived broken")));
-    assert!(G4.applies(&estado(&["Support", "Sales"], "it arrived broken")));
+    assert!(!G4.applies(&state(&["Support"], "it arrived broken")));
+    assert!(!G4.applies(&state(&[], "it arrived broken")));
+    assert!(G4.applies(&state(&["Support", "Sales"], "it arrived broken")));
 }
 
 #[test]
 fn valid_choice_becomes_reliable_decision() {
-    let estado = estado(
+    let state = state(
         &["Sales", "Support", "Finance"],
         "the product arrived broken",
     );
-    let decisao = G4.interpret(&estado, Some(&response("Support", 0.94)), G4.thresholds());
-    assert_eq!(decisao.choice.as_deref(), Some("Support"));
-    assert_eq!(decisao.origin, DecisionOrigin::Jev);
-    assert_eq!(decisao.motivo, None);
-    assert!(decisao.is_reliable());
+    let decision = G4.interpret(&state, Some(&response("Support", 0.94)), G4.thresholds());
+    assert_eq!(decision.choice.as_deref(), Some("Support"));
+    assert_eq!(decision.origin, DecisionOrigin::Jev);
+    assert_eq!(decision.reason, None);
+    assert!(decision.is_reliable());
 }
 
 #[test]
 fn choice_with_other_case_becomes_canonical_name() {
-    let estado = estado(
+    let state = state(
         &["Sales", "Support", "Finance"],
         "I want a second copy of the bill",
     );
-    let decisao = G4.interpret(&estado, Some(&response("finance", 0.9)), G4.thresholds());
-    assert_eq!(decisao.choice.as_deref(), Some("Finance"));
-    assert!(decisao.is_reliable());
+    let decision = G4.interpret(&state, Some(&response("finance", 0.9)), G4.thresholds());
+    assert_eq!(decision.choice.as_deref(), Some("Finance"));
+    assert!(decision.is_reliable());
 }
 
 #[test]
 fn choice_outside_options_falls_back_with_reason() {
-    let estado = estado(
+    let state = state(
         &["Sales", "Support", "Finance"],
         "I want to talk about the contract",
     );
-    let decisao = G4.interpret(&estado, Some(&response("Legal", 0.99)), G4.thresholds());
-    assert_eq!(decisao.choice, None);
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
-    let motivo = decisao.motivo.unwrap_or_default();
+    let decision = G4.interpret(&state, Some(&response("Legal", 0.99)), G4.thresholds());
+    assert_eq!(decision.choice, None);
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
+    let reason = decision.reason.unwrap_or_default();
     assert!(
-        motivo.contains("is not an active department"),
-        "the reason should say it is not a company department: {motivo}"
+        reason.contains("is not an active department"),
+        "the reason should say it is not a company department: {reason}"
     );
 }
 
 #[test]
 fn confidence_below_threshold_falls_back() {
-    let estado = estado(
+    let state = state(
         &["Sales", "Support", "Finance"],
         "I want to negotiate a discount",
     );
-    let decisao = G4.interpret(&estado, Some(&response("Sales", 0.61)), G4.thresholds());
-    assert_eq!(decisao.choice, None);
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
-    let motivo = decisao.motivo.unwrap_or_default();
-    assert!(motivo.contains("confidence 0.61"), "reason: {motivo}");
+    let decision = G4.interpret(&state, Some(&response("Sales", 0.61)), G4.thresholds());
+    assert_eq!(decision.choice, None);
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
+    let reason = decision.reason.unwrap_or_default();
+    assert!(reason.contains("confidence 0.61"), "reason: {reason}");
 }
 
 #[test]
 fn no_response_falls_back() {
-    let estado = estado(&["Sales", "Support"], "hi");
-    let decisao = G4.interpret(&estado, None, G4.thresholds());
-    assert_eq!(decisao.choice, None);
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
-    assert!(decisao.motivo.unwrap_or_default().contains("no response"));
+    let state = state(&["Sales", "Support"], "hi");
+    let decision = G4.interpret(&state, None, G4.thresholds());
+    assert_eq!(decision.choice, None);
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
+    assert!(decision.reason.unwrap_or_default().contains("no response"));
 
     let no_choice = JevResponse {
         choice: None,
         confidence: 0.9,
         ..JevResponse::default()
     };
-    let decisao = G4.interpret(&estado, Some(&no_choice), G4.thresholds());
-    assert_eq!(decisao.choice, None);
-    assert!(!decisao.is_reliable());
+    let decision = G4.interpret(&state, Some(&no_choice), G4.thresholds());
+    assert_eq!(decision.choice, None);
+    assert!(!decision.is_reliable());
 }
 
 #[test]
@@ -162,14 +162,14 @@ async fn batch_g4_and_fallback_keep_raw_choice() {
     let engine = JevEngine::new(jev, poph_types::JevGates::default(), "jev-latest");
     let resultado = engine
         .evaluate(
-            estado(&["Sales", "Support", "Finance"], "I want the product price"),
+            state(&["Sales", "Support", "Finance"], "I want the product price"),
             Some(gate_override(IdGate::G4)),
         )
         .await;
 
-    let decisao = resultado.decision(IdGate::G4).expect("G4 ran");
-    assert_eq!(decisao.choice, None);
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
+    let decision = resultado.decision(IdGate::G4).expect("G4 ran");
+    assert_eq!(decision.choice, None);
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
     assert_eq!(
         resultado
             .response(IdGate::G4)
@@ -187,7 +187,7 @@ async fn disabled_gate_decides_nothing() {
     let engine = JevEngine::new(jev, poph_types::JevGates::default(), "jev-latest");
     let resultado = engine
         .evaluate(
-            estado(&["Sales", "Support"], "it arrived broken"),
+            state(&["Sales", "Support"], "it arrived broken"),
             Some(poph_jev::GateOverrides::default()),
         )
         .await;

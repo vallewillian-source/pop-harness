@@ -86,28 +86,28 @@ impl Scenario {
     }
 
     fn ok(&self, args: &[&str]) -> Value {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            saida.status.success(),
+            output.status.success(),
             "`poph {}` falhou: {}",
             args.join(" "),
-            String::from_utf8_lossy(&saida.stderr)
+            String::from_utf8_lossy(&output.stderr)
         );
-        let texto = String::from_utf8_lossy(&saida.stdout);
-        assert!(!texto.contains(CIPHER_SENTINEL) && !texto.contains(LLM_SENTINEL));
-        serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("output is not JSON ({error}): {texto}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(!text.contains(CIPHER_SENTINEL) && !text.contains(LLM_SENTINEL));
+        serde_json::from_str(&text).unwrap_or_else(|error| {
+            panic!("output is not JSON ({error}): {text}");
         })
     }
 
     fn fail(&self, args: &[&str]) -> String {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            !saida.status.success(),
+            !output.status.success(),
             "`poph {}` devia falhar",
             args.join(" ")
         );
-        String::from_utf8_lossy(&saida.stderr).into_owned()
+        String::from_utf8_lossy(&output.stderr).into_owned()
     }
 }
 

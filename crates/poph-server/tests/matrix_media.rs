@@ -120,8 +120,8 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(peer.to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
@@ -134,7 +134,7 @@ fn customer_msg(
     org: OrgId,
     conversation: ConversationId,
     text: &str,
-    anexos: &[NewChannelAttachment],
+    attachments: &[NewChannelAttachment],
 ) -> poph_types::MessageId {
     store
         .messages()
@@ -144,14 +144,14 @@ fn customer_msg(
                 conversation_id: conversation,
                 direction: Direction::Inbound,
                 role: Role::User,
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
-                texto: text.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
             },
-            anexos,
+            attachments,
         )
         .expect("writes the message")
         .id
@@ -194,10 +194,10 @@ struct Fake {
     media_items: Mutex<Vec<MediaDelivered>>,
     notices: Mutex<Vec<NoticeDelivered>>,
     texts: Mutex<Vec<(String, String, String, String)>>,
-    tentativas: Mutex<HashMap<String, u32>>,
+    attempts: Mutex<HashMap<String, u32>>,
     refusal: Mutex<Refusal>,
     rooms: AtomicUsize,
-    ordem: Mutex<Vec<String>>,
+    order: Mutex<Vec<String>>,
 }
 
 impl Fake {
@@ -221,12 +221,12 @@ impl Fake {
         self.texts.lock().unwrap().clone()
     }
 
-    fn ordem(&self) -> Vec<String> {
-        self.ordem.lock().unwrap().clone()
+    fn order(&self) -> Vec<String> {
+        self.order.lock().unwrap().clone()
     }
 
     fn attempts_of(&self, txn: &str) -> u32 {
-        *self.tentativas.lock().unwrap().get(txn).unwrap_or(&0)
+        *self.attempts.lock().unwrap().get(txn).unwrap_or(&0)
     }
 
     fn decide_media(&self) -> Result<(), CallError> {
@@ -271,9 +271,9 @@ struct Signal(Arc<Fake>);
 impl MatrixTarget for Signal {
     fn ensure_room(
         &self,
-        dados: &ConversationToRoom,
+        data: &ConversationToRoom,
     ) -> impl std::future::Future<Output = Result<String, RoomError>> + Send {
-        let room = format!("!{}:matrix-dev.local", dados.conversation);
+        let room = format!("!{}:matrix-dev.local", data.conversation);
         self.0.rooms.fetch_add(1, Ordering::SeqCst);
         async move { Ok(room) }
     }
@@ -298,7 +298,7 @@ impl MatrixTarget for Signal {
         let body = send.body.clone();
         let sender = send.sender.user_id().to_owned();
         *fake
-            .tentativas
+            .attempts
             .lock()
             .unwrap()
             .entry(txn.clone())
@@ -306,7 +306,7 @@ impl MatrixTarget for Signal {
         let mut texts = fake.texts.lock().unwrap();
         if !texts.iter().any(|(_, t, _, _)| *t == txn) {
             texts.push((room, txn.clone(), body, sender));
-            fake.ordem.lock().unwrap().push(format!("texto:{txn}"));
+            fake.order.lock().unwrap().push(format!("texto:{txn}"));
         }
         drop(texts);
         async move { Ok(()) }
@@ -321,7 +321,7 @@ impl MatrixTarget for Signal {
         let room = room.to_owned();
         let txn = send.asset.txn_id.clone();
         *fake
-            .tentativas
+            .attempts
             .lock()
             .unwrap()
             .entry(txn.clone())
@@ -333,7 +333,7 @@ impl MatrixTarget for Signal {
         let mut media_items = fake.media_items.lock().unwrap();
         let new = !media_items.iter().any(|m| m.room == room && m.txn == txn);
         if resultado.is_ok() && new {
-            fake.ordem.lock().unwrap().push(format!("midia:{txn}"));
+            fake.order.lock().unwrap().push(format!("midia:{txn}"));
             media_items.push(MediaDelivered {
                 room: room.clone(),
                 txn: txn.clone(),
@@ -363,7 +363,7 @@ impl MatrixTarget for Signal {
         let body = asset::notice_body(notice.reason);
         let mut notices = fake.notices.lock().unwrap();
         if !notices.iter().any(|a| a.room == room && a.txn == txn) {
-            fake.ordem.lock().unwrap().push(format!("aviso:{txn}"));
+            fake.order.lock().unwrap().push(format!("aviso:{txn}"));
             notices.push(NoticeDelivered {
                 room,
                 txn,
@@ -477,9 +477,9 @@ async fn customer_image_and_pdf_reach_room_after_caption() {
     assert_eq!(texts[1].2, "segue o laudo");
     assert_eq!(texts[1].1, format!("poph-msg-{with_pdf}"));
 
-    let ordem = fake.ordem();
+    let order = fake.order();
     assert_eq!(
-        ordem,
+        order,
         vec![
             format!("midia:{}", asset::asset_txn(&block_id(&media_items[0]))),
             format!("texto:poph-msg-{with_image}"),
@@ -499,7 +499,7 @@ async fn customer_image_and_pdf_reach_room_after_caption() {
     for (asset, registered) in media_items.iter().zip(&registered) {
         assert_eq!(registered.room, asset.room);
         assert_eq!(
-            registered.evento,
+            registered.event,
             format!("$midia-{}:matrix-dev.local", asset.txn)
         );
         assert_eq!(registered.mxc, asset.mxc);
@@ -682,6 +682,6 @@ async fn definitively_refused_media_leaves_notice_before_isolation() {
         .list_failures(org, 10)
         .expect("reads the failures");
     assert_eq!(failures.len(), 1, "one isolated message: {failures:?}");
-    assert_eq!(failures[0].motivo, "M_FORBIDDEN");
+    assert_eq!(failures[0].reason, "M_FORBIDDEN");
     assert_eq!(cycles, 3, "the final attempts of the loop");
 }

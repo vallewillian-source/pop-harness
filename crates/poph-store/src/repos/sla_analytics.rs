@@ -7,7 +7,7 @@ use rusqlite::params;
 
 #[derive(Debug, Clone)]
 pub struct SlaItem {
-    pub ficha_id: String,
+    pub case_id: String,
     pub conversation_id: Option<String>,
     pub channel: String,
     pub peer: Option<String>,
@@ -34,12 +34,12 @@ impl SlaAnalytics<'_> {
                 while let Some(row) = rows.next().map_err(StoreError::from)? {
                     let opened: i64 = row.get(6).map_err(StoreError::from)?;
                     let last: i64 = row.get(7).map_err(StoreError::from)?;
-                    items.push(SlaItem { ficha_id: row.get(0).map_err(StoreError::from)?, conversation_id: row.get(1).map_err(StoreError::from)?, channel: row.get(2).map_err(StoreError::from)?, peer: row.get(3).map_err(StoreError::from)?, client_name: row.get(4).map_err(StoreError::from)?, current_step_key: row.get(5).map_err(StoreError::from)?, age_ms: now.saturating_sub(opened), idle_ms: now.saturating_sub(last) });
+                    items.push(SlaItem { case_id: row.get(0).map_err(StoreError::from)?, conversation_id: row.get(1).map_err(StoreError::from)?, channel: row.get(2).map_err(StoreError::from)?, peer: row.get(3).map_err(StoreError::from)?, client_name: row.get(4).map_err(StoreError::from)?, current_step_key: row.get(5).map_err(StoreError::from)?, age_ms: now.saturating_sub(opened), idle_ms: now.saturating_sub(last) });
                 }
             }
             tx.commit().map_err(StoreError::from)?;
             let ages = items.iter().map(|i| i.age_ms).collect();
-            items.sort_by(|a,b| b.idle_ms.cmp(&a.idle_ms).then(b.age_ms.cmp(&a.age_ms)).then(b.ficha_id.cmp(&a.ficha_id)));
+            items.sort_by(|a,b| b.idle_ms.cmp(&a.idle_ms).then(b.age_ms.cmp(&a.age_ms)).then(b.case_id.cmp(&a.case_id)));
             items.truncate(limit);
             Ok(SlaReport { ages, stale_items: items })
         })

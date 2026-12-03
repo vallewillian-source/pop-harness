@@ -154,7 +154,7 @@ fn scoped_conversation(
     let org = scoped_org(identity, raw_org)?;
     let id = parse_path_id::<ConversationId>(raw_id)?;
     let conversation = state.store.conversations().get(org, id)?;
-    if conversation.canal != "site" {
+    if conversation.channel != "site" {
         return Err(ApiError::not_found("conversation", raw_id));
     }
     allowed_agent(state, org, conversation.agent_id)?;

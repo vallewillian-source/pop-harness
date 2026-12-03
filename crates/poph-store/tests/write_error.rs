@@ -74,15 +74,15 @@ fn repeated_slug_in_agent_remains_duplicate() {
         .create(org.id, new_agent("beatriz"))
         .expect("creates the first agent");
 
-    let (campo, motivo) = validation(
+    let (field, reason) = validation(
         store
             .agents()
             .create(org.id, new_agent("beatriz"))
             .expect_err("a repeated slug should be refused"),
     );
-    assert_eq!(campo, "slug");
+    assert_eq!(field, "slug");
     assert_eq!(
-        motivo,
+        reason,
         "a record with this value already exists in this org"
     );
 }
@@ -97,7 +97,7 @@ fn out_of_range_context_in_agent_patch_names_right_field() {
         .create(org.id, new_agent("beatriz"))
         .expect("creates the agent");
 
-    let (campo, motivo) = validation(
+    let (field, reason) = validation(
         store
             .agents()
             .update(
@@ -111,9 +111,9 @@ fn out_of_range_context_in_agent_patch_names_right_field() {
             )
             .expect_err("context below the range should be refused"),
     );
-    assert_eq!(campo, "max_context_tokens");
+    assert_eq!(field, "max_context_tokens");
     assert_eq!(
-        motivo,
+        reason,
         "value outside the range or the allowed list for this field"
     );
 }
@@ -128,7 +128,7 @@ fn out_of_range_tools_limit_names_api_field() {
         .create(org.id, new_agent("beatriz"))
         .expect("creates the agent");
 
-    let (campo, _) = validation(
+    let (field, _) = validation(
         store
             .agents()
             .update(
@@ -142,7 +142,7 @@ fn out_of_range_tools_limit_names_api_field() {
             )
             .expect_err("101 calls should be refused"),
     );
-    assert_eq!(campo, "max_tool_calls");
+    assert_eq!(field, "max_tool_calls");
 }
 
 #[test]

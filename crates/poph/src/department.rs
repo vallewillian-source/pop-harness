@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
-use poph_store::{Departamento, DepartmentChange, NewDepartment, Store};
+use poph_store::{Department, DepartmentChange, NewDepartment, Store};
 use poph_types::{DepartmentId, OrgId};
 use serde_json::{Value, json};
 
@@ -91,22 +91,22 @@ pub fn run(
     environment: &config::Environment,
     offline: bool,
     org: Option<&str>,
-    acao: DepartmentAction,
+    action: DepartmentAction,
 ) -> ExitCode {
     let (store, org) = match open_with_org(flag, environment, offline, org) {
         Ok(pair) => pair,
         Err(error) => return failure(error),
     };
-    match acao {
-        DepartmentAction::Create(args) => criar(&store, org, args),
-        DepartmentAction::List(args) => listar(&store, org, args),
-        DepartmentAction::Show(args) => mostrar(&store, org, args),
-        DepartmentAction::Update(args) => atualizar(&store, org, args),
-        DepartmentAction::Delete(args) => excluir(&store, org, args),
+    match action {
+        DepartmentAction::Create(args) => create(&store, org, args),
+        DepartmentAction::List(args) => list(&store, org, args),
+        DepartmentAction::Show(args) => show(&store, org, args),
+        DepartmentAction::Update(args) => update(&store, org, args),
+        DepartmentAction::Delete(args) => delete(&store, org, args),
     }
 }
 
-fn criar(store: &Store, org: OrgId, args: CreateDepartment) -> ExitCode {
+fn create(store: &Store, org: OrgId, args: CreateDepartment) -> ExitCode {
     let nome = match validate_text("name", &args.name, 120) {
         Ok(nome) => nome,
         Err(error) => return failure(error),
@@ -116,12 +116,12 @@ fn criar(store: &Store, org: OrgId, args: CreateDepartment) -> ExitCode {
         description: args.description.trim().to_owned(),
     };
     match store.departments().create(org, new_department) {
-        Ok(departamento) => saida(&departamento, args.json, "department created"),
+        Ok(department) => output(&department, args.json, "department created"),
         Err(error) => failure(describe(&error)),
     }
 }
 
-fn listar(store: &Store, org: OrgId, args: ListDepartments) -> ExitCode {
+fn list(store: &Store, org: OrgId, args: ListDepartments) -> ExitCode {
     let page = match validate_limit(args.limit) {
         Ok(page) => page,
         Err(error) => return failure(error),
@@ -139,12 +139,12 @@ fn listar(store: &Store, org: OrgId, args: ListDepartments) -> ExitCode {
             } else if departments.is_empty() {
                 println!("No department in the org.");
             } else {
-                for departamento in &departments {
+                for department in &departments {
                     println!(
                         "{}  {:<9} {}",
-                        departamento.id,
-                        status_label(departamento.status),
-                        departamento.name
+                        department.id,
+                        status_label(department.status),
+                        department.name
                     );
                 }
                 println!("\n{} departments.", departments.len());
@@ -155,20 +155,20 @@ fn listar(store: &Store, org: OrgId, args: ListDepartments) -> ExitCode {
     }
 }
 
-fn mostrar(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
-    let departamento = match parse_id::<DepartmentId>(&args.department).and_then(|id| {
+fn show(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
+    let department = match parse_id::<DepartmentId>(&args.department).and_then(|id| {
         store
             .departments()
             .get(org, id)
             .map_err(|error| absence_message(error, &args.department))
     }) {
-        Ok(departamento) => departamento,
+        Ok(department) => department,
         Err(error) => return failure(error),
     };
-    saida(&departamento, args.json, "")
+    output(&department, args.json, "")
 }
 
-fn atualizar(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
+fn update(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
     let id: DepartmentId = match parse_id(&args.department) {
         Ok(id) => id,
         Err(error) => return failure(error),
@@ -186,7 +186,7 @@ fn atualizar(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
         Ok(status) => status,
         Err(error) => return failure(error),
     };
-    let descricao = args.description.map(|texto| texto.trim().to_owned());
+    let descricao = args.description.map(|text| text.trim().to_owned());
     if nome.is_none() && descricao.is_none() && status.is_none() {
         return failure("nothing to change: pass --name, --description or --status");
     }
@@ -196,12 +196,12 @@ fn atualizar(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
         status,
     };
     match store.departments().update(org, id, args.if_match, change) {
-        Ok(departamento) => saida(&departamento, args.json, "department updated"),
+        Ok(department) => output(&department, args.json, "department updated"),
         Err(error) => failure(describe(&error)),
     }
 }
 
-fn excluir(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
+fn delete(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
     let id: DepartmentId = match parse_id(&args.department) {
         Ok(id) => id,
         Err(error) => return failure(error),
@@ -229,54 +229,54 @@ fn excluir(store: &Store, org: OrgId, args: DepartmentReference) -> ExitCode {
     }
 }
 
-fn absence_message(error: poph_store::StoreError, texto: &str) -> String {
+fn absence_message(error: poph_store::StoreError, text: &str) -> String {
     if error.is_not_found() {
-        format!("no department `{texto}` in this org")
+        format!("no department `{text}` in this org")
     } else {
         describe(&error)
     }
 }
 
-fn saida(departamento: &Departamento, json: bool, mensagem: &str) -> ExitCode {
+fn output(department: &Department, json: bool, message: &str) -> ExitCode {
     if json {
         print_json(&json!({
             "versao_relatorio": 1,
-            "org_id": departamento.org_id.to_string(),
-            "department": json_department(departamento),
+            "org_id": department.org_id.to_string(),
+            "department": json_department(department),
         }));
     } else {
-        if !mensagem.is_empty() {
-            println!("{mensagem}\n");
+        if !message.is_empty() {
+            println!("{message}\n");
         }
-        print!("{}", text_department(departamento));
+        print!("{}", text_department(department));
     }
     ExitCode::SUCCESS
 }
 
-fn json_department(departamento: &Departamento) -> Value {
+fn json_department(department: &Department) -> Value {
     json!({
-        "id": departamento.id.to_string(),
-        "org_id": departamento.org_id.to_string(),
-        "name": departamento.name,
-        "description": departamento.description,
-        "status": departamento.status.as_text(),
-        "version": departamento.version,
-        "created_at": departamento.created_at,
-        "updated_at": departamento.updated_at,
+        "id": department.id.to_string(),
+        "org_id": department.org_id.to_string(),
+        "name": department.name,
+        "description": department.description,
+        "status": department.status.as_text(),
+        "version": department.version,
+        "created_at": department.created_at,
+        "updated_at": department.updated_at,
     })
 }
 
-fn text_department(departamento: &Departamento) -> String {
+fn text_department(department: &Department) -> String {
     format!(
         "department {}\n  name: {}\n  description: {}\n  status: {}\n  version: {}\n",
-        departamento.id,
-        departamento.name,
-        if departamento.description.is_empty() {
+        department.id,
+        department.name,
+        if department.description.is_empty() {
             "-"
         } else {
-            &departamento.description
+            &department.description
         },
-        status_label(departamento.status),
-        departamento.version
+        status_label(department.status),
+        department.version
     )
 }

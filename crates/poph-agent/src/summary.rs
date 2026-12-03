@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use poph_core::llm::{LlmEvent, LlmProvider, Message as MessageLlm, Part, Request};
-use poph_store::{Mensagem as StoredMessage, NewAuditEntry, Page, Role, Store};
+use poph_store::{Message as StoredMessage, NewAuditEntry, Page, Role, Store};
 use poph_types::{ConversationId, MessageId, OrgId};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -13,7 +13,7 @@ use crate::context::{COST_BY_MESSAGE, build as build_window, estimate_tokens};
 use crate::error::{AgentError, Resultado};
 use crate::limits::Limiter;
 
-const VERSAO_FORMATO: u64 = 1;
+const FORMAT_VERSION: u64 = 1;
 
 pub const RESERVATION_TOKENS: u64 = 256;
 
@@ -36,20 +36,20 @@ them; only record the request. Answer with the summary alone.";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Summary {
-    pub texto: String,
+    pub text: String,
     pub until: Option<MessageId>,
 }
 
 impl Summary {
     pub fn decode(raw: Option<&str>) -> Self {
-        let Some(raw) = raw.map(str::trim).filter(|texto| !texto.is_empty()) else {
+        let Some(raw) = raw.map(str::trim).filter(|text| !text.is_empty()) else {
             return Self::default();
         };
         if raw.starts_with('{')
             && let Ok(json) = serde_json::from_str::<Value>(raw)
-            && json.get("versao").and_then(Value::as_u64) == Some(VERSAO_FORMATO)
+            && json.get("versao").and_then(Value::as_u64) == Some(FORMAT_VERSION)
         {
-            let texto = json
+            let text = json
                 .get("texto")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
@@ -59,33 +59,33 @@ impl Summary {
                 .get("ate")
                 .and_then(Value::as_str)
                 .and_then(|id| id.parse::<MessageId>().ok());
-            return Self { texto, until };
+            return Self { text, until };
         }
         Self {
-            texto: raw.to_owned(),
+            text: raw.to_owned(),
             until: None,
         }
     }
 
     pub fn encode(&self) -> String {
         json!({
-            "versao": VERSAO_FORMATO,
+            "versao": FORMAT_VERSION,
             "ate": self.until.as_ref().map(MessageId::to_string),
-            "texto": self.texto,
+            "texto": self.text,
         })
         .to_string()
     }
 
-    pub fn vazio(&self) -> bool {
-        self.texto.trim().is_empty()
+    pub fn empty(&self) -> bool {
+        self.text.trim().is_empty()
     }
 }
 
-pub fn cost_summary(texto: &str) -> u64 {
-    if texto.trim().is_empty() {
+pub fn cost_summary(text: &str) -> u64 {
+    if text.trim().is_empty() {
         0
     } else {
-        estimate_tokens(texto) + COST_BLOCK_SUMMARY
+        estimate_tokens(text) + COST_BLOCK_SUMMARY
     }
 }
 
@@ -111,8 +111,8 @@ pub fn build(
     max_messages: u32,
 ) -> Assembly {
     let total = last.len();
-    let texto = texts_summary(summary, budget);
-    let cost_summary = cost_summary(&texto);
+    let text = texts_summary(summary, budget);
+    let cost_summary = cost_summary(&text);
     let window = build_window(
         last.to_vec(),
         budget_of_window(budget, cost_summary),
@@ -123,22 +123,22 @@ pub fn build(
 
     let mut gasto = cost_summary + window.tokens_estimate;
     let mut pending: Vec<StoredMessage> = Vec::new();
-    if let (Some(until), false) = (summary.until, texto.is_empty()) {
+    if let (Some(until), false) = (summary.until, text.is_empty()) {
         let slots = if max_messages == 0 {
             usize::MAX
         } else {
             (max_messages as usize).saturating_sub(towards_window)
         };
-        for mensagem in last[..cutoff].iter().rev() {
-            if mensagem.id.as_uuid() <= until.as_uuid() || pending.len() >= slots {
+        for message in last[..cutoff].iter().rev() {
+            if message.id.as_uuid() <= until.as_uuid() || pending.len() >= slots {
                 break;
             }
-            let cost = estimate_tokens(&mensagem.texto) + COST_BY_MESSAGE;
+            let cost = estimate_tokens(&message.text) + COST_BY_MESSAGE;
             if gasto + cost > budget {
                 break;
             }
             gasto += cost;
-            pending.push(mensagem.clone());
+            pending.push(message.clone());
         }
         pending.reverse();
     }
@@ -149,7 +149,7 @@ pub fn build(
     let discarded = total - messages.len();
     Assembly {
         messages,
-        summary: (!texto.is_empty()).then_some(texto),
+        summary: (!text.is_empty()).then_some(text),
         pending: quantity_pending,
         discarded,
         tokens_estimate: gasto,
@@ -162,8 +162,8 @@ pub fn cutoff_of_window(
     budget: u64,
     max_messages: u32,
 ) -> usize {
-    let texto = texts_summary(summary, budget);
-    let cost_summary = cost_summary(&texto);
+    let text = texts_summary(summary, budget);
+    let cost_summary = cost_summary(&text);
     let window = build_window(
         last.to_vec(),
         budget_of_window(budget, cost_summary),
@@ -173,22 +173,22 @@ pub fn cutoff_of_window(
 }
 
 fn texts_summary(summary: &Summary, budget: u64) -> String {
-    if summary.vazio() {
+    if summary.empty() {
         return String::new();
     }
     let cap_tokens = (budget / 2).saturating_sub(COST_BLOCK_SUMMARY);
     let cap_chars = usize::try_from(cap_tokens.saturating_mul(4)).unwrap_or(usize::MAX);
-    cut_chars(summary.texto.trim(), cap_chars)
+    cut_chars(summary.text.trim(), cap_chars)
 }
 
-fn cut_chars(texto: &str, maximum: usize) -> String {
-    if texto.chars().count() <= maximum {
-        return texto.to_owned();
+fn cut_chars(text: &str, maximum: usize) -> String {
+    if text.chars().count() <= maximum {
+        return text.to_owned();
     }
     if maximum == 0 {
         return String::new();
     }
-    let mut cut: String = texto.chars().take(maximum - 1).collect();
+    let mut cut: String = text.chars().take(maximum - 1).collect();
     cut.push('…');
     cut
 }
@@ -246,35 +246,35 @@ impl Resumidor {
         &self.options
     }
 
-    pub fn schedule(self: &Arc<Self>, org: OrgId, conversa: ConversationId, modelo: String) {
-        if !self.options.active || !lock(&self.in_course).insert(conversa) {
+    pub fn schedule(self: &Arc<Self>, org: OrgId, conversation: ConversationId, model: String) {
+        if !self.options.active || !lock(&self.in_course).insert(conversation) {
             return;
         }
         let this = Arc::clone(self);
         tokio::spawn(async move {
             let _guard = Guard {
                 resumidor: Arc::clone(&this),
-                conversa,
+                conversation,
             };
             let semaphore = this.semaphore_of_org(org);
             let Ok(_slot_of_org) = semaphore.acquire_owned().await else {
                 return;
             };
-            if let Err(error) = this.atualizar(org, conversa, &modelo).await {
+            if let Err(error) = this.update(org, conversation, &model).await {
                 tracing::warn!(
                     org = %org,
-                    conversation = %conversa,
+                    conversation = %conversation,
                     error = %error,
                     "rolling summary not generated: the turn continues with the message window"
                 );
                 let _ = this.store.audit().register(
                     Some(org),
                     NewAuditEntry {
-                        ator_tipo: "system".to_owned(),
+                        actor_kind: "system".to_owned(),
                         actor_id: Some("resumo".to_owned()),
-                        acao: "resumo_falhou".to_owned(),
+                        action: "resumo_falhou".to_owned(),
                         entity: "conversation".to_owned(),
-                        entity_id: Some(conversa.to_string()),
+                        entity_id: Some(conversation.to_string()),
                         detail_json: json!({ "motivo": error.to_string() }).to_string(),
                     },
                 );
@@ -283,12 +283,12 @@ impl Resumidor {
     }
 
     pub async fn wait_ocioso(&self, limit: Duration) -> bool {
-        let fim = Instant::now() + limit;
+        let end = Instant::now() + limit;
         loop {
             if lock(&self.in_course).is_empty() {
                 return true;
             }
-            if Instant::now() >= fim {
+            if Instant::now() >= end {
                 return false;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -303,15 +303,15 @@ impl Resumidor {
         )
     }
 
-    async fn atualizar(
+    async fn update(
         &self,
         org: OrgId,
-        conversa: ConversationId,
-        modelo: &str,
+        conversation: ConversationId,
+        model: &str,
     ) -> Resultado<bool> {
         let mut write = false;
         for _ in 0..MAX_ROUNDS_BY_EXECUTION {
-            match self.round(org, conversa, modelo).await? {
+            match self.round(org, conversation, model).await? {
                 Round::Nothing => break,
                 Round::Write { completa } => {
                     write = true;
@@ -324,23 +324,23 @@ impl Resumidor {
         Ok(write)
     }
 
-    async fn round(&self, org: OrgId, conversa: ConversationId, modelo: &str) -> Resultado<Round> {
-        let registration = self.store.conversations().get(org, conversa)?;
-        let agente = self.store.agents().get(org, registration.agent_id)?;
+    async fn round(&self, org: OrgId, conversation: ConversationId, model: &str) -> Resultado<Round> {
+        let registration = self.store.conversations().get(org, conversation)?;
+        let agent = self.store.agents().get(org, registration.agent_id)?;
         let current = Summary::decode(registration.summary.as_deref());
-        let last = self.store.messages().last_set(org, conversa, CAP_READ)?;
+        let last = self.store.messages().last_set(org, conversation, CAP_READ)?;
         if last.is_empty() {
             return Ok(Round::Nothing);
         }
 
-        let budget = u64::from(agente.max_context_tokens);
-        let limit = window_maximum(agente.max_context_messages);
+        let budget = u64::from(agent.max_context_tokens);
+        let limit = window_maximum(agent.max_context_messages);
         let cutoff = cutoff_of_window(&last, &current, budget, limit);
         if cutoff == 0 {
             return Ok(Round::Nothing);
         }
         let target = last[cutoff - 1].id;
-        let candidate = self.coletar(org, conversa, current.until, target)?;
+        let candidate = self.coletar(org, conversation, current.until, target)?;
         if candidate.is_empty() {
             return Ok(Round::Nothing);
         }
@@ -348,36 +348,36 @@ impl Resumidor {
         let candidate_total = candidate.len();
         let mut incluidas: Vec<(StoredMessage, String)> = Vec::new();
         let mut tokens = 0u64;
-        for mensagem in candidate {
-            let texto = cut_chars(&mensagem.texto, CHARS_BY_MESSAGE);
-            let cost = estimate_tokens(&texto) + COST_BY_MESSAGE;
+        for message in candidate {
+            let text = cut_chars(&message.text, CHARS_BY_MESSAGE);
+            let cost = estimate_tokens(&text) + COST_BY_MESSAGE;
             if !incluidas.is_empty() && tokens + cost > LIMIT_TOKENS_ENTRY {
                 break;
             }
             tokens += cost;
-            incluidas.push((mensagem, texto));
+            incluidas.push((message, text));
         }
-        let Some(until) = incluidas.last().map(|(mensagem, _)| mensagem.id) else {
+        let Some(until) = incluidas.last().map(|(message, _)| message.id) else {
             return Ok(Round::Nothing);
         };
         let completa = incluidas.len() == candidate_total && until == target;
 
         let mut transcricao = String::new();
-        for (mensagem, texto) in &incluidas {
-            let who = match mensagem.role {
+        for (message, text) in &incluidas {
+            let who = match message.role {
                 Role::User => "Customer",
                 Role::Assistant => "Agent",
                 Role::Tool | Role::System => continue,
             };
             transcricao.push_str(who);
             transcricao.push_str(": ");
-            transcricao.push_str(texto);
+            transcricao.push_str(text);
             transcricao.push('\n');
         }
-        let previous = if current.vazio() {
+        let previous = if current.empty() {
             "(none)".to_owned()
         } else {
-            current.texto.clone()
+            current.text.clone()
         };
         let body = format!(
             "Previous summary:\n{previous}\n\nNew messages, in order:\n{transcricao}\n\
@@ -386,35 +386,35 @@ impl Resumidor {
 
         let slot = match self
             .limiter
-            .acquire_provider(&agente.provider, self.options.wait_provider)
+            .acquire_provider(&agent.provider, self.options.wait_provider)
             .await
         {
             Ok(slot) => slot,
             Err(_) => return Ok(Round::Nothing),
         };
-        let generated = self.generate(org, modelo, body).await;
+        let generated = self.generate(org, model, body).await;
         drop(slot);
-        let texto = cut_chars(generated?.trim(), CHARS_SUMMARY);
-        if texto.trim().is_empty() {
+        let text = cut_chars(generated?.trim(), CHARS_SUMMARY);
+        if text.trim().is_empty() {
             return Err(AgentError::Internal(
                 "the model returned an empty summary".to_owned(),
             ));
         }
 
         let new = Summary {
-            texto,
+            text,
             until: Some(until),
         };
         self.store
             .conversations()
-            .define_summary(org, conversa, &new.encode())?;
+            .define_summary(org, conversation, &new.encode())?;
         Ok(Round::Write { completa })
     }
 
     fn coletar(
         &self,
         org: OrgId,
-        conversa: ConversationId,
+        conversation: ConversationId,
         until: Option<MessageId>,
         target: MessageId,
     ) -> Resultado<Vec<StoredMessage>> {
@@ -423,21 +423,21 @@ impl Resumidor {
         'paginas: loop {
             let page = self.store.messages().list(
                 org,
-                conversa,
+                conversation,
                 Page {
                     after: cursor.map(|id| id.as_uuid()),
                     limit: PAGE,
                 },
             )?;
-            let Some(last) = page.last().map(|mensagem| mensagem.id) else {
+            let Some(last) = page.last().map(|message| message.id) else {
                 break;
             };
-            for mensagem in page {
-                if mensagem.id.as_uuid() > target.as_uuid() {
+            for message in page {
+                if message.id.as_uuid() > target.as_uuid() {
                     break 'paginas;
                 }
-                let id = mensagem.id;
-                candidate.push(mensagem);
+                let id = message.id;
+                candidate.push(message);
                 if id == target || candidate.len() >= LIMIT_CANDIDATE {
                     break 'paginas;
                 }
@@ -447,33 +447,33 @@ impl Resumidor {
         Ok(candidate)
     }
 
-    async fn generate(&self, org: OrgId, modelo: &str, body: String) -> Resultado<String> {
+    async fn generate(&self, org: OrgId, model: &str, body: String) -> Resultado<String> {
         let mut request = Request::new(
             org,
             vec![
                 MessageLlm::System(INSTRUCTIONS_SUMMARY.to_owned()),
-                MessageLlm::User(vec![Part::Texto(body)]),
+                MessageLlm::User(vec![Part::Text(body)]),
             ],
         );
-        request.modelo = Some(modelo.to_owned());
+        request.model = Some(model.to_owned());
         request.temperature = Some(0.2);
         request.max_tokens = Some(self.options.tokens_output);
 
         let provider = Arc::clone(&self.provider);
         let call = async move {
-            let mut fluxo = provider
+            let mut flow = provider
                 .stream(request)
                 .await
                 .map_err(|error| AgentError::Internal(format!("summary: {error}")))?;
-            let mut texto = String::new();
-            while let Some(evento) = fluxo.next().await {
-                let evento =
-                    evento.map_err(|error| AgentError::Internal(format!("summary: {error}")))?;
-                if let LlmEvent::Texto(piece) = evento {
-                    texto.push_str(&piece);
+            let mut text = String::new();
+            while let Some(event) = flow.next().await {
+                let event =
+                    event.map_err(|error| AgentError::Internal(format!("summary: {error}")))?;
+                if let LlmEvent::Text(piece) = event {
+                    text.push_str(&piece);
                 }
             }
-            Ok::<String, AgentError>(texto)
+            Ok::<String, AgentError>(text)
         };
         match tokio::time::timeout(self.options.time_maximum, call).await {
             Ok(resultado) => resultado,
@@ -493,12 +493,12 @@ enum Round {
 
 struct Guard {
     resumidor: Arc<Resumidor>,
-    conversa: ConversationId,
+    conversation: ConversationId,
 }
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        lock(&self.resumidor.in_course).remove(&self.conversa);
+        lock(&self.resumidor.in_course).remove(&self.conversation);
     }
 }
 
@@ -516,7 +516,7 @@ mod tests {
     use super::*;
     use crate::context::build as build_simple;
 
-    fn mensagem(texto: &str, role: Role) -> StoredMessage {
+    fn message(text: &str, role: Role) -> StoredMessage {
         let (direction, role) = match role {
             Role::User => (poph_store::Direction::Inbound, Role::User),
             other => (poph_store::Direction::Outbound, other),
@@ -527,9 +527,9 @@ mod tests {
             conversation_id: ConversationId::generate(),
             direction,
             role,
-            origin: poph_store::Origin::Agente,
+            origin: poph_store::Origin::Agent,
             author_name: None,
-            texto: texto.to_owned(),
+            text: text.to_owned(),
             attachments_json: "[]".to_owned(),
             external_id: None,
             turn_id: None,
@@ -537,13 +537,13 @@ mod tests {
         }
     }
 
-    fn conversa(n: usize, chars: usize) -> Vec<StoredMessage> {
+    fn conversation(n: usize, chars: usize) -> Vec<StoredMessage> {
         let mut ids: Vec<MessageId> = (0..n).map(|_| MessageId::generate()).collect();
         ids.sort_by_key(|id| id.as_uuid());
         ids.into_iter()
             .enumerate()
             .map(|(i, id)| {
-                let mut m = mensagem(&format!("[#{i:02}] {}", "x".repeat(chars)), Role::User);
+                let mut m = message(&format!("[#{i:02}] {}", "x".repeat(chars)), Role::User);
                 m.id = id;
                 m
             })
@@ -554,7 +554,7 @@ mod tests {
     fn encode_decode_with_point_of_cutoff() {
         let id = MessageId::generate();
         let original = Summary {
-            texto: "Customer asked for a quote.".to_owned(),
+            text: "Customer asked for a quote.".to_owned(),
             until: Some(id),
         };
         let read = Summary::decode(Some(&original.encode()));
@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn text_puro_becomes_summary_without_point_of_cutoff() {
         let read = Summary::decode(Some("  old summary  "));
-        assert_eq!(read.texto, "old summary");
+        assert_eq!(read.text, "old summary");
         assert_eq!(read.until, None);
         assert_eq!(Summary::decode(None), Summary::default());
         assert_eq!(Summary::decode(Some("   ")), Summary::default());
@@ -572,7 +572,7 @@ mod tests {
 
     #[test]
     fn without_summary_follows_a_window_common_menos_a_reservation() {
-        let msgs = conversa(60, 190);
+        let msgs = conversation(60, 190);
         let assembly = build(&msgs, &Summary::default(), 1000, 30);
         let budget_window = 1000 - RESERVATION_TOKENS;
         let expected = build_simple(msgs.clone(), budget_window, 30);
@@ -584,9 +584,9 @@ mod tests {
 
     #[test]
     fn messages_not_resumidas_enter_enquanto_couberem() {
-        let msgs = conversa(60, 190);
+        let msgs = conversation(60, 190);
         let summary = Summary {
-            texto: "Customer asked for a quote.".to_owned(),
+            text: "Customer asked for a quote.".to_owned(),
             until: Some(msgs[40].id),
         };
         let assembly = build(&msgs, &summary, 1000, 30);
@@ -609,9 +609,9 @@ mod tests {
 
     #[test]
     fn summary_not_passes_budget_same_gigante() {
-        let msgs = conversa(10, 40);
+        let msgs = conversation(10, 40);
         let summary = Summary {
-            texto: "palavra ".repeat(2_000),
+            text: "palavra ".repeat(2_000),
             until: None,
         };
         let assembly = build(&msgs, &summary, 1000, 30);
@@ -621,7 +621,7 @@ mod tests {
 
     #[test]
     fn cutoff_coincide_with_o_beginning_of_window() {
-        let msgs = conversa(60, 190);
+        let msgs = conversation(60, 190);
         let cutoff = cutoff_of_window(&msgs, &Summary::default(), 1000, 30);
         let assembly = build(&msgs, &Summary::default(), 1000, 30);
         assert_eq!(cutoff, msgs.len() - assembly.messages.len());

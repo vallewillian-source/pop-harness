@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    Agente, Conversa, ConversationStatus, NewAgent, NewChannelInboxItem, NewConversation, NewOrg,
+    Agent, Conversation, ConversationStatus, NewAgent, NewChannelInboxItem, NewConversation, NewOrg,
     NewRecord, NewRecordEvent, Org, Page, REASON_ABANDONMENT_SERVICE, Received, Store,
 };
 use poph_types::{
@@ -55,7 +55,7 @@ impl Scenario {
             .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
         self.store()
             .agents()
             .create(
@@ -69,7 +69,7 @@ impl Scenario {
             .expect("creates the agent")
     }
 
-    fn conversation(&self, org: &Org, agent: &Agente) -> Conversa {
+    fn conversation(&self, org: &Org, agent: &Agent) -> Conversation {
         self.store()
             .conversations()
             .create(
@@ -77,15 +77,15 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "console".to_owned(),
-                    peer_externo: Some("client-1".to_owned()),
+                    channel: "console".to_owned(),
+                    external_peer: Some("client-1".to_owned()),
                     target_department: None,
                 },
             )
             .expect("opens the conversation")
     }
 
-    fn close(&self, org: &Org, conversation: &Conversa) -> Conversa {
+    fn close(&self, org: &Org, conversation: &Conversation) -> Conversation {
         self.store()
             .conversations()
             .close_audited(
@@ -135,7 +135,7 @@ impl Scenario {
         execution
     }
 
-    fn integration(&self, org: &Org, agent: &Agente) -> poph_types::IntegrationId {
+    fn integration(&self, org: &Org, agent: &Agent) -> poph_types::IntegrationId {
         self.store()
             .create_integration(org.id, agent.id, "whatsapp".into(), "active".into())
             .expect("integration")
@@ -160,11 +160,11 @@ fn entry(
     NewChannelInboxItem {
         integration_id: integration,
         agent_id: agent,
-        canal: "whatsapp".to_owned(),
+        channel: "whatsapp".to_owned(),
         external_id: external_id.to_owned(),
         peer: "5521999990000".to_owned(),
         event_json: "{}".to_owned(),
-        texto: "oi".to_owned(),
+        text: "oi".to_owned(),
         attachments: Vec::new(),
         customer_name: None,
     }
@@ -186,11 +186,11 @@ fn creating_conversation_creates_case_in_same_write() {
 
     assert_eq!(case.status, RecordStatus::Open);
     assert_eq!(case.agent_id, agent.id);
-    assert_eq!(case.canal, "console");
-    assert_eq!(case.peer_externo.as_deref(), Some("client-1"));
-    assert_eq!(case.aberta_em, conversation.created_at);
-    assert_eq!(case.fechada_em, None);
-    assert_eq!(case.fechada_por, None);
+    assert_eq!(case.channel, "console");
+    assert_eq!(case.external_peer.as_deref(), Some("client-1"));
+    assert_eq!(case.opened_at, conversation.created_at);
+    assert_eq!(case.closed_at, None);
+    assert_eq!(case.closed_by, None);
     assert_eq!(case.version, 1);
 
     let events = scenario
@@ -200,7 +200,7 @@ fn creating_conversation_creates_case_in_same_write() {
         .expect("events");
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].tipo, RecordEventKind::RecordOpened);
-    assert_eq!(events[0].ator_tipo, EventActor::System);
+    assert_eq!(events[0].actor_kind, EventActor::System);
     assert_eq!(events[0].seq, 1);
 }
 
@@ -217,7 +217,7 @@ fn channel_reception_creates_one_case_per_conversation_and_not_per_message() {
         .receive_from_channel(org.id, entry(integration, agent.id, "MSG-1"))
         .expect("receives the first");
     assert!(matches!(first.situation, Received::New));
-    let conversation = first.mensagem.conversation_id;
+    let conversation = first.message.conversation_id;
 
     let second = scenario
         .store()
@@ -225,7 +225,7 @@ fn channel_reception_creates_one_case_per_conversation_and_not_per_message() {
         .receive_from_channel(org.id, entry(integration, agent.id, "MSG-2"))
         .expect("receives the second");
     assert_eq!(
-        second.mensagem.conversation_id, conversation,
+        second.message.conversation_id, conversation,
         "the second message enters the same conversation"
     );
 
@@ -235,8 +235,8 @@ fn channel_reception_creates_one_case_per_conversation_and_not_per_message() {
         .by_conversation(org.id, conversation)
         .expect("query")
         .expect("the channel conversation has a case");
-    assert_eq!(case.canal, "whatsapp");
-    assert_eq!(case.peer_externo.as_deref(), Some("5521999990000"));
+    assert_eq!(case.channel, "whatsapp");
+    assert_eq!(case.external_peer.as_deref(), Some("5521999990000"));
     assert_eq!(case.agent_id, agent.id);
 
     let events = scenario
@@ -247,7 +247,7 @@ fn channel_reception_creates_one_case_per_conversation_and_not_per_message() {
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::RecordOpened)
+            .filter(|event| event.tipo == RecordEventKind::RecordOpened)
             .count(),
         1,
         "a case has exactly one opening event"
@@ -274,7 +274,7 @@ fn conversation_from_repository_and_from_channel_coexist_each_with_its_case() {
         .inbox()
         .receive_from_channel(org.id, entry(integration, agent.id, "MSG-1"))
         .expect("recebe")
-        .mensagem
+        .message
         .conversation_id;
 
     for conversation in [do_repositorio.id, from_channel] {
@@ -321,9 +321,9 @@ fn closing_conversation_closes_case_and_records_event() {
         .get(org.id, case.id)
         .expect("a closed case remains readable");
     assert_eq!(later.status, RecordStatus::Closed);
-    assert_eq!(later.fechada_por, Some(ClosedBy::Admin));
-    assert_eq!(later.fechada_em, Some(closed.updated_at));
-    assert!(later.fechada_motivo.is_some());
+    assert_eq!(later.closed_by, Some(ClosedBy::Admin));
+    assert_eq!(later.closed_at, Some(closed.updated_at));
+    assert!(later.closed_reason.is_some());
     assert_eq!(later.version, 2, "closing the case raises its version");
 
     let events = scenario
@@ -333,7 +333,7 @@ fn closing_conversation_closes_case_and_records_event() {
         .expect("events");
     let last_value = events.last().expect("has a closing event");
     assert_eq!(last_value.tipo, RecordEventKind::RecordClosed);
-    assert_eq!(last_value.ator_tipo, EventActor::Admin);
+    assert_eq!(last_value.actor_kind, EventActor::Admin);
     assert_eq!(
         last_value.seq, 2,
         "the closing is the second event of the timeline"
@@ -366,7 +366,7 @@ fn changing_status_to_closed_also_closes_case() {
         .expect("query")
         .expect("Case");
     assert_eq!(case.status, RecordStatus::Closed);
-    assert_eq!(case.fechada_por, Some(ClosedBy::System));
+    assert_eq!(case.closed_by, Some(ClosedBy::System));
 }
 
 #[test]
@@ -386,7 +386,7 @@ fn closing_with_active_execution_abandons_execution_in_same_write() {
     scenario.close(&org, &conversation);
 
     let conn = scenario.connection();
-    let (status, motivo, finalised): (String, Option<String>, Option<i64>) = conn
+    let (status, reason, finalised): (String, Option<String>, Option<i64>) = conn
         .query_row(
             "SELECT status, end_reason, completed_at FROM flow_executions WHERE id = ?1",
             rusqlite::params![execution],
@@ -394,7 +394,7 @@ fn closing_with_active_execution_abandons_execution_in_same_write() {
         )
         .expect("execution");
     assert_eq!(status, "abandonada");
-    assert_eq!(motivo.as_deref(), Some(REASON_ABANDONMENT_SERVICE));
+    assert_eq!(reason.as_deref(), Some(REASON_ABANDONMENT_SERVICE));
     assert!(finalised.is_some(), "a closed execution has an end instant");
 
     let events = scenario
@@ -404,15 +404,15 @@ fn closing_with_active_execution_abandons_execution_in_same_write() {
         .expect("events");
     let abandonos: Vec<_> = events
         .iter()
-        .filter(|evento| evento.tipo == RecordEventKind::ExecutionAbandoned)
+        .filter(|event| event.tipo == RecordEventKind::ExecutionAbandoned)
         .collect();
     assert_eq!(abandonos.len(), 1);
     assert_eq!(
-        abandonos[0].execucao_id.map(|id| id.to_string()),
+        abandonos[0].execution_id.map(|id| id.to_string()),
         Some(execution)
     );
     assert_eq!(
-        events.last().map(|evento| evento.tipo),
+        events.last().map(|event| event.tipo),
         Some(RecordEventKind::RecordClosed),
         "the abandonment comes before the closing in the timeline"
     );
@@ -490,7 +490,7 @@ fn failure_midway_through_closing_leaves_no_closed_conversation_with_open_case()
     assert!(
         events
             .iter()
-            .all(|evento| evento.tipo != RecordEventKind::RecordClosed),
+            .all(|event| event.tipo != RecordEventKind::RecordClosed),
         "no partial closing event was left"
     );
 }
@@ -507,7 +507,7 @@ fn message_after_closing_opens_new_conversation_and_case() {
         .inbox()
         .receive_from_channel(org.id, entry(integration, agent.id, "MSG-1"))
         .expect("recebe");
-    let conversation_1 = first.mensagem.conversation_id;
+    let conversation_1 = first.message.conversation_id;
     let case_1 = scenario
         .store()
         .cases()
@@ -532,7 +532,7 @@ fn message_after_closing_opens_new_conversation_and_case() {
         .inbox()
         .receive_from_channel(org.id, entry(integration, agent.id, "MSG-2"))
         .expect("receives after the closing");
-    let conversation_2 = second.mensagem.conversation_id;
+    let conversation_2 = second.message.conversation_id;
     assert_ne!(
         conversation_2, conversation_1,
         "a new message opens a new conversation"
@@ -561,12 +561,12 @@ fn message_after_closing_opens_new_conversation_and_case() {
             org.id,
             case_1.id,
             NewRecordEvent {
-                execucao_id: None,
+                execution_id: None,
                 tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::Agent,
-                ator_ref: None,
+                actor_kind: EventActor::Agent,
+                actor_ref: None,
                 payload_json: "{}".to_owned(),
-                chave_idempotencia: None,
+                idempotency_key: None,
             },
         )
         .expect_err("a closed case does not receive an event");
@@ -693,8 +693,8 @@ fn list_filters_by_situation_agent_channel_and_instant() {
             NewConversation {
                 agent_id: agent_b.id,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some("5521988887777".to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5521988887777".to_owned()),
                 target_department: None,
             },
         )
@@ -740,14 +740,14 @@ fn list_filters_by_situation_agent_channel_and_instant() {
         .list(
             org.id,
             &poph_store::RecordFilter {
-                canal: Some("console".to_owned()),
+                channel: Some("console".to_owned()),
                 ..Default::default()
             },
             Page::default(),
         )
         .expect("channel list");
     assert_eq!(from_channel.len(), 1);
-    assert_eq!(from_channel[0].canal, "console");
+    assert_eq!(from_channel[0].channel, "console");
 
     let after_everything = scenario.store().now() + 1;
     let none = scenario
@@ -822,12 +822,12 @@ fn case_from_other_org_neither_appears_nor_accepts_event() {
             org_b.id,
             case_a.id,
             NewRecordEvent {
-                execucao_id: None,
+                execution_id: None,
                 tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::Agent,
-                ator_ref: None,
+                actor_kind: EventActor::Agent,
+                actor_ref: None,
                 payload_json: "{}".to_owned(),
-                chave_idempotencia: None,
+                idempotency_key: None,
             },
         )
         .expect_err("an event in a case of another org is refused");
@@ -883,12 +883,12 @@ fn events_leave_in_order_and_paginate_by_seq() {
                 org.id,
                 case.id,
                 NewRecordEvent {
-                    execucao_id: None,
+                    execution_id: None,
                     tipo,
-                    ator_tipo: EventActor::Agent,
-                    ator_ref: Some("agent-1"),
+                    actor_kind: EventActor::Agent,
+                    actor_ref: Some("agent-1"),
                     payload_json: "{}".to_owned(),
-                    chave_idempotencia: None,
+                    idempotency_key: None,
                 },
             )
             .expect("records event");
@@ -899,7 +899,7 @@ fn events_leave_in_order_and_paginate_by_seq() {
         .cases()
         .events(org.id, case.id, None, 50)
         .expect("events");
-    let seqs: Vec<i64> = all_rows.iter().map(|evento| evento.seq).collect();
+    let seqs: Vec<i64> = all_rows.iter().map(|event| event.seq).collect();
     assert_eq!(seqs, vec![1, 2, 3, 4], "opening + three events, in order");
 
     let second_page = scenario
@@ -910,7 +910,7 @@ fn events_leave_in_order_and_paginate_by_seq() {
     assert_eq!(
         second_page
             .iter()
-            .map(|evento| evento.tipo)
+            .map(|event| event.tipo)
             .collect::<Vec<_>>(),
         vec![RecordEventKind::FieldsFilled, RecordEventKind::StepEntered,]
             .into_iter()
@@ -940,12 +940,12 @@ fn event_with_same_key_does_not_duplicate() {
         .expect("Case");
 
     let new = || NewRecordEvent {
-        execucao_id: None,
+        execution_id: None,
         tipo: RecordEventKind::ActionExecuted,
-        ator_tipo: EventActor::Attendant,
-        ator_ref: Some("@attendant:matrix"),
+        actor_kind: EventActor::Attendant,
+        actor_ref: Some("@attendant:matrix"),
         payload_json: "{\"acao\":\"inform_address\"}".to_owned(),
-        chave_idempotencia: Some("action-1"),
+        idempotency_key: Some("action-1"),
     };
     let first_value = scenario
         .store()
@@ -960,7 +960,7 @@ fn event_with_same_key_does_not_duplicate() {
 
     assert_eq!(first_value.id, second_value.id);
     assert_eq!(first_value.seq, second_value.seq);
-    assert_eq!(second_value.ator_ref.as_deref(), Some("@attendant:matrix"));
+    assert_eq!(second_value.actor_ref.as_deref(), Some("@attendant:matrix"));
 
     let events = scenario
         .store()
@@ -1002,12 +1002,12 @@ fn event_of_execution_of_other_org_is_refused() {
             org_a.id,
             case_a.id,
             NewRecordEvent {
-                execucao_id: Some(execution_of_b),
+                execution_id: Some(execution_of_b),
                 tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::Agent,
-                ator_ref: None,
+                actor_kind: EventActor::Agent,
+                actor_ref: None,
                 payload_json: "{}".to_owned(),
-                chave_idempotencia: None,
+                idempotency_key: None,
             },
         )
         .expect_err("an execution of another org does not enter the event");
@@ -1034,8 +1034,8 @@ fn case_created_by_repository_starts_open_and_without_conversation() {
             NewRecord {
                 conversation_id: None,
                 agent_id: agent.id,
-                canal: "whatsapp".to_owned(),
-                peer_externo: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: None,
             },
         )
         .expect("creates the case without a conversation");
@@ -1101,8 +1101,8 @@ fn case_id_is_uuid_v7() {
         .expect("query")
         .expect("Case");
 
-    let texto = case.id.to_string();
-    let uuid = uuid::Uuid::parse_str(&texto).expect("id is a UUID");
+    let text = case.id.to_string();
+    let uuid = uuid::Uuid::parse_str(&text).expect("id is a UUID");
     assert_eq!(uuid.get_version_num(), 7);
     let _: OrgId = org.id;
     let _: AgentId = agent.id;
@@ -1139,17 +1139,17 @@ fn event_of_execution_of_other_case_in_same_org_is_refused() {
             org.id,
             case_1.id,
             NewRecordEvent {
-                execucao_id: Some(execution),
+                execution_id: Some(execution),
                 tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::Agent,
-                ator_ref: None,
+                actor_kind: EventActor::Agent,
+                actor_ref: None,
                 payload_json: "{}".to_owned(),
-                chave_idempotencia: None,
+                idempotency_key: None,
             },
         )
         .expect("event in the execution’s own case");
     assert_eq!(
-        same_service.execucao_id.map(|id| id.to_string()),
+        same_service.execution_id.map(|id| id.to_string()),
         Some(execution.to_string())
     );
 
@@ -1160,12 +1160,12 @@ fn event_of_execution_of_other_case_in_same_org_is_refused() {
             org.id,
             case_2.id,
             NewRecordEvent {
-                execucao_id: Some(execution),
+                execution_id: Some(execution),
                 tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::Agent,
-                ator_ref: None,
+                actor_kind: EventActor::Agent,
+                actor_ref: None,
                 payload_json: "{}".to_owned(),
-                chave_idempotencia: None,
+                idempotency_key: None,
             },
         )
         .expect_err("an execution of another interaction does not enter the event");
@@ -1209,8 +1209,8 @@ fn conversation_without_case_that_is_closed_gains_closed_case() {
         .expect("query")
         .expect("the closed conversation got a case");
     assert_eq!(case.status, RecordStatus::Closed);
-    assert_eq!(case.fechada_por, Some(ClosedBy::Admin));
-    assert_eq!(case.aberta_em, conversation.created_at);
+    assert_eq!(case.closed_by, Some(ClosedBy::Admin));
+    assert_eq!(case.opened_at, conversation.created_at);
 
     let events = scenario
         .store()
@@ -1218,7 +1218,7 @@ fn conversation_without_case_that_is_closed_gains_closed_case() {
         .events(org.id, case.id, None, 50)
         .expect("events");
     assert_eq!(
-        events.last().map(|evento| evento.tipo),
+        events.last().map(|event| event.tipo),
         Some(RecordEventKind::RecordClosed)
     );
 }
@@ -1307,7 +1307,7 @@ fn message_after_closing_by_agent_opens_new_case() {
         .inbox()
         .receive_from_channel(org.id, entry(integration, agent.id, "FX25-1"))
         .unwrap();
-    let conversation = first.mensagem.conversation_id;
+    let conversation = first.message.conversation_id;
     let case = c
         .store()
         .cases()
@@ -1323,7 +1323,7 @@ fn message_after_closing_by_agent_opens_new_case() {
         .inbox()
         .receive_from_channel(org.id, entry(integration, agent.id, "FX25-2"))
         .unwrap();
-    let other = second.mensagem.conversation_id;
+    let other = second.message.conversation_id;
     assert_ne!(conversation, other);
     assert_ne!(
         case.id,

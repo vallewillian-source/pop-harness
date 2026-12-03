@@ -4,26 +4,26 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const CHAVE: &str = "chave-de-teste-nao-vaza";
+const KEY: &str = "chave-de-teste-nao-vaza";
 
 fn jev_server(choice: &'static str, confidence: f64, usage: Option<(u64, u64)>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
     let port = listener.local_addr().expect("address").port();
     std::thread::spawn(move || {
-        for fluxo in listener.incoming().flatten() {
-            let _ = handle(&fluxo, choice, confidence, usage);
+        for flow in listener.incoming().flatten() {
+            let _ = handle(&flow, choice, confidence, usage);
         }
     });
     port
 }
 
 fn handle(
-    fluxo: &TcpStream,
+    flow: &TcpStream,
     choice: &str,
     confidence: f64,
     usage: Option<(u64, u64)>,
 ) -> std::io::Result<()> {
-    let mut reader = BufReader::new(fluxo);
+    let mut reader = BufReader::new(flow);
     let mut headers = String::new();
     loop {
         let mut line = String::new();
@@ -56,11 +56,11 @@ fn handle(
             }
         }
     });
-    if let Some((input, saida)) = usage {
+    if let Some((input, output)) = usage {
         payload["usage"] = serde_json::json!({
             "input_tokens": input,
-            "output_tokens": saida,
-            "total_tokens": input + saida
+            "output_tokens": output,
+            "total_tokens": input + output
         });
     }
     let json = payload.to_string();
@@ -68,9 +68,9 @@ fn handle(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
         json.len()
     );
-    let mut fluxo = fluxo;
-    fluxo.write_all(response.as_bytes())?;
-    fluxo.flush()
+    let mut flow = flow;
+    flow.write_all(response.as_bytes())?;
+    flow.flush()
 }
 
 struct Scenario {
@@ -115,7 +115,7 @@ impl Scenario {
             .env_clear()
             .env("POPH_CONFIG", self.dir.join("poph.toml"));
         if with_key {
-            command.env("TYPESAFE_API_KEY", CHAVE);
+            command.env("TYPESAFE_API_KEY", KEY);
         }
         command.output().expect("executa o poph")
     }
@@ -131,11 +131,11 @@ impl Drop for Scenario {
     }
 }
 
-fn exit_code(saida: &Output) -> i32 {
-    saida.status.code().unwrap_or(-1)
+fn exit_code(output: &Output) -> i32 {
+    output.status.code().unwrap_or(-1)
 }
 
-fn texto(bytes: &[u8]) -> String {
+fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
@@ -149,16 +149,16 @@ fn measures_the_dataset_and_prints_accuracy_abstention_and_latency() {
     let scenario = Scenario::new("mede", "transferir_agora");
     let file = scenario.write_dataset(DATASET);
 
-    let saida = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], true);
+    let output = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], true);
 
-    assert_eq!(exit_code(&saida), 0, "stderr: {}", texto(&saida.stderr));
-    let printed = texto(&saida.stdout);
+    assert_eq!(exit_code(&output), 0, "stderr: {}", text(&output.stderr));
+    let printed = text(&output.stdout);
     assert!(printed.contains("Jev · g1"), "output: {printed}");
     assert!(printed.contains("cases: 2"), "output: {printed}");
     assert!(printed.contains("correct: 1/2"), "output: {printed}");
     assert!(printed.contains("errors: 1"), "output: {printed}");
     assert!(printed.contains("latency:"), "output: {printed}");
-    assert!(!printed.contains(CHAVE), "the key cannot appear");
+    assert!(!printed.contains(KEY), "the key cannot appear");
     let _ = scenario.jev_url();
 }
 
@@ -167,14 +167,14 @@ fn json_report_is_stable() {
     let scenario = Scenario::new("json", "transferir_agora");
     let file = scenario.write_dataset(DATASET);
 
-    let saida = scenario.poph(
+    let output = scenario.poph(
         &["jev", "eval", "g1", file.to_str().expect("path"), "--json"],
         true,
     );
 
-    assert_eq!(exit_code(&saida), 0, "stderr: {}", texto(&saida.stderr));
+    assert_eq!(exit_code(&output), 0, "stderr: {}", text(&output.stderr));
     let value: serde_json::Value =
-        serde_json::from_str(&texto(&saida.stdout)).expect("output is JSON");
+        serde_json::from_str(&text(&output.stdout)).expect("output is JSON");
     assert_eq!(value["versao_relatorio"], 1);
     assert_eq!(value["relatorio"]["gate"], "g1");
     assert_eq!(value["relatorio"]["casos"], 2);
@@ -186,7 +186,7 @@ fn json_report_is_stable() {
             .as_array()
             .is_some_and(|d| d.len() == 2)
     );
-    assert!(!texto(&saida.stdout).contains(CHAVE));
+    assert!(!text(&output.stdout).contains(KEY));
 }
 
 #[test]
@@ -194,13 +194,13 @@ fn without_key_refuses_and_says_what_is_missing() {
     let scenario = Scenario::new("without-key", "transferir_agora");
     let file = scenario.write_dataset(DATASET);
 
-    let saida = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], false);
+    let output = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], false);
 
-    assert_eq!(exit_code(&saida), 1);
+    assert_eq!(exit_code(&output), 1);
     assert!(
-        texto(&saida.stderr).contains("TYPESAFE_API_KEY"),
+        text(&output.stderr).contains("TYPESAFE_API_KEY"),
         "stderr: {}",
-        texto(&saida.stderr)
+        text(&output.stderr)
     );
 }
 
@@ -211,14 +211,14 @@ fn unknown_gate_and_missing_file_fail_with_a_message() {
 
     let gate = scenario.poph(&["jev", "eval", "g10", file.to_str().expect("path")], true);
     assert_eq!(exit_code(&gate), 1);
-    assert!(texto(&gate.stderr).contains("unknown gate"));
+    assert!(text(&gate.stderr).contains("unknown gate"));
 
     let missing = scenario.poph(
         &["jev", "eval", "g1", "/path/that/does/not/exist.jsonl"],
         true,
     );
     assert_eq!(exit_code(&missing), 1);
-    assert!(texto(&missing.stderr).contains("could not read"));
+    assert!(text(&missing.stderr).contains("could not read"));
 
     let bad_json = scenario.write_dataset("{ this is not json }\n");
     let bad = scenario.poph(
@@ -226,14 +226,14 @@ fn unknown_gate_and_missing_file_fail_with_a_message() {
         true,
     );
     assert_eq!(exit_code(&bad), 1);
-    assert!(texto(&bad.stderr).contains("invalid case"));
+    assert!(text(&bad.stderr).contains("invalid case"));
 }
 
 #[test]
 fn help_lists_the_subcommand() {
     let scenario = Scenario::new("ajuda", "transferir_agora");
-    let saida = scenario.poph(&["--help"], false);
-    let printed = texto(&saida.stdout);
+    let output = scenario.poph(&["--help"], false);
+    let printed = text(&output.stdout);
     assert!(printed.contains("jev"), "output: {printed}");
     assert!(Path::new(&scenario.dir.join("poph.toml")).exists());
 }
@@ -243,9 +243,9 @@ fn abstention_shows_choice_and_reason() {
     let scenario = Scenario::detailed("abstencao", "transferir_agora", 0.5, Some((30, 4)));
     let file = scenario.write_dataset(DATASET);
 
-    let saida = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], true);
-    assert_eq!(exit_code(&saida), 0, "stderr: {}", texto(&saida.stderr));
-    let printed = texto(&saida.stdout);
+    let output = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], true);
+    assert_eq!(exit_code(&output), 0, "stderr: {}", text(&output.stderr));
+    let printed = text(&output.stdout);
     assert!(printed.contains("case detail"), "output: {printed}");
     assert!(
         printed.contains("jev transferir_agora"),
@@ -260,13 +260,13 @@ fn abstention_shows_choice_and_reason() {
         "usage summed from the two calls: {printed}"
     );
 
-    let saida = scenario.poph(
+    let output = scenario.poph(
         &["jev", "eval", "g1", file.to_str().expect("path"), "--json"],
         true,
     );
-    assert_eq!(exit_code(&saida), 0, "stderr: {}", texto(&saida.stderr));
+    assert_eq!(exit_code(&output), 0, "stderr: {}", text(&output.stderr));
     let value: serde_json::Value =
-        serde_json::from_str(&texto(&saida.stdout)).expect("output is JSON");
+        serde_json::from_str(&text(&output.stdout)).expect("output is JSON");
     assert_eq!(value["versao_relatorio"], 1);
     assert_eq!(value["relatorio"]["abstencoes"], 2);
     assert_eq!(value["relatorio"]["erros"], 0);
@@ -288,7 +288,7 @@ fn abstention_shows_choice_and_reason() {
     assert_eq!(value["relatorio"]["usage"]["saida"], 8);
     assert_eq!(value["relatorio"]["usage"]["total"], 68);
     assert_eq!(value["relatorio"]["usage"]["informado"], true);
-    assert!(!texto(&saida.stdout).contains(CHAVE));
+    assert!(!text(&output.stdout).contains(KEY));
 }
 
 #[test]
@@ -296,20 +296,20 @@ fn without_usage_says_not_reported() {
     let scenario = Scenario::detailed("without-usage", "continuar_agente", 0.9, None);
     let file = scenario.write_dataset(DATASET);
 
-    let saida = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], true);
-    assert_eq!(exit_code(&saida), 0, "stderr: {}", texto(&saida.stderr));
+    let output = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], true);
+    assert_eq!(exit_code(&output), 0, "stderr: {}", text(&output.stderr));
     assert!(
-        texto(&saida.stdout).contains("tokens: not reported"),
+        text(&output.stdout).contains("tokens: not reported"),
         "output: {}",
-        texto(&saida.stdout)
+        text(&output.stdout)
     );
 
-    let saida = scenario.poph(
+    let output = scenario.poph(
         &["jev", "eval", "g1", file.to_str().expect("path"), "--json"],
         true,
     );
     let value: serde_json::Value =
-        serde_json::from_str(&texto(&saida.stdout)).expect("output is JSON");
+        serde_json::from_str(&text(&output.stdout)).expect("output is JSON");
     assert_eq!(value["relatorio"]["usage"]["informado"], false);
     assert_eq!(
         value["relatorio"]["usage"]["entrada"],

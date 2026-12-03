@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{Resultado, StoreError};
 use crate::metrics::ExecutionMetrics;
-use crate::model::{Ficha, NewRecord, NewRecordEvent, Page, RecordEvent, RecordFilter};
+use crate::model::{Case, NewRecord, NewRecordEvent, Page, RecordEvent, RecordFilter};
 use crate::repos::{column_id, column_u64, id_optional, require};
 
 const COLUMNS: &str =
@@ -19,10 +19,10 @@ const COLUMNS_EVENT: &str = "id, org_id, case_id, execution_id, seq, tipo, actor
 
 pub const REASON_ABANDONMENT_SERVICE: &str = "atendimento_encerrado";
 
-pub struct Fichas<'a>(pub(crate) &'a Store);
+pub struct Cases<'a>(pub(crate) &'a Store);
 
-impl Fichas<'_> {
-    pub fn create(&self, org: OrgId, fresh: NewRecord) -> Resultado<Ficha> {
+impl Cases<'_> {
+    pub fn create(&self, org: OrgId, fresh: NewRecord) -> Resultado<Case> {
         let id = RecordId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -31,15 +31,15 @@ impl Fichas<'_> {
             .conversation_id
             .map(|conversation| conversation.to_string());
         let agent = fresh.agent_id.to_string();
-        let canal = fresh.canal;
-        let peer = fresh.peer_externo;
+        let channel = fresh.channel;
+        let peer = fresh.external_peer;
         self.0.write(move |conn| {
             conn.execute(
                 "INSERT INTO cases
                     (id, org_id, conversation_id, agent_id, channel, external_peer, status, opened_at,
                      closed_at, closed_by, closed_reason, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, NULL, NULL, NULL, 1)",
-                params![text_id, text_org, conversation, agent, canal, peer, now],
+                params![text_id, text_org, conversation, agent, channel, peer, now],
             )
             .map_err(|error| StoreError::from_write("conversation", error))?;
             register_event_conn(
@@ -47,12 +47,12 @@ impl Fichas<'_> {
                 &text_org,
                 &text_id,
                 &NewRecordEvent {
-                    execucao_id: None,
+                    execution_id: None,
                     tipo: RecordEventKind::RecordOpened,
-                    ator_tipo: EventActor::System,
-                    ator_ref: None,
+                    actor_kind: EventActor::System,
+                    actor_ref: None,
                     payload_json: "{}".to_owned(),
-                    chave_idempotencia: None,
+                    idempotency_key: None,
                 },
                 now,
             )?;
@@ -61,7 +61,7 @@ impl Fichas<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: RecordId) -> Resultado<Ficha> {
+    pub fn get(&self, org: OrgId, id: RecordId) -> Resultado<Case> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let found = self.0.read(move |conn| {
@@ -80,7 +80,7 @@ impl Fichas<'_> {
         &self,
         org: OrgId,
         conversation: ConversationId,
-    ) -> Resultado<Option<Ficha>> {
+    ) -> Resultado<Option<Case>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
@@ -94,7 +94,7 @@ impl Fichas<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, filter: &RecordFilter, page: Page) -> Resultado<Vec<Ficha>> {
+    pub fn list(&self, org: OrgId, filter: &RecordFilter, page: Page) -> Resultado<Vec<Case>> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(org.to_string())];
@@ -106,8 +106,8 @@ impl Fichas<'_> {
             values.push(rusqlite::types::Value::Text(agent.to_string()));
             conditions.push(format!("agent_id = ?{}", values.len()));
         }
-        if let Some(canal) = &filter.canal {
-            values.push(rusqlite::types::Value::Text(canal.clone()));
+        if let Some(channel) = &filter.channel {
+            values.push(rusqlite::types::Value::Text(channel.clone()));
             conditions.push(format!("channel = ?{}", values.len()));
         }
         if let Some(since) = filter.since {
@@ -167,12 +167,12 @@ impl Fichas<'_> {
         org: OrgId,
         case: RecordId,
         expected: u64,
-        motivo: &str,
+        reason: &str,
     ) -> Resultado<()> {
         let text_org = org.to_string();
         let text_case = case.to_string();
         let now = self.0.now();
-        let motivo = motivo.to_owned();
+        let reason = reason.to_owned();
         let metrics = self.0.execution_metrics();
         self.0.write(move |conn| {
             let row: Option<(String, Option<String>, i64)> = conn
@@ -219,7 +219,7 @@ impl Fichas<'_> {
                 &text_org,
                 &text_case,
                 ClosedBy::Admin,
-                &motivo,
+                &reason,
                 now,
                 metrics.as_ref(),
             )?;
@@ -236,12 +236,12 @@ impl Fichas<'_> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_case = case.to_string();
-        let execution = new.execucao_id;
+        let execution = new.execution_id;
         let tipo = new.tipo;
-        let ator_tipo = new.ator_tipo;
-        let ator_ref = new.ator_ref.map(str::to_owned);
+        let actor_kind = new.actor_kind;
+        let actor_ref = new.actor_ref.map(str::to_owned);
         let payload_json = new.payload_json;
-        let chave = new.chave_idempotencia.map(str::to_owned);
+        let key = new.idempotency_key.map(str::to_owned);
         let id = self.0.write(move |conn| {
             let situation = case_situation(conn, &text_org, &text_case)?;
             if situation.is_none() {
@@ -250,10 +250,10 @@ impl Fichas<'_> {
                     id: text_case.clone(),
                 }));
             }
-            if let Some(chave) = chave.as_deref()
-                && let Some(evento) = event_by_key(conn, &text_org, &text_case, chave)?
+            if let Some(key) = key.as_deref()
+                && let Some(event) = event_by_key(conn, &text_org, &text_case, key)?
             {
-                return Ok(evento.id.to_string());
+                return Ok(event.id.to_string());
             }
             if situation == Some(RecordStatus::Closed) {
                 return Err(StoreError::Domain(poph_types::DomainError::RecordClosed {
@@ -265,12 +265,12 @@ impl Fichas<'_> {
                 &text_org,
                 &text_case,
                 &NewRecordEvent {
-                    execucao_id: execution,
+                    execution_id: execution,
                     tipo,
-                    ator_tipo,
-                    ator_ref: ator_ref.as_deref(),
+                    actor_kind,
+                    actor_ref: actor_ref.as_deref(),
                     payload_json,
-                    chave_idempotencia: chave.as_deref(),
+                    idempotency_key: key.as_deref(),
                 },
                 now,
             )
@@ -297,7 +297,7 @@ impl Fichas<'_> {
 }
 
 fn case_situation(conn: &Connection, org: &str, case: &str) -> Resultado<Option<RecordStatus>> {
-    let texto: Option<String> = conn
+    let text: Option<String> = conn
         .query_row(
             "SELECT status FROM cases WHERE org_id = ?1 AND id = ?2",
             params![org, case],
@@ -305,8 +305,8 @@ fn case_situation(conn: &Connection, org: &str, case: &str) -> Resultado<Option<
         )
         .optional()
         .map_err(StoreError::from)?;
-    texto
-        .map(|texto| RecordStatus::from_text(&texto).map_err(StoreError::from))
+    text
+        .map(|text| RecordStatus::from_text(&text).map_err(StoreError::from))
         .transpose()
 }
 
@@ -314,14 +314,14 @@ pub(crate) fn event_by_key(
     conn: &Connection,
     org: &str,
     case: &str,
-    chave: &str,
+    key: &str,
 ) -> Resultado<Option<RecordEvent>> {
     conn.query_row(
         &format!(
             "SELECT {COLUMNS_EVENT} FROM case_events
               WHERE org_id = ?1 AND case_id = ?2 AND idempotency_key = ?3"
         ),
-        params![org, case, chave],
+        params![org, case, key],
         event_row,
     )
     .optional()
@@ -365,7 +365,7 @@ pub(crate) fn create_case_for_conversation(
     org: &str,
     conversation: &str,
     agent_id: &str,
-    canal: &str,
+    channel: &str,
     peer: Option<&str>,
     now: i64,
 ) -> Resultado<String> {
@@ -375,7 +375,7 @@ pub(crate) fn create_case_for_conversation(
             (id, org_id, conversation_id, agent_id, channel, external_peer, status, opened_at,
              closed_at, closed_by, closed_reason, version)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open', ?7, NULL, NULL, NULL, 1)",
-        params![case, org, conversation, agent_id, canal, peer, now],
+        params![case, org, conversation, agent_id, channel, peer, now],
     )
     .map_err(|error| StoreError::from_write("conversation", error))?;
     register_event_conn(
@@ -383,12 +383,12 @@ pub(crate) fn create_case_for_conversation(
         org,
         &case,
         &NewRecordEvent {
-            execucao_id: None,
+            execution_id: None,
             tipo: RecordEventKind::RecordOpened,
-            ator_tipo: EventActor::System,
-            ator_ref: None,
+            actor_kind: EventActor::System,
+            actor_ref: None,
             payload_json: "{}".to_owned(),
-            chave_idempotencia: None,
+            idempotency_key: None,
         },
         now,
     )?;
@@ -400,7 +400,7 @@ pub(crate) fn close_case_for_conversation(
     org: &str,
     conversation: &str,
     by: ClosedBy,
-    motivo: &str,
+    reason: &str,
     now: i64,
     metrics: Option<&ExecutionMetrics>,
 ) -> Resultado<bool> {
@@ -440,18 +440,18 @@ pub(crate) fn close_case_for_conversation(
                      SELECT ?1, org_id, id, agent_id, channel, external_peer, 'closed', created_at,
                             ?3, ?4, ?5, 1
                        FROM conversations WHERE org_id = ?2 AND id = ?6",
-                    params![case, org, now, by.as_text(), motivo, conversation],
+                    params![case, org, now, by.as_text(), reason, conversation],
                 )
                 .map_err(|error| StoreError::from_write("conversation", error))?;
             if inserted == 0 {
                 return Ok(false);
             }
-            register_event_conn(conn, org, &case, &event_of_closing(by, motivo), now)?;
+            register_event_conn(conn, org, &case, &event_of_closing(by, reason), now)?;
             return Ok(true);
         }
     };
 
-    close_case_by_id(conn, org, &case, by, motivo, now, metrics)
+    close_case_by_id(conn, org, &case, by, reason, now, metrics)
 }
 
 pub(crate) fn close_case_by_id(
@@ -459,7 +459,7 @@ pub(crate) fn close_case_by_id(
     org: &str,
     case: &str,
     by: ClosedBy,
-    motivo: &str,
+    reason: &str,
     now: i64,
     metrics: Option<&ExecutionMetrics>,
 ) -> Resultado<bool> {
@@ -496,12 +496,12 @@ pub(crate) fn close_case_by_id(
             org,
             case,
             &NewRecordEvent {
-                execucao_id: execution.parse::<ExecutionId>().ok(),
+                execution_id: execution.parse::<ExecutionId>().ok(),
                 tipo: RecordEventKind::ExecutionAbandoned,
-                ator_tipo: EventActor::System,
-                ator_ref: None,
+                actor_kind: EventActor::System,
+                actor_ref: None,
                 payload_json: format!("{{\"motivo\":{}}}", json_string(REASON_ABANDONMENT_SERVICE)),
-                chave_idempotencia: None,
+                idempotency_key: None,
             },
             now,
         )?;
@@ -510,7 +510,7 @@ pub(crate) fn close_case_by_id(
         metrics.outcome(ExecutionStatus::Abandoned, active_list.len() as u64);
     }
 
-    register_event_conn(conn, org, case, &event_of_closing(by, motivo), now)?;
+    register_event_conn(conn, org, case, &event_of_closing(by, reason), now)?;
 
     let changed = conn
         .execute(
@@ -518,17 +518,17 @@ pub(crate) fn close_case_by_id(
                 SET status = 'closed', closed_at = ?3, closed_by = ?4, closed_reason = ?5,
                     version = version + 1
               WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
-            params![org, case, now, by.as_text(), motivo],
+            params![org, case, now, by.as_text(), reason],
         )
         .map_err(|error| StoreError::from_write("closed_by", error))?;
     Ok(changed > 0)
 }
 
-fn event_of_closing(by: ClosedBy, motivo: &str) -> NewRecordEvent<'static> {
+fn event_of_closing(by: ClosedBy, reason: &str) -> NewRecordEvent<'static> {
     NewRecordEvent {
-        execucao_id: None,
+        execution_id: None,
         tipo: RecordEventKind::RecordClosed,
-        ator_tipo: match by {
+        actor_kind: match by {
             ClosedBy::Admin => EventActor::Admin,
             ClosedBy::Agent => EventActor::Agent,
             ClosedBy::Attendant => EventActor::Attendant,
@@ -536,9 +536,9 @@ fn event_of_closing(by: ClosedBy, motivo: &str) -> NewRecordEvent<'static> {
                 EventActor::System
             }
         },
-        ator_ref: None,
-        payload_json: format!("{{\"motivo\":{}}}", json_string(motivo)),
-        chave_idempotencia: None,
+        actor_ref: None,
+        payload_json: format!("{{\"motivo\":{}}}", json_string(reason)),
+        idempotency_key: None,
     }
 }
 
@@ -559,21 +559,21 @@ fn executions_active(conn: &Connection, org: &str, case: &str) -> Resultado<Vec<
     Ok(ids)
 }
 
-fn json_string(texto: &str) -> String {
-    let mut saida = String::with_capacity(texto.len() + 2);
-    saida.push('"');
-    for character in texto.chars() {
+fn json_string(text: &str) -> String {
+    let mut output = String::with_capacity(text.len() + 2);
+    output.push('"');
+    for character in text.chars() {
         match character {
-            '"' => saida.push_str("\\\""),
-            '\\' => saida.push_str("\\\\"),
-            '\n' => saida.push_str("\\n"),
-            '\r' => saida.push_str("\\r"),
-            '\t' => saida.push_str("\\t"),
-            another => saida.push(another),
+            '"' => output.push_str("\\\""),
+            '\\' => output.push_str("\\\\"),
+            '\n' => output.push_str("\\n"),
+            '\r' => output.push_str("\\r"),
+            '\t' => output.push_str("\\t"),
+            another => output.push(another),
         }
     }
-    saida.push('"');
-    saida
+    output.push('"');
+    output
 }
 
 pub(crate) fn register_event_conn(
@@ -583,7 +583,7 @@ pub(crate) fn register_event_conn(
     new: &NewRecordEvent<'_>,
     now: i64,
 ) -> Resultado<String> {
-    if let Some(execution) = new.execucao_id {
+    if let Some(execution) = new.execution_id {
         belongs_to_case(conn, org, case, &execution.to_string())?;
     }
     let id = RecordEventId::generate().to_string();
@@ -599,12 +599,12 @@ pub(crate) fn register_event_conn(
             id,
             org,
             case,
-            new.execucao_id.map(|execution| execution.to_string()),
+            new.execution_id.map(|execution| execution.to_string()),
             new.tipo.as_text(),
-            new.ator_tipo.as_text(),
-            new.ator_ref,
+            new.actor_kind.as_text(),
+            new.actor_ref,
             new.payload_json,
-            new.chave_idempotencia,
+            new.idempotency_key,
             now
         ],
     )
@@ -630,23 +630,23 @@ fn belongs_to_case(conn: &Connection, org: &str, case: &str, execution: &str) ->
     }
 }
 
-fn row(row: &Row<'_>) -> rusqlite::Result<Ficha> {
-    Ok(Ficha {
+fn row(row: &Row<'_>) -> rusqlite::Result<Case> {
+    Ok(Case {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
         conversation_id: id_optional(row, 2)?,
         agent_id: column_id(row, 3)?,
-        canal: row.get(4)?,
-        peer_externo: row.get(5)?,
+        channel: row.get(4)?,
+        external_peer: row.get(5)?,
         status: RecordStatus::from_text(&row.get::<_, String>(6)?)
             .map_err(|error| conversao(6, error))?,
-        aberta_em: row.get(7)?,
-        fechada_em: row.get(8)?,
-        fechada_por: match row.get::<_, Option<String>>(9)? {
-            Some(texto) => Some(ClosedBy::from_text(&texto).map_err(|error| conversao(9, error))?),
+        opened_at: row.get(7)?,
+        closed_at: row.get(8)?,
+        closed_by: match row.get::<_, Option<String>>(9)? {
+            Some(text) => Some(ClosedBy::from_text(&text).map_err(|error| conversao(9, error))?),
             None => None,
         },
-        fechada_motivo: row.get(10)?,
+        closed_reason: row.get(10)?,
         version: column_u64(row, 11)?,
     })
 }
@@ -655,16 +655,16 @@ fn event_row(row: &Row<'_>) -> rusqlite::Result<RecordEvent> {
     Ok(RecordEvent {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
-        ficha_id: column_id(row, 2)?,
-        execucao_id: id_optional(row, 3)?,
+        case_id: column_id(row, 2)?,
+        execution_id: id_optional(row, 3)?,
         seq: row.get(4)?,
         tipo: RecordEventKind::from_text(&row.get::<_, String>(5)?)
             .map_err(|error| conversao(5, error))?,
-        ator_tipo: EventActor::from_text(&row.get::<_, String>(6)?)
+        actor_kind: EventActor::from_text(&row.get::<_, String>(6)?)
             .map_err(|error| conversao(6, error))?,
-        ator_ref: row.get(7)?,
+        actor_ref: row.get(7)?,
         payload_json: row.get(8)?,
-        chave_idempotencia: row.get(9)?,
+        idempotency_key: row.get(9)?,
         created_at: row.get(10)?,
     })
 }

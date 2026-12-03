@@ -31,7 +31,7 @@ const HS_TOKEN: &str = "CANARIO-HS-mx18-5f3c-TAO-SECRETO";
 
 const AS_TOKEN: &str = "CANARIO-AS-mx18-91ab-TAO-SECRETO";
 
-const INSTANCIA: &str = "loja";
+const INSTANCE: &str = "loja";
 const EVO_KEY: &str = "chave-evo-mx18-teste";
 const WEBHOOK_SECRET: &str = "segredo-webhook-mx18";
 
@@ -383,7 +383,7 @@ impl Scenario {
             )
             .expect("creates the agent")
             .id;
-        let integracao: IntegrationId = store
+        let integration: IntegrationId = store
             .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
             .expect("creates the integration")
             .id
@@ -395,9 +395,9 @@ impl Scenario {
                 org,
                 NewConversation {
                     agent_id: agent,
-                    integration_id: Some(integracao),
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(PHONE.to_owned()),
+                    integration_id: Some(integration),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(PHONE.to_owned()),
                     target_department: None,
                 },
             )
@@ -410,13 +410,13 @@ impl Scenario {
         let client = EvolutionClient::new(
             ConfigEvolution::new(
                 url_evo.to_owned(),
-                INSTANCIA,
+                INSTANCE,
                 Secret::new(EVO_KEY.to_owned()),
             )
             .expect("fake Evolution configuration"),
         )
         .expect("fake Evolution client");
-        let integracao = self
+        let integration = self
             .store
             .conversations()
             .get(org, conversation)
@@ -425,15 +425,15 @@ impl Scenario {
             .expect("the conversation has an integration");
         EvolutionChannel {
             org,
-            instance: INSTANCIA.to_owned(),
-            integration: integracao,
+            instance: INSTANCE.to_owned(),
+            integration: integration,
             secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
             client: Some(client),
             attachment_limit: ATTACHMENT_CAP,
         }
     }
 
-    async fn boot(&self, port: Arc<dyn ResponsePort>) -> Servidor {
+    async fn boot(&self, port: Arc<dyn ResponsePort>) -> Server {
         let channels = vec![
             self.channel(self.org, self.conversation, &self.url_evo),
             self.channel(self.org_b, self.conversation_b, &self.url_evo),
@@ -474,7 +474,7 @@ impl Scenario {
             })
             .await;
         });
-        let servidor = Servidor {
+        let server = Server {
             base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
@@ -483,8 +483,8 @@ impl Scenario {
             delivery,
             disable: Some(disable),
         };
-        servidor.wait_boot().await;
-        servidor
+        server.wait_boot().await;
+        server
     }
 
     fn org_conversation(&self, org: OrgId) -> ConversationId {
@@ -503,7 +503,7 @@ impl Scenario {
             .status
     }
 
-    fn messages(&self, org: OrgId) -> Vec<poph_store::Mensagem> {
+    fn messages(&self, org: OrgId) -> Vec<poph_store::Message> {
         self.store
             .messages()
             .list(org, self.org_conversation(org), Page::with_limit(50))
@@ -554,14 +554,14 @@ impl Drop for Scenario {
     }
 }
 
-struct Servidor {
+struct Server {
     base: String,
     client: Client,
     delivery: Arc<AttendantResponse>,
     disable: Option<oneshot::Sender<()>>,
 }
 
-impl Servidor {
+impl Server {
     async fn wait_boot(&self) {
         let start = Instant::now();
         loop {
@@ -620,7 +620,7 @@ impl Servidor {
     async fn webhook(&self, org: OrgId, body: &Value) -> (StatusHttp, Value) {
         let reply = self
             .client
-            .post(format!("{}/webhook/evolution/{org}/{INSTANCIA}", self.base))
+            .post(format!("{}/webhook/evolution/{org}/{INSTANCE}", self.base))
             .header(SECRET_HEADER, WEBHOOK_SECRET)
             .json(body)
             .send()
@@ -636,7 +636,7 @@ impl Servidor {
     }
 }
 
-impl Drop for Servidor {
+impl Drop for Server {
     fn drop(&mut self) {
         if let Some(disable) = self.disable.take() {
             let _ = disable.send(());
@@ -673,13 +673,13 @@ fn texts_sent(sends: &[Value]) -> Vec<String> {
 #[tokio::test]
 async fn attendant_reply_becomes_prefixed_send_and_transfers() {
     let scenario = Scenario::new("a2").await;
-    let servidor = scenario
+    let server = scenario
         .boot(Arc::new(HarnessResponsePort::fresh(Arc::clone(
             &scenario.store,
         ))))
         .await;
 
-    let (status, body) = servidor
+    let (status, body) = server
         .attendant_text(
             "txn-1",
             ROOM,
@@ -710,7 +710,7 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
     assert_eq!(messages.len(), 1);
     let message = &messages[0];
     assert_eq!(message.origin, Origin::Human);
-    assert_eq!(message.texto, "hello, how are you?");
+    assert_eq!(message.text, "hello, how are you?");
     assert_eq!(
         message.external_id.as_deref(),
         Some("$evento-1:matrix-dev.local")
@@ -720,12 +720,12 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
     assert_eq!(scenario.sent(scenario.org), 1);
     assert_eq!(scenario.pending(scenario.org), 0);
 
-    let (status, _) = servidor
+    let (status, _) = server
         .webhook(
             scenario.org,
             &json!({
                 "event": "messages.upsert",
-                "instance": INSTANCIA,
+                "instance": INSTANCE,
                 "apikey": EVO_KEY,
                 "destination": "http://harness.test/webhook/evolution/x/store",
                 "data": {
@@ -765,9 +765,9 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
 async fn resend_of_same_transaction_or_event_makes_no_second_send() {
     let scenario = Scenario::new("a3").await;
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
-    let servidor = scenario.boot(port).await;
+    let server = scenario.boot(port).await;
 
-    let (first, _) = servidor
+    let (first, _) = server
         .attendant_text(
             "txn-repetida",
             ROOM,
@@ -775,7 +775,7 @@ async fn resend_of_same_transaction_or_event_makes_no_second_send() {
             "oi",
         )
         .await;
-    let (second, _) = servidor
+    let (second, _) = server
         .attendant_text(
             "txn-repetida",
             ROOM,
@@ -783,7 +783,7 @@ async fn resend_of_same_transaction_or_event_makes_no_second_send() {
             "oi",
         )
         .await;
-    let (third, _) = servidor
+    let (third, _) = server
         .attendant_text("txn-other", ROOM, "$evento-repetido:matrix-dev.local", "oi")
         .await;
 
@@ -807,7 +807,7 @@ async fn resend_of_same_transaction_or_event_makes_no_second_send() {
         "one message in the history"
     );
     assert_eq!(
-        servidor.counters().duplicates.load(Ordering::SeqCst),
+        server.counters().duplicates.load(Ordering::SeqCst),
         1,
         "the resend with a new transaction was recognized as duplicated"
     );
@@ -817,9 +817,9 @@ async fn resend_of_same_transaction_or_event_makes_no_second_send() {
 async fn event_from_one_org_does_not_touch_other_org_conversation() {
     let scenario = Scenario::new("a9").await;
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
-    let servidor = scenario.boot(port).await;
+    let server = scenario.boot(port).await;
 
-    let (status, _) = servidor
+    let (status, _) = server
         .attendant_text(
             "txn-a",
             ROOM,
@@ -845,7 +845,7 @@ async fn event_from_one_org_does_not_touch_other_org_conversation() {
     );
     assert_eq!(scenario.sent(scenario.org_b), 0, "nothing sent by org B");
 
-    let (status, _) = servidor
+    let (status, _) = server
         .attendant_text(
             "txn-b",
             ROOM_B,
@@ -885,9 +885,9 @@ async fn closed_conversation_does_not_send_and_notifies_room() {
         )
         .expect("ends the conversation");
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
-    let servidor = scenario.boot(port).await;
+    let server = scenario.boot(port).await;
 
-    let (status, _) = servidor
+    let (status, _) = server
         .attendant_text(
             "txn-fechada",
             ROOM,
@@ -934,9 +934,9 @@ async fn closed_conversation_does_not_send_and_notifies_room() {
 async fn unknown_room_is_ignored_with_200() {
     let scenario = Scenario::new("desconhecida").await;
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
-    let servidor = scenario.boot(port).await;
+    let server = scenario.boot(port).await;
 
-    let (status, body) = servidor
+    let (status, body) = server
         .attendant_text(
             "txn-estranha",
             "!room-that-does-not-exist:matrix-dev.local",
@@ -946,7 +946,7 @@ async fn unknown_room_is_ignored_with_200() {
         .await;
     assert_eq!(status, StatusHttp::OK);
     assert_eq!(body, json!({}));
-    assert_eq!(servidor.counters().unknown_rooms.load(Ordering::SeqCst), 1);
+    assert_eq!(server.counters().unknown_rooms.load(Ordering::SeqCst), 1);
     assert!(scenario.messages(scenario.org).is_empty());
     assert!(scenario.messages(scenario.org_b).is_empty());
     assert_eq!(scenario.sent(scenario.org), 0);
@@ -956,9 +956,9 @@ async fn unknown_room_is_ignored_with_200() {
 async fn db_failure_gives_503_and_resend_processes() {
     let scenario = Scenario::new("falha").await;
     let port = Arc::new(PortWithFailure::fresh(Arc::clone(&scenario.store)));
-    let servidor = scenario.boot(port.clone()).await;
+    let server = scenario.boot(port.clone()).await;
 
-    let (status, _) = servidor
+    let (status, _) = server
         .attendant_text(
             "txn-instavel",
             ROOM,
@@ -973,7 +973,7 @@ async fn db_failure_gives_503_and_resend_processes() {
     );
 
     port.fix();
-    let (status, _) = servidor
+    let (status, _) = server
         .attendant_text(
             "txn-instavel",
             ROOM,
@@ -998,9 +998,9 @@ async fn db_failure_gives_503_and_resend_processes() {
 async fn file_synapse_no_longer_delivers_becomes_notice_not_sent_to_customer() {
     let scenario = Scenario::new("midia").await;
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
-    let servidor = scenario.boot(port).await;
+    let server = scenario.boot(port).await;
 
-    let (status, _) = servidor
+    let (status, _) = server
         .transaction(
             "txn-midia",
             &json!({
@@ -1053,13 +1053,13 @@ async fn file_synapse_no_longer_delivers_becomes_notice_not_sent_to_customer() {
 async fn attendant_name_is_read_once_and_cached() {
     let scenario = Scenario::new("cache-nome").await;
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
-    let servidor = scenario.boot(port).await;
+    let server = scenario.boot(port).await;
 
-    let (status, _) = servidor
+    let (status, _) = server
         .attendant_text("txn-n1", ROOM, "$evento-n1:matrix-dev.local", "first")
         .await;
     assert_eq!(status, StatusHttp::OK);
-    let (status, _) = servidor
+    let (status, _) = server
         .attendant_text("txn-n2", ROOM, "$evento-n2:matrix-dev.local", "second")
         .await;
     assert_eq!(status, StatusHttp::OK);
@@ -1079,7 +1079,7 @@ async fn attendant_name_is_read_once_and_cached() {
             .iter()
             .all(|text| text.starts_with("*[Ana Attendant]*:\n"))
     );
-    assert!(servidor.delivery.name_ttl() > Duration::ZERO);
+    assert!(server.delivery.name_ttl() > Duration::ZERO);
 }
 
 #[tokio::test]
@@ -1088,9 +1088,9 @@ async fn conversation_without_agent_does_not_fetch_media_or_invent_signature() {
     let port = Arc::new(PortWithoutAgent {
         real: HarnessResponsePort::fresh(Arc::clone(&scenario.store)),
     });
-    let servidor = scenario.boot(port).await;
+    let server = scenario.boot(port).await;
 
-    let (status, _) = servidor
+    let (status, _) = server
         .transaction(
             "txn-without-agent",
             &json!({
@@ -1125,7 +1125,7 @@ async fn conversation_without_agent_does_not_fetch_media_or_invent_signature() {
         "the file does not go to the customer"
     );
     assert_eq!(
-        servidor
+        server
             .delivery
             .counters()
             .unsigned_assets
@@ -1139,9 +1139,9 @@ async fn conversation_without_agent_does_not_fetch_media_or_invent_signature() {
 async fn synapse_and_harness_tokens_do_not_leak_to_customer_or_room() {
     let scenario = Scenario::new("canario").await;
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
-    let servidor = scenario.boot(port).await;
+    let server = scenario.boot(port).await;
 
-    let (status, body) = servidor
+    let (status, body) = server
         .attendant_text(
             "txn-canario",
             ROOM,
@@ -1154,7 +1154,7 @@ async fn synapse_and_harness_tokens_do_not_leak_to_customer_or_room() {
     assert!(!reply_text.contains(HS_TOKEN));
     assert!(!reply_text.contains(AS_TOKEN));
 
-    let (status, _) = servidor
+    let (status, _) = server
         .transaction(
             "txn-canario-midia",
             &json!({

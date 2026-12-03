@@ -15,7 +15,7 @@ pub const MAX_CALLSTACK: usize = 128;
 pub const LOAD_DEADLINE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Limites {
+pub struct Limits {
     pub max_source_bytes: usize,
     pub max_nodes: usize,
     pub max_ticks: u64,
@@ -24,11 +24,11 @@ pub struct Limites {
     pub load_deadline: Duration,
 }
 
-impl Default for Limites {
+impl Default for Limits {
     fn default() -> Self {
         Self {
             max_source_bytes: MAX_SOURCE_BYTES,
-            max_nodes: form::MAX_NOS,
+            max_nodes: form::MAX_NODES,
             max_ticks: MAX_TICKS,
             max_heap_bytes: MAX_HEAP_BYTES,
             max_callstack: MAX_CALLSTACK,
@@ -37,7 +37,7 @@ impl Default for Limites {
     }
 }
 
-impl Limites {
+impl Limits {
     pub fn from_config(flows: &FlowsConfig) -> Self {
         Self {
             max_source_bytes: usize::try_from(flows.max_source_bytes).unwrap_or(usize::MAX),
@@ -86,7 +86,7 @@ impl Compiled {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadFailure {
     Form(Vec<Diagnostic>),
-    Divergent { flow: String, motivo: String },
+    Divergent { flow: String, reason: String },
 }
 
 impl LoadFailure {
@@ -98,17 +98,17 @@ impl LoadFailure {
     }
 }
 
-pub fn compile(source: &str, limites: &Limites) -> Compiled {
+pub fn compile(source: &str, limits: &Limits) -> Compiled {
     let mut diagnostics = Vec::new();
 
-    if source.len() > limites.max_source_bytes {
+    if source.len() > limits.max_source_bytes {
         diagnostics.push(Diagnostic::error(
             Code::SourceTooLarge,
             format!(
                 "The script has {} bytes and the limit is {} bytes ({} KB). Move long texts out of the instructions or split the flow in two.",
                 source.len(),
-                limites.max_source_bytes,
-                limites.max_source_bytes / 1024
+                limits.max_source_bytes,
+                limits.max_source_bytes / 1024
             ),
             1,
             1,
@@ -134,13 +134,13 @@ pub fn compile(source: &str, limites: &Limites) -> Compiled {
     diagnostics.append(&mut form_diagnostics);
 
     let ir = match ir {
-        Some(ir) if ir.steps.len() + ir.decisions.len() + ir.ends.len() > limites.max_nodes => {
+        Some(ir) if ir.steps.len() + ir.decisions.len() + ir.ends.len() > limits.max_nodes => {
             let nodes = ir.steps.len() + ir.decisions.len() + ir.ends.len();
             diagnostics.push(Diagnostic::error(
                 Code::NodeLimit,
                 format!(
                     "The flow has {nodes} nodes and the limit is {}. Merge similar steps or split the flow.",
-                    limites.max_nodes
+                    limits.max_nodes
                 ),
                 1,
                 1,
@@ -151,7 +151,7 @@ pub fn compile(source: &str, limites: &Limites) -> Compiled {
     };
 
     if ir.is_some()
-        && let Err(error) = load_module(source, "flow.star", &limites.starlark())
+        && let Err(error) = load_module(source, "flow.star", &limits.starlark())
     {
         diagnostics.push(load_diagnostic(&error));
         return Compiled {
@@ -163,8 +163,8 @@ pub fn compile(source: &str, limites: &Limites) -> Compiled {
     Compiled { ir, diagnostics }
 }
 
-pub fn load(stored_ir: &Ir, source: &str, limites: &Limites) -> Result<Ir, LoadFailure> {
-    let compiled = compile(source, limites);
+pub fn load(stored_ir: &Ir, source: &str, limits: &Limits) -> Result<Ir, LoadFailure> {
+    let compiled = compile(source, limits);
     let Some(recompiled) = compiled.ir else {
         return Err(LoadFailure::Form(compiled.diagnostics));
     };
@@ -173,7 +173,7 @@ pub fn load(stored_ir: &Ir, source: &str, limites: &Limites) -> Result<Ir, LoadF
     }
     Err(LoadFailure::Divergent {
         flow: stored_ir.flow.id.clone(),
-        motivo: differences(stored_ir, &recompiled),
+        reason: differences(stored_ir, &recompiled),
     })
 }
 

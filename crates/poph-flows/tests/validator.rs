@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use poph_flows::{
-    Code, Departamento, Diagnostic, Ir, Limites, compile, resolve_departments, validate,
+    Code, Department, Diagnostic, Ir, Limits, compile, resolve_departments, validate,
 };
 use serde_json::{Value, json};
 
@@ -177,10 +177,10 @@ fn cases() -> Vec<Case> {
             base: "schedule_visit",
             code: Code::NodeLimit,
             mutation: |v| {
-                let modelo = v["steps"][0].clone();
+                let model = v["steps"][0].clone();
                 let list = v["steps"].as_array_mut().expect("steps é lista");
                 for i in 0..60 {
-                    let mut new_stage = modelo.clone();
+                    let mut new_stage = model.clone();
                     new_stage["id"] = json!(format!("extra_{i}"));
                     list.push(new_stage);
                 }
@@ -498,7 +498,7 @@ fn validator_agrees_with_compiler_notices() {
             .concat(),
         ),
     ] {
-        let compiled = compile(&source, &Limites::default());
+        let compiled = compile(&source, &Limits::default());
         assert!(
             compiled.ir.is_some(),
             "{code}: o script de teste tem de gerar IR; diagnósticos: {:?}",
@@ -557,7 +557,7 @@ fn forwards_for_department(name: &str) -> Ir {
 #[test]
 fn maps_mentioned_department_to_org_id() {
     let flow = ir(&golden("confirm_delivery"));
-    let departments = vec![Departamento {
+    let departments = vec![Department {
         id: "dep_logistica".to_owned(),
         name: "Logística".to_owned(),
     }];
@@ -577,7 +577,7 @@ fn department_org_lacks_becomes_flx65_notice_without_id() {
     let flow = ir(&golden("confirm_delivery"));
     let (resolutions, diagnostics) = resolve_departments(
         &flow,
-        &[Departamento {
+        &[Department {
             id: "dep_x".to_owned(),
             name: "Financeiro".to_owned(),
         }],
@@ -602,11 +602,11 @@ fn department_org_lacks_becomes_flx65_notice_without_id() {
 fn repeated_name_in_org_becomes_notice_and_does_not_resolve() {
     let flow = ir(&golden("confirm_delivery"));
     let departments = vec![
-        Departamento {
+        Department {
             id: "dep_1".to_owned(),
             name: "Logística".to_owned(),
         },
-        Departamento {
+        Department {
             id: "dep_2".to_owned(),
             name: " logística".to_owned(),
         },
@@ -626,7 +626,7 @@ fn matching_ignores_case_and_spaces_but_not_accent() {
     let flow = forwards_for_department("  LOGÍSTICA ");
     let (resolutions, diagnostics) = resolve_departments(
         &flow,
-        &[Departamento {
+        &[Department {
             id: "dep_1".to_owned(),
             name: "Logística".to_owned(),
         }],
@@ -636,7 +636,7 @@ fn matching_ignores_case_and_spaces_but_not_accent() {
     let flow = forwards_for_department("Logistica");
     let (resolutions, diagnostics) = resolve_departments(
         &flow,
-        &[Departamento {
+        &[Department {
             id: "dep_1".to_owned(),
             name: "Logística".to_owned(),
         }],
@@ -670,7 +670,7 @@ fn name_mentioned_twice_appears_once() {
     let flow = ir(&value);
     let (resolutions, diagnostics) = resolve_departments(
         &flow,
-        &[Departamento {
+        &[Department {
             id: "dep_1".to_owned(),
             name: "Logística".to_owned(),
         }],
@@ -744,7 +744,7 @@ step(
 }
 
 fn schedule_value() -> Value {
-    let compiled = compile(schedule_script(), &Limites::default());
+    let compiled = compile(schedule_script(), &Limits::default());
     assert!(compiled.ir.is_some(), "{:?}", compiled.diagnostics);
     let ir = compiled.ir.expect("IR da agenda");
     serde_json::to_value(&ir).expect("IR em JSON")

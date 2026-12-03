@@ -124,7 +124,7 @@ fn run_eval(
             serde_json::to_string_pretty(&value).unwrap_or_default()
         );
     } else {
-        print!("{}", report.texto(&args.dataset.display().to_string()));
+        print!("{}", report.text(&args.dataset.display().to_string()));
     }
     Ok(())
 }

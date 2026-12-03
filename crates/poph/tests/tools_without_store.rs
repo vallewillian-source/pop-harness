@@ -46,20 +46,20 @@ fn test_dir(label: &str) -> PathBuf {
     dir
 }
 
-struct Servidor(Child);
+struct Server(Child);
 
-impl Drop for Servidor {
+impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
 
-fn read_request(fluxo: &mut TcpStream) -> Option<String> {
+fn read_request(flow: &mut TcpStream) -> Option<String> {
     let mut received = Vec::new();
     let mut chunk = [0u8; 4096];
     let headers_end = loop {
-        let read = fluxo.read(&mut chunk).ok()?;
+        let read = flow.read(&mut chunk).ok()?;
         if read == 0 {
             return None;
         }
@@ -75,7 +75,7 @@ fn read_request(fluxo: &mut TcpStream) -> Option<String> {
         .and_then(|value| value.trim().parse().ok())
         .unwrap_or(0);
     while received.len() < headers_end + length {
-        let read = fluxo.read(&mut chunk).ok()?;
+        let read = flow.read(&mut chunk).ok()?;
         if read == 0 {
             break;
         }
@@ -84,10 +84,10 @@ fn read_request(fluxo: &mut TcpStream) -> Option<String> {
     Some(String::from_utf8_lossy(&received[headers_end..]).into_owned())
 }
 
-fn evento(fluxo: &mut TcpStream, object: Value) {
-    let dados = format!("data: {object}\n\n");
-    let _ = write!(fluxo, "{:x}\r\n{dados}\r\n", dados.len());
-    let _ = fluxo.flush();
+fn event(flow: &mut TcpStream, object: Value) {
+    let data = format!("data: {object}\n\n");
+    let _ = write!(flow, "{:x}\r\n{data}\r\n", data.len());
+    let _ = flow.flush();
 }
 
 fn fake_provider(file_id: String) -> (u16, Arc<Mutex<Vec<Value>>>) {
@@ -97,24 +97,24 @@ fn fake_provider(file_id: String) -> (u16, Arc<Mutex<Vec<Value>>>) {
     let stored = Arc::clone(&requests);
     thread::spawn(move || {
         for connection in listener.incoming() {
-            let Ok(mut fluxo) = connection else { continue };
-            let Some(body) = read_request(&mut fluxo) else {
+            let Ok(mut flow) = connection else { continue };
+            let Some(body) = read_request(&mut flow) else {
                 continue;
             };
             let request: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-            let numero = {
+            let number = {
                 let mut list = stored.lock().expect("lista de pedidos");
                 list.push(request);
                 list.len()
             };
             let _ = write!(
-                fluxo,
+                flow,
                 "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
                  cache-control: no-cache\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n"
             );
-            if numero == 1 {
-                evento(
-                    &mut fluxo,
+            if number == 1 {
+                event(
+                    &mut flow,
                     json!({"choices": [{"delta": {"tool_calls": [{
                         "index": 0,
                         "id": "call-tabela",
@@ -125,35 +125,35 @@ fn fake_provider(file_id: String) -> (u16, Arc<Mutex<Vec<Value>>>) {
                         },
                     }]}}]}),
                 );
-                evento(
-                    &mut fluxo,
+                event(
+                    &mut flow,
                     json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
                 );
             } else {
                 for chunk in ["Enviei a ", "price list", " now."] {
-                    evento(
-                        &mut fluxo,
+                    event(
+                        &mut flow,
                         json!({"choices": [{"delta": {"content": chunk}}]}),
                     );
                 }
-                evento(
-                    &mut fluxo,
+                event(
+                    &mut flow,
                     json!({"choices": [{"delta": {}, "finish_reason": "stop"}],
                            "usage": {"prompt_tokens": 120, "completion_tokens": 16}}),
                 );
             }
-            let fim = "data: [DONE]\n\n";
-            let _ = write!(fluxo, "{:x}\r\n{fim}\r\n0\r\n\r\n", fim.len());
-            let _ = fluxo.flush();
+            let end = "data: [DONE]\n\n";
+            let _ = write!(flow, "{:x}\r\n{end}\r\n0\r\n\r\n", end.len());
+            let _ = flow.flush();
         }
     });
     (port, requests)
 }
 
-fn multipart(texto: &str) -> (String, Vec<u8>) {
+fn multipart(text: &str) -> (String, Vec<u8>) {
     let boundary = "hr46f-boundary";
     let body = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{texto}\r\n\
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{text}\r\n\
          --{boundary}--\r\n"
     )
     .into_bytes();
@@ -164,22 +164,22 @@ struct Scenario {
     dir: PathBuf,
     base: String,
     org: String,
-    agente: String,
+    agent: String,
     file_id: String,
     bytes: Vec<u8>,
     requests: Arc<Mutex<Vec<Value>>>,
     client: reqwest::Client,
-    _server: Servidor,
+    _server: Server,
 }
 
 impl Scenario {
     async fn new(label: &str) -> Self {
         let dir = test_dir(label);
-        let dados = dir.join("dados");
+        let data = dir.join("dados");
         let bytes = fixture("table.pdf");
 
-        let (org, agente, file_id) = {
-            let store = Store::open_at(&dados.join("harness.db"), &dados.join("rag.db"))
+        let (org, agent, file_id) = {
+            let store = Store::open_at(&data.join("harness.db"), &data.join("rag.db"))
                 .expect("abre o banco de teste");
             let org = store
                 .orgs()
@@ -190,7 +190,7 @@ impl Scenario {
                 })
                 .expect("org")
                 .id;
-            let agente = store
+            let agent = store
                 .agents()
                 .create(
                     org,
@@ -215,20 +215,20 @@ impl Scenario {
                 .instructions()
                 .save(
                     org,
-                    agente,
+                    agent,
                     0,
                     &instructions.to_json(),
                     &poph_agent::compose_instructions(&instructions),
                     true,
                 )
                 .expect("instructions");
-            let written = poph_files::blob::write(&dados.join("blobs"), org, &bytes).expect("blob");
+            let written = poph_files::blob::write(&data.join("blobs"), org, &bytes).expect("blob");
             let file = store
                 .library()
                 .create(
                     org,
                     poph_store::NewLibraryFile {
-                        agent_id: agente,
+                        agent_id: agent,
                         name: "Tabela de precos".to_owned(),
                         description: "price list".to_owned(),
                         mime: "application/pdf".to_owned(),
@@ -238,7 +238,7 @@ impl Scenario {
                     },
                 )
                 .expect("arquivo na biblioteca");
-            (org, agente, file.id.to_string())
+            (org, agent, file.id.to_string())
         };
 
         let (llm_port, requests) = fake_provider(file_id.clone());
@@ -248,13 +248,13 @@ impl Scenario {
         };
 
         let mut config = HarnessConfig::default();
-        config.data.directory = dados.clone();
+        config.data.directory = data.clone();
         config.server.port = port;
         config.llm.url_base = format!("http://127.0.0.1:{llm_port}/v1");
         config.llm.retries = 0;
         config.llm.timeout_seconds = 10;
         config.turn.dispatch_interval_ms = 100;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste-hr46f".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -264,7 +264,7 @@ impl Scenario {
         )
         .expect("writes the configuration");
 
-        let servidor = Servidor(
+        let server = Server(
             Command::new(env!("CARGO_BIN_EXE_poph"))
                 .args(["serve", "--config", "poph.toml"])
                 .current_dir(&dir)
@@ -280,7 +280,7 @@ impl Scenario {
             dir,
             base: format!("http://127.0.0.1:{port}"),
             org: org.to_string(),
-            agente: agente.to_string(),
+            agent: agent.to_string(),
             file_id,
             bytes,
             requests,
@@ -288,7 +288,7 @@ impl Scenario {
                 .timeout(Duration::from_secs(20))
                 .build()
                 .expect("cliente HTTP"),
-            _server: servidor,
+            _server: server,
         };
         scenario.wait_until_up().await;
         scenario
@@ -318,7 +318,7 @@ impl Scenario {
     fn root(&self) -> String {
         format!(
             "{}/admin/v1/orgs/{}/agents/{}/test-chat",
-            self.base, self.org, self.agente
+            self.base, self.org, self.agent
         )
     }
 
@@ -335,11 +335,11 @@ impl Scenario {
         body["id"].as_str().expect("id da conversa").to_owned()
     }
 
-    async fn send(&self, conversa: &str) -> String {
+    async fn send(&self, conversation: &str) -> String {
         let (tipo, body) = multipart("please send the price list");
         let response = self
             .client
-            .post(format!("{}/{conversa}/messages", self.root()))
+            .post(format!("{}/{conversation}/messages", self.root()))
             .bearer_auth(TOKEN_GLOBAL)
             .header("content-type", tipo)
             .body(body)
@@ -350,25 +350,25 @@ impl Scenario {
         response.text().await.expect("corpo do SSE")
     }
 
-    async fn history(&self, conversa: &str) -> (Value, String) {
+    async fn history(&self, conversation: &str) -> (Value, String) {
         let response = self
             .client
-            .get(format!("{}/{conversa}", self.root()))
+            .get(format!("{}/{conversation}", self.root()))
             .bearer_auth(TOKEN_GLOBAL)
             .send()
             .await
             .expect("history");
         assert_eq!(response.status(), 200, "history");
-        let texto = response.text().await.expect("history body");
-        let json: Value = serde_json::from_str(&texto).expect("history in JSON");
-        (json, texto)
+        let text = response.text().await.expect("history body");
+        let json: Value = serde_json::from_str(&text).expect("history in JSON");
+        (json, text)
     }
 
     async fn download(&self, file: &str) -> reqwest::Response {
         self.client
             .get(format!(
                 "{}/admin/v1/orgs/{}/agents/{}/files/{file}/content",
-                self.base, self.org, self.agente
+                self.base, self.org, self.agent
             ))
             .bearer_auth(TOKEN_GLOBAL)
             .send()
@@ -380,8 +380,8 @@ impl Scenario {
 #[tokio::test]
 async fn without_embedding_model_turn_offers_file_tool_and_file_is_sent() {
     let scenario = Scenario::new("enviar-arquivo").await;
-    let conversa = scenario.create_conversation().await;
-    let sse = scenario.send(&conversa).await;
+    let conversation = scenario.create_conversation().await;
+    let sse = scenario.send(&conversation).await;
 
     let names: Vec<&str> = sse
         .lines()
@@ -420,17 +420,17 @@ async fn without_embedding_model_turn_offers_file_tool_and_file_is_sent() {
         "the tool result did not return to the model"
     );
 
-    let (history, texto) = scenario.history(&conversa).await;
-    let turno = &history["turns"][0];
-    assert_eq!(turno["state"], "done");
-    let files = turno["files_out"].as_array().expect("files_out");
+    let (history, text) = scenario.history(&conversation).await;
+    let turn = &history["turns"][0];
+    assert_eq!(turn["state"], "done");
+    let files = turn["files_out"].as_array().expect("files_out");
     assert_eq!(files.len(), 1, "files_out: {files:?}");
     assert_eq!(files[0]["file_id"], scenario.file_id.as_str());
     assert_eq!(files[0]["mime"], "application/pdf");
 
     for forbidden in ["blob_ref", "blobs/", "conteudo_json"] {
         assert!(
-            !texto.contains(forbidden),
+            !text.contains(forbidden),
             "{forbidden} appeared in the history"
         );
     }
@@ -448,9 +448,9 @@ async fn without_embedding_model_turn_offers_file_tool_and_file_is_sent() {
 #[tokio::test]
 async fn without_embedding_model_disabled_tool_stays_out() {
     let dir = test_dir("filtro");
-    let dados = dir.join("dados");
-    let (org, agente) = {
-        let store = Store::open_at(&dados.join("harness.db"), &dados.join("rag.db"))
+    let data = dir.join("dados");
+    let (org, agent) = {
+        let store = Store::open_at(&data.join("harness.db"), &data.join("rag.db"))
             .expect("abre o banco de teste");
         let org = store
             .orgs()
@@ -461,7 +461,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
             })
             .expect("org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -486,14 +486,14 @@ async fn without_embedding_model_disabled_tool_stays_out() {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 &instructions.to_json(),
                 &poph_agent::compose_instructions(&instructions),
                 true,
             )
             .expect("instructions");
-        (org, agente)
+        (org, agent)
     };
 
     let (llm_port, requests) = fake_provider("nao-usado".to_owned());
@@ -502,12 +502,12 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         listener.local_addr().expect("address").port()
     };
     let mut config = HarnessConfig::default();
-    config.data.directory = dados;
+    config.data.directory = data;
     config.server.port = port;
     config.llm.url_base = format!("http://127.0.0.1:{llm_port}/v1");
     config.llm.retries = 0;
     config.turn.dispatch_interval_ms = 100;
-    config.admin.tokens_globais = vec![GlobalTokenConfig {
+    config.admin.global_tokens = vec![GlobalTokenConfig {
         label: "teste-hr46f".to_owned(),
         hash: hash_argon2(TOKEN_GLOBAL),
     }];
@@ -516,7 +516,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         toml::to_string(&config).expect("TOML"),
     )
     .expect("configuration");
-    let _server = Servidor(
+    let _server = Server(
         Command::new(env!("CARGO_BIN_EXE_poph"))
             .args(["serve", "--config", "poph.toml"])
             .current_dir(&dir)
@@ -547,8 +547,8 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    let root = format!("{base}/admin/v1/orgs/{org}/agents/{agente}/test-chat");
-    let conversa: Value = client
+    let root = format!("{base}/admin/v1/orgs/{org}/agents/{agent}/test-chat");
+    let conversation: Value = client
         .post(&root)
         .bearer_auth(TOKEN_GLOBAL)
         .send()
@@ -557,10 +557,10 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         .json()
         .await
         .expect("json da conversa");
-    let conversa = conversa["id"].as_str().expect("id").to_owned();
+    let conversation = conversation["id"].as_str().expect("id").to_owned();
     let (tipo, body) = multipart("hello");
     let response = client
-        .post(format!("{root}/{conversa}/messages"))
+        .post(format!("{root}/{conversation}/messages"))
         .bearer_auth(TOKEN_GLOBAL)
         .header("content-type", tipo)
         .body(body)

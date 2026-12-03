@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
 use crate::error::{Resultado, StoreError};
-use crate::model::{Departamento, DepartmentChange, NewDepartment, Page, Status};
+use crate::model::{Department, DepartmentChange, NewDepartment, Page, Status};
 use crate::repos::{column_id, column_status, column_u64, conflict_or_missing};
 
 const COLUMNS: &str = "id, org_id, name, description, status, version, created_at, updated_at";
@@ -11,7 +11,7 @@ const COLUMNS: &str = "id, org_id, name, description, status, version, created_a
 pub struct Departments<'a>(pub(crate) &'a Store);
 
 impl Departments<'_> {
-    pub fn create(&self, org: OrgId, new: NewDepartment) -> Resultado<Departamento> {
+    pub fn create(&self, org: OrgId, new: NewDepartment) -> Resultado<Department> {
         let id = DepartmentId::generate();
         let now = self.0.now();
         let text_id = id.to_string();
@@ -29,7 +29,7 @@ impl Departments<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: DepartmentId) -> Resultado<Departamento> {
+    pub fn get(&self, org: OrgId, id: DepartmentId) -> Resultado<Department> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -44,7 +44,7 @@ impl Departments<'_> {
         super::require(located, "department", &id.to_string())
     }
 
-    pub fn by_name(&self, org: OrgId, nome: &str) -> Resultado<Option<Departamento>> {
+    pub fn by_name(&self, org: OrgId, nome: &str) -> Resultado<Option<Department>> {
         let text_org = org.to_string();
         let nome = nome.trim().to_lowercase();
         self.0.read(move |conn| {
@@ -61,7 +61,7 @@ impl Departments<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Departamento>> {
+    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Department>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -86,7 +86,7 @@ impl Departments<'_> {
         id: DepartmentId,
         expected: u64,
         change: DepartmentChange,
-    ) -> Resultado<Departamento> {
+    ) -> Resultado<Department> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -156,8 +156,8 @@ impl Departments<'_> {
     }
 }
 
-fn row(row: &Row<'_>) -> rusqlite::Result<Departamento> {
-    Ok(Departamento {
+fn row(row: &Row<'_>) -> rusqlite::Result<Department> {
+    Ok(Department {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
         name: row.get(2)?,

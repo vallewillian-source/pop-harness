@@ -17,7 +17,7 @@ use crate::language::is_allowed_name;
 
 type ArgsAst<'a> = &'a CallArgsP<AstNoPayload>;
 
-pub const MAX_NOS: usize = 60;
+pub const MAX_NODES: usize = 60;
 const MAX_TRIGGER_TEXT: usize = 400;
 const MAX_INSTRUCTION_TEXT: usize = 1000;
 const ID_MIN: usize = 2;
@@ -842,7 +842,7 @@ impl<'a> Form<'a> {
     }
 
     fn collect_effects(&mut self, expr: &'a AstExpr, location: &str) -> Vec<ReadEffect> {
-        let mut saida = Vec::new();
+        let mut output = Vec::new();
         for item in self.list_items(expr, location) {
             let pos = self.pos(item.span);
             let Some((name, items)) = self.as_call(item, location) else {
@@ -951,9 +951,9 @@ impl<'a> Form<'a> {
                     continue;
                 }
             };
-            saida.push(ReadEffect { effect, texts });
+            output.push(ReadEffect { effect, texts });
         }
-        saida
+        output
     }
 
     fn collect_calendar(
@@ -1493,13 +1493,13 @@ impl<'a> Form<'a> {
     }
 
     fn list_text(&mut self, expr: &'a AstExpr, location: &str) -> Vec<String> {
-        let mut saida = Vec::new();
+        let mut output = Vec::new();
         for item in self.list_items(expr, location) {
             if let Some(text) = self.text(item, location) {
-                saida.push(text);
+                output.push(text);
             }
         }
-        saida
+        output
     }
 
     fn text(&mut self, expr: &'a AstExpr, location: &str) -> Option<String> {
@@ -1848,7 +1848,7 @@ impl<'a> Form<'a> {
     }
 
     fn check_cycle(&mut self, graph: &BTreeMap<String, Vec<String>>) {
-        let mut estado: BTreeMap<String, u8> = BTreeMap::new();
+        let mut state: BTreeMap<String, u8> = BTreeMap::new();
         let mut path: Vec<String> = Vec::new();
         let mut cycle: Option<Vec<String>> = None;
         let roots: Vec<String> = self.idx_decisions.keys().cloned().collect();
@@ -1856,7 +1856,7 @@ impl<'a> Form<'a> {
             if cycle.is_some() {
                 break;
             }
-            self.visit_cycle(root, graph, &mut estado, &mut path, &mut cycle);
+            self.visit_cycle(root, graph, &mut state, &mut path, &mut cycle);
         }
         let Some(cycle) = cycle else { return };
         let pos = roots
@@ -1883,14 +1883,14 @@ impl<'a> Form<'a> {
         &self,
         no: &str,
         graph: &BTreeMap<String, Vec<String>>,
-        estado: &mut BTreeMap<String, u8>,
+        state: &mut BTreeMap<String, u8>,
         path: &mut Vec<String>,
         cycle: &mut Option<Vec<String>>,
     ) {
         if cycle.is_some() || !self.idx_decisions.contains_key(no) {
             return;
         }
-        match estado.get(no).copied().unwrap_or(0) {
+        match state.get(no).copied().unwrap_or(0) {
             1 => {
                 let mut found: Vec<String> = path
                     .iter()
@@ -1904,15 +1904,15 @@ impl<'a> Form<'a> {
             2 => return,
             _ => {}
         }
-        estado.insert(no.to_owned(), 1);
+        state.insert(no.to_owned(), 1);
         path.push(no.to_owned());
         if let Some(destinations) = graph.get(no) {
             for destination in destinations {
-                self.visit_cycle(destination, graph, estado, path, cycle);
+                self.visit_cycle(destination, graph, state, path, cycle);
             }
         }
         path.pop();
-        estado.insert(no.to_owned(), 2);
+        state.insert(no.to_owned(), 2);
     }
 
     fn check_reach(
@@ -2114,11 +2114,11 @@ impl<'a> Form<'a> {
 
     fn check_node_cap(&mut self) {
         let nodes = self.steps.len() + self.idx_decisions.len() + self.ends.len();
-        if nodes > MAX_NOS {
+        if nodes > MAX_NODES {
             let pos = self.flow_pos;
             self.error(
                 Code::NodeLimit,
-                format!("The flow has {nodes} nodes and the limit is {MAX_NOS}. Merge similar steps or split the flow."),
+                format!("The flow has {nodes} nodes and the limit is {MAX_NODES}. Merge similar steps or split the flow."),
                 pos,
             );
         }
@@ -2316,19 +2316,19 @@ fn valid_id(id: &str) -> bool {
 }
 
 pub(crate) fn variables(text: &str) -> Vec<String> {
-    let mut saida = Vec::new();
+    let mut output = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find('{') {
         let after = &rest[start + 1..];
         match after.find('}') {
             Some(end) => {
-                saida.push(after[..end].to_owned());
+                output.push(after[..end].to_owned());
                 rest = &after[end + 1..];
             }
             None => break,
         }
     }
-    saida
+    output
 }
 
 fn descreve(expr: &AstExpr) -> String {
@@ -2399,14 +2399,14 @@ fn leaf_key(rule: &Rule) -> (Option<&str>, Option<&str>, &'static str) {
     }
 }
 
-fn collect_functions(rule: &Rule, saida: &mut BTreeSet<String>) {
+fn collect_functions(rule: &Rule, output: &mut BTreeSet<String>) {
     match rule {
         Rule::Function { name } => {
-            saida.insert(name.clone());
+            output.insert(name.clone());
         }
         Rule::AllOf { args } | Rule::AnyOf { args } | Rule::Not { args } => {
             for child in args {
-                collect_functions(child, saida);
+                collect_functions(child, output);
             }
         }
         _ => {}

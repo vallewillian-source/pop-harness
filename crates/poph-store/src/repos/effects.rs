@@ -25,8 +25,8 @@ impl Effects<'_> {
                 .map_err(StoreError::from)?;
             let mut orgs = Vec::new();
             for row in rows {
-                let texto = row.map_err(StoreError::from)?;
-                orgs.push(texto.parse().map_err(StoreError::Domain)?);
+                let text = row.map_err(StoreError::from)?;
+                orgs.push(text.parse().map_err(StoreError::Domain)?);
             }
             Ok(orgs)
         })
@@ -113,32 +113,32 @@ impl Effects<'_> {
         &self,
         org: OrgId,
         id: EffectId,
-        motivo: &str,
+        reason: &str,
         definitivo: bool,
-        proxima_tentativa: Option<i64>,
+        next_attempt: Option<i64>,
     ) -> Resultado<()> {
         let state = if definitivo {
             EffectState::Failed
         } else {
             EffectState::Pending
         };
-        let next = if definitivo { None } else { proxima_tentativa };
+        let next = if definitivo { None } else { next_attempt };
         let text_org = org.to_string();
         let text_id = id.to_string();
-        let motivo = motivo.to_owned();
+        let reason = reason.to_owned();
         self.0.write(move |conn| {
             conn.execute(
                 "UPDATE flow_effects
                     SET state = ?3, last_error = ?4, next_attempt_at = ?5, sent_at = NULL
                   WHERE org_id = ?1 AND id = ?2",
-                params![text_org, text_id, state.as_text(), motivo, next],
+                params![text_org, text_id, state.as_text(), reason, next],
             )
             .map(|_| ())
             .map_err(StoreError::from)
         })
     }
 
-    pub fn adiar(&self, org: OrgId, id: EffectId, proxima_tentativa: i64) -> Resultado<()> {
+    pub fn adiar(&self, org: OrgId, id: EffectId, next_attempt: i64) -> Resultado<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.write(move |conn| {
@@ -146,7 +146,7 @@ impl Effects<'_> {
                 "UPDATE flow_effects
                     SET next_attempt_at = ?3
                   WHERE org_id = ?1 AND id = ?2 AND state = 'pendente'",
-                params![text_org, text_id, proxima_tentativa],
+                params![text_org, text_id, next_attempt],
             )
             .map(|_| ())
             .map_err(StoreError::from)

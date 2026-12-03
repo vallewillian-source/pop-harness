@@ -5,7 +5,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use poph_store::{
-    AgentChange, Agente, CategoryChange, Conversa, ConversationStatus, DepartmentChange, Direction,
+    AgentChange, Agent, CategoryChange, Conversation, ConversationStatus, DepartmentChange, Direction,
     ExecutionStart, ExecutionState, FlowChange, FlowFilter, FlowTransition, NewAgent,
     NewAuditEntry, NewCategory, NewConversation, NewDepartment, NewFlow, NewInboxItem, NewMessage,
     NewOrg, NewOutboxItem, NewRecord, NewRecordEvent, Org, OrgChange, OutboxState, Page, Received,
@@ -65,7 +65,7 @@ fn create_org(store: &Store, slug: &str) -> Org {
         .expect("creates the org")
 }
 
-fn create_agent(store: &Store, org: &Org, slug: &str) -> Agente {
+fn create_agent(store: &Store, org: &Org, slug: &str) -> Agent {
     let new = NewAgent {
         name: format!("Agent {slug}"),
         slug: slug.to_owned(),
@@ -77,7 +77,7 @@ fn create_agent(store: &Store, org: &Org, slug: &str) -> Agente {
         .expect("creates the agent")
 }
 
-fn create_conversation(store: &Store, org: &Org, agent: &Agente) -> Conversa {
+fn create_conversation(store: &Store, org: &Org, agent: &Agent) -> Conversation {
     store
         .conversations()
         .create(
@@ -85,15 +85,15 @@ fn create_conversation(store: &Store, org: &Org, agent: &Agente) -> Conversa {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "cli".to_owned(),
-                peer_externo: Some("test".to_owned()),
+                channel: "cli".to_owned(),
+                external_peer: Some("test".to_owned()),
                 target_department: None,
             },
         )
         .expect("creates the conversation")
 }
 
-fn write_message(store: &Store, org: &Org, conversation: &Conversa, texto: &str) -> MessageId {
+fn write_message(store: &Store, org: &Org, conversation: &Conversation, text: &str) -> MessageId {
     store
         .messages()
         .write(
@@ -102,11 +102,11 @@ fn write_message(store: &Store, org: &Org, conversation: &Conversa, texto: &str)
                 conversation_id: conversation.id,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: texto.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
@@ -119,7 +119,7 @@ fn migration_creates_prd_schema_and_is_idempotent() {
     let scenario = Scenario::new("migration");
     let store = scenario.store();
 
-    let tabelas = store.tables().expect("lists tables");
+    let tables = store.tables().expect("lists tables");
     for expected in [
         "orgs",
         "admin_tokens",
@@ -151,8 +151,8 @@ fn migration_creates_prd_schema_and_is_idempotent() {
         "schema_migrations",
     ] {
         assert!(
-            tabelas.iter().any(|table| table == expected),
-            "table {expected} not created; existing: {tabelas:?}"
+            tables.iter().any(|table| table == expected),
+            "table {expected} not created; existing: {tables:?}"
         );
     }
 
@@ -211,7 +211,7 @@ fn no_repository_reads_record_of_other_org() {
             },
         )
         .expect("category");
-    let departamento = store
+    let department = store
         .departments()
         .create(
             org_a.id,
@@ -231,8 +231,8 @@ fn no_repository_reads_record_of_other_org() {
         .save(org_a.id, agent.id, 0, "{}", "# A", true)
         .expect("instructions");
     let conversation = create_conversation(store, &org_a, &agent);
-    let mensagem = write_message(store, &org_a, &conversation, "oi");
-    let turno = store
+    let message = write_message(store, &org_a, &conversation, "oi");
+    let turn = store
         .turns()
         .start(org_a.id, conversation.id, Some(agent.id))
         .expect("turn");
@@ -248,13 +248,13 @@ fn no_repository_reads_record_of_other_org() {
         )
         .expect("inbox")
         .1;
-    let saida = store
+    let output = store
         .outbox()
         .enqueue(
             org_a.id,
             NewOutboxItem {
                 conversation_id: conversation.id,
-                turn_id: turno.id,
+                turn_id: turn.id,
                 seq: 0,
                 tipo: "text".to_owned(),
                 content_json: "{}".to_owned(),
@@ -271,9 +271,9 @@ fn no_repository_reads_record_of_other_org() {
         .register(
             Some(org_a.id),
             NewAuditEntry {
-                ator_tipo: "system".to_owned(),
+                actor_kind: "system".to_owned(),
                 actor_id: None,
-                acao: "create".to_owned(),
+                action: "create".to_owned(),
                 entity: "agent".to_owned(),
                 entity_id: Some(agent.id.to_string()),
                 detail_json: "{}".to_owned(),
@@ -297,7 +297,7 @@ fn no_repository_reads_record_of_other_org() {
     not_found(
         store
             .departments()
-            .get(org_b.id, departamento.id)
+            .get(org_b.id, department.id)
             .map(|_| ()),
     );
     assert!(
@@ -352,7 +352,7 @@ fn no_repository_reads_record_of_other_org() {
     not_found(
         store
             .messages()
-            .get(org_b.id, conversation.id, mensagem)
+            .get(org_b.id, conversation.id, message)
             .map(|_| ()),
     );
     assert_eq!(
@@ -362,7 +362,7 @@ fn no_repository_reads_record_of_other_org() {
             .expect("counts"),
         0
     );
-    not_found(store.turns().get(org_b.id, turno.id).map(|_| ()));
+    not_found(store.turns().get(org_b.id, turn.id).map(|_| ()));
     assert!(
         store
             .turns()
@@ -378,7 +378,7 @@ fn no_repository_reads_record_of_other_org() {
             .expect("list")
             .is_empty()
     );
-    not_found(store.outbox().get(org_b.id, saida.id).map(|_| ()));
+    not_found(store.outbox().get(org_b.id, output.id).map(|_| ()));
     assert!(
         store
             .outbox()
@@ -426,7 +426,7 @@ fn no_repository_reads_record_of_other_org() {
                 slug: "schedule_visit".to_owned(),
                 name: "Schedule visit".to_owned(),
                 description: String::new(),
-                rascunho_fonte: String::new(),
+                draft_source: String::new(),
             },
         )
         .expect("flow");
@@ -483,10 +483,10 @@ fn no_repository_reads_record_of_other_org() {
     let publication = |expected: u64| RevisionPublication {
         expected,
         fonte: "flow(id = \"schedule_visit\")".to_owned(),
-        definicao_json: "{}".to_owned(),
+        definition_json: "{}".to_owned(),
         schema_versao: Some(1),
-        resolucoes_json: "{}".to_owned(),
-        ator_tipo: "cli".to_owned(),
+        resolutions_json: "{}".to_owned(),
+        actor_kind: "cli".to_owned(),
         actor_id: None,
     };
     let revision = store
@@ -530,8 +530,8 @@ fn no_repository_reads_record_of_other_org() {
             NewRecord {
                 conversation_id: None,
                 agent_id: agent.id,
-                canal: "cli".to_owned(),
-                peer_externo: Some("fictional-client-a".to_owned()),
+                channel: "cli".to_owned(),
+                external_peer: Some("fictional-client-a".to_owned()),
             },
         )
         .expect("case of org A");
@@ -563,12 +563,12 @@ fn no_repository_reads_record_of_other_org() {
                 org_b.id,
                 case.id,
                 NewRecordEvent {
-                    execucao_id: None,
+                    execution_id: None,
                     tipo: RecordEventKind::RecordOpened,
-                    ator_tipo: EventActor::System,
-                    ator_ref: None,
+                    actor_kind: EventActor::System,
+                    actor_ref: None,
                     payload_json: "{}".to_owned(),
-                    chave_idempotencia: None,
+                    idempotency_key: None,
                 },
             )
             .map(|_| ()),
@@ -582,8 +582,8 @@ fn no_repository_reads_record_of_other_org() {
 
     let state_initial = || ExecutionState {
         status: ExecutionStatus::Active,
-        no_atual: "collection".to_owned(),
-        dados_json: "{}".to_owned(),
+        current_node: "collection".to_owned(),
+        data_json: "{}".to_owned(),
         acting_actors: Vec::new(),
         result: None,
         reason: None,
@@ -593,7 +593,7 @@ fn no_repository_reads_record_of_other_org() {
         flow: flow.id,
         revision: revision.id,
         actor: EventActor::Attendant,
-        ator_ref: Some("token-ficticio"),
+        actor_ref: Some("token-ficticio"),
         jev_decision: None,
         initial_state: state_initial(),
         inbound_effects: vec![TransitionEffect {
@@ -601,7 +601,7 @@ fn no_repository_reads_record_of_other_org() {
             tipo: "mensagem_ao_cliente".to_owned(),
             payload_json: "{\"texto\":\"hello\"}".to_owned(),
         }],
-        chave_idempotencia: None,
+        idempotency_key: None,
     };
     let opened = store
         .executions()
@@ -703,9 +703,9 @@ fn no_repository_reads_record_of_other_org() {
         .get(org_a.id, effect)
         .expect("the effect of org A is still there");
     assert_eq!(intacto.attempts, 0);
-    assert_eq!(intacto.ultimo_erro, None);
-    assert_eq!(intacto.proxima_tentativa, None);
-    assert_eq!(intacto.enviado_em, None);
+    assert_eq!(intacto.last_error, None);
+    assert_eq!(intacto.next_attempt, None);
+    assert_eq!(intacto.sent_at, None);
 
     assert_eq!(
         store
@@ -750,7 +750,7 @@ fn version_conflict_returns_typed_error_in_all_editable_entities() {
             },
         )
         .expect("category");
-    let departamento = store
+    let department = store
         .departments()
         .create(
             org.id,
@@ -792,7 +792,7 @@ fn version_conflict_returns_typed_error_in_all_editable_entities() {
                 agent.id,
                 agent.version + 5,
                 AgentChange {
-                    modelo: Some("other".to_owned()),
+                    model: Some("other".to_owned()),
                     ..AgentChange::default()
                 },
             )
@@ -817,8 +817,8 @@ fn version_conflict_returns_typed_error_in_all_editable_entities() {
             .departments()
             .update(
                 org.id,
-                departamento.id,
-                departamento.version + 5,
+                department.id,
+                department.version + 5,
                 DepartmentChange {
                     name: Some("Other".to_owned()),
                     ..DepartmentChange::default()
@@ -852,7 +852,7 @@ fn version_conflict_returns_typed_error_in_all_editable_entities() {
             agent.id,
             agent.version,
             AgentChange {
-                modelo: Some("gemini-3.8-flash-tiered".to_owned()),
+                model: Some("gemini-3.8-flash-tiered".to_owned()),
                 status: Some(Status::Inactive),
                 ..AgentChange::default()
             },
@@ -874,9 +874,9 @@ fn message_repeated_by_external_id_does_not_duplicate() {
         conversation_id: conversation.id,
         direction: Direction::Inbound,
         role: Role::User,
-        origin: poph_store::Origin::Agente,
+        origin: poph_store::Origin::Agent,
         author_name: None,
-        texto: "good morning".to_owned(),
+        text: "good morning".to_owned(),
         attachments_json: "[]".to_owned(),
         external_id: Some("wamid-42".to_owned()),
         turn_id: None,
@@ -929,22 +929,22 @@ fn entry_and_output_are_idempotent_by_prd_key() {
             .is_empty()
     );
 
-    let turno = store
+    let turn = store
         .turns()
         .start(org.id, conversation.id, Some(agent.id))
         .expect("turn");
-    let saida = || NewOutboxItem {
+    let output = || NewOutboxItem {
         conversation_id: conversation.id,
-        turn_id: turno.id,
+        turn_id: turn.id,
         seq: 0,
         tipo: "text".to_owned(),
         content_json: "{\"texto\":\"hello\"}".to_owned(),
     };
-    let (new, output_item) = store.outbox().enqueue(org.id, saida()).expect("outbox");
+    let (new, output_item) = store.outbox().enqueue(org.id, output()).expect("outbox");
     assert!(new);
     let (new_again, repeated_value) = store
         .outbox()
-        .enqueue(org.id, saida())
+        .enqueue(org.id, output())
         .expect("repeated outbox");
     assert!(!new_again);
     assert_eq!(repeated_value.id, output_item.id);
@@ -982,11 +982,11 @@ fn turn_keeps_why_and_audit_keeps_who() {
     let agent = create_agent(store, &org, "turn-agent");
     let conversation = create_conversation(store, &org, &agent);
 
-    let turno = store
+    let turn = store
         .turns()
         .start(org.id, conversation.id, Some(agent.id))
         .expect("turn");
-    let fim = poph_store::TurnFinalization {
+    let end = poph_store::TurnFinalization {
         state: Some(poph_store::TurnState::Completed),
         times_json: Some("{\"llm_ms\":6500}".to_owned()),
         input_tokens: Some(1200),
@@ -995,7 +995,7 @@ fn turn_keeps_why_and_audit_keeps_who() {
     };
     let closed = store
         .turns()
-        .finalise(org.id, turno.id, fim)
+        .finalise(org.id, turn.id, end)
         .expect("closes");
     assert_eq!(closed.state, poph_store::TurnState::Completed);
     assert!(closed.finished_at.is_some());
@@ -1005,16 +1005,16 @@ fn turn_keeps_why_and_audit_keeps_who() {
         .register(
             Some(org.id),
             NewAuditEntry {
-                ator_tipo: "admin_token".to_owned(),
+                actor_kind: "admin_token".to_owned(),
                 actor_id: Some("token-1".to_owned()),
-                acao: "update".to_owned(),
+                action: "update".to_owned(),
                 entity: "agent".to_owned(),
                 entity_id: Some(agent.id.to_string()),
                 detail_json: "{\"field\":\"model\"}".to_owned(),
             },
         )
         .expect("audit");
-    assert_eq!(registration.acao, "update");
+    assert_eq!(registration.action, "update");
     assert_eq!(
         store
             .audit()
@@ -1053,11 +1053,11 @@ fn ten_thousand_concurrent_writes_without_busy_and_without_loss() {
                             conversation_id,
                             direction: Direction::Inbound,
                             role: Role::User,
-                            texto: format!("message {thread_id}-{index}"),
+                            text: format!("message {thread_id}-{index}"),
                             attachments_json: "[]".to_owned(),
                             external_id: None,
                             turn_id: None,
-                            origin: poph_store::Origin::Agente,
+                            origin: poph_store::Origin::Agent,
                             author_name: None,
                         },
                     )
@@ -1219,8 +1219,8 @@ fn link_between_orgs_is_refused_and_writes_nothing() {
             NewConversation {
                 agent_id: agent_b.id,
                 integration_id: None,
-                canal: "cli".to_owned(),
-                peer_externo: None,
+                channel: "cli".to_owned(),
+                external_peer: None,
                 target_department: None,
             },
         )
@@ -1247,11 +1247,11 @@ fn link_between_orgs_is_refused_and_writes_nothing() {
                 conversation_id: conversation_b.id,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: "intrusion".to_owned(),
+                text: "intrusion".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
@@ -1313,7 +1313,7 @@ fn deleting_org_takes_its_data_along() {
         .expect("instructions");
     let conversation = create_conversation(store, &org, &agent);
     write_message(store, &org, &conversation, "oi");
-    let turno = store
+    let turn = store
         .turns()
         .start(org.id, conversation.id, Some(agent.id))
         .expect("turn");
@@ -1346,7 +1346,7 @@ fn deleting_org_takes_its_data_along() {
             .len(),
         0
     );
-    assert!(store.turns().get(org.id, turno.id).is_err());
+    assert!(store.turns().get(org.id, turn.id).is_err());
     assert!(
         store
             .departments()
@@ -1564,12 +1564,12 @@ fn response_and_output_item_enter_same_write() {
     let org = create_org(store, "joint-outbox-org");
     let agent = create_agent(store, &org, "joint-outbox-agent");
     let conversation = create_conversation(store, &org, &agent);
-    let turno = store
+    let turn = store
         .turns()
         .start(org.id, conversation.id, Some(agent.id))
         .expect("turn");
 
-    let (mensagem, item) = store
+    let (message, item) = store
         .messages()
         .write_with_output(
             org.id,
@@ -1577,16 +1577,16 @@ fn response_and_output_item_enter_same_write() {
                 conversation_id: conversation.id,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: "agent reply".to_owned(),
+                text: "agent reply".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
-                turn_id: Some(turno.id),
-                origin: poph_store::Origin::Agente,
+                turn_id: Some(turn.id),
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
             NewOutboxItem {
                 conversation_id: conversation.id,
-                turn_id: turno.id,
+                turn_id: turn.id,
                 seq: 0,
                 tipo: "text".to_owned(),
                 content_json: "{\"texto\":\"agent reply\"}".to_owned(),
@@ -1594,8 +1594,8 @@ fn response_and_output_item_enter_same_write() {
         )
         .expect("records message and outbox together");
 
-    assert_eq!(mensagem.turn_id, Some(turno.id));
-    assert_eq!(item.turn_id, turno.id);
+    assert_eq!(message.turn_id, Some(turn.id));
+    assert_eq!(item.turn_id, turn.id);
     assert_eq!(item.state, OutboxState::Pending);
     assert_eq!(
         store
@@ -1622,16 +1622,16 @@ fn response_and_output_item_enter_same_write() {
                 conversation_id: conversation.id,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: "agent reply".to_owned(),
+                text: "agent reply".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
-                turn_id: Some(turno.id),
-                origin: poph_store::Origin::Agente,
+                turn_id: Some(turn.id),
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
             NewOutboxItem {
                 conversation_id: conversation.id,
-                turn_id: turno.id,
+                turn_id: turn.id,
                 seq: 0,
                 tipo: "text".to_owned(),
                 content_json: "{\"texto\":\"agent reply\"}".to_owned(),

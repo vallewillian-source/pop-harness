@@ -35,7 +35,7 @@ async fn text_goes_out_through_the_plugin_and_comes_back_inverted_through_the_in
         .await;
     let messages = scenario.messages();
     assert_eq!(messages.len(), 1, "{messages:#?}");
-    assert_eq!(messages[0].texto, "dlrow ,olleh");
+    assert_eq!(messages[0].text, "dlrow ,olleh");
     assert_eq!(messages[0].direction.as_text(), "in");
     assert_eq!(
         messages[0].external_id.as_deref(),
@@ -144,7 +144,7 @@ async fn conversation_without_a_contact_fails_without_blocking_the_queue() {
         .get(scenario.org, item.id)
         .expect("read the item");
     assert_eq!(stored.state, OutboxState::Failed);
-    let reason = stored.ultimo_erro.unwrap_or_default();
+    let reason = stored.last_error.unwrap_or_default();
     assert!(reason.contains("peer"), "{reason}");
 
     assert_eq!(scenario.inbox.counters().stored, 0);
@@ -189,7 +189,7 @@ async fn agent_without_a_contact_uses_the_one_from_the_event() {
 
     let from_the_first = scenario.messages();
     assert_eq!(from_the_first.len(), 1);
-    assert_eq!(from_the_first[0].texto, "cba");
+    assert_eq!(from_the_first[0].text, "cba");
 
     let conversations = scenario
         .store

@@ -27,7 +27,7 @@ use poph_jev::{
     IdGate, JevEngine, JevMessage, JevResult, JevState,
 };
 use poph_store::{
-    Direction, Mensagem as StoredMessage, NewAuditEntry, NewMessage, NewOutboxItem, Page, Role,
+    Direction, Message as StoredMessage, NewAuditEntry, NewMessage, NewOutboxItem, Page, Role,
     Store, TurnFinalization, TurnState,
 };
 use poph_types::{
@@ -38,7 +38,7 @@ use serde_json::json;
 use crate::actors::{BoxFuture, Processor, Task};
 use crate::base_knowledge::{KnowledgeSearcher, RecoveredPassage, SearchParameters};
 use crate::config_hot::{ConfigHot, HotAgent};
-use crate::entry_output::{Fluxo, InputEvent};
+use crate::entry_output::{Flow, InputEvent};
 use crate::error::{AgentError, Resultado};
 use crate::limits::Limiter;
 use crate::metrics::{MetricsG9, MetricsTurn};
@@ -61,7 +61,7 @@ pub use prompt::{
 };
 pub use site_chat::{SiteRun, SiteTurnError};
 pub use tools::{
-    CAP_SUMMARY_TOOL, CallRecorded, DefaultRegistry, Desfecho, InternalTool, MARK_OF_CUTOFF,
+    CAP_SUMMARY_TOOL, CallRecorded, DefaultRegistry, Outcome, InternalTool, MARK_OF_CUTOFF,
     NoTools, ProductUsed, REASON_ARGUMENT_INVALID, REASON_ERROR_OF_EXECUTION,
     REASON_LIMIT_OF_CALLS, REASON_NOT_ENABLED, REASON_OUTSIDE_DO_TURN, REASON_UNKNOWN, RecordCalls,
     ToolContext, ToolFuture, ToolRegistry, UseTools, cut, offered, record_turn,
@@ -104,9 +104,9 @@ pub fn window_with_g2(
     base: Duration,
     cap: Duration,
     confirmation: Duration,
-    decisao: Option<&str>,
+    decision: Option<&str>,
 ) -> Duration {
-    match decisao {
+    match decision {
         Some(poph_jev::G2_WAIT) => base.saturating_mul(2).min(cap),
         Some(poph_jev::G2_PROCESS) => base.min(confirmation),
         _ => base,
@@ -146,19 +146,19 @@ pub enum TurnDelivery {
 #[derive(Debug, Clone)]
 pub struct TurnInput {
     pub org: OrgId,
-    pub conversa: ConversationId,
-    pub mensagem: MessageId,
+    pub conversation: ConversationId,
+    pub message: MessageId,
     pub cancellation: Cancellation,
     pub delivery: TurnDelivery,
     pub adapter_turn: Option<TurnId>,
 }
 
 impl TurnInput {
-    pub fn new(org: OrgId, conversa: ConversationId, mensagem: MessageId) -> Self {
+    pub fn new(org: OrgId, conversation: ConversationId, message: MessageId) -> Self {
         Self {
             org,
-            conversa,
-            mensagem,
+            conversation,
+            message,
             cancellation: Cancellation::new(),
             delivery: TurnDelivery::Outbox,
             adapter_turn: None,
@@ -179,11 +179,11 @@ impl TurnInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnEvent {
     Started {
-        turno: TurnId,
-        agente: AgentId,
-        conversa: ConversationId,
+        turn: TurnId,
+        agent: AgentId,
+        conversation: ConversationId,
     },
-    Texto(String),
+    Text(String),
     Base {
         sources: Vec<String>,
     },
@@ -192,27 +192,27 @@ pub enum TurnEvent {
         round: u32,
     },
     Handoff {
-        departamento: Option<poph_types::DepartmentId>,
+        department: Option<poph_types::DepartmentId>,
         risk_kind: Option<String>,
         guidance: bool,
     },
-    Fim {
-        estado: String,
-        motivo: Option<String>,
+    End {
+        state: String,
+        reason: Option<String>,
     },
 }
 
 pub trait TurnObserver: Send {
-    fn evento(&mut self, evento: TurnEvent);
+    fn event(&mut self, event: TurnEvent);
 
-    fn tool_result(&mut self, _name: &str, _outcome: Desfecho) {}
+    fn tool_result(&mut self, _name: &str, _outcome: Outcome) {}
 }
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NoopObserver;
 
 impl TurnObserver for NoopObserver {
-    fn evento(&mut self, _event: TurnEvent) {}
+    fn event(&mut self, _event: TurnEvent) {}
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -226,15 +226,15 @@ pub struct TurnTimings {
 
 #[derive(Debug, Clone)]
 pub struct TurnSummary {
-    pub turno: TurnId,
-    pub estado: TurnState,
-    pub texto: String,
+    pub turn: TurnId,
+    pub state: TurnState,
+    pub text: String,
     pub messages: Vec<MessageId>,
     pub input_tokens: u32,
     pub output_tokens: u32,
     pub timings: TurnTimings,
-    pub modelo: String,
-    pub motivo_fim: Option<String>,
+    pub model: String,
+    pub end_reason: Option<String>,
     pub error: Option<String>,
     pub model_failure: bool,
     pub jev: Option<JevResult>,
@@ -242,7 +242,7 @@ pub struct TurnSummary {
 
 impl TurnSummary {
     pub fn replied(&self) -> bool {
-        self.estado == TurnState::Completed && !self.texto.trim().is_empty()
+        self.state == TurnState::Completed && !self.text.trim().is_empty()
     }
 }
 
@@ -269,7 +269,7 @@ impl PreparedTurn {
 
 struct G5Context<'a> {
     org: OrgId,
-    conversa: &'a poph_store::Conversa,
+    conversation: &'a poph_store::Conversation,
     hot_agent: &'a HotAgent,
     recent_messages: &'a [StoredMessage],
     group: &'a [StoredMessage],
@@ -280,10 +280,10 @@ struct G6Context<'a> {
     org: OrgId,
     hot_agent: &'a HotAgent,
     recent_messages: &'a [StoredMessage],
-    conversa: &'a poph_store::Conversa,
+    conversation: &'a poph_store::Conversation,
     messages: &'a [Message],
     products: Vec<ProductUsed>,
-    modelo: String,
+    model: String,
     cancellation: Cancellation,
 }
 
@@ -514,8 +514,8 @@ fn stage_decisions(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TurnTarget {
     org: OrgId,
-    conversa: ConversationId,
-    turno: TurnId,
+    conversation: ConversationId,
+    turn: TurnId,
     adapter_turn: Option<TurnId>,
 }
 
@@ -539,7 +539,7 @@ pub struct TurnEngine {
     jev: Option<Arc<dyn GateEvaluator>>,
     handoff: HandoffGuidance,
     files: Option<poph_files::FileConfig>,
-    fluxos: Option<AdjustmentsFlow>,
+    flows: Option<AdjustmentsFlow>,
     g9_metrics: MetricsG9,
 }
 
@@ -582,7 +582,7 @@ impl TurnEngine {
             jev: None,
             handoff: HandoffGuidance::default(),
             files: None,
-            fluxos: None,
+            flows: None,
             g9_metrics: MetricsG9::own(),
         }
     }
@@ -606,10 +606,10 @@ impl TurnEngine {
         self
     }
 
-    pub fn with_default_model(mut self, modelo: impl Into<String>) -> Self {
-        let modelo = modelo.into();
-        if !modelo.trim().is_empty() {
-            self.default_model = modelo;
+    pub fn with_default_model(mut self, model: impl Into<String>) -> Self {
+        let model = model.into();
+        if !model.trim().is_empty() {
+            self.default_model = model;
         }
         self
     }
@@ -650,15 +650,15 @@ impl TurnEngine {
     }
 
     pub fn with_flows(mut self, config: &poph_types::FlowsConfig) -> Self {
-        self.fluxos = Some(AdjustmentsFlow::of_config(config));
+        self.flows = Some(AdjustmentsFlow::of_config(config));
         self
     }
 
     pub fn with_flow_cache(mut self, cache: Arc<poph_flows::cache::RevisionCache>) -> Self {
-        let Some(settings) = self.fluxos.take() else {
+        let Some(settings) = self.flows.take() else {
             return self;
         };
-        self.fluxos = Some(settings.with_cache(cache));
+        self.flows = Some(settings.with_cache(cache));
         self
     }
 
@@ -694,7 +694,7 @@ impl TurnEngine {
             return Ok(());
         }
         let conversation_id = fresh.conversation_id;
-        let text = fresh.texto.clone();
+        let text = fresh.text.clone();
         let turn_id = fresh.turn_id.ok_or_else(|| {
             AgentError::Internal("outbox reply without a turn identifier".to_owned())
         })?;
@@ -719,12 +719,12 @@ impl TurnEngine {
     ) -> Resultado<TurnSummary> {
         let started_at = Instant::now();
         let org = input.org;
-        let conversation_id = input.conversa;
+        let conversation_id = input.conversation;
         let cancellation = input.cancellation.clone();
 
-        let conversa = self.store.conversations().get(org, conversation_id)?;
-        let agent_id = conversa.agent_id;
-        if conversa.canal == "site" {
+        let conversation = self.store.conversations().get(org, conversation_id)?;
+        let agent_id = conversation.agent_id;
+        if conversation.channel == "site" {
             return Err(AgentError::Internal(
                 "the site conversation requires its own execution".to_owned(),
             ));
@@ -740,38 +740,38 @@ impl TurnEngine {
         let hot_agent = match self.config.load_verify(org, agent_id) {
             Ok(hot_agent) => hot_agent,
             Err(AgentError::Domain(DomainError::AgentInactive { status, .. })) => {
-                let motivo =
+                let reason =
                     format!("inactive agent ({status}): message recorded and not answered");
                 return self.finish_skipped(
                     org,
                     conversation_id,
                     Some(agent_id),
-                    motivo,
+                    reason,
                     started_at,
                 );
             }
             Err(error) => return Err(error),
         };
 
-        if conversa.status != poph_store::ConversationStatus::Open {
-            let motivo = format!(
+        if conversation.status != poph_store::ConversationStatus::Open {
+            let reason = format!(
                 "conversation {} ({}): the agent does not answer until the conversation is reopened",
                 conversation_id,
-                conversa.status.as_text()
+                conversation.status.as_text()
             );
-            return self.finish_skipped(org, conversation_id, Some(agent_id), motivo, started_at);
+            return self.finish_skipped(org, conversation_id, Some(agent_id), reason, started_at);
         }
 
-        if let Some(integracao) = conversa.integration_id {
-            let situacao = self.store.channel_integration(org, integracao)?;
-            let active = situacao
+        if let Some(integration) = conversation.integration_id {
+            let situation = self.store.channel_integration(org, integration)?;
+            let active = situation
                 .as_ref()
-                .is_some_and(|canal| canal.status == "active");
+                .is_some_and(|channel| channel.status == "active");
             if !active {
-                let motivo = match situacao {
-                    Some(canal) => format!(
+                let reason = match situation {
+                    Some(channel) => format!(
                         "channel integration ({}): message recorded and not answered",
-                        canal.status
+                        channel.status
                     ),
                     None => "channel integration not found: message recorded and not answered"
                         .to_owned(),
@@ -780,42 +780,42 @@ impl TurnEngine {
                     org,
                     conversation_id,
                     Some(agent_id),
-                    motivo,
+                    reason,
                     started_at,
                 );
             }
         }
 
-        let gatilho = match self
+        let trigger = match self
             .store
             .messages()
-            .get(org, conversation_id, input.mensagem)
+            .get(org, conversation_id, input.message)
         {
-            Ok(mensagem) => mensagem,
+            Ok(message) => message,
             Err(error) if error.is_not_found() => {
-                let motivo = format!(
+                let reason = format!(
                     "message {} does not exist in conversation {}",
-                    input.mensagem, conversation_id
+                    input.message, conversation_id
                 );
                 return self.finish_skipped(
                     org,
                     conversation_id,
                     Some(agent_id),
-                    motivo,
+                    reason,
                     started_at,
                 );
             }
             Err(error) => return Err(error.into()),
         };
 
-        let window = self.agent_window(&hot_agent.agente);
+        let window = self.agent_window(&hot_agent.agent);
         let elapsed = || {
             Duration::from_millis(
-                u64::try_from(self.store.now().saturating_sub(gatilho.created_at)).unwrap_or(0),
+                u64::try_from(self.store.now().saturating_sub(trigger.created_at)).unwrap_or(0),
             )
         };
 
-        let flow_preparation = self.fluxos.as_ref().and_then(|settings| {
+        let flow_preparation = self.flows.as_ref().and_then(|settings| {
             flow::prepare(settings, &self.store, org, conversation_id, agent_id)
         });
         let g9_flows: Vec<poph_jev::JevFlow> = flow_preparation
@@ -829,23 +829,23 @@ impl TurnEngine {
         let mut arrival_jev: Option<JevResult> = None;
         let mut batch_started_at: Option<MessageId> = None;
         let mut wait = window.saturating_sub(elapsed());
-        if self.g2_enabled(&hot_agent.agente) {
+        if self.g2_enabled(&hot_agent.agent) {
             let on_arrival = self.read_recent_messages(org, conversation_id)?;
             batch_started_at = last_customer_input(&on_arrival);
-            if let Some(future) = self.start_jev(org, &hot_agent, &on_arrival, &conversa, g9_flows)
+            if let Some(future) = self.start_jev(org, &hot_agent, &on_arrival, &conversation, g9_flows)
             {
                 arrival_jev = Some(future.await);
             }
-            let decisao = arrival_jev
+            let decision = arrival_jev
                 .as_ref()
                 .and_then(|resultado| resultado.reliable_choice(IdGate::G2));
             let adjusted_window = window_with_g2(
                 window,
                 self.options.max_window,
                 self.options.confirmation_window,
-                decisao,
+                decision,
             );
-            match decisao {
+            match decision {
                 Some(poph_jev::G2_WAIT) if adjusted_window > window => {
                     self.metrics.window_esticadas.increment(1);
                 }
@@ -862,47 +862,47 @@ impl TurnEngine {
             .observe(wait.as_secs_f64() * 1000.0);
 
         let recent_messages = self.read_recent_messages(org, conversation_id)?;
-        let (situacao, group) = analyze_group(&recent_messages, input.mensagem);
+        let (situation, group) = analyze_group(&recent_messages, input.message);
         let can_end = group.len() == 1;
-        let queue_ms = queue_delay(self.store.now(), gatilho.created_at);
-        match situacao {
-            Situacao::NoNewMessages => {
-                let motivo = "no new message to answer".to_owned();
+        let queue_ms = queue_delay(self.store.now(), trigger.created_at);
+        match situation {
+            Situation::NoNewMessages => {
+                let reason = "no new message to answer".to_owned();
                 return self.finish_skipped(
                     org,
                     conversation_id,
                     Some(agent_id),
-                    motivo,
+                    reason,
                     started_at,
                 );
             }
-            Situacao::AlreadyAnswered => {
-                let motivo =
+            Situation::AlreadyAnswered => {
+                let reason =
                     "message already answered by an earlier turn (redelivery or resumption)"
                         .to_owned();
                 return self.finish_skipped(
                     org,
                     conversation_id,
                     Some(agent_id),
-                    motivo,
+                    reason,
                     started_at,
                 );
             }
-            Situacao::Process => {}
+            Situation::Process => {}
         }
-        let group_ids: Vec<MessageId> = group.iter().map(|mensagem| mensagem.id).collect();
+        let group_ids: Vec<MessageId> = group.iter().map(|message| message.id).collect();
         let ready_jev =
             arrival_jev.filter(|_| last_customer_input(&recent_messages) == batch_started_at);
 
-        let turno = self
+        let turn = self
             .store
             .turns()
             .start(org, conversation_id, Some(agent_id))?;
         self.metrics.turns_started.increment(1);
-        observer.evento(TurnEvent::Started {
-            turno: turno.id,
-            agente: agent_id,
-            conversa: conversation_id,
+        observer.event(TurnEvent::Started {
+            turn: turn.id,
+            agent: agent_id,
+            conversation: conversation_id,
         });
 
         let slot = match self
@@ -914,8 +914,8 @@ impl TurnEngine {
             Err(error) => {
                 return self.fail(
                     org,
-                    turno.id,
-                    &hot_agent.agente.modelo,
+                    turn.id,
+                    &hot_agent.agent.model,
                     group_ids,
                     started_at,
                     queue_ms,
@@ -929,11 +929,11 @@ impl TurnEngine {
             }
         };
 
-        let guard_overrides = GuardOverrides::from_json(&hot_agent.agente.jev_json);
+        let guard_overrides = GuardOverrides::from_json(&hot_agent.agent.jev_json);
         let guard_base = guard_overrides
             .as_ref()
             .filter(|overrides| !overrides.flags.none_enabled())
-            .and_then(|_| self.guard_base_state(org, &hot_agent, &recent_messages, &conversa));
+            .and_then(|_| self.guard_base_state(org, &hot_agent, &recent_messages, &conversation));
         let guard_run = GuardRun {
             overrides: guard_overrides.clone().unwrap_or_default(),
             base: guard_base.clone(),
@@ -948,29 +948,29 @@ impl TurnEngine {
         let jev_future = if ready_jev.is_some() {
             None
         } else {
-            self.start_jev(org, &hot_agent, &recent_messages, &conversa, g9_flows)
+            self.start_jev(org, &hot_agent, &recent_messages, &conversation, g9_flows)
         };
         let limit = hot_agent
-            .agente
+            .agent
             .max_context_messages
             .clamp(1, self.options.message_read_limit.max(1));
-        let conversation_summary = summary::Summary::decode(conversa.summary.as_deref());
+        let conversation_summary = summary::Summary::decode(conversation.summary.as_deref());
         let history_assembly = summary::build(
             &recent_messages,
             &conversation_summary,
-            u64::from(hot_agent.agente.max_context_tokens),
+            u64::from(hot_agent.agent.max_context_tokens),
             limit,
         );
         let mut history: Vec<Message> = Vec::new();
         let mut images = ImageBudget::default();
-        for mensagem in &history_assembly.messages {
-            let parts = if mensagem.role == Role::User {
-                self.attachment_parts(org, mensagem, &mut images)
+        for message in &history_assembly.messages {
+            let parts = if message.role == Role::User {
+                self.attachment_parts(org, message, &mut images)
             } else {
                 Vec::new()
             };
-            let empty_text = mensagem.role == Role::User && mensagem.texto.trim().is_empty();
-            if let Some(item) = prompt::of_message_stored(mensagem)
+            let empty_text = message.role == Role::User && message.text.trim().is_empty();
+            if let Some(item) = prompt::of_message_stored(message)
                 && !(empty_text && !parts.is_empty())
             {
                 history.push(item);
@@ -1023,8 +1023,8 @@ impl TurnEngine {
             return self.send_guard_block(
                 TurnTarget {
                     org,
-                    conversa: conversation_id,
-                    turno: turno.id,
+                    conversation: conversation_id,
+                    turn: turn.id,
                     adapter_turn: input.adapter_turn,
                 },
                 &hot_agent,
@@ -1083,13 +1083,13 @@ impl TurnEngine {
                 .transfer_to_human(
                     TurnTarget {
                         org,
-                        conversa: conversation_id,
-                        turno: turno.id,
+                        conversation: conversation_id,
+                        turn: turn.id,
                         adapter_turn: input.adapter_turn,
                     },
                     &hot_agent,
                     &recent_messages,
-                    &conversa,
+                    &conversation,
                     &jev_result,
                     IdGate::G1,
                     group_ids,
@@ -1104,7 +1104,7 @@ impl TurnEngine {
                 )
                 .await;
         }
-        let g7_action = poph_jev::g7_action_from_agent(&hot_agent.agente.jev_json);
+        let g7_action = poph_jev::g7_action_from_agent(&hot_agent.agent.jev_json);
         if jev
             .as_ref()
             .and_then(|resultado| resultado.reliable_choice(IdGate::G7))
@@ -1127,8 +1127,8 @@ impl TurnEngine {
                     return self.send_g7_reply(
                         TurnTarget {
                             org,
-                            conversa: conversation_id,
-                            turno: turno.id,
+                            conversation: conversation_id,
+                            turn: turn.id,
                             adapter_turn: input.adapter_turn,
                         },
                         &hot_agent,
@@ -1150,13 +1150,13 @@ impl TurnEngine {
                         .transfer_to_human(
                             TurnTarget {
                                 org,
-                                conversa: conversation_id,
-                                turno: turno.id,
+                                conversation: conversation_id,
+                                turn: turn.id,
                                 adapter_turn: input.adapter_turn,
                             },
                             &hot_agent,
                             &recent_messages,
-                            &conversa,
+                            &conversation,
                             jev_result,
                             IdGate::G7,
                             group_ids,
@@ -1183,8 +1183,8 @@ impl TurnEngine {
             return self.handle_g8_farewell(
                 TurnTarget {
                     org,
-                    conversa: conversation_id,
-                    turno: turno.id,
+                    conversation: conversation_id,
+                    turn: turn.id,
                     adapter_turn: input.adapter_turn,
                 },
                 &hot_agent,
@@ -1203,7 +1203,7 @@ impl TurnEngine {
             .g5_product(
                 G5Context {
                     org,
-                    conversa: &conversa,
+                    conversation: &conversation,
                     hot_agent: &hot_agent,
                     recent_messages: &recent_messages,
                     group: &group,
@@ -1216,13 +1216,13 @@ impl TurnEngine {
             && jev.decision(IdGate::G5).is_some()
         {
             tracing::debug!(
-                decision = ?jev.decision(IdGate::G5).map(|decisao| decisao.to_json()),
+                decision = ?jev.decision(IdGate::G5).map(|decision| decision.to_json()),
                 "G5 of the turn"
             );
         }
 
-        let g9_enabled = self.jev.is_some() && self.agent_gates(&hot_agent.agente).g9;
-        let turn_flow = match self.fluxos.as_ref() {
+        let g9_enabled = self.jev.is_some() && self.agent_gates(&hot_agent.agent).g9;
+        let turn_flow = match self.flows.as_ref() {
             Some(settings) => flow::decide(
                 settings,
                 &self.store,
@@ -1241,7 +1241,7 @@ impl TurnEngine {
             self.metrics
                 .passages_recovered
                 .increment(chunks.len() as u64);
-            observer.evento(TurnEvent::Base {
+            observer.event(TurnEvent::Base {
                 sources: chunks
                     .iter()
                     .map(|chunk| format!("{} ({})", chunk.title, chunk.group))
@@ -1250,14 +1250,14 @@ impl TurnEngine {
         }
         let block = prompt::BlockVolatile {
             now_ms: self.store.now(),
-            canal: &conversa.canal,
-            status: conversation_status(conversa.status),
-            conversa: &conversa.id.to_string(),
+            channel: &conversation.channel,
+            status: conversation_status(conversation.status),
+            conversation: &conversation.id.to_string(),
             summary: history_assembly.summary.as_deref(),
             passages: &chunks,
             catalog_of_products: !g3_nothing && hot_agent.tool_enabled(crate::products::NAME_TOOL),
             product_chosen: g5_product.as_ref(),
-            fluxos: turn_flow.texto.as_deref(),
+            flows: turn_flow.text.as_deref(),
         }
         .build();
         let messages = Prompt::new(hot_agent.markdown.clone())
@@ -1280,7 +1280,7 @@ impl TurnEngine {
             self.metrics.products_chosen_g5.increment(1);
         }
         let prepared = PreparedTurn {
-            trigger_message_id: input.mensagem,
+            trigger_message_id: input.message,
             messages,
             usage: Arc::clone(&usage),
             calls: Arc::clone(&calls),
@@ -1292,8 +1292,8 @@ impl TurnEngine {
         let run_model_loop = self.run_model_loop(
             TurnTarget {
                 org,
-                conversa: conversation_id,
-                turno: turno.id,
+                conversation: conversation_id,
+                turn: turn.id,
                 adapter_turn: input.adapter_turn,
             },
             &hot_agent,
@@ -1308,38 +1308,38 @@ impl TurnEngine {
             match tokio::time::timeout(self.options.turn_timeout, run_model_loop).await {
                 Ok(Ok(pair)) => pair,
                 Ok(Err(error)) => {
-                    let texto = format!("provider error: {error}");
+                    let text = format!("provider error: {error}");
                     return self.fail(
                         org,
-                        turno.id,
-                        &hot_agent.agente.modelo,
+                        turn.id,
+                        &hot_agent.agent.model,
                         group_ids,
                         started_at,
                         queue_ms,
                         assembly_ms,
                         None,
-                        texto,
+                        text,
                         llm_error_class(&error),
                         Some(&calls),
                         observer,
                     );
                 }
                 Err(_) => {
-                    let texto = format!(
+                    let text = format!(
                         "turn maximum time exhausted ({} s)",
                         self.options.turn_timeout.as_secs()
                     );
                     return self.fail(
                         org,
-                        turno.id,
-                        &hot_agent.agente.modelo,
+                        turn.id,
+                        &hot_agent.agent.model,
                         group_ids,
                         started_at,
                         queue_ms,
                         assembly_ms,
                         None,
-                        texto,
-                        FailureClass::Modelo,
+                        text,
+                        FailureClass::Model,
                         Some(&calls),
                         observer,
                     );
@@ -1367,10 +1367,10 @@ impl TurnEngine {
                     org,
                     hot_agent: &hot_agent,
                     recent_messages: &recent_messages,
-                    conversa: &conversa,
+                    conversation: &conversation,
                     messages: &final_conversation,
                     products: usage.products(),
-                    modelo: self.selected_model(&hot_agent),
+                    model: self.selected_model(&hot_agent),
                     cancellation: cancellation.clone(),
                 },
                 &mut reply,
@@ -1386,19 +1386,19 @@ impl TurnEngine {
             tool_rounds: reply.rounds,
         };
 
-        let texto = reply.texto.trim().to_owned();
-        if !texto.is_empty() {
+        let text = reply.text.trim().to_owned();
+        if !text.is_empty() {
             self.store_reply(
                 org,
                 NewMessage {
                     conversation_id,
                     direction: Direction::Outbound,
                     role: Role::Assistant,
-                    texto: texto.clone(),
+                    text: text.clone(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
-                    turn_id: Some(turno.id),
-                    origin: poph_store::Origin::Agente,
+                    turn_id: Some(turn.id),
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
                 input.delivery,
@@ -1409,46 +1409,46 @@ impl TurnEngine {
             .conversations()
             .touch(org, conversation_id, self.store.now())?;
 
-        let modelo = self.selected_model(&hot_agent);
+        let model = self.selected_model(&hot_agent);
         let jev_json = build_jev_record(&jev, &guard_trace, &review, &turn_flow.outcome_record);
-        let fim = TurnFinalization {
+        let end = TurnFinalization {
             state: Some(TurnState::Completed),
             jev_json,
-            times_json: Some(timings_json(&timings, &modelo, reply.motivo.as_ref())),
+            times_json: Some(timings_json(&timings, &model, reply.reason.as_ref())),
             passages_json: Some(retrieved_json(&chunks, &usage.products())),
             tools_json: Some(record_turn(&reply.tools, &calls)),
             input_tokens: Some(u32::try_from(reply.usage.input).unwrap_or(u32::MAX)),
-            output_tokens: Some(u32::try_from(reply.usage.saida).unwrap_or(u32::MAX)),
+            output_tokens: Some(u32::try_from(reply.usage.output).unwrap_or(u32::MAX)),
             ..TurnFinalization::default()
         };
-        self.store.turns().finalise(org, turno.id, fim)?;
+        self.store.turns().finalise(org, turn.id, end)?;
         self.metrics.turns_finished.increment(1);
         self.metrics.tokens_entry.increment(reply.usage.input);
-        self.metrics.tokens_output.increment(reply.usage.saida);
+        self.metrics.tokens_output.increment(reply.usage.output);
         self.metrics
             .duration_turn_ms
             .observe(timings.total_ms as f64);
         if let Some(first) = timings.first_text_ms {
             self.metrics.first_text_ms.observe(first as f64);
         }
-        observer.evento(TurnEvent::Fim {
-            estado: TurnState::Completed.as_text().to_owned(),
-            motivo: reply.motivo.as_ref().map(finish_reason_text),
+        observer.event(TurnEvent::End {
+            state: TurnState::Completed.as_text().to_owned(),
+            reason: reply.reason.as_ref().map(finish_reason_text),
         });
 
         self.summarizer
-            .schedule(org, conversation_id, modelo.clone());
+            .schedule(org, conversation_id, model.clone());
 
         Ok(TurnSummary {
-            turno: turno.id,
-            estado: TurnState::Completed,
-            texto,
+            turn: turn.id,
+            state: TurnState::Completed,
+            text,
             messages: group_ids,
             input_tokens: u32::try_from(reply.usage.input).unwrap_or(u32::MAX),
-            output_tokens: u32::try_from(reply.usage.saida).unwrap_or(u32::MAX),
+            output_tokens: u32::try_from(reply.usage.output).unwrap_or(u32::MAX),
             timings,
-            modelo,
-            motivo_fim: reply.motivo.as_ref().map(finish_reason_text),
+            model,
+            end_reason: reply.reason.as_ref().map(finish_reason_text),
             error: None,
             model_failure: false,
             jev,
@@ -1467,8 +1467,8 @@ impl TurnEngine {
         started_at: Instant,
         trace: &mut GuardTrace,
     ) -> Result<(ModelReply, Vec<Message>), LlmError> {
-        let max_rounds = hot_agent.agente.max_tool_rounds.max(1);
-        let max_per_message = hot_agent.agente.max_tools_per_message.max(1);
+        let max_rounds = hot_agent.agent.max_tool_rounds.max(1);
+        let max_per_message = hot_agent.agent.max_tools_per_message.max(1);
         let mut offered = tools::offered(self.tools.as_ref(), &hot_agent.tools);
         offered.extend(hot_agent.tools.iter().filter_map(|name| {
             self.http_tools
@@ -1477,9 +1477,9 @@ impl TurnEngine {
         }));
         let http_context = HttpToolContext {
             org_id: target.org,
-            agent_id: hot_agent.agente.id,
-            conversation_id: target.conversa,
-            turn_id: target.adapter_turn.unwrap_or(target.turno),
+            agent_id: hot_agent.agent.id,
+            conversation_id: target.conversation,
+            turn_id: target.adapter_turn.unwrap_or(target.turn),
             message_id: prepared.trigger_message_id,
         };
         let mut http_calls = HttpToolCalls::default();
@@ -1489,13 +1489,13 @@ impl TurnEngine {
             offered.retain(|tool| tool.nome != crate::products::NAME_TOOL);
         }
         prepared.retain_flow_tools(&mut offered);
-        crate::library::attach_library(&mut offered, &self.store, target.org, hot_agent.agente.id);
-        let modelo = self.selected_model(hot_agent);
+        crate::library::attach_library(&mut offered, &self.store, target.org, hot_agent.agent.id);
+        let model = self.selected_model(hot_agent);
         let turn_provider = self.turn_provider(hot_agent)?;
 
         let usage = &prepared.usage;
         let turn_calls = &prepared.calls;
-        let mut conversa = prepared.messages;
+        let mut conversation = prepared.messages;
         let mut reply = ModelReply::default();
         let mut credit_blocked = false;
         for round in 0..=max_rounds {
@@ -1504,13 +1504,13 @@ impl TurnEngine {
             } else {
                 offered.clone()
             };
-            let mut request = Request::new(target.org, conversa.clone());
+            let mut request = Request::new(target.org, conversation.clone());
             request.tools = list;
-            request.modelo = Some(modelo.clone());
+            request.model = Some(model.clone());
             request.cancellation = cancellation.clone();
-            request.temperature = hot_agent.agente.temperature.map(|value| value as f32);
+            request.temperature = hot_agent.agent.temperature.map(|value| value as f32);
             request.max_tokens = hot_agent
-                .agente
+                .agent
                 .max_output_tokens
                 .and_then(|value| u32::try_from(value).ok());
 
@@ -1520,34 +1520,34 @@ impl TurnEngine {
                 .await
                 .map_err(provider_slot_error)?;
 
-            let mut fluxo = turn_provider.client().stream(request).await?;
+            let mut flow = turn_provider.client().stream(request).await?;
             let mut round_text = String::new();
             let mut calls: Vec<ToolCall> = Vec::new();
-            while let Some(evento) = self.next_event(&mut fluxo, cancellation).await? {
-                match evento? {
-                    LlmEvent::Texto(chunk) => {
+            while let Some(event) = self.next_event(&mut flow, cancellation).await? {
+                match event? {
+                    LlmEvent::Text(chunk) => {
                         if reply.first_text_ms.is_none() {
                             reply.first_text_ms = Some(
                                 u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
                             );
                         }
                         round_text.push_str(&chunk);
-                        observer.evento(TurnEvent::Texto(chunk));
+                        observer.event(TurnEvent::Text(chunk));
                     }
                     LlmEvent::Tool(call) => calls.push(call),
                     LlmEvent::Usage(usage) => reply.usage = add_usage(reply.usage, usage),
-                    LlmEvent::Fim(motivo) => reply.motivo = Some(motivo),
+                    LlmEvent::End(reason) => reply.reason = Some(reason),
                 }
             }
             drop(provider_slot);
-            reply.texto.push_str(&round_text);
+            reply.text.push_str(&round_text);
 
             if calls.is_empty() {
                 break;
             }
             reply.rounds += 1;
-            conversa.push(Message::Assistant {
-                texto: round_text,
+            conversation.push(Message::Assistant {
+                text: round_text,
                 calls: calls.clone(),
             });
             for (index, call) in calls.iter().enumerate() {
@@ -1565,24 +1565,24 @@ impl TurnEngine {
                     turn_calls.register(
                         &call.nome,
                         round,
-                        Desfecho::Refused(REASON_LIMIT_OF_CALLS),
+                        Outcome::Refused(REASON_LIMIT_OF_CALLS),
                         Duration::ZERO,
                         audit_arguments,
                         &content,
                     );
-                    conversa.push(Message::Resultado {
+                    conversation.push(Message::Resultado {
                         id: call.id.clone(),
                         content,
                     });
                     continue;
                 }
-                observer.evento(TurnEvent::Tool {
+                observer.event(TurnEvent::Tool {
                     nome: call.nome.clone(),
                     round,
                 });
                 reply.tools.push(call.nome.clone());
                 let call_started_at = Instant::now();
-                let desfecho = if credit_blocked && call.nome == CREDIT_TOOL {
+                let outcome = if credit_blocked && call.nome == CREDIT_TOOL {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
                         "error: liberar_credito is blocked for the rest of this turn because a \
@@ -1628,11 +1628,11 @@ impl TurnEngine {
                     self.execute_tool(target, hot_agent, usage, call).await
                 };
                 let duration = call_started_at.elapsed();
-                observer.tool_result(&call.nome, desfecho.for_record());
-                let executed = matches!(desfecho, ToolOutcome::Executed(_));
-                let record = desfecho.for_record();
-                let raw = desfecho.texto().to_owned();
-                let mut content = desfecho.into_text();
+                observer.tool_result(&call.nome, outcome.for_record());
+                let executed = matches!(outcome, ToolOutcome::Executed(_));
+                let record = outcome.for_record();
+                let raw = outcome.text().to_owned();
+                let mut content = outcome.into_text();
                 if executed
                     && !raw.trim().is_empty()
                     && self.check_tool_guards(guard, &call.nome, &raw, trace).await
@@ -1654,13 +1654,13 @@ impl TurnEngine {
                     audit_arguments,
                     http_result.as_deref().unwrap_or(&raw),
                 );
-                conversa.push(Message::Resultado {
+                conversation.push(Message::Resultado {
                     id: call.id.clone(),
                     content,
                 });
             }
         }
-        Ok((reply, conversa))
+        Ok((reply, conversation))
     }
 
     async fn check_tool_guards(
@@ -1700,7 +1700,7 @@ impl TurnEngine {
     fn start_search<'a>(
         &'a self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         group: &[StoredMessage],
         hot_agent: &HotAgent,
     ) -> Option<crate::base_knowledge::SearchFuture<'a>> {
@@ -1711,7 +1711,7 @@ impl TurnEngine {
         }
         Some(base.search(
             org,
-            agente,
+            agent,
             query,
             SearchParameters {
                 top_k: usize::try_from(hot_agent.top_k).unwrap_or(3).max(1),
@@ -1727,7 +1727,7 @@ impl TurnEngine {
     ) -> Option<FoundProduct> {
         let G5Context {
             org,
-            conversa,
+            conversation,
             hot_agent,
             recent_messages,
             group,
@@ -1735,7 +1735,7 @@ impl TurnEngine {
         } = context;
         let evaluator = Arc::clone(self.jev.as_ref()?);
         if g3_nothing
-            || !self.agent_gates(&hot_agent.agente).g5
+            || !self.agent_gates(&hot_agent.agent).g5
             || !hot_agent.tool_enabled(crate::products::NAME_TOOL)
         {
             return None;
@@ -1750,7 +1750,7 @@ impl TurnEngine {
             cutoff: hot_agent.cutoff as f32,
         };
         let candidates = match products
-            .search(org, hot_agent.agente.id, query, None, parameters)
+            .search(org, hot_agent.agent.id, query, None, parameters)
             .await
         {
             Ok(candidates) => candidates,
@@ -1767,12 +1767,12 @@ impl TurnEngine {
         }
         let state_tools: Vec<poph_jev::ProductCandidate> =
             candidates.iter().map(g5_candidate).collect();
-        let gates = self.agent_gates(&hot_agent.agente);
-        let estado = self
-            .jev_state(org, hot_agent, recent_messages, conversa, gates, None)?
+        let gates = self.agent_gates(&hot_agent.agent);
+        let state = self
+            .jev_state(org, hot_agent, recent_messages, conversation, gates, None)?
             .with_product_candidates(state_tools);
         let resultado = evaluator
-            .evaluate(estado, Some(poph_jev::GateOverrides::only(IdGate::G5)))
+            .evaluate(state, Some(poph_jev::GateOverrides::only(IdGate::G5)))
             .await;
         let choice = resultado.reliable_choice(IdGate::G5).map(str::to_owned);
         match jev {
@@ -1805,20 +1805,20 @@ impl TurnEngine {
             org,
             hot_agent,
             recent_messages,
-            conversa,
+            conversation,
             messages,
             products,
-            modelo,
+            model,
             cancellation,
         } = context;
         let mut review = G6Review::default();
         let Some(evaluator) = self.jev.as_ref().map(Arc::clone) else {
             return review;
         };
-        if !self.agent_gates(&hot_agent.agente).g6 {
+        if !self.agent_gates(&hot_agent.agent).g6 {
             return review;
         }
-        if reply.texto.trim().is_empty() || messages.is_empty() {
+        if reply.text.trim().is_empty() || messages.is_empty() {
             return review;
         }
 
@@ -1827,9 +1827,9 @@ impl TurnEngine {
                 org,
                 hot_agent,
                 recent_messages,
-                conversa,
+                conversation,
                 &products,
-                &reply.texto,
+                &reply.text,
                 evaluator.as_ref(),
                 jev,
             )
@@ -1841,7 +1841,7 @@ impl TurnEngine {
         review.confidence = jev
             .as_ref()
             .and_then(|resultado| resultado.decision(IdGate::G6))
-            .map(|decisao| decisao.confidence)
+            .map(|decision| decision.confidence)
             .unwrap_or(0.0);
         if choice == G6_APPROVED {
             return review;
@@ -1854,9 +1854,9 @@ impl TurnEngine {
                 org,
                 hot_agent,
                 messages,
-                &reply.texto,
+                &reply.text,
                 guidance,
-                &modelo,
+                &model,
                 &cancellation,
             )
             .await
@@ -1871,17 +1871,17 @@ impl TurnEngine {
             }
         };
         reply.usage = add_usage(reply.usage, regenerated.usage);
-        if regenerated.motivo.is_some() {
-            reply.motivo = regenerated.motivo;
+        if regenerated.reason.is_some() {
+            reply.reason = regenerated.reason;
         }
-        let new = regenerated.texto.trim().to_owned();
+        let new = regenerated.text.trim().to_owned();
         if new.is_empty() {
             tracing::warn!(
                 "G6: the regeneration came back empty; the turn continues with the original reply"
             );
             return review;
         }
-        reply.texto = new;
+        reply.text = new;
         review.did_regenerate = true;
 
         let second_choice = self
@@ -1889,9 +1889,9 @@ impl TurnEngine {
                 org,
                 hot_agent,
                 recent_messages,
-                conversa,
+                conversation,
                 &products,
-                &reply.texto,
+                &reply.text,
                 evaluator.as_ref(),
                 jev,
             )
@@ -1900,8 +1900,8 @@ impl TurnEngine {
         if second_choice.as_deref() == Some(G6_APPROVED) {
             return review;
         }
-        if let Some(safe_reply) = poph_jev::safe_response_from_agent(&hot_agent.agente.jev_json) {
-            reply.texto = safe_reply;
+        if let Some(safe_reply) = poph_jev::safe_response_from_agent(&hot_agent.agent.jev_json) {
+            reply.text = safe_reply;
             review.safe_reply = true;
             self.metrics.responses_safe_g6.increment(1);
         }
@@ -1914,13 +1914,13 @@ impl TurnEngine {
         org: OrgId,
         hot_agent: &HotAgent,
         recent_messages: &[StoredMessage],
-        conversa: &poph_store::Conversa,
+        conversation: &poph_store::Conversation,
         products: &[ProductUsed],
-        texto: &str,
+        text: &str,
         evaluator: &dyn GateEvaluator,
         jev: &mut Option<JevResult>,
     ) -> Option<String> {
-        let gates = self.agent_gates(&hot_agent.agente);
+        let gates = self.agent_gates(&hot_agent.agent);
         let candidates: Vec<poph_jev::ProductCandidate> = products
             .iter()
             .map(|product| poph_jev::ProductCandidate {
@@ -1932,12 +1932,12 @@ impl TurnEngine {
                 ),
             })
             .collect();
-        let estado = self
-            .jev_state(org, hot_agent, recent_messages, conversa, gates, None)?
-            .with_candidate_response(texto)
+        let state = self
+            .jev_state(org, hot_agent, recent_messages, conversation, gates, None)?
+            .with_candidate_response(text)
             .with_product_candidates(candidates);
         let resultado = evaluator
-            .evaluate(estado, Some(GateOverrides::only(IdGate::G6)))
+            .evaluate(state, Some(GateOverrides::only(IdGate::G6)))
             .await;
         let choice = resultado.reliable_choice(IdGate::G6).map(str::to_owned);
         merge_jev_result(jev, resultado);
@@ -1953,21 +1953,21 @@ impl TurnEngine {
         messages: &[Message],
         draft: &str,
         guidance: &str,
-        modelo: &str,
+        model: &str,
         cancellation: &Cancellation,
     ) -> Result<RegeneratedReply, LlmError> {
-        let mut conversa = messages.to_vec();
-        conversa.push(Message::Assistant {
-            texto: draft.to_owned(),
+        let mut conversation = messages.to_vec();
+        conversation.push(Message::Assistant {
+            text: draft.to_owned(),
             calls: Vec::new(),
         });
-        conversa.push(Message::User(vec![Part::Texto(guidance.to_owned())]));
-        let mut request = Request::new(org, conversa);
-        request.modelo = Some(modelo.to_owned());
+        conversation.push(Message::User(vec![Part::Text(guidance.to_owned())]));
+        let mut request = Request::new(org, conversation);
+        request.model = Some(model.to_owned());
         request.cancellation = cancellation.clone();
-        request.temperature = hot_agent.agente.temperature.map(|value| value as f32);
+        request.temperature = hot_agent.agent.temperature.map(|value| value as f32);
         request.max_tokens = hot_agent
-            .agente
+            .agent
             .max_output_tokens
             .and_then(|value| u32::try_from(value).ok());
         let turn_provider = self.turn_provider(hot_agent)?;
@@ -1976,14 +1976,14 @@ impl TurnEngine {
             .acquire_provider(turn_provider.nome(), self.options.slot_wait)
             .await
             .map_err(provider_slot_error)?;
-        let mut fluxo = turn_provider.client().stream(request).await?;
+        let mut flow = turn_provider.client().stream(request).await?;
         let mut regenerated = RegeneratedReply::default();
-        while let Some(evento) = self.next_event(&mut fluxo, cancellation).await? {
-            match evento? {
-                LlmEvent::Texto(chunk) => regenerated.texto.push_str(&chunk),
+        while let Some(event) = self.next_event(&mut flow, cancellation).await? {
+            match event? {
+                LlmEvent::Text(chunk) => regenerated.text.push_str(&chunk),
                 LlmEvent::Tool(_) => {}
                 LlmEvent::Usage(usage) => regenerated.usage = add_usage(regenerated.usage, usage),
-                LlmEvent::Fim(motivo) => regenerated.motivo = Some(motivo),
+                LlmEvent::End(reason) => regenerated.reason = Some(reason),
             }
         }
         Ok(regenerated)
@@ -1994,19 +1994,19 @@ impl TurnEngine {
         org: OrgId,
         hot_agent: &HotAgent,
         recent_messages: &[StoredMessage],
-        conversa: &poph_store::Conversa,
-        fluxos: Option<&[poph_jev::JevFlow]>,
+        conversation: &poph_store::Conversation,
+        flows: Option<&[poph_jev::JevFlow]>,
     ) -> Option<futures::future::BoxFuture<'static, JevResult>> {
         let evaluator = Arc::clone(self.jev.as_ref()?);
         let override_config: Option<GateOverrides> =
-            poph_jev::agent_overrides(&hot_agent.agente.jev_json);
+            poph_jev::agent_overrides(&hot_agent.agent.jev_json);
         let gates: JevGates = evaluator.effective_gates(override_config);
         if JevEngine::none_enabled(gates) {
             return None;
         }
-        let estado = self.jev_state(org, hot_agent, recent_messages, conversa, gates, fluxos)?;
+        let state = self.jev_state(org, hot_agent, recent_messages, conversation, gates, flows)?;
         Some(Box::pin(async move {
-            evaluator.evaluate(estado, override_config).await
+            evaluator.evaluate(state, override_config).await
         }))
     }
 
@@ -2015,13 +2015,13 @@ impl TurnEngine {
         org: OrgId,
         hot_agent: &HotAgent,
         recent_messages: &[StoredMessage],
-        conversa: &poph_store::Conversa,
+        conversation: &poph_store::Conversation,
     ) -> Option<JevState> {
         self.jev_state(
             org,
             hot_agent,
             recent_messages,
-            conversa,
+            conversation,
             JevGates::default(),
             None,
         )
@@ -2055,7 +2055,7 @@ impl TurnEngine {
         run: &GuardRun,
         messages: &[Message],
         calls: &RecordCalls,
-        modelo: &str,
+        model: &str,
         cancellation: &Cancellation,
         reply: &mut ModelReply,
         trace: &mut GuardTrace,
@@ -2064,7 +2064,7 @@ impl TurnEngine {
             return;
         };
         let enabled = OUTPUT_GUARD_CHOICES.iter().any(|(id, _)| run.enabled(*id));
-        if !enabled || reply.texto.trim().is_empty() {
+        if !enabled || reply.text.trim().is_empty() {
             return;
         }
         let Some(base) = &run.base else {
@@ -2076,7 +2076,7 @@ impl TurnEngine {
             .filter(|step| step.quarantined)
             .map(|step| step.tool.clone())
             .collect();
-        let state = guard_answer_state(base, hot_agent, run, &reply.texto, calls, &quarantined);
+        let state = guard_answer_state(base, hot_agent, run, &reply.text, calls, &quarantined);
         let first = evaluator
             .evaluate_guards(state, GuardStage::PostModel, &run.overrides)
             .await;
@@ -2101,26 +2101,26 @@ impl TurnEngine {
                 org,
                 hot_agent,
                 messages,
-                &reply.texto,
+                &reply.text,
                 &guidance,
-                modelo,
+                model,
                 cancellation,
             )
             .await
         {
             Ok(regenerated) => {
                 reply.usage = add_usage(reply.usage, regenerated.usage);
-                if let Some(motivo) = regenerated.motivo {
-                    reply.motivo = Some(motivo);
+                if let Some(reason) = regenerated.reason {
+                    reply.reason = Some(reason);
                 }
-                let text = regenerated.texto.trim().to_owned();
+                let text = regenerated.text.trim().to_owned();
                 if text.is_empty() {
                     review.safe_reply = true;
                 } else {
-                    reply.texto = text;
+                    reply.text = text;
                     review.regenerated = true;
                     let state =
-                        guard_answer_state(base, hot_agent, run, &reply.texto, calls, &quarantined);
+                        guard_answer_state(base, hot_agent, run, &reply.text, calls, &quarantined);
                     let second = evaluator
                         .evaluate_guards(state, GuardStage::PostModel, &run.overrides)
                         .await;
@@ -2140,7 +2140,7 @@ impl TurnEngine {
             }
         }
         if review.safe_reply {
-            reply.texto = trace.safe_reply(run);
+            reply.text = trace.safe_reply(run);
             self.metrics.guard_safe_replies.increment(1);
         }
         trace.review = Some(review);
@@ -2153,15 +2153,15 @@ impl TurnEngine {
         hot_agent: &HotAgent,
         jev: &Option<JevResult>,
         trace: &GuardTrace,
-        texto: &str,
+        text: &str,
         group_ids: Vec<MessageId>,
         (queue_ms, assembly_ms): (u64, u64),
         started_at: Instant,
         observer: &mut dyn TurnObserver,
     ) -> Resultado<TurnSummary> {
         let org = target.org;
-        let conversation_id = target.conversa;
-        let turno = target.turno;
+        let conversation_id = target.conversation;
+        let turn = target.turn;
 
         self.store.messages().write_with_output(
             org,
@@ -2169,19 +2169,19 @@ impl TurnEngine {
                 conversation_id,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: texto.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
-                turn_id: Some(turno),
-                origin: poph_store::Origin::Agente,
+                turn_id: Some(turn),
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
             NewOutboxItem {
                 conversation_id,
-                turn_id: turno,
+                turn_id: turn,
                 seq: 0,
                 tipo: "text".to_owned(),
-                content_json: json!({ "texto": texto }).to_string(),
+                content_json: json!({ "texto": text }).to_string(),
             },
         )?;
         self.metrics.responses_stored.increment(1);
@@ -2197,15 +2197,15 @@ impl TurnEngine {
             total_ms: u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
             tool_rounds: 0,
         };
-        let modelo = self.selected_model(hot_agent);
-        let motivo = "mensagem bloqueada pelos guards antes do modelo de texto".to_owned();
+        let model = self.selected_model(hot_agent);
+        let reason = "mensagem bloqueada pelos guards antes do modelo de texto".to_owned();
         self.store.turns().finalise(
             org,
-            turno,
+            turn,
             TurnFinalization {
                 state: Some(TurnState::Completed),
                 jev_json: build_jev_record(jev, trace, &G6Review::default(), &None),
-                times_json: Some(timings_json(&timings, &modelo, None)),
+                times_json: Some(timings_json(&timings, &model, None)),
                 ..TurnFinalization::default()
             },
         )?;
@@ -2217,22 +2217,22 @@ impl TurnEngine {
             conversation_id = %conversation_id,
             "Stage 1 guard blocked the message; safe reply without calling the model"
         );
-        observer.evento(TurnEvent::Texto(texto.to_owned()));
-        observer.evento(TurnEvent::Fim {
-            estado: TurnState::Completed.as_text().to_owned(),
-            motivo: Some(motivo.clone()),
+        observer.event(TurnEvent::Text(text.to_owned()));
+        observer.event(TurnEvent::End {
+            state: TurnState::Completed.as_text().to_owned(),
+            reason: Some(reason.clone()),
         });
 
         Ok(TurnSummary {
-            turno,
-            estado: TurnState::Completed,
-            texto: texto.to_owned(),
+            turn,
+            state: TurnState::Completed,
+            text: text.to_owned(),
             messages: group_ids,
             input_tokens: 0,
             output_tokens: 0,
             timings,
-            modelo,
-            motivo_fim: Some(motivo),
+            model,
+            end_reason: Some(reason),
             error: None,
             model_failure: false,
             jev: jev.clone(),
@@ -2244,50 +2244,50 @@ impl TurnEngine {
         org: OrgId,
         hot_agent: &HotAgent,
         recent_messages: &[StoredMessage],
-        conversa: &poph_store::Conversa,
+        conversation: &poph_store::Conversation,
         gates: JevGates,
-        fluxos: Option<&[poph_jev::JevFlow]>,
+        flows: Option<&[poph_jev::JevFlow]>,
     ) -> Option<JevState> {
         let messages: Vec<JevMessage> = recent_messages.iter().filter_map(jev_message).collect();
         if messages.is_empty() {
             return None;
         }
-        let mut estado = JevState::new(conversa.canal.clone())
+        let mut state = JevState::new(conversation.channel.clone())
             .with_messages(messages)
             .with_handoff(
-                poph_jev::handoff_situations_from_agent(&hot_agent.agente.jev_json),
-                hot_agent.agente.handoff_active,
+                poph_jev::handoff_situations_from_agent(&hot_agent.agent.jev_json),
+                hot_agent.agent.handoff_active,
             )
             .with_capabilities(
                 self.search.is_some(),
                 hot_agent.tool_enabled(crate::products::NAME_TOOL),
             );
         if gates.g4 {
-            estado = estado.with_departments(self.active_department_names(org));
+            state = state.with_departments(self.active_department_names(org));
         }
         if gates.g9
-            && let Some(fluxos) = fluxos
+            && let Some(flows) = flows
         {
-            estado = estado.with_released_flows(fluxos.iter().cloned());
+            state = state.with_released_flows(flows.iter().cloned());
         }
-        if let Some(texto) = self.attachment_text(org, recent_messages) {
-            estado = estado.with_file_text(texto);
+        if let Some(text) = self.attachment_text(org, recent_messages) {
+            state = state.with_file_text(text);
         }
-        Some(estado)
+        Some(state)
     }
 
     fn attachment_parts(
         &self,
         org: OrgId,
-        mensagem: &StoredMessage,
+        message: &StoredMessage,
         images: &mut ImageBudget,
     ) -> Vec<Part> {
-        let attachment_json = mensagem.attachments_json.trim();
+        let attachment_json = message.attachments_json.trim();
         if attachment_json.is_empty() || attachment_json == "[]" {
             return Vec::new();
         }
-        let anexos = match self.store.messages().attachments(org, mensagem.id) {
-            Ok(anexos) => anexos,
+        let attachments = match self.store.messages().attachments(org, message.id) {
+            Ok(attachments) => attachments,
             Err(error) => {
                 tracing::warn!(error = %error, "could not read the message attachments");
                 return Vec::new();
@@ -2295,26 +2295,26 @@ impl TurnEngine {
         };
         let mut parts: Vec<Part> = Vec::new();
         let mut texts: Vec<String> = Vec::new();
-        for attachment in &anexos {
+        for attachment in &attachments {
             if poph_core::llm::IMAGE_MIMES.contains(&attachment.mime.as_str()) {
                 if let Some(part) = self.attachment_image(org, attachment, images) {
                     parts.push(part);
                 }
                 continue;
             }
-            if let Some(texto) = &attachment.extracted_text {
-                let texto = texto.trim();
-                if !texto.is_empty() {
-                    texts.push(texto.to_owned());
+            if let Some(text) = &attachment.extracted_text {
+                let text = text.trim();
+                if !text.is_empty() {
+                    texts.push(text.to_owned());
                 }
             }
         }
         if !texts.is_empty() {
             parts.insert(
                 0,
-                Part::Texto(poph_files::envelope::UNTRUSTED_NOTICE.to_owned()),
+                Part::Text(poph_files::envelope::UNTRUSTED_NOTICE.to_owned()),
             );
-            parts.insert(1, Part::Texto(texts.join("\n\n")));
+            parts.insert(1, Part::Text(texts.join("\n\n")));
         }
         parts
     }
@@ -2370,21 +2370,21 @@ impl TurnEngine {
 
     fn attachment_text(&self, org: OrgId, messages: &[StoredMessage]) -> Option<String> {
         let mut texts: Vec<String> = Vec::new();
-        for mensagem in messages {
-            if mensagem.role != Role::User {
+        for message in messages {
+            if message.role != Role::User {
                 continue;
             }
-            let anexos = mensagem.attachments_json.trim();
-            if anexos.is_empty() || anexos == "[]" {
+            let attachments = message.attachments_json.trim();
+            if attachments.is_empty() || attachments == "[]" {
                 continue;
             }
-            match self.store.messages().attachments(org, mensagem.id) {
-                Ok(anexos) => {
-                    for attachment in anexos {
-                        if let Some(texto) = attachment.extracted_text {
-                            let texto = texto.trim();
-                            if !texto.is_empty() {
-                                texts.push(texto.to_owned());
+            match self.store.messages().attachments(org, message.id) {
+                Ok(attachments) => {
+                    for attachment in attachments {
+                        if let Some(text) = attachment.extracted_text {
+                            let text = text.trim();
+                            if !text.is_empty() {
+                                texts.push(text.to_owned());
                             }
                         }
                     }
@@ -2412,7 +2412,7 @@ impl TurnEngine {
         match self.store.departments().list(org, Page::with_limit(200)) {
             Ok(departments) => departments
                 .iter()
-                .filter(|departamento| departamento.status == poph_store::Status::Active)
+                .filter(|department| department.status == poph_store::Status::Active)
                 .map(department::Candidate::of)
                 .collect(),
             Err(error) => {
@@ -2424,18 +2424,18 @@ impl TurnEngine {
 
     async fn next_event(
         &self,
-        fluxo: &mut poph_core::llm::LlmStream,
+        flow: &mut poph_core::llm::LlmStream,
         cancellation: &Cancellation,
     ) -> Result<Option<Result<LlmEvent, LlmError>>, LlmError> {
         match &self.cancellation {
             Some(shared) => tokio::select! {
-                evento = fluxo.next() => Ok(evento),
+                event = flow.next() => Ok(event),
                 _ = shared.wait() => {
                     cancellation.cancel();
                     Err(LlmError::Cancelled)
                 }
             },
-            None => Ok(fluxo.next().await),
+            None => Ok(flow.next().await),
         }
     }
 
@@ -2466,21 +2466,21 @@ impl TurnEngine {
         };
         let context = ToolContext {
             org: target.org,
-            conversa: target.conversa,
-            agente: hot_agent.agente.id,
-            turno: target.turno,
+            conversation: target.conversation,
+            agent: hot_agent.agent.id,
+            turn: target.turn,
             usage: Arc::clone(usage),
         };
         match tool.run(context, call.arguments.clone()).await {
-            Ok(texto) => ToolOutcome::Executed(texto),
+            Ok(text) => ToolOutcome::Executed(text),
             Err(error) => {
                 ToolOutcome::rejected(tool_error_reason(&error), format!("error: {error}"))
             }
         }
     }
 
-    pub fn agent_window(&self, agente: &poph_store::Agente) -> Duration {
-        let agent = Duration::from_millis(u64::from(agente.grouping_window_ms));
+    pub fn agent_window(&self, agent: &poph_store::Agent) -> Duration {
+        let agent = Duration::from_millis(u64::from(agent.grouping_window_ms));
         let window = if agent.is_zero() {
             self.options.default_window
         } else {
@@ -2492,16 +2492,16 @@ impl TurnEngine {
     fn read_recent_messages(
         &self,
         org: OrgId,
-        conversa: ConversationId,
+        conversation: ConversationId,
     ) -> Resultado<Vec<StoredMessage>> {
         Ok(self
             .store
             .messages()
-            .last_set(org, conversa, self.options.message_read_limit.max(1))?)
+            .last_set(org, conversation, self.options.message_read_limit.max(1))?)
     }
 
-    fn record_g9_result(&self, desfecho: &flow::FlowOutcome) {
-        let Some(record) = desfecho.outcome_record.as_ref() else {
+    fn record_g9_result(&self, outcome: &flow::FlowOutcome) {
+        let Some(record) = outcome.outcome_record.as_ref() else {
             return;
         };
         match record.get("result").and_then(serde_json::Value::as_str) {
@@ -2513,24 +2513,24 @@ impl TurnEngine {
         }
     }
 
-    fn agent_gates(&self, agente: &poph_store::Agente) -> JevGates {
+    fn agent_gates(&self, agent: &poph_store::Agent) -> JevGates {
         let Some(evaluator) = self.jev.as_ref() else {
             return JevGates::default();
         };
-        evaluator.effective_gates(poph_jev::agent_overrides(&agente.jev_json))
+        evaluator.effective_gates(poph_jev::agent_overrides(&agent.jev_json))
     }
 
-    fn g2_enabled(&self, agente: &poph_store::Agente) -> bool {
-        self.jev.is_some() && self.agent_gates(agente).g2
+    fn g2_enabled(&self, agent: &poph_store::Agent) -> bool {
+        self.jev.is_some() && self.agent_gates(agent).g2
     }
 
     fn selected_model(&self, hot_agent: &HotAgent) -> String {
-        let modelo = hot_agent.agente.modelo.trim();
-        if !modelo.is_empty() {
-            return modelo.to_owned();
+        let model = hot_agent.agent.model.trim();
+        if !model.is_empty() {
+            return model.to_owned();
         }
         match self.turn_provider(hot_agent) {
-            Ok(provider) => provider.modelo().to_owned(),
+            Ok(provider) => provider.model().to_owned(),
             Err(_) => self.default_model.clone(),
         }
     }
@@ -2538,12 +2538,12 @@ impl TurnEngine {
     fn turn_provider(&self, hot_agent: &HotAgent) -> Result<ResolvedProvider, LlmError> {
         let Some(providers) = &self.providers else {
             return Ok(ResolvedProvider::new(
-                hot_agent.agente.provider.clone(),
+                hot_agent.agent.provider.clone(),
                 Arc::clone(&self.provider),
                 self.default_model.clone(),
             ));
         };
-        providers.resolver(&hot_agent.agente.provider)
+        providers.resolver(&hot_agent.agent.provider)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2552,7 +2552,7 @@ impl TurnEngine {
         target: TurnTarget,
         hot_agent: &HotAgent,
         recent_messages: &[StoredMessage],
-        conversa: &poph_store::Conversa,
+        conversation: &poph_store::Conversation,
         jev: &JevResult,
         origin: IdGate,
         group_ids: Vec<MessageId>,
@@ -2562,16 +2562,16 @@ impl TurnEngine {
         observer: &mut dyn TurnObserver,
     ) -> Resultado<TurnSummary> {
         let org = target.org;
-        let conversation_id = target.conversa;
-        let turno = target.turno;
+        let conversation_id = target.conversation;
+        let turn = target.turn;
 
         let risk = self
-            .classify_risk(org, hot_agent, recent_messages, conversa)
+            .classify_risk(org, hot_agent, recent_messages, conversation)
             .await;
         let tipo = self.handoff.reliable_type(&risk);
-        let texto = self.handoff.compose(tipo.as_deref());
+        let text = self.handoff.compose(tipo.as_deref());
 
-        if texto.trim().is_empty() {
+        if text.trim().is_empty() {
             tracing::warn!(
                 conversation_id = %conversation_id,
                 "transfer without a configured automatic message: the customer receives no text"
@@ -2583,11 +2583,11 @@ impl TurnEngine {
                     conversation_id,
                     direction: Direction::Outbound,
                     role: Role::Assistant,
-                    texto: texto.clone(),
+                    text: text.clone(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
-                    turn_id: Some(turno),
-                    origin: poph_store::Origin::Agente,
+                    turn_id: Some(turn),
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
                 delivery,
@@ -2598,7 +2598,7 @@ impl TurnEngine {
         let g4_choice = jev.reliable_choice(IdGate::G4);
         let abstention_reason = jev
             .decision(IdGate::G4)
-            .and_then(|decisao| decisao.motivo.clone());
+            .and_then(|decision| decision.reason.clone());
         let candidates = if g4_choice.is_some() {
             self.active_departments_with_id(org)
         } else {
@@ -2607,14 +2607,14 @@ impl TurnEngine {
         let destination = department::resolver(
             g4_choice,
             &candidates,
-            hot_agent.agente.handoff_department,
+            hot_agent.agent.handoff_department,
             abstention_reason.as_deref(),
         );
-        if let Some(motivo) = &destination.motivo {
+        if let Some(reason) = &destination.reason {
             tracing::info!(
                 conversation_id = %conversation_id,
                 jev_choice = ?g4_choice,
-                reason = %motivo,
+                reason = %reason,
                 "G4 department not applied; using the agent default"
             );
         }
@@ -2622,24 +2622,24 @@ impl TurnEngine {
         self.store
             .conversations()
             .touch(org, conversation_id, self.store.now())?;
-        let departamento = destination.departamento;
+        let department = destination.department;
         let detail = json!({
             "gate": origin.as_text(),
             "decisao": jev.choice(origin),
-            "confianca": jev.decision(origin).map(|decisao| decisao.confidence),
+            "confianca": jev.decision(origin).map(|decision| decision.confidence),
             "g1_decisao": jev.choice(IdGate::G1),
             "risco": tipo,
             "orientacao": tipo.is_some(),
-            "departamento": departamento.map(|dep| dep.to_string()),
+            "departamento": department.map(|dep| dep.to_string()),
             "departamento_origem": destination.origin.as_text(),
             "departamento_escolhido_pelo_jev": g4_choice,
-            "departamento_motivo": destination.motivo,
+            "departamento_motivo": destination.reason,
         })
         .to_string();
         self.store.conversations().transfer(
             org,
             conversation_id,
-            departamento,
+            department,
             Some("turn".to_owned()),
             detail,
         )?;
@@ -2651,23 +2651,23 @@ impl TurnEngine {
             total_ms: u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
             tool_rounds: 0,
         };
-        let modelo = self.selected_model(hot_agent);
+        let model = self.selected_model(hot_agent);
         let mut registration = jev.to_json();
         registration["risco"] = risk.to_json();
         registration["transferencia"] = json!({
             "gate": origin.as_text(),
-            "departamento": departamento.map(|dep| dep.to_string()),
+            "departamento": department.map(|dep| dep.to_string()),
             "origem": destination.origin.as_text(),
             "escolha_do_jev": g4_choice,
-            "motivo": destination.motivo,
+            "motivo": destination.reason,
         });
         self.store.turns().finalise(
             org,
-            turno,
+            turn,
             TurnFinalization {
                 state: Some(TurnState::Completed),
                 jev_json: Some(registration.to_string()),
-                times_json: Some(timings_json(&timings, &modelo, None)),
+                times_json: Some(timings_json(&timings, &model, None)),
                 ..TurnFinalization::default()
             },
         )?;
@@ -2677,32 +2677,32 @@ impl TurnEngine {
             .observe(timings.total_ms as f64);
         tracing::info!(
             conversation_id = %conversation_id,
-            department_id = ?departamento,
+            department_id = ?department,
             department_source = destination.origin.as_text(),
             guidance_included = tipo.is_some(),
             "conversation transferred to a human (G1)"
         );
-        observer.evento(TurnEvent::Handoff {
-            departamento,
+        observer.event(TurnEvent::Handoff {
+            department,
             risk_kind: tipo.clone(),
             guidance: tipo.is_some(),
         });
-        observer.evento(TurnEvent::Texto(texto.clone()));
-        observer.evento(TurnEvent::Fim {
-            estado: TurnState::Completed.as_text().to_owned(),
-            motivo: Some("transferred to a human".to_owned()),
+        observer.event(TurnEvent::Text(text.clone()));
+        observer.event(TurnEvent::End {
+            state: TurnState::Completed.as_text().to_owned(),
+            reason: Some("transferred to a human".to_owned()),
         });
 
         Ok(TurnSummary {
-            turno,
-            estado: TurnState::Completed,
-            texto,
+            turn,
+            state: TurnState::Completed,
+            text,
             messages: group_ids,
             input_tokens: 0,
             output_tokens: 0,
             timings,
-            modelo,
-            motivo_fim: Some("transferred to a human".to_owned()),
+            model,
+            end_reason: Some("transferred to a human".to_owned()),
             error: None,
             model_failure: false,
             jev: Some(jev.clone()),
@@ -2722,10 +2722,10 @@ impl TurnEngine {
         observer: &mut dyn TurnObserver,
     ) -> Resultado<TurnSummary> {
         let org = target.org;
-        let conversation_id = target.conversa;
-        let turno = target.turno;
+        let conversation_id = target.conversation;
+        let turn = target.turn;
 
-        let texto = poph_jev::g7_response_from_agent(&hot_agent.agente.jev_json)
+        let text = poph_jev::g7_response_from_agent(&hot_agent.agent.jev_json)
             .unwrap_or_else(|| G7_DEFAULT_REPLY.to_owned());
         self.store_reply(
             org,
@@ -2733,11 +2733,11 @@ impl TurnEngine {
                 conversation_id,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: texto.clone(),
+                text: text.clone(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
-                turn_id: Some(turno),
-                origin: poph_store::Origin::Agente,
+                turn_id: Some(turn),
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
             delivery,
@@ -2754,22 +2754,22 @@ impl TurnEngine {
             total_ms: u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
             tool_rounds: 0,
         };
-        let modelo = self.selected_model(hot_agent);
-        let motivo = "message classified as injection or abuse (G7)".to_owned();
+        let model = self.selected_model(hot_agent);
+        let reason = "message classified as injection or abuse (G7)".to_owned();
         let mut registration = jev.to_json();
         registration["classificacao"] = json!({
             "gate": IdGate::G7.as_text(),
             "escolha": jev.choice(IdGate::G7),
-            "confianca": jev.decision(IdGate::G7).map(|decisao| decisao.confidence),
+            "confianca": jev.decision(IdGate::G7).map(|decision| decision.confidence),
             "acao": G7Action::DefaultReply.as_text(),
         });
         self.store.turns().finalise(
             org,
-            turno,
+            turn,
             TurnFinalization {
                 state: Some(TurnState::Completed),
                 jev_json: Some(registration.to_string()),
-                times_json: Some(timings_json(&timings, &modelo, None)),
+                times_json: Some(timings_json(&timings, &model, None)),
                 ..TurnFinalization::default()
             },
         )?;
@@ -2782,22 +2782,22 @@ impl TurnEngine {
             conversation_id = %conversation_id,
             "G7: neutral reply sent without calling the text model"
         );
-        observer.evento(TurnEvent::Texto(texto.clone()));
-        observer.evento(TurnEvent::Fim {
-            estado: TurnState::Completed.as_text().to_owned(),
-            motivo: Some(motivo.clone()),
+        observer.event(TurnEvent::Text(text.clone()));
+        observer.event(TurnEvent::End {
+            state: TurnState::Completed.as_text().to_owned(),
+            reason: Some(reason.clone()),
         });
 
         Ok(TurnSummary {
-            turno,
-            estado: TurnState::Completed,
-            texto,
+            turn,
+            state: TurnState::Completed,
+            text,
             messages: group_ids,
             input_tokens: 0,
             output_tokens: 0,
             timings,
-            modelo,
-            motivo_fim: Some(motivo),
+            model,
+            end_reason: Some(reason),
             error: None,
             model_failure: false,
             jev: Some(jev.clone()),
@@ -2817,25 +2817,25 @@ impl TurnEngine {
         observer: &mut dyn TurnObserver,
     ) -> Resultado<TurnSummary> {
         let org = target.org;
-        let conversation_id = target.conversa;
-        let turno = target.turno;
+        let conversation_id = target.conversation;
+        let turn = target.turn;
 
-        let texto = poph_jev::farewell_from_agent(&hot_agent.agente.jev_json)
+        let text = poph_jev::farewell_from_agent(&hot_agent.agent.jev_json)
             .unwrap_or_else(|| G8_DEFAULT_FAREWELL.to_owned())
             .trim()
             .to_owned();
-        if !texto.is_empty() {
+        if !text.is_empty() {
             self.store_reply(
                 org,
                 NewMessage {
                     conversation_id,
                     direction: Direction::Outbound,
                     role: Role::Assistant,
-                    texto: texto.clone(),
+                    text: text.clone(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
-                    turn_id: Some(turno),
-                    origin: poph_store::Origin::Agente,
+                    turn_id: Some(turn),
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
                 delivery,
@@ -2853,21 +2853,21 @@ impl TurnEngine {
             total_ms: u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
             tool_rounds: 0,
         };
-        let modelo = self.selected_model(hot_agent);
-        let motivo = "conversation closed by the customer (G8)".to_owned();
+        let model = self.selected_model(hot_agent);
+        let reason = "conversation closed by the customer (G8)".to_owned();
         let mut registration = jev.to_json();
         registration["encerramento"] = json!({
             "gate": IdGate::G8.as_text(),
-            "confianca": jev.decision(IdGate::G8).map(|decisao| decisao.confidence),
-            "despedida": !texto.is_empty(),
+            "confianca": jev.decision(IdGate::G8).map(|decision| decision.confidence),
+            "despedida": !text.is_empty(),
         });
         self.store.turns().finalise(
             org,
-            turno,
+            turn,
             TurnFinalization {
                 state: Some(TurnState::Completed),
                 jev_json: Some(registration.to_string()),
-                times_json: Some(timings_json(&timings, &modelo, None)),
+                times_json: Some(timings_json(&timings, &model, None)),
                 ..TurnFinalization::default()
             },
         )?;
@@ -2878,27 +2878,27 @@ impl TurnEngine {
             .observe(timings.total_ms as f64);
         tracing::info!(
             conversation_id = %conversation_id,
-            farewell_sent = !texto.is_empty(),
+            farewell_sent = !text.is_empty(),
             "conversation closed by the customer (G8)"
         );
-        if !texto.is_empty() {
-            observer.evento(TurnEvent::Texto(texto.clone()));
+        if !text.is_empty() {
+            observer.event(TurnEvent::Text(text.clone()));
         }
-        observer.evento(TurnEvent::Fim {
-            estado: TurnState::Completed.as_text().to_owned(),
-            motivo: Some(motivo.clone()),
+        observer.event(TurnEvent::End {
+            state: TurnState::Completed.as_text().to_owned(),
+            reason: Some(reason.clone()),
         });
 
         Ok(TurnSummary {
-            turno,
-            estado: TurnState::Completed,
-            texto,
+            turn,
+            state: TurnState::Completed,
+            text,
             messages: group_ids,
             input_tokens: 0,
             output_tokens: 0,
             timings,
-            modelo,
-            motivo_fim: Some(motivo),
+            model,
+            end_reason: Some(reason),
             error: None,
             model_failure: false,
             jev: Some(jev.clone()),
@@ -2910,7 +2910,7 @@ impl TurnEngine {
         org: OrgId,
         hot_agent: &HotAgent,
         recent_messages: &[StoredMessage],
-        conversa: &poph_store::Conversa,
+        conversation: &poph_store::Conversation,
     ) -> GuidanceResult {
         if !self.handoff.active {
             return GuidanceResult::not_queried("guidance turned off in the configuration");
@@ -2919,13 +2919,13 @@ impl TurnEngine {
             return GuidanceResult::not_queried("Jev turned off in the engine");
         };
         let override_config: Option<GateOverrides> =
-            poph_jev::agent_overrides(&hot_agent.agente.jev_json);
+            poph_jev::agent_overrides(&hot_agent.agent.jev_json);
         let gates: JevGates = evaluator.effective_gates(override_config);
-        let Some(estado) = self.jev_state(org, hot_agent, recent_messages, conversa, gates, None)
+        let Some(state) = self.jev_state(org, hot_agent, recent_messages, conversation, gates, None)
         else {
             return GuidanceResult::not_queried("no message to judge");
         };
-        let resultado = evaluator.orientar(estado, self.handoff.timeout).await;
+        let resultado = evaluator.orientar(state, self.handoff.timeout).await;
         if resultado.failed() {
             tracing::warn!(
                 failure = ?resultado.failure,
@@ -2938,56 +2938,56 @@ impl TurnEngine {
     fn finish_skipped(
         &self,
         org: OrgId,
-        conversa: ConversationId,
-        agente: Option<AgentId>,
-        motivo: String,
+        conversation: ConversationId,
+        agent: Option<AgentId>,
+        reason: String,
         started_at: Instant,
     ) -> Resultado<TurnSummary> {
-        let turno = self.store.turns().start(org, conversa, agente)?;
+        let turn = self.store.turns().start(org, conversation, agent)?;
         let timings = TurnTimings {
             total_ms: u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
             ..TurnTimings::default()
         };
         self.store.turns().finalise(
             org,
-            turno.id,
+            turn.id,
             TurnFinalization {
                 state: Some(TurnState::Skipped),
                 times_json: Some(timings_json(&timings, "", None)),
-                error: Some(motivo.clone()),
+                error: Some(reason.clone()),
                 ..TurnFinalization::default()
             },
         )?;
         self.metrics.turns_ignored.increment(1);
-        if let Some(agente) = agente {
+        if let Some(agent) = agent {
             let _ = self.store.audit().register(
                 Some(org),
                 NewAuditEntry {
-                    ator_tipo: "system".to_owned(),
+                    actor_kind: "system".to_owned(),
                     actor_id: Some("turn".to_owned()),
-                    acao: "skip".to_owned(),
+                    action: "skip".to_owned(),
                     entity: "turn".to_owned(),
-                    entity_id: Some(turno.id.to_string()),
+                    entity_id: Some(turn.id.to_string()),
                     detail_json: json!({
-                        "motivo": motivo,
-                        "conversa": conversa.to_string(),
-                        "agente": agente.to_string(),
+                        "motivo": reason,
+                        "conversa": conversation.to_string(),
+                        "agente": agent.to_string(),
                     })
                     .to_string(),
                 },
             );
         }
         Ok(TurnSummary {
-            turno: turno.id,
-            estado: TurnState::Skipped,
-            texto: String::new(),
+            turn: turn.id,
+            state: TurnState::Skipped,
+            text: String::new(),
             messages: Vec::new(),
             input_tokens: 0,
             output_tokens: 0,
             timings,
-            modelo: String::new(),
-            motivo_fim: None,
-            error: Some(motivo),
+            model: String::new(),
+            end_reason: None,
+            error: Some(reason),
             model_failure: false,
             jev: None,
         })
@@ -2997,8 +2997,8 @@ impl TurnEngine {
     fn fail(
         &self,
         org: OrgId,
-        turno: TurnId,
-        modelo: &str,
+        turn: TurnId,
+        model: &str,
         messages: Vec<MessageId>,
         started_at: Instant,
         queue_ms: u64,
@@ -3018,10 +3018,10 @@ impl TurnEngine {
         };
         self.store.turns().finalise(
             org,
-            turno,
+            turn,
             TurnFinalization {
                 state: Some(TurnState::Failed),
-                times_json: Some(timings_json(&timings, modelo, None)),
+                times_json: Some(timings_json(&timings, model, None)),
                 tools_json: calls.map(|registration| record_turn(&[], registration)),
                 error: Some(error.clone()),
                 ..TurnFinalization::default()
@@ -3034,56 +3034,56 @@ impl TurnEngine {
             tracing::warn!(
                 target: "poph_agent::turn",
                 org = %org,
-                turn_id = %turno,
-                model = modelo,
+                turn_id = %turn,
+                model = model,
                 reason = %log_safe_reason(&error),
                 "provider refused the request: message completed without retrying; check the key and the agent model"
             );
         }
-        observer.evento(TurnEvent::Fim {
-            estado: TurnState::Failed.as_text().to_owned(),
-            motivo: Some(error.clone()),
+        observer.event(TurnEvent::End {
+            state: TurnState::Failed.as_text().to_owned(),
+            reason: Some(error.clone()),
         });
         Ok(TurnSummary {
-            turno,
-            estado: TurnState::Failed,
-            texto: String::new(),
+            turn,
+            state: TurnState::Failed,
+            text: String::new(),
             messages,
             input_tokens: 0,
             output_tokens: 0,
             timings,
-            modelo: modelo.to_owned(),
-            motivo_fim: None,
+            model: model.to_owned(),
+            end_reason: None,
             error: Some(error),
-            model_failure: matches!(class, FailureClass::Modelo | FailureClass::NoSlot),
+            model_failure: matches!(class, FailureClass::Model | FailureClass::NoSlot),
             jev: None,
         })
     }
 }
 
-fn jev_message(mensagem: &StoredMessage) -> Option<JevMessage> {
-    match mensagem.direction {
-        poph_store::Direction::Inbound => Some(JevMessage::from_customer(mensagem.texto.clone())),
-        poph_store::Direction::Outbound => Some(JevMessage::from_agent(mensagem.texto.clone())),
+fn jev_message(message: &StoredMessage) -> Option<JevMessage> {
+    match message.direction {
+        poph_store::Direction::Inbound => Some(JevMessage::from_customer(message.text.clone())),
+        poph_store::Direction::Outbound => Some(JevMessage::from_agent(message.text.clone())),
     }
-    .filter(|_| mensagem.role != Role::Tool && mensagem.role != Role::System)
+    .filter(|_| message.role != Role::Tool && message.role != Role::System)
 }
 
 pub struct TurnProcessor {
     engine: Arc<TurnEngine>,
-    fluxo: Arc<std::sync::OnceLock<Fluxo>>,
+    flow: Arc<std::sync::OnceLock<Flow>>,
 }
 
 impl TurnProcessor {
     pub fn new(engine: Arc<TurnEngine>) -> Self {
         Self {
             engine,
-            fluxo: Arc::new(std::sync::OnceLock::new()),
+            flow: Arc::new(std::sync::OnceLock::new()),
         }
     }
 
-    pub fn attach_io(&self, fluxo: Fluxo) {
-        let _ = self.fluxo.set(fluxo);
+    pub fn attach_io(&self, flow: Flow) {
+        let _ = self.flow.set(flow);
     }
 
     pub fn engine(&self) -> &Arc<TurnEngine> {
@@ -3094,40 +3094,40 @@ impl TurnProcessor {
 impl Processor for TurnProcessor {
     fn process(&self, task: Task) -> BoxFuture {
         let engine = Arc::clone(&self.engine);
-        let fluxo = self.fluxo.get().cloned();
+        let flow = self.flow.get().cloned();
         Box::pin(async move {
-            let Some(fluxo) = fluxo else {
+            let Some(flow) = flow else {
                 return Err(AgentError::Internal(
                     "turn processor without a flow attached (ligar_fluxo was not called)"
                         .to_owned(),
                 ));
             };
-            let input = TurnInput::new(task.org, task.conversa, task.mensagem);
+            let input = TurnInput::new(task.org, task.conversation, task.message);
             let summary = engine.run(input, &mut NoopObserver).await;
             log_turn_end(&task, &summary);
-            let (error, messages, model_failure, turno) = match &summary {
+            let (error, messages, model_failure, turn) = match &summary {
                 Ok(summary) => (
                     summary.error.clone(),
                     summary.messages.clone(),
                     summary.model_failure,
-                    Some(summary.turno),
+                    Some(summary.turn),
                 ),
                 Err(error) => (Some(error.to_string()), Vec::new(), false, None),
             };
-            if let (true, Some(turno)) = (model_failure, turno) {
+            if let (true, Some(turn)) = (model_failure, turn) {
                 handle_model_failure(
                     engine.metrics(),
-                    &fluxo,
+                    &flow,
                     &task,
-                    turno,
+                    turn,
                     &messages,
                     error.as_deref().unwrap_or("model failure"),
                 )?;
             } else {
                 complete_inputs(
-                    &fluxo,
+                    &flow,
                     task.org,
-                    task.conversa,
+                    task.conversation,
                     task.entry,
                     &messages,
                     error.as_deref(),
@@ -3141,14 +3141,14 @@ impl Processor for TurnProcessor {
 fn log_turn_end(task: &Task, summary: &Resultado<TurnSummary>) {
     match summary {
         Ok(summary) => {
-            let estado = summary.estado.as_text();
-            match summary.estado {
+            let state = summary.state.as_text();
+            match summary.state {
                 TurnState::Completed => tracing::info!(
                     target: "poph_agent::turn",
                     org = %task.org,
-                    conversation_id = %task.conversa,
-                    turn_id = %summary.turno,
-                    state = estado,
+                    conversation_id = %task.conversation,
+                    turn_id = %summary.turn,
+                    state = state,
                     duration_ms = summary.timings.total_ms,
                     input_tokens = summary.input_tokens,
                     output_tokens = summary.output_tokens,
@@ -3157,18 +3157,18 @@ fn log_turn_end(task: &Task, summary: &Resultado<TurnSummary>) {
                 TurnState::Skipped => tracing::info!(
                     target: "poph_agent::turn",
                     org = %task.org,
-                    conversation_id = %task.conversa,
-                    turn_id = %summary.turno,
-                    state = estado,
+                    conversation_id = %task.conversation,
+                    turn_id = %summary.turn,
+                    state = state,
                     reason = %log_safe_reason(summary.error.as_deref().unwrap_or("")),
                     "turn without a reply: the message was recorded"
                 ),
                 _ => tracing::warn!(
                     target: "poph_agent::turn",
                     org = %task.org,
-                    conversation_id = %task.conversa,
-                    turn_id = %summary.turno,
-                    state = estado,
+                    conversation_id = %task.conversation,
+                    turn_id = %summary.turn,
+                    state = state,
                     duration_ms = summary.timings.total_ms,
                     reason = %log_safe_reason(summary.error.as_deref().unwrap_or("")),
                     "turn failed"
@@ -3178,15 +3178,15 @@ fn log_turn_end(task: &Task, summary: &Resultado<TurnSummary>) {
         Err(error) => tracing::warn!(
             target: "poph_agent::turn",
             org = %task.org,
-            conversation_id = %task.conversa,
+            conversation_id = %task.conversation,
             reason = %log_safe_reason(&error.to_string()),
             "the turn could not start"
         ),
     }
 }
 
-fn log_safe_reason(texto: &str) -> String {
-    let sanitized = texto
+fn log_safe_reason(text: &str) -> String {
+    let sanitized = text
         .split_whitespace()
         .map(|word| {
             let digits = word.chars().filter(char::is_ascii_digit).count();
@@ -3202,23 +3202,23 @@ fn log_safe_reason(texto: &str) -> String {
 }
 
 fn complete_inputs(
-    fluxo: &Fluxo,
+    flow: &Flow,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
     own: Option<poph_types::InboxId>,
     messages: &[MessageId],
     error: Option<&str>,
 ) -> Resultado<()> {
-    let pending = fluxo
+    let pending = flow
         .store()
         .inbox()
         .list_opens(org, COMPLETION_BATCH_SIZE)?;
     let mut completed = Vec::new();
     for item in pending {
         let own = Some(item.id) == own;
-        let group_tools = messages.iter().any(|mensagem| {
+        let group_tools = messages.iter().any(|message| {
             InputEvent::of_json(&item.event_json)
-                .map(|evento| evento.conversa == conversa && evento.mensagem == *mensagem)
+                .map(|event| event.conversation == conversation && event.message == *message)
                 .unwrap_or(false)
         });
         if own || group_tools {
@@ -3226,7 +3226,7 @@ fn complete_inputs(
         }
     }
     for id in completed {
-        fluxo.concluir_entry(org, id, error)?;
+        flow.concluir_entry(org, id, error)?;
     }
     Ok(())
 }
@@ -3236,37 +3236,37 @@ enum FailureClass {
     Permanent,
     ProviderRejected,
     NoSlot,
-    Modelo,
+    Model,
 }
 
 fn llm_error_class(error: &LlmError) -> FailureClass {
     match error {
-        LlmError::Configuracao(_) | LlmError::InvalidRequest(_) | LlmError::Cancelled => {
+        LlmError::Configuration(_) | LlmError::InvalidRequest(_) | LlmError::Cancelled => {
             FailureClass::Permanent
         }
         LlmError::Rejected { .. } => FailureClass::ProviderRejected,
-        _ => FailureClass::Modelo,
+        _ => FailureClass::Model,
     }
 }
 
 fn provider_slot_error(error: AgentError) -> LlmError {
     match error {
         AgentError::WithoutSlotProvider { provider, wait_ms } => LlmError::Unavailable {
-            tentativas: 0,
+            attempts: 0,
             last_error: format!("no slot for a provider call to `{provider}` within {wait_ms} ms"),
         },
-        other => LlmError::Configuracao(other.to_string()),
+        other => LlmError::Configuration(other.to_string()),
     }
 }
 
 fn turn_items(
-    fluxo: &Fluxo,
+    flow: &Flow,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
     own: Option<poph_types::InboxId>,
     messages: &[MessageId],
 ) -> Resultado<Vec<poph_types::InboxId>> {
-    let open = fluxo
+    let open = flow
         .store()
         .inbox()
         .list_opens(org, COMPLETION_BATCH_SIZE)?;
@@ -3274,9 +3274,9 @@ fn turn_items(
         .into_iter()
         .filter(|item| {
             Some(item.id) == own
-                || messages.iter().any(|mensagem| {
+                || messages.iter().any(|message| {
                     InputEvent::of_json(&item.event_json)
-                        .map(|evento| evento.conversa == conversa && evento.mensagem == *mensagem)
+                        .map(|event| event.conversation == conversation && event.message == *message)
                         .unwrap_or(false)
                 })
         })
@@ -3286,47 +3286,47 @@ fn turn_items(
 
 fn handle_model_failure(
     metrics: &MetricsTurn,
-    fluxo: &Fluxo,
+    flow: &Flow,
     task: &Task,
-    turno: TurnId,
+    turn: TurnId,
     messages: &[MessageId],
     error: &str,
 ) -> Resultado<()> {
     let org = task.org;
-    let motivo = log_safe_reason(error);
-    let ids = turn_items(fluxo, org, task.conversa, task.entry, messages)?;
-    let already_queued = fluxo.store().outbox().count_turn(org, turno)? > 0;
-    let policy = fluxo.options();
+    let reason = log_safe_reason(error);
+    let ids = turn_items(flow, org, task.conversation, task.entry, messages)?;
+    let already_queued = flow.store().outbox().count_turn(org, turn)? > 0;
+    let policy = flow.options();
     let maximum = policy.model_failure_attempts.max(1);
 
     if ids.is_empty() {
         tracing::warn!(
             target: "poph_agent::turn",
             org = %org,
-            conversation_id = %task.conversa,
-            turn_id = %turno,
-            reason = %motivo,
+            conversation_id = %task.conversation,
+            turn_id = %turn,
+            reason = %reason,
             "model failure without a queue item to retry"
         );
         return Ok(());
     }
     if already_queued {
         for id in &ids {
-            fluxo.concluir_entry(org, *id, Some(motivo.as_str()))?;
+            flow.concluir_entry(org, *id, Some(reason.as_str()))?;
         }
         metrics.failures_model_definitive.increment(1);
         tracing::warn!(
             target: "poph_agent::turn",
             org = %org,
-            conversation_id = %task.conversa,
-            turn_id = %turno,
-            reason = %motivo,
+            conversation_id = %task.conversation,
+            turn_id = %turn,
+            reason = %reason,
             "model failure after an output was already queued: not retried to avoid duplicating"
         );
         return Ok(());
     }
 
-    let tentativas = fluxo
+    let attempts = flow
         .store()
         .inbox()
         .attempts(org, &ids)?
@@ -3334,46 +3334,46 @@ fn handle_model_failure(
         .max()
         .unwrap_or(0)
         .saturating_add(1);
-    if tentativas >= maximum {
+    if attempts >= maximum {
         for id in &ids {
-            fluxo.concluir_entry(org, *id, Some(motivo.as_str()))?;
+            flow.concluir_entry(org, *id, Some(reason.as_str()))?;
         }
         metrics.failures_model_definitive.increment(1);
         tracing::warn!(
             target: "poph_agent::turn",
             org = %org,
-            conversation_id = %task.conversa,
-            turn_id = %turno,
-            attempts = tentativas,
-            reason = %motivo,
+            conversation_id = %task.conversation,
+            turn_id = %turn,
+            attempts = attempts,
+            reason = %reason,
             "model failure: attempts exhausted; message completed without a reply"
         );
         return Ok(());
     }
 
-    let wait = policy.delay_failure_model.wait(tentativas);
-    let next_attempt_at = fluxo
+    let wait = policy.delay_failure_model.wait(attempts);
+    let next_attempt_at = flow
         .store()
         .now()
         .saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
-    fluxo.adiar_entries(org, &ids, next_attempt_at, &motivo)?;
+    flow.adiar_entries(org, &ids, next_attempt_at, &reason)?;
     metrics.failures_model_deferred.increment(1);
     tracing::warn!(
         target: "poph_agent::turn",
         org = %org,
-        conversation_id = %task.conversa,
-        turn_id = %turno,
-        attempt = tentativas,
+        conversation_id = %task.conversation,
+        turn_id = %turn,
+        attempt = attempts,
         max_attempts = maximum,
         wait_seconds = wait.as_secs(),
-        reason = %motivo,
+        reason = %reason,
         "model failure: message deferred for a new attempt"
     );
     Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Situacao {
+enum Situation {
     Process,
     NoNewMessages,
     AlreadyAnswered,
@@ -3381,59 +3381,59 @@ enum Situacao {
 
 fn analyze_group(
     recent_messages: &[StoredMessage],
-    gatilho: MessageId,
-) -> (Situacao, Vec<StoredMessage>) {
+    trigger: MessageId,
+) -> (Situation, Vec<StoredMessage>) {
     if recent_messages.is_empty() {
-        return (Situacao::NoNewMessages, Vec::new());
+        return (Situation::NoNewMessages, Vec::new());
     }
     let mut group = Vec::new();
-    for mensagem in recent_messages.iter().rev() {
-        if mensagem.role == Role::User && mensagem.direction == Direction::Inbound {
-            group.push(mensagem.clone());
+    for message in recent_messages.iter().rev() {
+        if message.role == Role::User && message.direction == Direction::Inbound {
+            group.push(message.clone());
         } else {
             break;
         }
     }
     if group.is_empty() {
-        return (Situacao::AlreadyAnswered, Vec::new());
+        return (Situation::AlreadyAnswered, Vec::new());
     }
     group.reverse();
-    if group.iter().any(|mensagem| mensagem.id == gatilho) {
-        (Situacao::Process, group)
+    if group.iter().any(|message| message.id == trigger) {
+        (Situation::Process, group)
     } else {
-        (Situacao::AlreadyAnswered, Vec::new())
+        (Situation::AlreadyAnswered, Vec::new())
     }
 }
 
 #[derive(Debug)]
 enum ToolOutcome {
     Executed(String),
-    Rejected { motivo: &'static str, texto: String },
+    Rejected { reason: &'static str, text: String },
 }
 
 impl ToolOutcome {
-    fn rejected(motivo: &'static str, texto: String) -> Self {
-        Self::Rejected { motivo, texto }
+    fn rejected(reason: &'static str, text: String) -> Self {
+        Self::Rejected { reason, text }
     }
 
-    fn texto(&self) -> &str {
+    fn text(&self) -> &str {
         match self {
-            Self::Executed(texto) => texto,
-            Self::Rejected { texto, .. } => texto,
+            Self::Executed(text) => text,
+            Self::Rejected { text, .. } => text,
         }
     }
 
-    fn for_record(&self) -> Desfecho {
+    fn for_record(&self) -> Outcome {
         match self {
-            Self::Executed(_) => Desfecho::Executed,
-            Self::Rejected { motivo, .. } => Desfecho::Refused(motivo),
+            Self::Executed(_) => Outcome::Executed,
+            Self::Rejected { reason, .. } => Outcome::Refused(reason),
         }
     }
 
     fn into_text(self) -> String {
         match self {
-            Self::Executed(texto) => texto,
-            Self::Rejected { texto, .. } => texto,
+            Self::Executed(text) => text,
+            Self::Rejected { text, .. } => text,
         }
     }
 }
@@ -3449,9 +3449,9 @@ fn tool_error_reason(error: &str) -> &'static str {
 
 #[derive(Debug, Default)]
 struct ModelReply {
-    texto: String,
+    text: String,
     usage: Usage,
-    motivo: Option<FinishReason>,
+    reason: Option<FinishReason>,
     first_text_ms: Option<u64>,
     rounds: u32,
     tools: Vec<String>,
@@ -3459,9 +3459,9 @@ struct ModelReply {
 
 #[derive(Debug, Default)]
 struct RegeneratedReply {
-    texto: String,
+    text: String,
     usage: Usage,
-    motivo: Option<FinishReason>,
+    reason: Option<FinishReason>,
 }
 
 fn merge_jev_result(jev: &mut Option<JevResult>, resultado: JevResult) {
@@ -3545,8 +3545,8 @@ fn guard_answer_state(
             .take(10)
             .map(|call| GuardToolExecution {
                 name: call.nome.clone(),
-                status: call.estado.to_owned(),
-                reason: call.motivo.map(str::to_owned),
+                status: call.state.to_owned(),
+                reason: call.reason.map(str::to_owned),
                 result: Some(if quarantined.iter().any(|name| name == &call.nome) {
                     quarantine_tool_output(&call.resultado)
                 } else {
@@ -3556,7 +3556,7 @@ fn guard_answer_state(
             .collect();
         let transferred = recorded
             .iter()
-            .any(|call| call.nome == "transferir" && call.estado == "executada");
+            .any(|call| call.nome == "transferir" && call.state == "executada");
         state.tool_executions = Some(executions);
         state.transfer_happened = Some(transferred);
     }
@@ -3707,7 +3707,7 @@ fn build_jev_record(
 fn add_usage(total: Usage, other: Usage) -> Usage {
     Usage {
         input: total.input.saturating_add(other.input),
-        saida: total.saida.saturating_add(other.saida),
+        output: total.output.saturating_add(other.output),
     }
 }
 
@@ -3719,8 +3719,8 @@ fn last_customer_input(recent_messages: &[StoredMessage]) -> Option<MessageId> {
     recent_messages
         .iter()
         .rev()
-        .find(|mensagem| mensagem.role == Role::User && mensagem.direction == Direction::Inbound)
-        .map(|mensagem| mensagem.id)
+        .find(|message| message.role == Role::User && message.direction == Direction::Inbound)
+        .map(|message| message.id)
 }
 
 fn conversation_status(status: poph_store::ConversationStatus) -> &'static str {
@@ -3731,12 +3731,12 @@ fn conversation_status(status: poph_store::ConversationStatus) -> &'static str {
     }
 }
 
-fn finish_reason_text(motivo: &FinishReason) -> String {
-    match motivo {
+fn finish_reason_text(reason: &FinishReason) -> String {
+    match reason {
         FinishReason::Completed => "completed".to_owned(),
         FinishReason::ToolCalls => "tool_calls".to_owned(),
         FinishReason::TokenLimit => "token_limit".to_owned(),
-        FinishReason::Other(texto) => texto.clone(),
+        FinishReason::Other(text) => text.clone(),
     }
 }
 
@@ -3761,24 +3761,24 @@ fn g5_candidate(product: &FoundProduct) -> poph_jev::ProductCandidate {
 }
 
 fn group_query(group: &[StoredMessage]) -> String {
-    let mut texto = String::new();
-    for mensagem in group {
-        if mensagem.role != Role::User {
+    let mut text = String::new();
+    for message in group {
+        if message.role != Role::User {
             continue;
         }
-        let spoken_text = mensagem.texto.trim();
+        let spoken_text = message.text.trim();
         if spoken_text.is_empty() {
             continue;
         }
-        if !texto.is_empty() {
-            texto.push('\n');
+        if !text.is_empty() {
+            text.push('\n');
         }
-        texto.push_str(spoken_text);
-        if texto.chars().count() >= MAX_QUERY_CHARS {
+        text.push_str(spoken_text);
+        if text.chars().count() >= MAX_QUERY_CHARS {
             break;
         }
     }
-    texto.chars().take(MAX_QUERY_CHARS).collect()
+    text.chars().take(MAX_QUERY_CHARS).collect()
 }
 
 fn retrieved_json(chunks: &[RecoveredPassage], products: &[ProductUsed]) -> String {
@@ -3804,15 +3804,15 @@ fn is_knowledge_or_product_tool(nome: &str) -> bool {
     nome == crate::base_knowledge::NAME_TOOL || nome == crate::products::NAME_TOOL
 }
 
-fn timings_json(timings: &TurnTimings, modelo: &str, motivo: Option<&FinishReason>) -> String {
+fn timings_json(timings: &TurnTimings, model: &str, reason: Option<&FinishReason>) -> String {
     json!({
         "fila_ms": timings.queue_ms,
         "montagem_ms": timings.assembly_ms,
         "primeiro_texto_ms": timings.first_text_ms,
         "total_ms": timings.total_ms,
         "rodadas_ferramenta": timings.tool_rounds,
-        "modelo": modelo,
-        "motivo_fim": motivo.map(finish_reason_text),
+        "modelo": model,
+        "motivo_fim": reason.map(finish_reason_text),
     })
     .to_string()
 }
@@ -3821,16 +3821,16 @@ fn timings_json(timings: &TurnTimings, modelo: &str, motivo: Option<&FinishReaso
 mod tests {
     use super::*;
 
-    fn mensagem(role: Role, direction: Direction, id: MessageId) -> StoredMessage {
+    fn message(role: Role, direction: Direction, id: MessageId) -> StoredMessage {
         StoredMessage {
             id,
             org_id: OrgId::generate(),
             conversation_id: ConversationId::generate(),
             direction,
             role,
-            origin: poph_store::Origin::Agente,
+            origin: poph_store::Origin::Agent,
             author_name: None,
-            texto: String::new(),
+            text: String::new(),
             attachments_json: "[]".to_owned(),
             external_id: None,
             turn_id: None,
@@ -3846,12 +3846,12 @@ mod tests {
             MessageId::generate(),
         );
         let recent_messages = vec![
-            mensagem(Role::User, Direction::Inbound, a),
-            mensagem(Role::Assistant, Direction::Outbound, b),
-            mensagem(Role::User, Direction::Inbound, c),
+            message(Role::User, Direction::Inbound, a),
+            message(Role::Assistant, Direction::Outbound, b),
+            message(Role::User, Direction::Inbound, c),
         ];
-        let (situacao, group) = analyze_group(&recent_messages, c);
-        assert_eq!(situacao, Situacao::Process);
+        let (situation, group) = analyze_group(&recent_messages, c);
+        assert_eq!(situation, Situation::Process);
         assert_eq!(group.len(), 1);
         assert_eq!(group[0].id, c);
     }
@@ -3860,18 +3860,18 @@ mod tests {
     fn answered_message_does_not_start_turn() {
         let (a, b) = (MessageId::generate(), MessageId::generate());
         let recent_messages = vec![
-            mensagem(Role::User, Direction::Inbound, a),
-            mensagem(Role::Assistant, Direction::Outbound, b),
+            message(Role::User, Direction::Inbound, a),
+            message(Role::Assistant, Direction::Outbound, b),
         ];
-        let (situacao, group) = analyze_group(&recent_messages, a);
-        assert_eq!(situacao, Situacao::AlreadyAnswered);
+        let (situation, group) = analyze_group(&recent_messages, a);
+        assert_eq!(situation, Situation::AlreadyAnswered);
         assert!(group.is_empty());
     }
 
     #[test]
     fn empty_conversation_has_no_new_messages() {
-        let (situacao, group) = analyze_group(&[], MessageId::generate());
-        assert_eq!(situacao, Situacao::NoNewMessages);
+        let (situation, group) = analyze_group(&[], MessageId::generate());
+        assert_eq!(situation, Situation::NoNewMessages);
         assert!(group.is_empty());
     }
 }

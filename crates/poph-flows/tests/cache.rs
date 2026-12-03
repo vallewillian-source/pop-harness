@@ -1,10 +1,10 @@
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use poph_flows::{Ir, Limites, LoadFailure, RevisionCache, RevisionKey, compile, entry_weight};
+use poph_flows::{Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile, entry_weight};
 
-fn limites() -> Limites {
-    Limites::default()
+fn limits() -> Limits {
+    Limits::default()
 }
 
 fn script(flow: &str, steps: usize, enchimento: usize) -> String {
@@ -26,7 +26,7 @@ fn script(flow: &str, steps: usize, enchimento: usize) -> String {
 }
 
 fn ir_do_script(source: &str) -> Ir {
-    let compiled = compile(source, &limites());
+    let compiled = compile(source, &limits());
     compiled
         .ir()
         .unwrap_or_else(|diagnostics| panic!("script do teste não compila: {diagnostics:?}"))
@@ -35,7 +35,7 @@ fn ir_do_script(source: &str) -> Ir {
 
 fn load(cache: &RevisionCache, key: &RevisionKey, ir: &Ir, source: &str) -> Arc<Ir> {
     cache
-        .load(key, ir, source, &limites())
+        .load(key, ir, source, &limits())
         .unwrap_or_else(|failure| panic!("carga de {} falhou: {failure:?}", key.flow_id()))
 }
 
@@ -106,8 +106,8 @@ fn cap_respected_with_more_flows_than_fit() {
     let cache = RevisionCache::with_byte_cap(cap);
 
     let mut loaded_count = 0;
-    for numero in 1..=12u32 {
-        let key = RevisionKey::new("pedido", numero, &source);
+    for number in 1..=12u32 {
+        let key = RevisionKey::new("pedido", number, &source);
         load(&cache, &key, &ir, &source);
         loaded_count += 1;
         let metrics = cache.metrics();
@@ -266,7 +266,7 @@ fn load_concurrent_same_revision_compiles_time_only() {
             maos.push(thread::spawn(move || {
                 barreira.wait();
                 cache
-                    .load(&key, ir.as_ref(), &source, &Limites::default())
+                    .load(&key, ir.as_ref(), &source, &Limits::default())
                     .map(|revision| revision.as_ref() == ir.as_ref())
             }));
         }
@@ -340,7 +340,7 @@ fn load_failure_is_typed_and_cache_remains_usable() {
     assert_ne!(adulterada, source);
     let key_tampered = RevisionKey::new("pedido", 2, &adulterada);
     let failure = cache
-        .load(&key_tampered, &ir, &adulterada, &limites())
+        .load(&key_tampered, &ir, &adulterada, &limits())
         .expect_err("a IR gravada não corresponde ao text adulterado");
     assert!(
         matches!(failure, LoadFailure::Divergent { .. }),
@@ -355,7 +355,7 @@ fn load_failure_is_typed_and_cache_remains_usable() {
     let quebrada = "flow(id = \"pedido\",\n";
     let key_broken = RevisionKey::new("pedido", 3, quebrada);
     let failure = cache
-        .load(&key_broken, &ir, quebrada, &limites())
+        .load(&key_broken, &ir, quebrada, &limits())
         .expect_err("text quebrado não carrega");
     assert!(matches!(failure, LoadFailure::Form(_)), "{failure:?}");
     assert_eq!(failure.code(), "invalid_flow");

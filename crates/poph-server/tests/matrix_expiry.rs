@@ -16,16 +16,16 @@ use poph_server::matrix_beginning::module_expiry;
 use poph_server::matrix_expiry::{AssetExpiry, ExpiryReport};
 use poph_server::matrix_metrics::MetricsMatrix;
 use poph_store::{
-    CategoryAsset, Conversa, NewAgent, NewAsset, NewConversation, NewOrg, Org, Store,
+    CategoryAsset, Conversation, NewAgent, NewAsset, NewConversation, NewOrg, Org, Store,
 };
 use poph_types::{AttachmentId, MatrixConfig, Secret};
 use serde_json::{Value, json};
 use tracing_subscriber::fmt::MakeWriter;
 
 const PREFIX: &str = "ph";
-const SERVIDOR: &str = "matrix-dev.local";
+const SERVER: &str = "matrix-dev.local";
 const ROOM: &str = "!sala-mx46:matrix-dev.local";
-const AGENTE: &str = "agt_1";
+const AGENT: &str = "agt_1";
 const AS_TOKEN: &str = "as-token-mx46";
 const ADMIN_TOKEN: &str = "CANARIO-ADMIN-mx46-c0f1-TAO-SECRETO";
 
@@ -101,21 +101,21 @@ fn respond(status: u16, body: Value) -> Response {
 
 fn decode(value: &str) -> String {
     let bytes = value.as_bytes();
-    let mut saida = Vec::with_capacity(bytes.len());
+    let mut output = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
             if let Ok(byte) = u8::from_str_radix(hex, 16) {
-                saida.push(byte);
+                output.push(byte);
                 i += 3;
                 continue;
             }
         }
-        saida.push(bytes[i]);
+        output.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&saida).into_owned()
+    String::from_utf8_lossy(&output).into_owned()
 }
 
 async fn handle(
@@ -132,7 +132,7 @@ async fn handle(
         .map(|raw| {
             raw.split('&')
                 .filter_map(|pair| pair.split_once('='))
-                .map(|(chave, value)| (chave.to_owned(), decode(value)))
+                .map(|(key, value)| (key.to_owned(), decode(value)))
                 .collect()
         })
         .unwrap_or_default();
@@ -245,7 +245,7 @@ impl Synapse {
         MatrixClient::new(
             ClientConfig::new(
                 self.url.clone(),
-                SERVIDOR.to_owned(),
+                SERVER.to_owned(),
                 Secret::new(AS_TOKEN.to_owned()),
             )
             .expect("client configuration"),
@@ -291,7 +291,7 @@ struct Scenario {
     clock: Arc<AtomicI64>,
     store: Option<Arc<Store>>,
     org: Org,
-    conversation: Conversa,
+    conversation: Conversation,
     synapse: Synapse,
 }
 
@@ -336,8 +336,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some("5511999990000".to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some("5511999990000".to_owned()),
                     target_department: None,
                 },
             )
@@ -390,10 +390,10 @@ impl Scenario {
         let registration = NewAsset {
             id,
             conversation: self.conversation.id,
-            agent: AGENTE.to_owned(),
+            agent: AGENT.to_owned(),
             room: ROOM.to_owned(),
-            evento: format!("$midia-{id}:matrix-dev.local"),
-            mxc: format!("mxc://{SERVIDOR}/media-{id}"),
+            event: format!("$midia-{id}:matrix-dev.local"),
+            mxc: format!("mxc://{SERVER}/media-{id}"),
             nome: name.to_owned(),
             mime: mime.to_owned(),
             category,
@@ -414,7 +414,7 @@ impl Scenario {
         MatrixConfig {
             enabled: true,
             homeserver_url: self.synapse.url.clone(),
-            server_name: SERVIDOR.to_owned(),
+            server_name: SERVER.to_owned(),
             prefix: PREFIX.to_owned(),
             attachment_retention_days: 4,
             ..MatrixConfig::default()
@@ -501,7 +501,7 @@ async fn after_deadline_redacts_and_deletes_once() {
 
     assert_eq!(
         scenario.synapse.deleted(),
-        vec![(SERVIDOR.to_owned(), format!("media-{id}"))]
+        vec![(SERVER.to_owned(), format!("media-{id}"))]
     );
     for authorization in scenario.synapse.authorizations() {
         assert_eq!(authorization, format!("Bearer {ADMIN_TOKEN}"));

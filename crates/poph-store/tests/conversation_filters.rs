@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Agente, Conversa, ConversationStatus, FilterConversations, NewAgent, NewConversation, NewOrg,
+    Agent, Conversation, ConversationStatus, FilterConversations, NewAgent, NewConversation, NewOrg,
     OrderConversations, Org, Page, Store,
 };
 use poph_types::{ConversationId, OrgId};
@@ -46,7 +46,7 @@ impl Scenario {
             .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
         self.store
             .agents()
             .create(
@@ -60,7 +60,7 @@ impl Scenario {
             .expect("creates the agent")
     }
 
-    fn conversation(&self, org: &Org, agent: &Agente, peer: Option<&str>) -> Conversa {
+    fn conversation(&self, org: &Org, agent: &Agent, peer: Option<&str>) -> Conversation {
         self.store
             .conversations()
             .create(
@@ -68,8 +68,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: peer.map(str::to_owned),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: peer.map(str::to_owned),
                     target_department: None,
                 },
             )
@@ -306,30 +306,30 @@ fn customer_query_plan_uses_new_index_and_does_not_scan_table() {
         status: Some(ConversationStatus::Open),
         ..Default::default()
     };
-    for ordem in [OrderConversations::Id, OrderConversations::Recent] {
+    for order in [OrderConversations::Id, OrderConversations::Recent] {
         let plan = c
             .store
             .conversations()
-            .listing_plan(org.id, &by_client, ordem)
+            .listing_plan(org.id, &by_client, order)
             .expect("plan");
-        let texto = plan.join(" | ");
+        let text = plan.join(" | ");
         assert!(
-            texto.contains("ix_conversations_org_peer_id"),
-            "the plan does not use the new index ({ordem:?}): {texto}"
+            text.contains("ix_conversations_org_peer_id"),
+            "the plan does not use the new index ({order:?}): {text}"
         );
         assert!(
-            texto.contains("external_peer=?"),
-            "the search does not use the client column ({ordem:?}): {texto}"
+            text.contains("external_peer=?"),
+            "the search does not use the client column ({order:?}): {text}"
         );
-        if ordem == OrderConversations::Id {
+        if order == OrderConversations::Id {
             assert!(
-                !texto.contains("TEMP B-TREE"),
-                "the order by id comes from the index, without temporary sorting: {texto}"
+                !text.contains("TEMP B-TREE"),
+                "the order by id comes from the index, without temporary sorting: {text}"
             );
         }
         assert!(
-            !texto.contains("SCAN conversations"),
-            "the query scans the whole table ({ordem:?}): {texto}"
+            !text.contains("SCAN conversations"),
+            "the query scans the whole table ({order:?}): {text}"
         );
     }
 }

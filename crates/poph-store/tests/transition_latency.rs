@@ -45,7 +45,7 @@ impl Scenario {
             .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org) -> poph_store::Agente {
+    fn agent(&self, org: &Org) -> poph_store::Agent {
         self.store
             .agents()
             .create(
@@ -62,7 +62,7 @@ impl Scenario {
     fn case(
         &self,
         org: &Org,
-        agent: &poph_store::Agente,
+        agent: &poph_store::Agent,
         peer: &str,
     ) -> (RecordId, poph_types::ConversationId) {
         let conversation = self
@@ -73,8 +73,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "console".to_owned(),
-                    peer_externo: Some(peer.to_owned()),
+                    channel: "console".to_owned(),
+                    external_peer: Some(peer.to_owned()),
                     target_department: None,
                 },
             )
@@ -119,7 +119,7 @@ impl Scenario {
     fn open(
         &self,
         org: &Org,
-        agent: &poph_store::Agente,
+        agent: &poph_store::Agent,
         case: RecordId,
         (flow, revision): (FlowId, RevisionId),
     ) -> StoredExecution {
@@ -132,12 +132,12 @@ impl Scenario {
             .start_execution(
                 org.id,
                 ExecutionStart {
-                    chave_idempotencia: None,
+                    idempotency_key: None,
                     case,
                     flow,
                     revision,
                     actor: EventActor::Agent,
-                    ator_ref: Some("test-agent"),
+                    actor_ref: Some("test-agent"),
                     jev_decision: None,
                     initial_state: state_initial("collection"),
                     inbound_effects: Vec::new(),
@@ -153,23 +153,23 @@ impl Drop for Scenario {
     }
 }
 
-fn state_initial(etapa: &str) -> ExecutionState {
+fn state_initial(step: &str) -> ExecutionState {
     ExecutionState {
         status: ExecutionStatus::Active,
-        no_atual: etapa.to_owned(),
-        dados_json: "{}".to_owned(),
+        current_node: step.to_owned(),
+        data_json: "{}".to_owned(),
         acting_actors: Vec::new(),
         result: None,
         reason: None,
     }
 }
 
-fn transition_partial(etapa: &str) -> FlowTransition {
+fn transition_partial(step: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
-            no_atual: etapa.to_owned(),
-            dados_json: format!("{{\"{etapa}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
+            current_node: step.to_owned(),
+            data_json: format!("{{\"{step}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
             acting_actors: vec![ActionActor::Agent],
             result: None,
             reason: None,
@@ -177,21 +177,21 @@ fn transition_partial(etapa: &str) -> FlowTransition {
         events: vec![
             TransitionEvent {
                 tipo: RecordEventKind::FieldsFilled,
-                ator_tipo: EventActor::Agent,
+                actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{etapa}\",\"campos\":{{\"endereco\":\"x\"}}}}"
+                    "{{\"etapa\":\"{step}\",\"campos\":{{\"endereco\":\"x\"}}}}"
                 ),
             },
             TransitionEvent {
                 tipo: RecordEventKind::ActionExecuted,
-                ator_tipo: EventActor::Agent,
+                actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{etapa}\",\"acao\":\"register\",\"parcial\":true}}"
+                    "{{\"etapa\":\"{step}\",\"acao\":\"register\",\"parcial\":true}}"
                 ),
             },
         ],
         effects: vec![TransitionEffect {
-            key: format!("acao:{etapa}.register/0"),
+            key: format!("acao:{step}.register/0"),
             tipo: "mensagem_ao_cliente".to_owned(),
             payload_json: "{\"texto\":\"I received your address\"}".to_owned(),
         }],
@@ -205,8 +205,8 @@ fn transition_advance(of: &str, to: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
-            no_atual: to.to_owned(),
-            dados_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
+            current_node: to.to_owned(),
+            data_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
             acting_actors: Vec::new(),
             result: None,
             reason: None,
@@ -214,17 +214,17 @@ fn transition_advance(of: &str, to: &str) -> FlowTransition {
         events: vec![
             TransitionEvent {
                 tipo: RecordEventKind::ActionExecuted,
-                ator_tipo: EventActor::Attendant,
+                actor_kind: EventActor::Attendant,
                 payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::StepCompleted,
-                ator_tipo: EventActor::System,
+                actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::System,
+                actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{to}\"}}"),
             },
         ],
@@ -239,8 +239,8 @@ fn transition_closes(of: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Completed,
-            no_atual: "completed".to_owned(),
-            dados_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
+            current_node: "completed".to_owned(),
+            data_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
             acting_actors: Vec::new(),
             result: Some("Visit scheduled".to_owned()),
             reason: None,
@@ -248,12 +248,12 @@ fn transition_closes(of: &str) -> FlowTransition {
         events: vec![
             TransitionEvent {
                 tipo: RecordEventKind::StepCompleted,
-                ator_tipo: EventActor::System,
+                actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{of}\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::ExecutionCompleted,
-                ator_tipo: EventActor::System,
+                actor_kind: EventActor::System,
                 payload_json: "{\"resultado\":\"Visit scheduled\"}".to_owned(),
             },
         ],
@@ -398,8 +398,8 @@ fn transition_and_conversation_latency_with_case() {
                     NewConversation {
                         agent_id: agent.id,
                         integration_id: None,
-                        canal: "console".to_owned(),
-                        peer_externo: Some(format!("creation-client-{index}")),
+                        channel: "console".to_owned(),
+                        external_peer: Some(format!("creation-client-{index}")),
                         target_department: None,
                     },
                 )

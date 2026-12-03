@@ -46,23 +46,23 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
     }
 
-    pub fn invalid_id(campo: &'static str, value: &str, motivo: impl Into<String>) -> Self {
+    pub fn invalid_id(field: &'static str, value: &str, reason: impl Into<String>) -> Self {
         Self::new(
             StatusCode::BAD_REQUEST,
             "invalid_id",
-            format!("`{value}` is not a valid {campo} id"),
+            format!("`{value}` is not a valid {field} id"),
         )
-        .with_details(json!({ "field": campo, "reason": motivo.into() }))
+        .with_details(json!({ "field": field, "reason": reason.into() }))
     }
 
-    pub fn validation(campo: impl Into<String>, motivo: impl Into<String>) -> Self {
-        let campo = campo.into();
+    pub fn validation(field: impl Into<String>, reason: impl Into<String>) -> Self {
+        let field = field.into();
         Self::new(
             StatusCode::BAD_REQUEST,
             "validation_error",
-            format!("field `{campo}` is invalid"),
+            format!("field `{field}` is invalid"),
         )
-        .with_details(json!({ "field": campo, "reason": motivo.into() }))
+        .with_details(json!({ "field": field, "reason": reason.into() }))
     }
 
     pub fn unauthorized() -> Self {
@@ -183,14 +183,14 @@ impl ApiError {
     }
 }
 
-pub fn id_from_url<T>(texto: &str) -> Result<T, ApiError>
+pub fn id_from_url<T>(text: &str) -> Result<T, ApiError>
 where
     T: std::str::FromStr<Err = DomainError>,
     T: NamedId,
 {
-    texto
+    text
         .parse::<T>()
-        .map_err(|error| ApiError::invalid_id(T::ENTITY, texto, error.to_string()))
+        .map_err(|error| ApiError::invalid_id(T::ENTITY, text, error.to_string()))
 }
 
 pub trait NamedId {

@@ -1,15 +1,15 @@
 use poph_flows::ProducedEffect;
-use poph_flows::engine::{Estado as StateEngine, Resultado as ResultEngine};
+use poph_flows::engine::{State as StateEngine, Resultado as ResultEngine};
 use poph_store::{ExecutionState, FlowTransition, TransitionEffect, TransitionEvent};
 
-pub fn state_for_database(estado: &StateEngine) -> ExecutionState {
+pub fn state_for_database(state: &StateEngine) -> ExecutionState {
     ExecutionState {
-        status: estado.status,
-        no_atual: estado.no_atual.id().to_owned(),
-        dados_json: serde_json::Value::Object(estado.data.clone()).to_string(),
-        acting_actors: estado.actors_who_acted.clone(),
-        result: estado.result.clone(),
-        reason: estado.motivo.clone(),
+        status: state.status,
+        current_node: state.current_node.id().to_owned(),
+        data_json: serde_json::Value::Object(state.data.clone()).to_string(),
+        acting_actors: state.actors_who_acted.clone(),
+        result: state.result.clone(),
+        reason: state.reason.clone(),
     }
 }
 
@@ -24,11 +24,11 @@ pub fn transition_engine(resultado: &ResultEngine) -> FlowTransition {
     }
 }
 
-fn event_for_database(evento: &poph_flows::engine::Evento) -> TransitionEvent {
+fn event_for_database(event: &poph_flows::engine::Event) -> TransitionEvent {
     TransitionEvent {
-        tipo: evento.kind,
-        ator_tipo: evento.actor,
-        payload_json: evento.payload.to_string(),
+        tipo: event.kind,
+        actor_kind: event.actor,
+        payload_json: event.payload.to_string(),
     }
 }
 

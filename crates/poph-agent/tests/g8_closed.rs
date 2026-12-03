@@ -59,7 +59,7 @@ impl KnowledgeSearcher for FakeSearch {
                 item: poph_types::KnowledgeItemId::generate(),
                 title: "Prazo de entrega".to_owned(),
                 group: "Store policies".to_owned(),
-                texto: "Delivery deadline: up to 8 business days.".to_owned(),
+                text: "Delivery deadline: up to 8 business days.".to_owned(),
                 similarity: 0.82,
                 relevance: 0.5,
             };
@@ -79,8 +79,8 @@ impl ProductSearcher for CatalogEmpty {
         _category: Option<String>,
         _parameters: ProductParameters,
     ) -> FutureProducts<'_> {
-        let vazio: Vec<FoundProduct> = Vec::new();
-        Box::pin(async move { Ok(vazio) })
+        let empty: Vec<FoundProduct> = Vec::new();
+        Box::pin(async move { Ok(empty) })
     }
 }
 
@@ -88,7 +88,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
     lookup: Arc<dyn KnowledgeSearcher>,
     metrics: MetricsTurn,
 }
@@ -119,7 +119,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -143,7 +143,7 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente.id,
+                agent.id,
                 0,
                 &structured.to_json(),
                 "# Bia\n\nYou are the store attendant.",
@@ -154,8 +154,8 @@ impl Scenario {
             .agents()
             .update(
                 org,
-                agente.id,
-                agente.version,
+                agent.id,
+                agent.version,
                 AgentChange {
                     jev_json: Some(jev_json.to_owned()),
                     handoff_active: Some(true),
@@ -163,15 +163,15 @@ impl Scenario {
                 },
             )
             .expect("grava o jev_json do agente");
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente.id,
+                    agent_id: agent.id,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -185,46 +185,46 @@ impl Scenario {
             folder,
             store,
             org,
-            conversa,
+            conversation,
             lookup,
             metrics: MetricsTurn::own(),
         }
     }
 
-    fn reply_agent(&self, texto: &str) {
+    fn reply_agent(&self, text: &str) {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: Direction::Outbound,
                     role: Role::Assistant,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
             .expect("grava a resposta anterior");
     }
 
-    fn say(&self, texto: &str) -> MessageId {
+    fn say(&self, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -265,10 +265,10 @@ impl Scenario {
         (engine, fake)
     }
 
-    async fn turno(&self, engine: &TurnEngine, gatilho: MessageId) -> TurnSummary {
+    async fn turn(&self, engine: &TurnEngine, trigger: MessageId) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, self.conversa, gatilho),
+                TurnInput::new(self.org, self.conversation, trigger),
                 &mut NoopObserver,
             )
             .await
@@ -278,11 +278,11 @@ impl Scenario {
     fn outputs(&self) -> Vec<String> {
         self.store
             .messages()
-            .list(self.org, self.conversa, Page::with_limit(200))
+            .list(self.org, self.conversation, Page::with_limit(200))
             .expect("lista as mensagens")
             .into_iter()
-            .filter(|mensagem| mensagem.direction == Direction::Outbound)
-            .map(|mensagem| mensagem.texto)
+            .filter(|message| message.direction == Direction::Outbound)
+            .map(|message| message.text)
             .collect()
     }
 
@@ -299,7 +299,7 @@ impl Scenario {
     fn status(&self) -> ConversationStatus {
         self.store
             .conversations()
-            .get(self.org, self.conversa)
+            .get(self.org, self.conversation)
             .expect("reads the conversation")
             .status
     }
@@ -311,14 +311,14 @@ impl Drop for Scenario {
     }
 }
 
-fn script_text(texto: &str) -> Script {
+fn script_text(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 100,
-            saida: 10,
+            output: 10,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -335,9 +335,9 @@ type RepliesText = Vec<(String, String, f64)>;
 fn judge_by_text(table: &[(&str, &[ReplyScripted])]) -> Arc<FakeJev> {
     let table: Vec<(String, RepliesText)> = table
         .iter()
-        .map(|(texto, items)| {
+        .map(|(text, items)| {
             (
-                (*texto).to_owned(),
+                (*text).to_owned(),
                 items
                     .iter()
                     .map(|(id, choice, confidence)| {
@@ -348,9 +348,9 @@ fn judge_by_text(table: &[(&str, &[ReplyScripted])]) -> Arc<FakeJev> {
         })
         .collect();
     Arc::new(FakeJev::new(move |request| {
-        let last = last_speaks_client(&request.estado);
+        let last = last_speaks_client(&request.state);
         let mut replies = BTreeMap::new();
-        if let Some((_, items)) = table.iter().find(|(texto, _)| *texto == last) {
+        if let Some((_, items)) = table.iter().find(|(text, _)| *text == last) {
             for (id, choice, confidence) in items {
                 replies.insert(
                     id.clone(),
@@ -370,16 +370,16 @@ fn judge_by_text(table: &[(&str, &[ReplyScripted])]) -> Arc<FakeJev> {
     }))
 }
 
-fn last_speaks_client(estado: &serde_json::Value) -> String {
-    estado["conversa"]["mensagens"]
+fn last_speaks_client(state: &serde_json::Value) -> String {
+    state["conversa"]["mensagens"]
         .as_array()
         .and_then(|messages| {
             messages
                 .iter()
                 .rev()
-                .find(|mensagem| mensagem["papel"] == "cliente")
+                .find(|message| message["papel"] == "cliente")
         })
-        .and_then(|mensagem| mensagem["texto"].as_str())
+        .and_then(|message| message["texto"].as_str())
         .unwrap_or_default()
         .to_owned()
 }
@@ -402,11 +402,11 @@ async fn g8_ends_without_call_model_records_farewell_default() {
         Some(engine_judge(Arc::clone(&jev), so_g8())),
     );
 
-    let gatilho = scenario.say(ENDS);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(ENDS);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, G8_DEFAULT_FAREWELL);
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, G8_DEFAULT_FAREWELL);
     assert_eq!(provider.received().len(), 0, "the text model is not called");
     assert_eq!(
         scenario.outputs(),
@@ -440,10 +440,10 @@ async fn g8_uses_farewell_configured_agent() {
         Some(engine_judge(jev, so_g8())),
     );
 
-    let gatilho = scenario.say(ENDS);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(ENDS);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.texto, "Thanks, see you next time!");
+    assert_eq!(summary.text, "Thanks, see you next time!");
     assert_eq!(provider.received().len(), 0);
     assert_eq!(
         scenario.outputs().last().map(String::as_str),
@@ -461,11 +461,11 @@ async fn g8_farewell_empty_ends_without_send_message() {
         Some(engine_judge(jev, so_g8())),
     );
 
-    let gatilho = scenario.say(ENDS);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(ENDS);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert!(summary.texto.is_empty());
+    assert_eq!(summary.state, TurnState::Completed);
+    assert!(summary.text.is_empty());
     assert_eq!(provider.received().len(), 0);
     assert_eq!(
         scenario.outputs(),
@@ -490,13 +490,13 @@ async fn g8_message_next_reopens_conversation_return_model() {
     );
 
     let first = scenario.say(ENDS);
-    scenario.turno(&engine, first).await;
+    scenario.turn(&engine, first).await;
     assert_eq!(provider.received().len(), 0);
 
     let second = scenario.say(RETURNED);
-    let summary = scenario.turno(&engine, second).await;
+    let summary = scenario.turn(&engine, second).await;
 
-    assert_eq!(summary.texto, "Sure! What is the size of the property?");
+    assert_eq!(summary.text, "Sure! What is the size of the property?");
     assert_eq!(
         provider.received().len(),
         1,
@@ -523,11 +523,11 @@ async fn g8_farewell_empty_not_swallows_message_next() {
     );
 
     let first = scenario.say(ENDS);
-    scenario.turno(&engine, first).await;
+    scenario.turn(&engine, first).await;
     let second = scenario.say(RETURNED);
-    let summary = scenario.turno(&engine, second).await;
+    let summary = scenario.turn(&engine, second).await;
 
-    assert_eq!(summary.texto, "Sure, how can I help?");
+    assert_eq!(summary.text, "Sure, how can I help?");
     assert_eq!(provider.received().len(), 1);
     assert_eq!(
         scenario.outputs().last().map(String::as_str),
@@ -545,11 +545,11 @@ async fn g8_thanks_with_doubt_not_closes() {
         Some(engine_judge(jev, so_g8())),
     );
 
-    let gatilho = scenario.say(DUVIDA);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(DUVIDA);
+    let summary = scenario.turn(&engine, trigger).await;
 
     assert_eq!(
-        summary.texto,
+        summary.text,
         "Se a praga voltar, a garantia cobre a visita."
     );
     assert_eq!(
@@ -572,11 +572,11 @@ async fn g8_messages_grouped_not_close() {
     );
 
     scenario.say(duvida);
-    let gatilho = scenario.say(ENDS);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(ENDS);
+    let summary = scenario.turn(&engine, trigger).await;
 
     assert_eq!(
-        summary.texto, "A garantia vale por 6 meses.",
+        summary.text, "A garantia vale por 6 meses.",
         "the question is answered"
     );
     assert_eq!(provider.received().len(), 1);
@@ -592,15 +592,15 @@ async fn g8_first_message_not_question_nor_closes() {
         Some(engine_judge(Arc::clone(&jev), so_g8())),
     );
 
-    let gatilho = scenario.say("obrigado");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("obrigado");
+    let summary = scenario.turn(&engine, trigger).await;
 
     assert_eq!(
         jev.calls(),
         0,
         "with no previous agent speech, the G8 is not even asked"
     );
-    assert_eq!(summary.texto, "You are welcome! How can I help?");
+    assert_eq!(summary.text, "You are welcome! How can I help?");
     assert_eq!(provider.received().len(), 1);
     assert_eq!(scenario.metrics.closed_g8.value(), 0);
 }
@@ -617,12 +617,12 @@ async fn g8_disabled_not_question_nor_closes() {
         Some(engine_judge(Arc::clone(&jev), JevGates::default())),
     );
 
-    let gatilho = scenario.say(ENDS);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(ENDS);
+    let summary = scenario.turn(&engine, trigger).await;
 
     assert_eq!(jev.calls(), 0, "with the G8 disabled no question");
     assert_eq!(
-        summary.texto,
+        summary.text,
         "See you later, I am here if you need anything."
     );
     assert_eq!(
@@ -657,11 +657,11 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
             Some(engine_judge(jev, so_g8())),
         );
 
-        let gatilho = scenario.say(ENDS);
-        let summary = scenario.turno(&engine, gatilho).await;
+        let trigger = scenario.say(ENDS);
+        let summary = scenario.turn(&engine, trigger).await;
 
         assert_eq!(
-            summary.texto, "Certo, qualquer coisa estou aqui.",
+            summary.text, "Certo, qualquer coisa estou aqui.",
             "{label}"
         );
         assert_eq!(provider.received().len(), 1, "{label}: o modelo responde");
@@ -682,9 +682,9 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
 async fn g8_with_transfer_g1_transfer_wins() {
     let scenario = Scenario::new("g1-vence");
     scenario.reply_agent("Anything else?");
-    let texto = "that was all, bye, but I want to talk to a person";
+    let text = "that was all, bye, but I want to talk to a person";
     let jev = judge_by_text(&[(
-        texto,
+        text,
         &[
             ("g1_transferir", "transferir_agora", 1.0),
             ("g8_encerrada", "encerrada", 1.0),
@@ -700,10 +700,10 @@ async fn g8_with_transfer_g1_transfer_wins() {
         Some(engine_judge(jev, gates)),
     );
 
-    let gatilho = scenario.say(texto);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(text);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert_eq!(
         scenario.status(),
         ConversationStatus::Transferred,
@@ -727,12 +727,12 @@ async fn g8_closing_not_wait_search_progress() {
         Some(engine_judge(jev, so_g8())),
     );
 
-    let gatilho = scenario.say(ENDS);
+    let trigger = scenario.say(ENDS);
     let beginning = Instant::now();
-    let summary = scenario.turno(&engine, gatilho).await;
+    let summary = scenario.turn(&engine, trigger).await;
     let levou = beginning.elapsed();
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert_eq!(provider.received().len(), 0);
     assert!(
         levou < Duration::from_millis(250),
@@ -756,9 +756,9 @@ async fn default_installation_enables_g8_without_configure_agent() {
     );
 
     let first = scenario.say(ENDS);
-    let closed = scenario.turno(&engine, first).await;
+    let closed = scenario.turn(&engine, first).await;
 
-    assert_eq!(closed.texto, G8_DEFAULT_FAREWELL);
+    assert_eq!(closed.text, G8_DEFAULT_FAREWELL);
     assert_eq!(
         provider.received().len(),
         0,
@@ -767,9 +767,9 @@ async fn default_installation_enables_g8_without_configure_agent() {
     assert_eq!(scenario.metrics.closed_g8.value(), 1);
 
     let second = scenario.say(RETURNED);
-    let summary = scenario.turno(&engine, second).await;
+    let summary = scenario.turn(&engine, second).await;
 
-    assert_eq!(summary.texto, "Sure! What is the size of the property?");
+    assert_eq!(summary.text, "Sure! What is the size of the property?");
     assert_eq!(
         provider.received().len(),
         1,
@@ -790,11 +790,11 @@ async fn agent_disables_g8_return_behaviour_today() {
         Some(engine_judge(jev, gates_default)),
     );
 
-    let gatilho = scenario.say(ENDS);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(ENDS);
+    let summary = scenario.turn(&engine, trigger).await;
 
     assert_eq!(
-        summary.texto,
+        summary.text,
         "See you later, I am here if you need anything."
     );
     assert_eq!(provider.received().len(), 1, "the model answers, as before");
@@ -813,16 +813,16 @@ fn characters_request(request: &poph_core::llm::Request) -> usize {
     request
         .messages
         .iter()
-        .map(|mensagem| match mensagem {
-            poph_core::llm::Message::System(texto) => texto.chars().count(),
+        .map(|message| match message {
+            poph_core::llm::Message::System(text) => text.chars().count(),
             poph_core::llm::Message::User(parts) => parts
                 .iter()
                 .map(|part| match part {
-                    poph_core::llm::Part::Texto(texto) => texto.chars().count(),
+                    poph_core::llm::Part::Text(text) => text.chars().count(),
                     _ => 0,
                 })
                 .sum(),
-            poph_core::llm::Message::Assistant { texto, .. } => texto.chars().count(),
+            poph_core::llm::Message::Assistant { text, .. } => text.chars().count(),
             poph_core::llm::Message::Resultado { content, .. } => content.chars().count(),
         })
         .sum()
@@ -840,17 +840,17 @@ async fn measurement_closure() {
     for linked in [false, true] {
         let mut calls = 0_usize;
         let mut characters = 0_usize;
-        for (index, texto) in messages.iter().enumerate() {
+        for (index, text) in messages.iter().enumerate() {
             let scenario = Scenario::new(&format!("medicao-{linked}-{index}"));
             scenario.reply_agent("Anything else about the disinfestation?");
-            let jev = judge_by_text(&[(*texto, &[("g8_encerrada", "encerrada", 1.0)])]);
+            let jev = judge_by_text(&[(*text, &[("g8_encerrada", "encerrada", 1.0)])]);
             let gates = if linked { so_g8() } else { JevGates::default() };
             let (engine, provider) = scenario.engine(
                 vec![script_text("Certo, qualquer coisa estou aqui.")],
                 Some(engine_judge(jev, gates)),
             );
-            let gatilho = scenario.say(texto);
-            scenario.turno(&engine, gatilho).await;
+            let trigger = scenario.say(text);
+            scenario.turn(&engine, trigger).await;
             for request in provider.received() {
                 calls += 1;
                 characters += characters_request(&request);

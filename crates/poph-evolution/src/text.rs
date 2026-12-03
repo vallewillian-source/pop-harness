@@ -127,7 +127,7 @@ fn flatten_tables(text: &str) -> String {
                     .collect()
             };
             let header = cells(lines[0]);
-            let mut saida: Vec<String> = Vec::new();
+            let mut output: Vec<String> = Vec::new();
             for line in &lines[1..] {
                 let values = cells(line);
                 let separator = values.iter().all(|value| {
@@ -146,13 +146,13 @@ fn flatten_tables(text: &str) -> String {
                     })
                     .collect();
                 if !pairs.is_empty() {
-                    saida.push(pairs.join(" · "));
+                    output.push(pairs.join(" · "));
                 }
             }
-            if saida.is_empty() {
+            if output.is_empty() {
                 captures[0].to_owned()
             } else {
-                saida.join("\n")
+                output.join("\n")
             }
         })
         .into_owned()

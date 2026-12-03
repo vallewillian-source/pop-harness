@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use poph_store::{
-    Conversa, ConversationStatus, NewConversation, OutboxItem, Page, Received, Store,
+    Conversation, ConversationStatus, NewConversation, OutboxItem, Page, Received, Store,
 };
 use poph_types::{
     AgentId, ConversationId, EventSink, InboundEvent, Integration, IntegrationError,
@@ -13,7 +13,7 @@ use poph_types::{
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::entry_output::{Fluxo, OutputTransport, ReceivedMessage, SendFailure, SendFuture};
+use crate::entry_output::{Flow, OutputTransport, ReceivedMessage, SendFailure, SendFuture};
 use crate::error::Resultado;
 
 const QUEUE_EVENTS: usize = 1024;
@@ -24,38 +24,38 @@ const CAP_CACHE: usize = 4096;
 
 pub struct SendByChannel {
     store: Arc<Store>,
-    canal: Arc<dyn Integration>,
+    channel: Arc<dyn Integration>,
 }
 
 impl SendByChannel {
-    pub fn new(store: Arc<Store>, canal: Arc<dyn Integration>) -> Self {
-        Self { store, canal }
+    pub fn new(store: Arc<Store>, channel: Arc<dyn Integration>) -> Self {
+        Self { store, channel }
     }
 
-    pub fn canal(&self) -> &Arc<dyn Integration> {
-        &self.canal
+    pub fn channel(&self) -> &Arc<dyn Integration> {
+        &self.channel
     }
 }
 
 impl OutputTransport for SendByChannel {
     fn send(&self, item: OutboxItem) -> SendFuture {
         let store = Arc::clone(&self.store);
-        let canal = Arc::clone(&self.canal);
+        let channel = Arc::clone(&self.channel);
         Box::pin(async move {
             let peer = peer_of_conversation(&store, &item)?;
-            let idempotency = chave_idempotencia(&item);
+            let idempotency = idempotency_key(&item);
             let command = command_item(&item, &peer, &idempotency)?;
             let resultado = match &command {
-                OutboundCommand::Text(c) => canal.send_text(c.clone()).await,
-                OutboundCommand::File(c) => canal.send_file(c.clone()).await,
-                OutboundCommand::Presence(c) => canal.set_presence(c.clone()).await,
+                OutboundCommand::Text(c) => channel.send_text(c.clone()).await,
+                OutboundCommand::File(c) => channel.send_file(c.clone()).await,
+                OutboundCommand::Presence(c) => channel.set_presence(c.clone()).await,
             };
             resultado.map_err(|error| failure(&error))
         })
     }
 }
 
-pub fn chave_idempotencia(item: &OutboxItem) -> String {
+pub fn idempotency_key(item: &OutboxItem) -> String {
     format!("{}:{}", item.turn_id, item.seq)
 }
 
@@ -63,13 +63,13 @@ fn peer_of_conversation(
     store: &Store,
     item: &OutboxItem,
 ) -> std::result::Result<String, SendFailure> {
-    let conversa = store
+    let conversation = store
         .conversations()
         .get(item.org_id, item.conversation_id)
         .map_err(|error| {
             SendFailure::definitive(format!("could not read the conversation: {error}"))
         })?;
-    conversa.peer_externo.clone().ok_or_else(|| {
+    conversation.external_peer.clone().ok_or_else(|| {
         SendFailure::definitive(format!(
             "the conversation `{}` has no customer identifier in the channel (peer)",
             item.conversation_id
@@ -87,18 +87,18 @@ pub fn command_item(
     })?;
     match item.tipo.as_str() {
         "text" => {
-            let texto = value
+            let text = value
                 .get("texto")
                 .and_then(Value::as_str)
                 .ok_or_else(|| SendFailure::definitive("output item `text` without `texto`"))?;
             Ok(OutboundCommand::Text(SendText {
                 idempotency: idempotency.to_owned(),
                 peer: peer.to_owned(),
-                text: texto.to_owned(),
+                text: text.to_owned(),
             }))
         }
         "file" => {
-            let campo = |nome: &str| {
+            let field = |nome: &str| {
                 value
                     .get(nome)
                     .and_then(Value::as_str)
@@ -116,11 +116,11 @@ pub fn command_item(
             Ok(OutboundCommand::File(SendFile {
                 idempotency: idempotency.to_owned(),
                 peer: peer.to_owned(),
-                name: campo("nome")?,
-                mime: campo("mime")?,
+                name: field("nome")?,
+                mime: field("mime")?,
                 size_bytes,
-                sha256: campo("sha256")?,
-                blob_ref: campo("blob_ref")?,
+                sha256: field("sha256")?,
+                blob_ref: field("blob_ref")?,
                 caption: value
                     .get("legenda")
                     .and_then(Value::as_str)
@@ -128,7 +128,7 @@ pub fn command_item(
             }))
         }
         "presence" => {
-            let estado = match value.get("estado").and_then(Value::as_str) {
+            let state = match value.get("estado").and_then(Value::as_str) {
                 Some("pausado") => Presence::Paused,
                 Some("digitando") => Presence::Typing,
                 other => {
@@ -139,7 +139,7 @@ pub fn command_item(
             };
             Ok(OutboundCommand::Presence(SetPresence {
                 peer: peer.to_owned(),
-                state: estado,
+                state: state,
             }))
         }
         other => Err(SendFailure::definitive(format!(
@@ -157,29 +157,29 @@ fn failure(error: &IntegrationError) -> SendFailure {
 }
 
 pub trait ResolverConversation: Send + Sync + 'static {
-    fn resolver(&self, org: OrgId, evento: &InboundEvent) -> Resultado<ConversationId>;
+    fn resolver(&self, org: OrgId, event: &InboundEvent) -> Resultado<ConversationId>;
 }
 
 pub struct ConversationChannel {
     store: Arc<Store>,
-    agente: AgentId,
-    canal: String,
-    integracao: Option<IntegrationId>,
+    agent: AgentId,
+    channel: String,
+    integration: Option<IntegrationId>,
     cache: Mutex<HashMap<String, ConversationId>>,
 }
 
 impl ConversationChannel {
     pub fn new(
         store: Arc<Store>,
-        agente: AgentId,
-        canal: impl Into<String>,
-        integracao: Option<IntegrationId>,
+        agent: AgentId,
+        channel: impl Into<String>,
+        integration: Option<IntegrationId>,
     ) -> Self {
         Self {
             store,
-            agente,
-            canal: canal.into(),
-            integracao,
+            agent,
+            channel: channel.into(),
+            integration,
             cache: Mutex::new(HashMap::new()),
         }
     }
@@ -199,11 +199,11 @@ impl ConversationChannel {
                 .unwrap_or_else(|poison| poison.into_inner());
             cache.get(peer).copied()
         }?;
-        let conversa = self.store.conversations().get(org, lembrada).ok();
-        let vale = conversa.is_some_and(|conversa| {
-            conversa.canal == self.canal
-                && conversa.peer_externo.as_deref() == Some(peer)
-                && conversa.status == ConversationStatus::Open
+        let conversation = self.store.conversations().get(org, lembrada).ok();
+        let vale = conversation.is_some_and(|conversation| {
+            conversation.channel == self.channel
+                && conversation.external_peer.as_deref() == Some(peer)
+                && conversation.status == ConversationStatus::Open
         });
         if vale {
             return Some(lembrada);
@@ -214,60 +214,60 @@ impl ConversationChannel {
         None
     }
 
-    fn lembrar(&self, peer: &str, conversa: ConversationId) {
+    fn lembrar(&self, peer: &str, conversation: ConversationId) {
         let Ok(mut cache) = self.cache.lock() else {
             return;
         };
         if cache.len() >= CAP_CACHE {
             cache.clear();
         }
-        cache.insert(peer.to_owned(), conversa);
+        cache.insert(peer.to_owned(), conversation);
     }
 }
 
 impl ResolverConversation for ConversationChannel {
-    fn resolver(&self, org: OrgId, evento: &InboundEvent) -> Resultado<ConversationId> {
-        if let Some(conversa) = self.do_cache(org, &evento.peer) {
-            return Ok(conversa);
+    fn resolver(&self, org: OrgId, event: &InboundEvent) -> Resultado<ConversationId> {
+        if let Some(conversation) = self.do_cache(org, &event.peer) {
+            return Ok(conversation);
         }
-        if let Some(conversa) = self.procurar(org, &evento.peer)? {
-            self.lembrar(&evento.peer, conversa.id);
-            return Ok(conversa.id);
+        if let Some(conversation) = self.procurar(org, &event.peer)? {
+            self.lembrar(&event.peer, conversation.id);
+            return Ok(conversation.id);
         }
         let new = self.store.conversations().create(
             org,
             NewConversation {
-                agent_id: self.agente,
-                integration_id: self.integracao,
-                canal: self.canal.clone(),
-                peer_externo: Some(evento.peer.clone()),
+                agent_id: self.agent,
+                integration_id: self.integration,
+                channel: self.channel.clone(),
+                external_peer: Some(event.peer.clone()),
                 target_department: None,
             },
         )?;
-        self.lembrar(&evento.peer, new.id);
+        self.lembrar(&event.peer, new.id);
         Ok(new.id)
     }
 }
 
 impl ConversationChannel {
-    fn procurar(&self, org: OrgId, peer: &str) -> Resultado<Option<Conversa>> {
+    fn procurar(&self, org: OrgId, peer: &str) -> Resultado<Option<Conversation>> {
         let mut after = None;
-        let mut found: Option<Conversa> = None;
+        let mut found: Option<Conversation> = None;
         for _ in 0..PAGES_SEARCH {
             let page = Page { after, limit: 200 };
-            let conversas = self.store.conversations().list(org, None, page)?;
-            if conversas.is_empty() {
+            let conversations = self.store.conversations().list(org, None, page)?;
+            if conversations.is_empty() {
                 break;
             }
-            after = conversas.last().map(|conversa| conversa.id.as_uuid());
-            for conversa in conversas {
-                if conversa.canal != self.canal || conversa.peer_externo.as_deref() != Some(peer) {
+            after = conversations.last().map(|conversation| conversation.id.as_uuid());
+            for conversation in conversations {
+                if conversation.channel != self.channel || conversation.external_peer.as_deref() != Some(peer) {
                     continue;
                 }
-                if conversa.status == ConversationStatus::Open {
-                    return Ok(Some(conversa));
+                if conversation.status == ConversationStatus::Open {
+                    return Ok(Some(conversation));
                 }
-                found.get_or_insert(conversa);
+                found.get_or_insert(conversation);
             }
             if after.is_none() {
                 break;
@@ -314,7 +314,7 @@ impl Counters {
 }
 
 pub struct InboxChannel {
-    fluxo: Fluxo,
+    flow: Flow,
     org: OrgId,
     resolver: Arc<dyn ResolverConversation>,
     sender: mpsc::Sender<InboundEvent>,
@@ -323,11 +323,11 @@ pub struct InboxChannel {
 }
 
 impl InboxChannel {
-    pub fn start(fluxo: Fluxo, org: OrgId, resolver: Arc<dyn ResolverConversation>) -> Arc<Self> {
+    pub fn start(flow: Flow, org: OrgId, resolver: Arc<dyn ResolverConversation>) -> Arc<Self> {
         let (sender, mut receiver) = mpsc::channel(QUEUE_EVENTS);
         let counters = Arc::new(Counters::default());
         let channel = Arc::new(Self {
-            fluxo,
+            flow,
             org,
             resolver,
             sender,
@@ -336,8 +336,8 @@ impl InboxChannel {
         });
         let gravador = Arc::clone(&channel);
         tokio::spawn(async move {
-            while let Some(evento) = receiver.recv().await {
-                gravador.write(evento);
+            while let Some(event) = receiver.recv().await {
+                gravador.write(event);
             }
         });
         channel
@@ -354,34 +354,34 @@ impl InboxChannel {
             .clone()
     }
 
-    pub fn write(&self, evento: InboundEvent) -> Option<Received> {
-        let conversa = match self.resolver.resolver(self.org, &evento) {
-            Ok(conversa) => conversa,
+    pub fn write(&self, event: InboundEvent) -> Option<Received> {
+        let conversation = match self.resolver.resolver(self.org, &event) {
+            Ok(conversation) => conversation,
             Err(error) => {
                 self.counters.failures.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!(
                     org = %self.org,
-                    integration = %evento.integration,
-                    external_id = %evento.id_externo,
+                    integration = %event.integration,
+                    external_id = %event.external_id,
                     %error,
                     "could not resolve the conversation of the input event"
                 );
                 return None;
             }
         };
-        if !evento.attachments.is_empty() {
+        if !event.attachments.is_empty() {
             self.counters
                 .with_attachment
                 .fetch_add(1, Ordering::Relaxed);
         }
         let received = ReceivedMessage {
-            integration_id: evento.integration,
-            id_externo: evento.id_externo.clone(),
-            conversa,
-            texto: evento.text.clone(),
-            attachments_json: attachments_json(&evento),
+            integration_id: event.integration,
+            external_id: event.external_id.clone(),
+            conversation,
+            text: event.text.clone(),
+            attachments_json: attachments_json(&event),
         };
-        match self.fluxo.receive_message(self.org, received) {
+        match self.flow.receive_message(self.org, received) {
             Ok(stored) => match stored.situation {
                 Received::New => {
                     self.counters.stored.fetch_add(1, Ordering::Relaxed);
@@ -396,8 +396,8 @@ impl InboxChannel {
                 self.counters.failures.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!(
                     org = %self.org,
-                    integration = %evento.integration,
-                    external_id = %evento.id_externo,
+                    integration = %event.integration,
+                    external_id = %event.external_id,
                     %error,
                     "could not store the input event in the inbox"
                 );
@@ -408,8 +408,8 @@ impl InboxChannel {
 }
 
 impl EventSink for InboxChannel {
-    fn receive(&self, evento: IntegrationEvent) {
-        match evento {
+    fn receive(&self, event: IntegrationEvent) {
+        match event {
             IntegrationEvent::Inbound(entry) => match self.sender.try_send(entry) {
                 Ok(()) => {
                     self.counters.received.fetch_add(1, Ordering::Relaxed);
@@ -419,22 +419,22 @@ impl EventSink for InboxChannel {
                     tracing::warn!(%error, "input queue full: channel event refused");
                 }
             },
-            IntegrationEvent::Estado(estado) => {
+            IntegrationEvent::State(state) => {
                 self.counters.states.fetch_add(1, Ordering::Relaxed);
                 *self
                     .last_state
                     .lock()
-                    .unwrap_or_else(|poison| poison.into_inner()) = Some(estado);
+                    .unwrap_or_else(|poison| poison.into_inner()) = Some(state);
             }
         }
     }
 }
 
-fn attachments_json(evento: &InboundEvent) -> String {
-    if evento.attachments.is_empty() {
+fn attachments_json(event: &InboundEvent) -> String {
+    if event.attachments.is_empty() {
         return "[]".to_owned();
     }
-    serde_json::to_string(&evento.attachments).unwrap_or_else(|_| "[]".to_owned())
+    serde_json::to_string(&event.attachments).unwrap_or_else(|_| "[]".to_owned())
 }
 
 #[cfg(test)]
@@ -454,22 +454,22 @@ mod tests {
             content_json: content.to_string(),
             state: OutboxState::Pending,
             attempts: 0,
-            ultimo_erro: None,
+            last_error: None,
             created_at: 0,
-            enviado_em: None,
+            sent_at: None,
         }
     }
 
     #[test]
     fn text_becomes_send_text_with_a_key_of_outbox() {
         let item = item("text", serde_json::json!({"texto": "hello"}));
-        let command = command_item(&item, "5511", &chave_idempotencia(&item)).unwrap();
-        let OutboundCommand::Text(texto) = command else {
+        let command = command_item(&item, "5511", &idempotency_key(&item)).unwrap();
+        let OutboundCommand::Text(text) = command else {
             panic!("expected send_text");
         };
-        assert_eq!(texto.peer, "5511");
-        assert_eq!(texto.text, "hello");
-        assert_eq!(texto.idempotency, format!("{}:3", item.turn_id));
+        assert_eq!(text.peer, "5511");
+        assert_eq!(text.text, "hello");
+        assert_eq!(text.idempotency, format!("{}:3", item.turn_id));
     }
 
     #[test]
@@ -519,16 +519,16 @@ mod tests {
         )
         .unwrap_err();
         assert!(!error.transient);
-        assert!(error.motivo.contains("`texto`"), "{}", error.motivo);
+        assert!(error.reason.contains("`texto`"), "{}", error.reason);
     }
 
     #[test]
     fn attachment_event_stays_descrito_towards_message() {
-        let evento = InboundEvent {
+        let event = InboundEvent {
             integration: IntegrationId::generate(),
-            id_externo: "abc".to_owned(),
+            external_id: "abc".to_owned(),
             peer: "5511".to_owned(),
-            remetente: None,
+            sender: None,
             text: "segue".to_owned(),
             attachments: vec![poph_types::InboundAttachment::Blob {
                 name: "manual.pdf".to_owned(),
@@ -539,12 +539,12 @@ mod tests {
             occurred_at: 1,
             metadata: Value::Null,
         };
-        let json = attachments_json(&evento);
+        let json = attachments_json(&event);
         assert!(json.contains("manual.pdf"), "{json}");
 
         let without = InboundEvent {
             attachments: Vec::new(),
-            ..evento
+            ..event
         };
         assert_eq!(attachments_json(&without), "[]");
     }

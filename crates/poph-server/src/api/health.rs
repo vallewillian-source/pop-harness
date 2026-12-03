@@ -88,7 +88,7 @@ pub async fn healthz(State(state): State<ServerState>) -> Response {
     };
     let body = HealthJson {
         status: if database_ok { "ok" } else { "degraded" }.to_owned(),
-        version: crate::VERSAO.to_owned(),
+        version: crate::VERSION.to_owned(),
         uptime_seconds: seconds_up(&state),
         databases: DatabaseVersions { harness, rag },
         instance_id,
@@ -142,8 +142,8 @@ pub async fn openapi() -> Response {
 }
 
 fn refresh_meters(state: &ServerState) {
-    if let Some(fluxos) = state.flow_metrics() {
-        fluxos.sync_cache(state.flow_cache.metrics());
+    if let Some(flows) = state.flow_metrics() {
+        flows.sync_cache(state.flow_cache.metrics());
     }
     state
         .metrics

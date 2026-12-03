@@ -20,8 +20,8 @@ async fn real_call_with_stream_and_tool() {
 
     let config = OpenAiCompatibleConfig {
         url_base,
-        chave: Secret::new(key),
-        modelo: model.clone(),
+        key: Secret::new(key),
+        model: model.clone(),
         timeout: Duration::from_secs(120),
         retries: 0,
         base_wait: Duration::from_secs(1),
@@ -41,7 +41,7 @@ async fn real_call_with_stream_and_tool() {
         OrgId::generate(),
         vec![
             Message::System("You are a direct assistant. Answer in Brazilian Portuguese.".to_owned()),
-            Message::User(vec![Part::Texto(
+            Message::User(vec![Part::Text(
                 "Use the buscar_produto tool with the term 'cockroach pest control' before answering.".to_owned(),
             )]),
         ],
@@ -76,10 +76,10 @@ async fn real_call_with_stream_and_tool() {
     let mut finish = None;
     for item in events {
         match item.expect("event without error") {
-            LlmEvent::Texto(_) => text_chunks += 1,
+            LlmEvent::Text(_) => text_chunks += 1,
             LlmEvent::Tool(call) => tool_calls.push(call),
             LlmEvent::Usage(u) => usage = Some(u),
-            LlmEvent::Fim(motivo) => finish = Some(motivo),
+            LlmEvent::End(reason) => finish = Some(reason),
         }
     }
 

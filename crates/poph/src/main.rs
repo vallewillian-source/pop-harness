@@ -197,76 +197,76 @@ fn main() -> ExitCode {
         Command::Doctor(args) => run_doctor(cli.config, &environment, args),
         Command::Migrate(args) => run_migrate(cli.config, &environment, args),
         Command::Model(action) => model::run(cli.config, &environment, action),
-        Command::Agent(acao) => {
-            agent::run_agent(cli.config, &environment, cli.org.as_deref(), acao)
+        Command::Agent(action) => {
+            agent::run_agent(cli.config, &environment, cli.org.as_deref(), action)
         }
-        Command::Instructions(acao) => {
-            agent::run_instructions(cli.config, &environment, cli.org.as_deref(), acao)
+        Command::Instructions(action) => {
+            agent::run_instructions(cli.config, &environment, cli.org.as_deref(), action)
         }
-        Command::Org(acao) => org::run(cli.config, &environment, cli.offline, acao),
-        Command::Token(acao) => token::run(
+        Command::Org(action) => org::run(cli.config, &environment, cli.offline, action),
+        Command::Token(action) => token::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Category(acao) => category::run(
+        Command::Category(action) => category::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Department(acao) => department::run(
+        Command::Department(action) => department::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
         Command::Jev(action) => jev::run(cli.config, &environment, action),
-        Command::Flow(acao) => flow::run(cli.config, &environment, cli.org.as_deref(), acao),
-        Command::Case(acao) => case::run(cli.config, &environment, cli.org.as_deref(), acao),
+        Command::Flow(action) => flow::run(cli.config, &environment, cli.org.as_deref(), action),
+        Command::Case(action) => case::run(cli.config, &environment, cli.org.as_deref(), action),
         Command::Retention(action) => {
             retention::run(cli.config, &environment, cli.org.as_deref(), action)
         }
-        Command::Backup(acao) => backup::run(cli.config, &environment, cli.offline, acao),
-        Command::Cluster(acao) => cluster::run(cli.config, &environment, acao),
-        Command::Matrix(acao) => matrix::run(
+        Command::Backup(action) => backup::run(cli.config, &environment, cli.offline, action),
+        Command::Cluster(action) => cluster::run(cli.config, &environment, action),
+        Command::Matrix(action) => matrix::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Kb(acao) => kb::run(
+        Command::Kb(action) => kb::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Rag(acao) => rag::run(
+        Command::Rag(action) => rag::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Product(acao) => product::run(
+        Command::Product(action) => product::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::File(acao) => file::run(
+        Command::File(action) => file::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
         Command::Chat(args) => chat::run(cli.config, &environment, cli.org.as_deref(), args),
         Command::Serve(args) => server::run(cli.config, &environment, args),
@@ -276,9 +276,9 @@ fn main() -> ExitCode {
 
 fn process_environment() -> config::Environment {
     std::env::vars_os()
-        .map(|(chave, value)| {
+        .map(|(key, value)| {
             (
-                chave.to_string_lossy().into_owned(),
+                key.to_string_lossy().into_owned(),
                 value.to_string_lossy().into_owned(),
             )
         })
@@ -366,7 +366,7 @@ fn run_doctor(
         return ExitCode::from(1);
     }
 
-    let segredos = config::secrets(environment);
+    let secrets = config::secrets(environment);
     let key_name = loaded
         .as_ref()
         .map(|config| config.llm.api_key_env.clone())
@@ -379,7 +379,7 @@ fn run_doctor(
     let report = doctor::generate(doctor::Input {
         config: loaded.as_ref(),
         file: file.as_deref(),
-        segredos: &segredos,
+        secrets: &secrets,
         llm_key: llm_key.as_ref(),
         environment: Some(environment),
         agents_by_provider: agents_by_provider.as_deref(),
@@ -388,7 +388,7 @@ fn run_doctor(
     if args.json {
         println!("{}", report.json());
     } else {
-        print!("{}", report.texto());
+        print!("{}", report.text());
     }
 
     if report.has_error() {

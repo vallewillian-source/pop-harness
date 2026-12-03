@@ -10,7 +10,7 @@ use crate::Store;
 use crate::error::{Resultado, StoreError};
 
 pub const BACKUP_FORMAT: &str = "poph-backup-org";
-pub const VERSAO_FORMATO: u32 = 2;
+pub const FORMAT_VERSION: u32 = 2;
 
 struct Table {
     name: &'static str,
@@ -272,10 +272,10 @@ impl ImportUpdates {
 }
 
 impl Store {
-    pub fn org_snapshot(&self, org: OrgId, com_conversas: bool) -> Resultado<OrgSnapshot> {
+    pub fn org_snapshot(&self, org: OrgId, with_conversations: bool) -> Resultado<OrgSnapshot> {
         let tables: Vec<&'static Table> = ALWAYS_TABLES
             .iter()
-            .chain(CONVERSATION_TABLES.iter().filter(|_| com_conversas))
+            .chain(CONVERSATION_TABLES.iter().filter(|_| with_conversations))
             .collect();
         self.read(move |conn| {
             let org_row = read_org(conn, org)?;
@@ -410,7 +410,7 @@ fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> Resulta
     if table == "integrations"
         && let Some(value) = object.get_mut("has_secret")
     {
-        *value = Value::Bool(value.as_i64().is_some_and(|numero| numero != 0));
+        *value = Value::Bool(value.as_i64().is_some_and(|number| number != 0));
     }
     Ok(Value::Object(object))
 }
@@ -418,15 +418,15 @@ fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> Resulta
 fn value_json(table: &str, column: &str, value: ValueRef<'_>) -> Resultado<Value> {
     Ok(match value {
         ValueRef::Null => Value::Null,
-        ValueRef::Integer(numero) => Value::from(numero),
-        ValueRef::Real(numero) => serde_json::Number::from_f64(numero)
+        ValueRef::Integer(number) => Value::from(number),
+        ValueRef::Real(number) => serde_json::Number::from_f64(number)
             .map(Value::Number)
             .unwrap_or(Value::Null),
-        ValueRef::Text(texto) => {
-            let texto = std::str::from_utf8(texto).map_err(|_| {
+        ValueRef::Text(text) => {
+            let text = std::str::from_utf8(text).map_err(|_| {
                 StoreError::Internal(format!("column `{column}` of `{table}` is not UTF-8 text"))
             })?;
-            Value::String(texto.to_owned())
+            Value::String(text.to_owned())
         }
         ValueRef::Blob(_) => {
             return Err(StoreError::Internal(format!(
@@ -455,11 +455,11 @@ fn import(
         tables: BTreeMap::new(),
         secrets_to_reenter: 0,
     };
-    let ordem: Vec<&'static Table> = ALWAYS_TABLES
+    let order: Vec<&'static Table> = ALWAYS_TABLES
         .iter()
         .chain(CONVERSATION_TABLES.iter())
         .collect();
-    for table in &ordem {
+    for table in &order {
         let Some(rows) = snapshot.tables.get(table.name) else {
             continue;
         };
@@ -886,10 +886,10 @@ fn sql_value(table: &str, column: &str, value: &Value) -> Resultado<SqlValue> {
     Ok(match value {
         Value::Null => SqlValue::Null,
         Value::Bool(boolean) => SqlValue::Integer(i64::from(*boolean)),
-        Value::Number(numero) => {
-            if let Some(integer) = numero.as_i64() {
+        Value::Number(number) => {
+            if let Some(integer) = number.as_i64() {
                 SqlValue::Integer(integer)
-            } else if let Some(real) = numero.as_f64() {
+            } else if let Some(real) = number.as_f64() {
                 SqlValue::Real(real)
             } else {
                 return Err(StoreError::Domain(DomainError::Validation {
@@ -898,7 +898,7 @@ fn sql_value(table: &str, column: &str, value: &Value) -> Resultado<SqlValue> {
                 }));
             }
         }
-        Value::String(texto) => SqlValue::Text(texto.clone()),
+        Value::String(text) => SqlValue::Text(text.clone()),
         Value::Array(_) | Value::Object(_) => {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "backup",
@@ -1126,8 +1126,8 @@ mod tests {
     #[test]
     fn import_into_existing_org_does_not_touch_the_org_row() {
         let origin = database();
-        let org_origem = org_with_data(&origin, "source");
-        let snapshot = origin.org_snapshot(org_origem, true).expect("snapshot");
+        let org_origin = org_with_data(&origin, "source");
+        let snapshot = origin.org_snapshot(org_origin, true).expect("snapshot");
 
         let destination = database();
         let target = destination
@@ -1149,7 +1149,7 @@ mod tests {
         assert_eq!(target_org.slug, "target");
     }
 
-    fn conversation_with_name(store: &Store, org: OrgId, name: &str) -> crate::Conversa {
+    fn conversation_with_name(store: &Store, org: OrgId, name: &str) -> crate::Conversation {
         let agent = store.agents().list(org, Page::default()).unwrap()[0].id;
         let conversation = store
             .conversations()
@@ -1158,8 +1158,8 @@ mod tests {
                 crate::NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some("5511999990000".to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some("5511999990000".to_owned()),
                     target_department: None,
                 },
             )
@@ -1188,8 +1188,8 @@ mod tests {
                 conn.execute("INSERT INTO flows (id, org_id, slug, nome, current_revision) VALUES (?1, ?2, ?3, ?3, ?4)", rusqlite::params![id, org, slug, current])?;
                 conn.execute("INSERT INTO agent_flows (org_id, agent_id, flow_id, released_at) VALUES (?1, ?2, ?3, 1)", rusqlite::params![org, agent, id])?;
             }
-            for (id, flow, numero) in [("rev-a1", "flow-a", 1), ("rev-a2", "flow-a", 2), ("rev-b1", "flow-b", 1)] {
-                conn.execute("INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256, definition_json, published_at, published_by) VALUES (?1, ?2, ?3, ?4, 'source', 'hash', '{}', 1, 'cli')", rusqlite::params![id, org, flow, numero])?;
+            for (id, flow, number) in [("rev-a1", "flow-a", 1), ("rev-a2", "flow-a", 2), ("rev-b1", "flow-b", 1)] {
+                conn.execute("INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256, definition_json, published_at, published_by) VALUES (?1, ?2, ?3, ?4, 'source', 'hash', '{}', 1, 'cli')", rusqlite::params![id, org, flow, number])?;
             }
             conn.execute("INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, current_node, started_at) VALUES ('exec', ?1, ?2, 'flow-a', 'rev-a1', 'step', 1)", rusqlite::params![org, case])?;
             conn.execute("INSERT INTO flow_execution_steps (id, org_id, execution_id, no_id, [order], entered_at) VALUES ('step', ?1, 'exec', 'step', 1, 1)", [&org])?;
@@ -1373,8 +1373,8 @@ mod tests {
     #[test]
     fn slug_conflict_with_different_id_is_rejected_without_writing() {
         let origin = database();
-        let org_origem = org_with_data(&origin, "source");
-        let snapshot = origin.org_snapshot(org_origem, true).expect("snapshot");
+        let org_origin = org_with_data(&origin, "source");
+        let snapshot = origin.org_snapshot(org_origin, true).expect("snapshot");
 
         let destination = database();
         let target = destination
@@ -1414,8 +1414,8 @@ mod tests {
     #[test]
     fn import_conflicts_are_reported_without_writing() {
         let origin = database();
-        let org_origem = org_with_data(&origin, "source");
-        let snapshot = origin.org_snapshot(org_origem, false).expect("snapshot");
+        let org_origin = org_with_data(&origin, "source");
+        let snapshot = origin.org_snapshot(org_origin, false).expect("snapshot");
 
         let clean = database();
         assert!(
@@ -1464,8 +1464,8 @@ mod tests {
     #[test]
     fn update_check_reports_what_would_be_overwritten_without_writing() {
         let origin = database();
-        let org_origem = org_with_data(&origin, "source");
-        let snapshot = origin.org_snapshot(org_origem, true).expect("snapshot");
+        let org_origin = org_with_data(&origin, "source");
+        let snapshot = origin.org_snapshot(org_origin, true).expect("snapshot");
         let file_rows: u64 = snapshot.tables.values().map(|l| l.len() as u64).sum();
 
         let clean = database();
@@ -1476,7 +1476,7 @@ mod tests {
         assert_eq!(empty.total, 0);
         assert!(empty.examples.is_empty());
         assert!(
-            clean.orgs().get(org_origem).is_err(),
+            clean.orgs().get(org_origin).is_err(),
             "the check is a read: it cannot create the org"
         );
 
@@ -1504,7 +1504,7 @@ mod tests {
             "{}",
             updates.summary()
         );
-        let after = same.org_snapshot(org_origem, true).expect("snapshot");
+        let after = same.org_snapshot(org_origin, true).expect("snapshot");
         assert_eq!(after.tables["agents"], snapshot.tables["agents"]);
 
         let destination = database();

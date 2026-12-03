@@ -107,7 +107,7 @@ impl Knowledge<'_> {
                     text_org,
                     text_id,
                     nome,
-                    change.description.map(|texto| texto.trim().to_owned()),
+                    change.description.map(|text| text.trim().to_owned()),
                     status,
                     now,
                     expected_i64
@@ -510,17 +510,17 @@ fn prefixar(apelido: &str, columns: &str) -> String {
         .join(", ")
 }
 
-fn validate_name(campo: &'static str, texto: &str, limit: usize) -> Resultado<String> {
-    let clean_value = texto.trim();
+fn validate_name(field: &'static str, text: &str, limit: usize) -> Resultado<String> {
+    let clean_value = text.trim();
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: campo,
+            field: field,
             reason: "cannot be blank".to_owned(),
         }));
     }
     if clean_value.chars().count() > limit {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: campo,
+            field: field,
             reason: format!(
                 "up to {limit} characters; got {}",
                 clean_value.chars().count()
@@ -530,8 +530,8 @@ fn validate_name(campo: &'static str, texto: &str, limit: usize) -> Resultado<St
     Ok(clean_value.to_owned())
 }
 
-fn validate_content(texto: &str) -> Resultado<String> {
-    let clean_value = texto.trim();
+fn validate_content(text: &str) -> Resultado<String> {
+    let clean_value = text.trim();
     let characters = clean_value.chars().count();
     if characters == 0 {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {

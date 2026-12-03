@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use poph_store::backup::ImportTarget;
 use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
-    Conversa, Direction, NewAgent, NewConversation, NewMessage, NewOrg, NewOutboxItem, Org, Origin,
+    Conversation, Direction, NewAgent, NewConversation, NewMessage, NewOrg, NewOutboxItem, Org, Origin,
     Page, Role, Store,
 };
 use poph_types::{ConversationId, MessageId, TurnId};
@@ -44,7 +44,7 @@ impl Drop for Scenario {
     }
 }
 
-fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
+fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversation) {
     let org = store
         .orgs()
         .create(NewOrg {
@@ -71,8 +71,8 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "cli".to_owned(),
-                peer_externo: Some("client-1".to_owned()),
+                channel: "cli".to_owned(),
+                external_peer: Some("client-1".to_owned()),
                 target_department: None,
             },
         )
@@ -80,14 +80,14 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
     (org, conversation)
 }
 
-fn output_from_agent(conversation: ConversationId, texto: &str) -> NewMessage {
+fn output_from_agent(conversation: ConversationId, text: &str) -> NewMessage {
     NewMessage {
         conversation_id: conversation,
         direction: Direction::Outbound,
         role: Role::Assistant,
-        origin: Origin::Agente,
+        origin: Origin::Agent,
         author_name: None,
-        texto: texto.to_owned(),
+        text: text.to_owned(),
         attachments_json: "[]".to_owned(),
         external_id: None,
         turn_id: None,
@@ -114,7 +114,7 @@ fn turn_message_remains_agent_without_author() {
         .messages()
         .write(org.id, output_from_agent(conversation.id, "hello"))
         .expect("records");
-    assert_eq!(stored.origin, Origin::Agente);
+    assert_eq!(stored.origin, Origin::Agent);
     assert_eq!(stored.author_name, None);
     assert_eq!(
         raw_row(store, stored.id),
@@ -122,25 +122,25 @@ fn turn_message_remains_agent_without_author() {
         "the database stores `agent` and a null author"
     );
 
-    let turno = TurnId::generate();
+    let turn = TurnId::generate();
     let (with_output, _item) = store
         .messages()
         .write_with_output(
             org.id,
             NewMessage {
-                turn_id: Some(turno),
+                turn_id: Some(turn),
                 ..output_from_agent(conversation.id, "turn reply")
             },
             NewOutboxItem {
                 conversation_id: conversation.id,
-                turn_id: turno,
+                turn_id: turn,
                 seq: 0,
                 tipo: "text".to_owned(),
                 content_json: "{}".to_owned(),
             },
         )
         .expect("records with outbox");
-    assert_eq!(with_output.origin, Origin::Agente);
+    assert_eq!(with_output.origin, Origin::Agent);
     assert_eq!(with_output.author_name, None);
     assert_eq!(raw_row(store, with_output.id), ("agent".to_owned(), None));
 
@@ -152,7 +152,7 @@ fn turn_message_remains_agent_without_author() {
     assert!(
         read_rows
             .iter()
-            .all(|m| m.origin == Origin::Agente && m.author_name.is_none())
+            .all(|m| m.origin == Origin::Agent && m.author_name.is_none())
     );
 }
 
@@ -242,7 +242,7 @@ fn old_backup_without_columns_imports_as_agent() {
         .list(org.id, conversation.id, Page::default())
         .expect("list at the destination");
     assert_eq!(read_rows.len(), 1);
-    assert_eq!(read_rows[0].origin, Origin::Agente);
+    assert_eq!(read_rows[0].origin, Origin::Agent);
     assert_eq!(read_rows[0].author_name, None);
 }
 

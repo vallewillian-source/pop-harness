@@ -1,4 +1,4 @@
-use poph_flows::{Code, Limites, RuleLimits, Severity, compile, format_with};
+use poph_flows::{Code, Limits, RuleLimits, Severity, compile, format_with};
 use poph_types::config::FlowsConfig;
 
 const EXAMPLE: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
@@ -10,14 +10,14 @@ fn script_size(size: usize) -> String {
 }
 
 fn nodes_of_example() -> usize {
-    let ir = compile(EXAMPLE, &Limites::default())
+    let ir = compile(EXAMPLE, &Limits::default())
         .ir
         .expect("o exemplo compila com o padrão");
     ir.steps.len() + ir.decisions.len() + ir.ends.len()
 }
 
-fn errors_with_code(source: &str, limites: &Limites, code: Code) -> bool {
-    compile(source, limites)
+fn errors_with_code(source: &str, limits: &Limits, code: Code) -> bool {
+    compile(source, limits)
         .diagnostics
         .iter()
         .any(|d| d.code == code && d.severity == Severity::Error)
@@ -26,13 +26,13 @@ fn errors_with_code(source: &str, limites: &Limites, code: Code) -> bool {
 #[test]
 fn compiler_defaults_follow_default_configuration() {
     let default = FlowsConfig::default();
-    let limites = Limites::default();
+    let limits = Limits::default();
     assert_eq!(
-        limites.max_source_bytes as u64, default.max_source_bytes,
+        limits.max_source_bytes as u64, default.max_source_bytes,
         "tamanho do script: padrão do compilador e da configuração"
     );
     assert_eq!(
-        limites.max_nodes as u32, default.max_nodes,
+        limits.max_nodes as u32, default.max_nodes,
         "nós por flow: padrão do compilador e da configuração"
     );
     let rule = RuleLimits::default();
@@ -47,14 +47,14 @@ fn from_config_maps_each_compiler_field() {
         max_nodes: 17,
         ..FlowsConfig::default()
     };
-    let limites = Limites::from_config(&cfg);
-    assert_eq!(limites.max_source_bytes, 40_960);
-    assert_eq!(limites.max_nodes, 17);
-    let default = Limites::default();
-    assert_eq!(limites.max_ticks, default.max_ticks);
-    assert_eq!(limites.max_heap_bytes, default.max_heap_bytes);
-    assert_eq!(limites.max_callstack, default.max_callstack);
-    assert_eq!(limites.load_deadline, default.load_deadline);
+    let limits = Limits::from_config(&cfg);
+    assert_eq!(limits.max_source_bytes, 40_960);
+    assert_eq!(limits.max_nodes, 17);
+    let default = Limits::default();
+    assert_eq!(limits.max_ticks, default.max_ticks);
+    assert_eq!(limits.max_heap_bytes, default.max_heap_bytes);
+    assert_eq!(limits.max_callstack, default.max_callstack);
+    assert_eq!(limits.load_deadline, default.load_deadline);
 }
 
 #[test]
@@ -80,9 +80,9 @@ fn script_of_40_kib_passes_when_configuration_raises_cap_to_64_kib() {
         max_source_bytes: 65_536,
         ..FlowsConfig::default()
     };
-    let limites = Limites::from_config(&cfg);
+    let limits = Limits::from_config(&cfg);
     assert!(
-        compile(&source, &limites).ir.is_some(),
+        compile(&source, &limits).ir.is_some(),
         "40 KiB com o teto de 64 KiB tem de compilar"
     );
 }
@@ -90,8 +90,8 @@ fn script_of_40_kib_passes_when_configuration_raises_cap_to_64_kib() {
 #[test]
 fn script_of_40_kib_refused_with_default() {
     let source = script_size(40 * 1024);
-    let limites = Limites::from_config(&FlowsConfig::default());
-    assert!(errors_with_code(&source, &limites, Code::SourceTooLarge));
+    let limits = Limits::from_config(&FlowsConfig::default());
+    assert!(errors_with_code(&source, &limits, Code::SourceTooLarge));
 }
 
 #[test]
@@ -101,18 +101,18 @@ fn script_of_40_kib_refused_with_cap_of_32_kib() {
         max_source_bytes: 32_768,
         ..FlowsConfig::default()
     };
-    let limites = Limites::from_config(&cfg);
+    let limits = Limits::from_config(&cfg);
     assert!(
-        errors_with_code(&source, &limites, Code::SourceTooLarge),
+        errors_with_code(&source, &limits, Code::SourceTooLarge),
         "40 KiB com teto de 32 KiB tem de cair em FLX02"
     );
-    assert!(compile(&source, &limites).ir.is_none());
+    assert!(compile(&source, &limits).ir.is_none());
 }
 
 #[test]
 fn node_cap_from_configuration_refuses_what_exceeds_it() {
     let nodes = nodes_of_example();
-    let aperto = Limites::from_config(&FlowsConfig {
+    let aperto = Limits::from_config(&FlowsConfig {
         max_nodes: u32::try_from(nodes - 1).unwrap(),
         ..FlowsConfig::default()
     });
@@ -120,7 +120,7 @@ fn node_cap_from_configuration_refuses_what_exceeds_it() {
         errors_with_code(EXAMPLE, &aperto, Code::NodeLimit),
         "um nó a mais que o teto tem de cair em FLX27"
     );
-    let limit = Limites::from_config(&FlowsConfig {
+    let limit = Limits::from_config(&FlowsConfig {
         max_nodes: u32::try_from(nodes).unwrap(),
         ..FlowsConfig::default()
     });
@@ -137,10 +137,10 @@ fn format_with_uses_same_cap_as_compiler() {
         max_source_bytes: 32_768,
         ..FlowsConfig::default()
     };
-    assert!(format_with(&source, &Limites::from_config(&cfg)).is_err());
+    assert!(format_with(&source, &Limits::from_config(&cfg)).is_err());
     let raised = FlowsConfig {
         max_source_bytes: 65_536,
         ..FlowsConfig::default()
     };
-    assert!(format_with(&source, &Limites::from_config(&raised)).is_ok());
+    assert!(format_with(&source, &Limits::from_config(&raised)).is_ok());
 }

@@ -12,7 +12,7 @@ use poph_agent::turn::{
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmEvent, LlmProvider, Message, Script, ToolCall,
 };
-use poph_store::{NewAgent, NewConversation, NewMessage, NewOrg, Page, Store, Turno};
+use poph_store::{NewAgent, NewConversation, NewMessage, NewOrg, Page, Store, Turn};
 use poph_types::{AgentId, ConversationId, OrgId, StructuredInstructions, ToolConfig};
 
 #[derive(Default, Clone)]
@@ -26,7 +26,7 @@ impl Pause for FakePause {
 
 #[derive(Clone)]
 enum Behavior {
-    Texto(String),
+    Text(String),
     WithDelay(String, u64),
     Error(String),
 }
@@ -57,10 +57,10 @@ impl InternalTool for FakeTool {
         let behaviour = self.behaviour.clone();
         Box::pin(async move {
             match behaviour {
-                Behavior::Texto(texto) => Ok(texto),
-                Behavior::WithDelay(texto, ms) => {
+                Behavior::Text(text) => Ok(text),
+                Behavior::WithDelay(text, ms) => {
                     tokio::time::sleep(Duration::from_millis(ms)).await;
-                    Ok(texto)
+                    Ok(text)
                 }
                 Behavior::Error(error) => Err(error),
             }
@@ -72,7 +72,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
 }
 
 impl Scenario {
@@ -97,7 +97,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -124,22 +124,22 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 &structured.to_json(),
                 "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
             .expect("writes the instructions");
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -149,7 +149,7 @@ impl Scenario {
             folder,
             store,
             org,
-            conversa,
+            conversation,
         }
     }
 
@@ -179,20 +179,20 @@ impl Scenario {
         (engine, fake)
     }
 
-    fn say(&self, texto: &str) -> poph_types::MessageId {
+    fn say(&self, text: &str) -> poph_types::MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: poph_store::Direction::Inbound,
                     role: poph_store::Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -200,27 +200,27 @@ impl Scenario {
             .id
     }
 
-    fn turno(&self) -> Turno {
+    fn turn(&self) -> Turn {
         let turns = self
             .store
             .turns()
-            .list(self.org, self.conversa, Page::default())
+            .list(self.org, self.conversation, Page::default())
             .expect("lista os turnos");
         assert_eq!(turns.len(), 1, "um turno por mensagem");
         turns.into_iter().next().expect("o turno")
     }
 
     async fn execute(&self, engine: &TurnEngine, speaks: &str) -> serde_json::Value {
-        let mensagem = self.say(speaks);
+        let message = self.say(speaks);
         engine
             .run(
-                poph_agent::turn::TurnInput::new(self.org, self.conversa, mensagem),
+                poph_agent::turn::TurnInput::new(self.org, self.conversation, message),
                 &mut NoopObserver,
             )
             .await
             .expect("o turno roda");
-        let turno = self.turno();
-        serde_json::from_str(&turno.tools_json).expect("JSON do registro de ferramentas")
+        let turn = self.turn();
+        serde_json::from_str(&turn.tools_json).expect("JSON do registro de ferramentas")
     }
 }
 
@@ -230,10 +230,10 @@ impl Drop for Scenario {
     }
 }
 
-fn response(texto: &str) -> Script {
+fn response(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -244,7 +244,7 @@ fn call(nome: &str, arguments: serde_json::Value) -> Script {
             nome: nome.to_owned(),
             arguments,
         }),
-        LlmEvent::Fim(FinishReason::ToolCalls),
+        LlmEvent::End(FinishReason::ToolCalls),
     ])
 }
 
@@ -259,11 +259,11 @@ fn record_query_base_cart() -> DefaultRegistry {
     DefaultRegistry::new()
         .with(Arc::new(FakeTool {
             nome: "consultar_base",
-            behaviour: Behavior::Texto("ok".to_owned()),
+            behaviour: Behavior::Text("ok".to_owned()),
         }))
         .with(Arc::new(FakeTool {
             nome: "cart_add_item",
-            behaviour: Behavior::Texto("ok".to_owned()),
+            behaviour: Behavior::Text("ok".to_owned()),
         }))
 }
 
@@ -334,7 +334,7 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
     let error = requests[1]
         .messages
         .iter()
-        .find_map(|mensagem| match mensagem {
+        .find_map(|message| match message {
             Message::Resultado { content, .. } => Some(content.clone()),
             _ => None,
         })
@@ -353,7 +353,7 @@ async fn tool_unknown_records_refusal_with_reason_own() {
             call("cart_add_item", serde_json::json!({"produto_id": "x"})),
             response("I go on without the cart."),
         ],
-        record_query_base(Behavior::Texto("ok".to_owned())),
+        record_query_base(Behavior::Text("ok".to_owned())),
     );
 
     let registration = scenario.execute(&engine, "adds to the cart").await;
@@ -401,7 +401,7 @@ async fn arguments_result_respect_cap_size() {
             ),
             response("Certo."),
         ],
-        record_query_base(Behavior::Texto(result_large)),
+        record_query_base(Behavior::Text(result_large)),
     );
 
     let registration = scenario.execute(&engine, "consulta grande").await;
@@ -436,15 +436,15 @@ async fn argument_with_name_secret_not_goes_for_record() {
             ),
             response("Deadline of 5 days."),
         ],
-        record_query_base(Behavior::Texto("ok".to_owned())),
+        record_query_base(Behavior::Text("ok".to_owned())),
     );
 
     let registration = scenario.execute(&engine, "what is the deadline?").await;
-    let texto = registration.to_string();
-    assert!(texto.contains("deadline"));
-    assert!(texto.contains("[redigido]"));
+    let text = registration.to_string();
+    assert!(text.contains("deadline"));
+    assert!(text.contains("[redigido]"));
     for forbidden in ["secret-that-cannot-leak", "key-that-cannot-leak"] {
-        assert!(!texto.contains(forbidden), "vazou `{forbidden}`: {texto}");
+        assert!(!text.contains(forbidden), "vazou `{forbidden}`: {text}");
     }
 }
 
@@ -453,7 +453,7 @@ async fn turn_without_tool_records_list_calls_empty() {
     let scenario = Scenario::new("without-tool", &["consultar_base"]);
     let (engine, _) = scenario.engine(
         vec![response("Hello! How can I help?")],
-        record_query_base(Behavior::Texto("ok".to_owned())),
+        record_query_base(Behavior::Text("ok".to_owned())),
     );
 
     let registration = scenario.execute(&engine, "oi").await;

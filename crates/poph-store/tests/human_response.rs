@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
-    Conversa, ConversationStatus, HumanRecording, HumanResponse, NewAgent, NewConversation,
+    Conversation, ConversationStatus, HumanRecording, HumanResponse, NewAgent, NewConversation,
     NewHumanResponse, NewOrg, Org, Origin, Store,
 };
 use poph_types::{ConversationId, OrgId};
@@ -54,7 +54,7 @@ fn create_org(store: &Store, slug: &str) -> Org {
         .expect("creates the org")
 }
 
-fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
+fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversation) {
     let org = create_org(store, slug);
     let agent = store
         .agents()
@@ -74,8 +74,8 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "matrix".to_owned(),
-                peer_externo: Some("!room:matrix-dev.local".to_owned()),
+                channel: "matrix".to_owned(),
+                external_peer: Some("!room:matrix-dev.local".to_owned()),
                 target_department: None,
             },
         )
@@ -101,16 +101,16 @@ fn write(
     store: &Store,
     org: OrgId,
     conversation: ConversationId,
-    evento: &str,
-    texto: &str,
+    event: &str,
+    text: &str,
 ) -> poph_store::error::Resultado<HumanResponse> {
-    let sent = format!("*[Ana]*:\n{texto}");
+    let sent = format!("*[Ana]*:\n{text}");
     store.messages().register_response_human(
         org,
         conversation,
         NewHumanResponse {
-            event_id: evento,
-            raw_text: texto,
+            event_id: event,
+            raw_text: text,
             sent_text: &sent,
             author_id: "@ph_ana:matrix-dev.local",
             author_name: "Ana",
@@ -131,25 +131,25 @@ fn happy_recording_writes_message_output_passage_and_audit() {
         panic!("expected Stored, got {response:?}");
     };
     let HumanRecording {
-        mensagem,
-        saida,
+        message,
+        output,
         just_transferred,
     } = *recording;
 
-    assert_eq!(mensagem.origin, Origin::Human);
-    assert_eq!(mensagem.author_name.as_deref(), Some("Ana"));
-    assert_eq!(mensagem.external_id.as_deref(), Some("$event-1"));
-    assert_eq!(mensagem.texto, "hi, I am Ana");
+    assert_eq!(message.origin, Origin::Human);
+    assert_eq!(message.author_name.as_deref(), Some("Ana"));
+    assert_eq!(message.external_id.as_deref(), Some("$event-1"));
+    assert_eq!(message.text, "hi, I am Ana");
     assert_eq!(
-        mensagem.turn_id,
-        Some(saida.turn_id),
+        message.turn_id,
+        Some(output.turn_id),
         "message and outbox linked by the turn"
     );
 
-    assert_eq!(saida.seq, 0);
-    assert_eq!(saida.tipo, "text");
+    assert_eq!(output.seq, 0);
+    assert_eq!(output.tipo, "text");
     let content: serde_json::Value =
-        serde_json::from_str(&saida.content_json).expect("payload is JSON");
+        serde_json::from_str(&output.content_json).expect("payload is JSON");
     assert_eq!(content["texto"], "*[Ana]*:\nhi, I am Ana");
 
     assert!(just_transferred);
@@ -163,7 +163,7 @@ fn happy_recording_writes_message_output_passage_and_audit() {
     let (origin, author): (String, Option<String>) = connection(store)
         .query_row(
             "SELECT origin, author_name FROM messages WHERE id = ?1",
-            [mensagem.id.to_string()],
+            [message.id.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .expect("reads the message");
@@ -176,7 +176,7 @@ fn happy_recording_writes_message_output_passage_and_audit() {
         ),
         1
     );
-    let (actor_kind, actor_identifier, acao, entity): (String, String, String, String) =
+    let (actor_kind, actor_identifier, action, entity): (String, String, String, String) =
         connection(store)
             .query_row(
                 "SELECT actor_kind, actor_id, action, entity FROM audit_log
@@ -187,7 +187,7 @@ fn happy_recording_writes_message_output_passage_and_audit() {
             .expect("reads the audit");
     assert_eq!(actor_kind, "matrix_user");
     assert_eq!(actor_identifier, "@ph_ana:matrix-dev.local");
-    assert_eq!(acao, "human_takeover");
+    assert_eq!(action, "human_takeover");
     assert_eq!(entity, "conversation");
 }
 
@@ -503,13 +503,13 @@ fn write_file(
     store: &Store,
     org: OrgId,
     conversation: ConversationId,
-    evento: &str,
+    event: &str,
 ) -> poph_store::error::Resultado<HumanResponse> {
     store.messages().record_human_response_with_file(
         org,
         conversation,
         poph_store::HumanResponseWithFile {
-            event_id: evento,
+            event_id: event,
             author_id: "@ph_ana:matrix-dev.local",
             author_name: "Ana",
             file: poph_store::ResponseFile {
@@ -543,20 +543,20 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
     };
 
     assert_eq!(
-        recording.mensagem.direction,
+        recording.message.direction,
         poph_store::Direction::Outbound
     );
-    assert_eq!(recording.mensagem.origin, Origin::Human);
-    assert_eq!(recording.mensagem.texto, "");
+    assert_eq!(recording.message.origin, Origin::Human);
+    assert_eq!(recording.message.text, "");
     assert_eq!(
-        recording.mensagem.external_id.as_deref(),
+        recording.message.external_id.as_deref(),
         Some("$event-file:matrix-dev.local")
     );
-    assert_eq!(recording.mensagem.author_name.as_deref(), Some("Ana"));
+    assert_eq!(recording.message.author_name.as_deref(), Some("Ana"));
 
     let attachments = store
         .messages()
-        .attachments(org.id, recording.mensagem.id)
+        .attachments(org.id, recording.message.id)
         .expect("lists the attachments");
     assert_eq!(attachments.len(), 1);
     assert_eq!(attachments[0].name, "report.pdf");
@@ -565,13 +565,13 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
     assert_eq!(attachments[0].blob_path, "org/sha");
     assert_eq!(attachments[0].extraction_status, "skipped");
     assert_eq!(
-        recording.mensagem.attachments_json,
+        recording.message.attachments_json,
         serde_json::json!([attachments[0].id.to_string()]).to_string()
     );
 
-    assert_eq!(recording.saida.tipo, "file");
+    assert_eq!(recording.output.tipo, "file");
     let payload: serde_json::Value =
-        serde_json::from_str(&recording.saida.content_json).expect("payload in JSON");
+        serde_json::from_str(&recording.output.content_json).expect("payload in JSON");
     assert_eq!(payload["blob_ref"], "org/sha");
     assert_eq!(payload["nome"], "report.pdf");
     assert_eq!(payload["mime"], "application/pdf");

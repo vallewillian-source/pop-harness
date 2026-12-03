@@ -43,8 +43,8 @@ async fn https_works_when_certificate_is_trusted() {
         .expect("opens over https");
     let events = only_events(collect_stream(event_stream).await);
 
-    assert_eq!(events[0], LlmEvent::Texto("Hello".into()));
-    assert_eq!(events.last(), Some(&LlmEvent::Fim(FinishReason::Completed)));
+    assert_eq!(events[0], LlmEvent::Text("Hello".into()));
+    assert_eq!(events.last(), Some(&LlmEvent::End(FinishReason::Completed)));
     let body = &server.requests()[0];
     assert_eq!(body["model"], "gemini-3.8-flash-tiered");
     assert_eq!(body["messages"][1]["content"], "hi");
@@ -121,7 +121,7 @@ async fn http_keeps_working() {
         .map(|item| item.expect("event"))
         .collect();
 
-    assert_eq!(events[0], LlmEvent::Texto("Hello".into()));
+    assert_eq!(events[0], LlmEvent::Text("Hello".into()));
     assert_eq!(events.len(), 3);
 }
 

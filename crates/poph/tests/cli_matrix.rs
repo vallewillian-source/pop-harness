@@ -38,21 +38,21 @@ fn environment<'a>(config: &'a Path, tokens: &'a [(&'a str, &'a str)]) -> Vec<(&
 fn poph(dir: &Path, args: &[&str], variables: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_poph"));
     command.args(args).current_dir(dir).env_clear();
-    for (chave, value) in variables {
-        command.env(chave, value);
+    for (key, value) in variables {
+        command.env(key, value);
     }
     command.output().expect("executa o poph")
 }
 
-fn text(saida: &[u8]) -> String {
-    String::from_utf8_lossy(saida).into_owned()
+fn text(output: &[u8]) -> String {
+    String::from_utf8_lossy(output).into_owned()
 }
 
-fn without_tokens(saida: &str) {
+fn without_tokens(output: &str) {
     for canary in [AS_CANARY, HS_CANARY] {
         assert!(
-            !saida.contains(canary),
-            "token leaked in the output: {saida}"
+            !output.contains(canary),
+            "token leaked in the output: {output}"
         );
     }
 }
@@ -78,7 +78,7 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
     );
     let registration = dir.join("registro.yaml");
 
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
@@ -90,10 +90,10 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
         ],
         &env_vars,
     );
-    let stdout = text(&saida.stdout);
-    assert_eq!(saida.status.code(), Some(0), "stdout: {stdout}");
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     without_tokens(&stdout);
-    without_tokens(&text(&saida.stderr));
+    without_tokens(&text(&output.stderr));
 
     assert_eq!(mode(&registration), 0o600, "the record must be 0600");
 
@@ -187,7 +187,7 @@ fn missing_token_names_the_variable_without_showing_the_other() {
     let env_vars = environment(&config, &[("POPH_MATRIX_AS_TOKEN", AS_CANARY)]);
     let registration = dir.join("registro.yaml");
 
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
@@ -199,11 +199,11 @@ fn missing_token_names_the_variable_without_showing_the_other() {
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    let stderr = text(&saida.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = text(&output.stderr);
     assert!(stderr.contains("POPH_MATRIX_HS_TOKEN"), "stderr: {stderr}");
     without_tokens(&stderr);
-    without_tokens(&text(&saida.stdout));
+    without_tokens(&text(&output.stdout));
     assert!(
         !registration.exists(),
         "nothing can be recorded without both tokens"
@@ -221,7 +221,7 @@ fn without_url_the_error_explains_what_is_missing() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
@@ -231,8 +231,8 @@ fn without_url_the_error_explains_what_is_missing() {
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    let stderr = text(&saida.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = text(&output.stderr);
     assert!(stderr.contains("--url"), "stderr: {stderr}");
     assert!(stderr.contains("POPH_MATRIX_URL_AS"), "stderr: {stderr}");
     without_tokens(&stderr);
@@ -251,7 +251,7 @@ fn url_from_environment_variable_works() {
         ],
     );
     let registration = dir.join("registro.yaml");
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
@@ -262,10 +262,10 @@ fn url_from_environment_variable_works() {
         &env_vars,
     );
     assert_eq!(
-        saida.status.code(),
+        output.status.code(),
         Some(0),
         "stderr: {}",
-        text(&saida.stderr)
+        text(&output.stderr)
     );
     assert!(
         fs::read_to_string(&registration)
@@ -452,7 +452,7 @@ fn without_matrix_section_the_error_says_what_is_missing() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
@@ -464,8 +464,8 @@ fn without_matrix_section_the_error_says_what_is_missing() {
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    let stderr = text(&saida.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = text(&output.stderr);
     assert!(stderr.contains("[matrix]"), "stderr: {stderr}");
     without_tokens(&stderr);
 }
@@ -481,7 +481,7 @@ fn verify_missing_file_does_not_pass_in_silence() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
@@ -493,8 +493,8 @@ fn verify_missing_file_does_not_pass_in_silence() {
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    assert!(text(&saida.stderr).contains("could not read"));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("could not read"));
 }
 
 #[test]
@@ -502,7 +502,7 @@ fn output_and_verify_together_are_refused() {
     let dir = test_dir("dois-modos");
     let config = config(&dir, "ph");
     let env_vars = environment(&config, &[]);
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
@@ -514,6 +514,6 @@ fn output_and_verify_together_are_refused() {
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    assert!(text(&saida.stderr).contains("not both"));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("not both"));
 }

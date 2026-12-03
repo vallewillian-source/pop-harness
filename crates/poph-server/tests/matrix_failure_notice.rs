@@ -26,7 +26,7 @@ use tracing_subscriber::fmt::MakeWriter;
 
 const PREFIX: &str = "ph";
 const SERVER_NAME: &str = "matrix-dev.local";
-const INSTANCIA: &str = "loja";
+const INSTANCE: &str = "loja";
 const EVO_KEY: &str = "chave-evo-mx19-teste";
 
 const PHONE: &str = "5511999990000";
@@ -34,7 +34,7 @@ const ATTENDANT_TEXT: &str = "CANARIO-TEXTO-mx19-resposta-do-atendente";
 const AS_TOKEN: &str = "CANARIO-AS-mx19-7d2e-TAO-SECRETO";
 
 const ROOM: &str = "!sala-mx19:matrix-dev.local";
-const EVENTO: &str = "$evento-atendente-mx19:matrix-dev.local";
+const EVENT: &str = "$evento-atendente-mx19:matrix-dev.local";
 const ATTENDANT: &str = "@ana:matrix-dev.local";
 const ATTENDANT_NAME: &str = "Ana Attendant";
 
@@ -188,12 +188,12 @@ struct Scenario {
     store: Arc<Store>,
     org: OrgId,
     agent: AgentId,
-    integracao: IntegrationId,
+    integration: IntegrationId,
     conversation: ConversationId,
     synapse: FakeSynapse,
     url_synapse: String,
     evo: FakeEvolution,
-    saida: WhatsAppOutput,
+    output: WhatsAppOutput,
 }
 
 impl Scenario {
@@ -231,14 +231,14 @@ impl Scenario {
             .expect("creates the agent")
             .id;
         let agent_id: AgentId = agent;
-        let integracao: IntegrationId = store
+        let integration: IntegrationId = store
             .create_integration(org, agent_id, "whatsapp".to_owned(), "active".to_owned())
             .expect("creates the integration")
             .id
             .parse()
             .expect("integration id");
         store.matrix().enable(org).expect("enables the module");
-        let conversation = whatsapp_conversation(&store, org, agent_id, integracao, PHONE);
+        let conversation = whatsapp_conversation(&store, org, agent_id, integration, PHONE);
         store
             .matrix()
             .ensure_room(org, conversation, ROOM, None)
@@ -251,14 +251,14 @@ impl Scenario {
         let (url_synapse, synapse) = start_fake_synapse().await;
         let (url_evo, evo) = start_fake_evolution().await;
         let client = EvolutionClient::new(
-            ConfigEvolution::new(url_evo, INSTANCIA, Secret::new(EVO_KEY.to_owned()))
+            ConfigEvolution::new(url_evo, INSTANCE, Secret::new(EVO_KEY.to_owned()))
                 .expect("fake Evolution configuration"),
         )
         .expect("fake Evolution client");
         let channels = vec![EvolutionChannel {
             org,
-            instance: INSTANCIA.to_owned(),
-            integration: integracao,
+            instance: INSTANCE.to_owned(),
+            integration: integration,
             secret: None,
             client: Some(client),
             attachment_limit: ATTACHMENT_CAP,
@@ -272,7 +272,7 @@ impl Scenario {
             max_attempts,
             ..WhatsAppOutputOptions::default()
         };
-        let saida =
+        let output =
             WhatsAppOutput::new(Arc::clone(&store), &channels, folder.join("blobs"), options);
         captured_logs();
         Self {
@@ -280,12 +280,12 @@ impl Scenario {
             store,
             org,
             agent: agent_id,
-            integracao,
+            integration,
             conversation,
             synapse,
             url_synapse,
             evo,
-            saida,
+            output,
         }
     }
 
@@ -294,7 +294,7 @@ impl Scenario {
             &self.store,
             self.org,
             self.agent,
-            self.integracao,
+            self.integration,
             "5511888880000",
         );
         if with_room {
@@ -312,7 +312,7 @@ impl Scenario {
 
     fn human_response(&self, conversation: ConversationId) {
         let fresh = NewHumanResponse {
-            event_id: &format!("{EVENTO}-{conversation}"),
+            event_id: &format!("{EVENT}-{conversation}"),
             raw_text: ATTENDANT_TEXT,
             sent_text: &format!("**[{ATTENDANT_NAME}]**:\n{ATTENDANT_TEXT}"),
             author_id: ATTENDANT,
@@ -349,7 +349,7 @@ impl Scenario {
 
     async fn cycle(&self, script: Vec<(u16, Value)>) {
         *self.evo.script.lock().unwrap() = script.into_iter().collect();
-        self.saida.cycle().await.expect("WhatsApp outbox cycle");
+        self.output.cycle().await.expect("WhatsApp outbox cycle");
     }
 
     fn notice(&self, store: Arc<Store>) -> FailureNotice {
@@ -412,7 +412,7 @@ fn whatsapp_conversation(
     store: &Store,
     org: OrgId,
     agent: AgentId,
-    integracao: IntegrationId,
+    integration: IntegrationId,
     phone: &str,
 ) -> ConversationId {
     store
@@ -421,9 +421,9 @@ fn whatsapp_conversation(
             org,
             NewConversation {
                 agent_id: agent,
-                integration_id: Some(integracao),
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(phone.to_owned()),
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(phone.to_owned()),
                 target_department: None,
             },
         )
@@ -704,13 +704,13 @@ async fn customer_text_phone_and_token_appear_in_neither_notice_nor_log() {
         "the attendant text does not go to the room"
     );
 
-    let saida = String::from_utf8_lossy(&logs.lock().unwrap()).into_owned();
+    let output = String::from_utf8_lossy(&logs.lock().unwrap()).into_owned();
     assert!(
-        saida.contains("human reply failure notice written in the room"),
+        output.contains("human reply failure notice written in the room"),
         "the log exists"
     );
     for canario in [PHONE, ATTENDANT_TEXT, AS_TOKEN, "refused for"] {
-        assert!(!saida.contains(canario), "log may not contain `{canario}`");
+        assert!(!output.contains(canario), "log may not contain `{canario}`");
     }
 }
 
@@ -740,13 +740,13 @@ fn notice_outcome_is_idempotent_and_isolated_per_org() {
         )
         .expect("agente")
         .id;
-    let integracao: IntegrationId = store
+    let integration: IntegrationId = store
         .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
         .expect("integration")
         .id
         .parse()
         .expect("integration id");
-    let conversation = whatsapp_conversation(&store, org, agent, integracao, PHONE);
+    let conversation = whatsapp_conversation(&store, org, agent, integration, PHONE);
     let (_, item) = store
         .outbox()
         .enqueue(

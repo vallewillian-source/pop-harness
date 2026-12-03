@@ -11,7 +11,7 @@ use poph_types::{BaseMetrics, JevConfig, Registry, Secret};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
-const CHAVE: &str = "jev-https-key-must-not-leak";
+const KEY: &str = "jev-https-key-must-not-leak";
 
 const CA: &[u8] = include_bytes!("fixtures/tls/ca.der");
 const SERVER_IP: &[u8] = include_bytes!("fixtures/tls/server-ip.der");
@@ -33,7 +33,7 @@ fn config(url_base: &str, retries: u32) -> JevClientConfig {
         retries,
         ..JevConfig::default()
     };
-    JevClientConfig::from_config(&jev, Secret::new(CHAVE.to_owned())).expect("client configuration")
+    JevClientConfig::from_config(&jev, Secret::new(KEY.to_owned())).expect("client configuration")
 }
 
 fn sample_request() -> JevRequest {
@@ -49,8 +49,8 @@ fn sample_request() -> JevRequest {
         Question::choice("transfer?", rubric),
     );
     JevRequest {
-        estado: serde_json::json!({"mensagens": [{"texto": "I want to talk to someone"}]}),
-        modelo: "jev-latest".to_owned(),
+        state: serde_json::json!({"mensagens": [{"texto": "I want to talk to someone"}]}),
+        model: "jev-latest".to_owned(),
         questions: question_map,
     }
 }
@@ -84,26 +84,26 @@ fn serve_tls(tls: Arc<ServerConfig>, connection: TcpStream) {
     let Ok(session) = ServerConnection::new(tls) else {
         return;
     };
-    let mut fluxo = StreamOwned::new(session, connection);
-    if read_request(&mut fluxo).is_err() {
+    let mut flow = StreamOwned::new(session, connection);
+    if read_request(&mut flow).is_err() {
         return;
     }
     let answer = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{BODY}",
         BODY.len()
     );
-    let _ = fluxo.write_all(answer.as_bytes());
-    let _ = fluxo.flush();
+    let _ = flow.write_all(answer.as_bytes());
+    let _ = flow.flush();
 }
 
-fn read_request(fluxo: &mut StreamOwned<ServerConnection, TcpStream>) -> std::io::Result<()> {
+fn read_request(flow: &mut StreamOwned<ServerConnection, TcpStream>) -> std::io::Result<()> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 2048];
     let start = loop {
         if let Some(position) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
             break position + 4;
         }
-        let read_bytes = fluxo.read(&mut tmp)?;
+        let read_bytes = flow.read(&mut tmp)?;
         if read_bytes == 0 {
             return Ok(());
         }
@@ -116,7 +116,7 @@ fn read_request(fluxo: &mut StreamOwned<ServerConnection, TcpStream>) -> std::io
         .and_then(|value| value.trim().parse::<usize>().ok())
         .unwrap_or(0);
     while buf.len() < start + size {
-        let read_bytes = fluxo.read(&mut tmp)?;
+        let read_bytes = flow.read(&mut tmp)?;
         if read_bytes == 0 {
             break;
         }
@@ -157,16 +157,16 @@ async fn unknown_ca_certificate_is_refused_without_retry() {
         .expect_err("untrusted certificate");
 
     assert!(matches!(error, JevError::Tls(_)), "error: {error:?}");
-    let texto = error.to_string();
-    assert!(texto.contains("TLS"), "message: {texto}");
+    let text = error.to_string();
+    assert!(text.contains("TLS"), "message: {text}");
     assert!(!error.is_transient(), "a TLS error cannot be transient");
     assert_eq!(
         connections.load(Ordering::SeqCst),
         1,
         "the client retried a TLS failure"
     );
-    assert!(!texto.contains(CHAVE), "key leaked in the error: {texto}");
-    assert!(!format!("{error:?}").contains(CHAVE));
+    assert!(!text.contains(KEY), "key leaked in the error: {text}");
+    assert!(!format!("{error:?}").contains(KEY));
 }
 
 #[tokio::test]

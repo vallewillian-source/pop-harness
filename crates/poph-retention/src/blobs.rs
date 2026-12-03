@@ -25,10 +25,10 @@ pub fn find_orphans(
     for entry in entries {
         let entry = entry.map_err(|error| file_error(folder, error))?;
         let path = entry.path();
-        let Ok(metadados) = fs::symlink_metadata(&path) else {
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
             continue;
         };
-        if !metadados.file_type().is_file() {
+        if !metadata.file_type().is_file() {
             continue;
         }
         let Some(nome) = entry.file_name().to_str().map(str::to_owned) else {
@@ -42,7 +42,7 @@ pub fn find_orphans(
         if is_blob && referenced.contains(&nome) {
             continue;
         }
-        let Some(modified) = modified_at_ms(&metadados) else {
+        let Some(modified) = modified_at_ms(&metadata) else {
             continue;
         };
         if modified >= cutoff_age_ms {
@@ -65,8 +65,8 @@ pub fn is_sha256(nome: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn modified_at_ms(metadados: &fs::Metadata) -> Option<i64> {
-    let instant = metadados.modified().ok()?;
+fn modified_at_ms(metadata: &fs::Metadata) -> Option<i64> {
+    let instant = metadata.modified().ok()?;
     let since_epoch = instant.duration_since(UNIX_EPOCH).ok()?;
     i64::try_from(since_epoch.as_millis()).ok()
 }
@@ -74,7 +74,7 @@ fn modified_at_ms(metadados: &fs::Metadata) -> Option<i64> {
 fn file_error(path: &Path, error: std::io::Error) -> RetentionError {
     RetentionError::Files {
         path: path.display().to_string(),
-        motivo: error.to_string(),
+        reason: error.to_string(),
     }
 }
 

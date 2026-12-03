@@ -16,31 +16,31 @@ pub type BoxFuture = Pin<Box<dyn Future<Output = Resultado<()>> + Send + 'static
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Task {
     pub org: OrgId,
-    pub conversa: ConversationId,
-    pub mensagem: MessageId,
+    pub conversation: ConversationId,
+    pub message: MessageId,
     pub entry: Option<InboxId>,
 }
 
 impl Task {
-    pub fn new(org: OrgId, conversa: ConversationId, mensagem: MessageId) -> Self {
+    pub fn new(org: OrgId, conversation: ConversationId, message: MessageId) -> Self {
         Self {
             org,
-            conversa,
-            mensagem,
+            conversation,
+            message,
             entry: None,
         }
     }
 
     pub fn of_entry(
         org: OrgId,
-        conversa: ConversationId,
-        mensagem: MessageId,
+        conversation: ConversationId,
+        message: MessageId,
         entry: InboxId,
     ) -> Self {
         Self {
             org,
-            conversa,
-            mensagem,
+            conversation,
+            message,
             entry: Some(entry),
         }
     }
@@ -49,8 +49,8 @@ impl Task {
 pub trait Processor: Send + Sync + 'static {
     fn process(&self, task: Task) -> BoxFuture;
 
-    fn to_acordar(&self, org: OrgId, conversa: ConversationId) -> BoxFuture {
-        let _ = (org, conversa);
+    fn to_acordar(&self, org: OrgId, conversation: ConversationId) -> BoxFuture {
+        let _ = (org, conversation);
         Box::pin(async { Ok(()) })
     }
 }
@@ -72,7 +72,7 @@ impl Default for ActorOptions {
     }
 }
 
-type Chave = (OrgId, ConversationId);
+type Key = (OrgId, ConversationId);
 
 struct Entry {
     id: u64,
@@ -83,7 +83,7 @@ struct Entry {
 struct Internal {
     options: ActorOptions,
     processor: Arc<dyn Processor>,
-    map: Mutex<HashMap<Chave, Entry>>,
+    map: Mutex<HashMap<Key, Entry>>,
     next_id: AtomicU64,
     live: AtomicI64,
     metrics: MetricsMemory,
@@ -148,7 +148,7 @@ impl Actors {
 }
 
 impl Internal {
-    fn lock(&self) -> MutexGuard<'_, HashMap<Chave, Entry>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<Key, Entry>> {
         self.map.lock().unwrap_or_else(|error| error.into_inner())
     }
 
@@ -165,10 +165,10 @@ impl Internal {
                 "conversation actor needs an active tokio runtime".to_owned(),
             ));
         }
-        let chave = (task.org, task.conversa);
+        let key = (task.org, task.conversation);
         let mut map = self.lock();
 
-        if let Some(entry) = map.get(&chave) {
+        if let Some(entry) = map.get(&key) {
             entry.pending.fetch_add(1, Ordering::AcqRel);
             match entry.tx.try_send(task) {
                 Ok(()) => {
@@ -184,18 +184,18 @@ impl Internal {
                 }
                 Err(mpsc::error::TrySendError::Closed(_)) => {
                     entry.pending.fetch_sub(1, Ordering::AcqRel);
-                    map.remove(&chave);
+                    map.remove(&key);
                 }
             }
         }
 
-        self.criar(&mut map, chave, task)
+        self.create(&mut map, key, task)
     }
 
-    fn criar(
+    fn create(
         self: &Arc<Self>,
-        map: &mut HashMap<Chave, Entry>,
-        chave: Chave,
+        map: &mut HashMap<Key, Entry>,
+        key: Key,
         task: Task,
     ) -> Resultado<()> {
         if self.options.max_actors > 0 && map.len() >= self.options.max_actors {
@@ -218,7 +218,7 @@ impl Internal {
         tx.try_send(task).map_err(|_| AgentError::ActorClosed)?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         map.insert(
-            chave,
+            key,
             Entry {
                 id,
                 tx,
@@ -231,22 +231,22 @@ impl Internal {
 
         let internal = Arc::clone(self);
         drop(tokio::spawn(async move {
-            internal.run(chave, id, rx, pending).await;
+            internal.run(key, id, rx, pending).await;
         }));
         Ok(())
     }
 
     async fn run(
         self: Arc<Self>,
-        chave: Chave,
+        key: Key,
         id: u64,
         mut rx: mpsc::Receiver<Task>,
         pending: Arc<AtomicUsize>,
     ) {
-        if let Err(error) = self.processor.to_acordar(chave.0, chave.1).await {
+        if let Err(error) = self.processor.to_acordar(key.0, key.1).await {
             tracing::warn!(
-                org = %chave.0,
-                conversation = %chave.1,
+                org = %key.0,
+                conversation = %key.1,
                 error = %error,
                 "failed to reload the conversation from the database when waking the actor"
             );
@@ -257,8 +257,8 @@ impl Internal {
                 Ok(Some(task)) => {
                     if let Err(error) = self.processor.process(task).await {
                         tracing::warn!(
-                            org = %chave.0,
-                            conversation = %chave.1,
+                            org = %key.0,
+                            conversation = %key.1,
                             error = %error,
                             "the processor returned an error for the event"
                         );
@@ -268,11 +268,11 @@ impl Internal {
                 Ok(None) => break,
                 Err(_) => {
                     let mut map = self.lock();
-                    let can_exit = map.get(&chave).is_some_and(|entry| {
+                    let can_exit = map.get(&key).is_some_and(|entry| {
                         entry.id == id && entry.pending.load(Ordering::Relaxed) == 0
                     });
                     if can_exit {
-                        map.remove(&chave);
+                        map.remove(&key);
                         despejado = true;
                         break;
                     }
@@ -281,8 +281,8 @@ impl Internal {
         }
         {
             let mut map = self.lock();
-            if map.get(&chave).is_some_and(|entry| entry.id == id) {
-                map.remove(&chave);
+            if map.get(&key).is_some_and(|entry| entry.id == id) {
+                map.remove(&key);
             }
         }
         let live = self.live.fetch_sub(1, Ordering::AcqRel) - 1;
@@ -291,8 +291,8 @@ impl Internal {
             self.metrics.actors_despejados.increment(1);
         }
         tracing::debug!(
-            org = %chave.0,
-            conversation = %chave.1,
+            org = %key.0,
+            conversation = %key.1,
             evicted = despejado,
             "conversation actor closed"
         );

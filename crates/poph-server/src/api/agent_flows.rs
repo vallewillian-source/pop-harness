@@ -9,7 +9,7 @@ use axum::{
     extract::{Path, State, rejection::JsonRejection},
     http::HeaderMap,
 };
-use poph_store::Fluxo;
+use poph_store::Flow;
 use poph_types::{AgentId, FlowId, OrgId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ pub struct FlowAgentData {
     flow_ids: Vec<String>,
 }
 
-fn flow_json(f: &Fluxo) -> Value {
+fn flow_json(f: &Flow) -> Value {
     json!({
         "id": f.id.to_string(),
         "slug": f.slug,

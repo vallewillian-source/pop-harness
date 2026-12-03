@@ -331,7 +331,7 @@ impl AssetExpiry {
             &self.client,
             &ghost,
             &asset.room,
-            &asset.evento,
+            &asset.event,
             &expired_asset,
         )
         .await

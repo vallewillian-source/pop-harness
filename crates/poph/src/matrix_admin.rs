@@ -183,7 +183,7 @@ fn show_state(ctx: &Context, json: bool) -> CommandResult {
     let failures = read(ctx.store.matrix().count_failures(ctx.org))?;
     let last_failure = read(ctx.store.matrix().list_failures(ctx.org, 1))?
         .first()
-        .map(|failure| failure.motivo.clone());
+        .map(|failure| failure.reason.clone());
     let slug = read(ctx.store.orgs().get(ctx.org))?.slug;
 
     if json {
@@ -299,7 +299,7 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
         let name = ctx
             .store
             .departments()
-            .get(ctx.org, space.departamento)
+            .get(ctx.org, space.department)
             .ok()
             .map(|department| department.name);
         items.push((space, name));
@@ -309,7 +309,7 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
             .iter()
             .map(|(space, name)| {
                 json!({
-                    "departamento": space.departamento.to_string(),
+                    "departamento": space.department.to_string(),
                     "departamento_nome": name,
                     "espaco": space.room_id,
                     "alias": space.alias,
@@ -469,13 +469,13 @@ fn read<T>(result: Result<T, poph_store::StoreError>) -> Result<T, String> {
     result.map_err(|error| describe(&error))
 }
 
-fn record_audit(ctx: &Context, acao: &str, entity: &str, id: String) -> Result<(), String> {
+fn record_audit(ctx: &Context, action: &str, entity: &str, id: String) -> Result<(), String> {
     read(ctx.store.audit().register(
         Some(ctx.org),
         NewAuditEntry {
-            ator_tipo: "cli".into(),
+            actor_kind: "cli".into(),
             actor_id: None,
-            acao: acao.into(),
+            action: action.into(),
             entity: entity.into(),
             entity_id: Some(id),
             detail_json: "{}".into(),

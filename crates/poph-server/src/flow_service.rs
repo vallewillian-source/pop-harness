@@ -2,13 +2,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use poph_flows::{
-    Compiled, Departamento, Ir, Limites, RevisionKey, compile, diff, format_with,
+    Compiled, Department, Ir, Limits, RevisionKey, compile, diff, format_with,
     resolve_departments, stage_block, validate,
 };
 
 pub use poph_flows::{Change, Diagnostic, Resolution, RevisionCache};
 use poph_store::{
-    FlowRevision, Fluxo, NewAuditEntry, NewFlow, Page, RevisionPublication, Store, StoreError,
+    FlowRevision, Flow, NewAuditEntry, NewFlow, Page, RevisionPublication, Store, StoreError,
 };
 use poph_types::{DomainError, FlowId, HarnessConfig, OrgId};
 use serde_json::{Value, json};
@@ -124,7 +124,7 @@ pub struct Publication {
 
 #[derive(Debug)]
 pub struct Creation {
-    pub flow: Fluxo,
+    pub flow: Flow,
     pub publication: Option<Publication>,
 }
 
@@ -147,7 +147,7 @@ pub struct Preview {
 pub struct FlowOperations<'a> {
     store: &'a Store,
     cache: &'a RevisionCache,
-    limits: Limites,
+    limits: Limits,
     max_flows_per_org: u64,
 }
 
@@ -156,7 +156,7 @@ impl<'a> FlowOperations<'a> {
         Self {
             store,
             cache,
-            limits: Limites::from_config(&config.flows),
+            limits: Limits::from_config(&config.flows),
             max_flows_per_org: u64::from(config.flows.max_flows_per_org),
         }
     }
@@ -165,8 +165,8 @@ impl<'a> FlowOperations<'a> {
         compile(source, &self.limits)
     }
 
-    pub fn departments(&self, org: OrgId) -> Result<Vec<Departamento>, StoreError> {
-        let mut all: Vec<Departamento> = Vec::new();
+    pub fn departments(&self, org: OrgId) -> Result<Vec<Department>, StoreError> {
+        let mut all: Vec<Department> = Vec::new();
         let mut after: Option<uuid::Uuid> = None;
         loop {
             let batch_size = self.store.departments().list(
@@ -181,7 +181,7 @@ impl<'a> FlowOperations<'a> {
             }
             let full_page = batch_size.len() >= DEPARTMENT_LIMIT as usize;
             after = batch_size.last().map(|department| department.id.as_uuid());
-            all.extend(batch_size.into_iter().map(|department| Departamento {
+            all.extend(batch_size.into_iter().map(|department| Department {
                 id: department.id.to_string(),
                 name: department.name,
             }));
@@ -240,7 +240,7 @@ impl<'a> FlowOperations<'a> {
                 slug: ir.flow.id.clone(),
                 name: ir.flow.name.clone(),
                 description: ir.flow.description.clone().unwrap_or_default(),
-                rascunho_fonte: source.to_owned(),
+                draft_source: source.to_owned(),
             },
         )?;
         audit(
@@ -262,7 +262,7 @@ impl<'a> FlowOperations<'a> {
     pub fn publish(
         &self,
         org: OrgId,
-        flow: &Fluxo,
+        flow: &Flow,
         expected: u64,
         source: &str,
         actor: &Actor,
@@ -303,10 +303,10 @@ impl<'a> FlowOperations<'a> {
             RevisionPublication {
                 expected,
                 fonte: source.to_owned(),
-                definicao_json: definition_json,
+                definition_json: definition_json,
                 schema_versao: Some(ir.schema_version),
-                resolucoes_json: resolutions_json,
-                ator_tipo: actor.kind.clone(),
+                resolutions_json: resolutions_json,
+                actor_kind: actor.kind.clone(),
                 actor_id: actor.id.clone(),
             },
         )?;
@@ -324,8 +324,8 @@ impl<'a> FlowOperations<'a> {
         })
     }
 
-    pub fn revision_ir(&self, flow: &Fluxo, revision: &FlowRevision) -> Result<Arc<Ir>, FlowError> {
-        let stored: Ir = serde_json::from_str(&revision.definicao_json).map_err(|error| {
+    pub fn revision_ir(&self, flow: &Flow, revision: &FlowRevision) -> Result<Arc<Ir>, FlowError> {
+        let stored: Ir = serde_json::from_str(&revision.definition_json).map_err(|error| {
             tracing::error!(
                 error = %error,
                 revision_id = %revision.id,
@@ -335,8 +335,8 @@ impl<'a> FlowOperations<'a> {
         })?;
         let key = RevisionKey::with_hash(
             flow.slug.clone(),
-            u32::try_from(revision.numero).unwrap_or(u32::MAX),
-            revision.fonte_sha256.clone(),
+            u32::try_from(revision.number).unwrap_or(u32::MAX),
+            revision.source_sha256.clone(),
         );
         self.cache
             .load(&key, &stored, &revision.fonte, &self.limits)
@@ -353,13 +353,13 @@ impl<'a> FlowOperations<'a> {
     pub fn compare(
         &self,
         org: OrgId,
-        flow: &Fluxo,
+        flow: &Flow,
         from: Option<u64>,
         to: Option<u64>,
     ) -> Result<Comparison, FlowError> {
         let to = match to {
             Some(number) => number,
-            None => flow.revisao_atual.ok_or(FlowError::MissingRevision)?,
+            None => flow.current_revision.ok_or(FlowError::MissingRevision)?,
         };
         let from = from.unwrap_or_else(|| to.saturating_sub(1).max(1));
         let from_revision = self.store.revisions().get(org, flow.id, from)?;
@@ -386,7 +386,7 @@ impl<'a> FlowOperations<'a> {
     pub fn preview(
         &self,
         org: OrgId,
-        flow: &Fluxo,
+        flow: &Flow,
         stage: Option<&str>,
     ) -> Result<Preview, FlowError> {
         let revision = self
@@ -402,7 +402,7 @@ impl<'a> FlowOperations<'a> {
             .map_err(|error: DomainError| FlowError::Database(StoreError::Domain(error)))?;
         Ok(Preview {
             stage,
-            revision: revision.numero,
+            revision: revision.number,
             block,
         })
     }
@@ -412,16 +412,16 @@ pub fn audit(
     store: &Store,
     org: OrgId,
     actor: &Actor,
-    acao: &str,
+    action: &str,
     entity: &str,
     id: String,
 ) -> Result<(), StoreError> {
     store.audit().register(
         Some(org),
         NewAuditEntry {
-            ator_tipo: actor.kind.clone(),
+            actor_kind: actor.kind.clone(),
             actor_id: actor.id.clone(),
-            acao: acao.into(),
+            action: action.into(),
             entity: entity.into(),
             entity_id: Some(id),
             detail_json: "{}".into(),
@@ -430,41 +430,41 @@ pub fn audit(
     Ok(())
 }
 
-pub fn flow_json(f: &Fluxo) -> Value {
+pub fn flow_json(f: &Flow) -> Value {
     json!({
         "id": f.id.to_string(),
         "slug": f.slug,
         "name": f.name,
         "description": f.description,
         "status": f.status.as_text(),
-        "current_revision": f.revisao_atual,
+        "current_revision": f.current_revision,
         "version": f.version,
     })
 }
 
-pub fn flow_with_draft_json(f: &Fluxo) -> Value {
+pub fn flow_with_draft_json(f: &Flow) -> Value {
     let mut body = flow_json(f);
-    body["draft_source"] = json!(f.rascunho_fonte);
+    body["draft_source"] = json!(f.draft_source);
     body
 }
 
 pub fn revision_summary_json(r: &FlowRevision) -> Value {
     json!({
         "id": r.id.to_string(),
-        "flow_id": r.fluxo_id.to_string(),
-        "number": r.numero,
+        "flow_id": r.flow_id.to_string(),
+        "number": r.number,
         "schema_version": r.schema_versao,
-        "source_sha256": r.fonte_sha256,
-        "published_at": r.publicada_em,
-        "published_by": r.publicada_por,
-        "resolutions": serde_json::from_str::<Value>(&r.resolucoes_json).unwrap_or(Value::Null),
+        "source_sha256": r.source_sha256,
+        "published_at": r.published_at,
+        "published_by": r.published_by,
+        "resolutions": serde_json::from_str::<Value>(&r.resolutions_json).unwrap_or(Value::Null),
     })
 }
 
 pub fn full_revision_json(r: &FlowRevision) -> Value {
     let mut body = revision_summary_json(r);
     body["source"] = json!(r.fonte);
-    body["definition"] = serde_json::from_str::<Value>(&r.definicao_json).unwrap_or(Value::Null);
+    body["definition"] = serde_json::from_str::<Value>(&r.definition_json).unwrap_or(Value::Null);
     body
 }
 
@@ -480,8 +480,8 @@ pub fn validation_json(v: &Validation) -> Value {
 pub fn comparison_json(flow: FlowId, c: &Comparison) -> Value {
     json!({
         "flow_id": flow.to_string(),
-        "from": { "revision": c.from.numero, "active_runs": c.active_from },
-        "to": { "revision": c.to.numero, "active_runs": c.active_to },
+        "from": { "revision": c.from.number, "active_runs": c.active_from },
+        "to": { "revision": c.to.number, "active_runs": c.active_to },
         "changes": c.changes,
     })
 }

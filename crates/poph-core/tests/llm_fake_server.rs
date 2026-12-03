@@ -34,13 +34,13 @@ async fn text_arrives_in_stream_with_usage_and_end() {
     assert_eq!(
         events,
         vec![
-            LlmEvent::Texto("Hello".into()),
-            LlmEvent::Texto(", how are you?".into()),
+            LlmEvent::Text("Hello".into()),
+            LlmEvent::Text(", how are you?".into()),
             LlmEvent::Usage(Usage {
                 input: 110,
-                saida: 7
+                output: 7
             }),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::End(FinishReason::Completed),
         ]
     );
     let body = &server.requests()[0];
@@ -70,7 +70,7 @@ async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
 
     let mut first = Request::new(
         org,
-        vec![Message::User(vec![Part::Texto("quanto custa?".into())])],
+        vec![Message::User(vec![Part::Text("quanto custa?".into())])],
     );
     first.tools = vec![Tool {
         nome: "buscar_produto".into(),
@@ -87,16 +87,16 @@ async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
                 nome: "buscar_produto".into(),
                 arguments: json!({"termo": "pest control"}),
             }),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]
     );
     let first_body = &server.requests()[0];
     assert_eq!(first_body["tools"][0]["function"]["name"], "buscar_produto");
 
     let second = request_with(vec![
-        Message::User(vec![Part::Texto("how much is it?".into())]),
+        Message::User(vec![Part::Text("how much is it?".into())]),
         Message::Assistant {
-            texto: String::new(),
+            text: String::new(),
             calls: vec![ToolCall {
                 id: "call_1".into(),
                 nome: "buscar_produto".into(),
@@ -113,8 +113,8 @@ async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
     assert_eq!(
         events,
         vec![
-            LlmEvent::Texto("The price is R$ 350.".into()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("The price is R$ 350.".into()),
+            LlmEvent::End(FinishReason::Completed),
         ]
     );
     let second_body = &server.requests()[1];
@@ -140,7 +140,7 @@ async fn image_goes_as_data_url_with_text() {
     let m = assemble(&server.url_base, 0, Duration::from_secs(5));
     let bytes = b"\x89PNG\r\n\x1a\ncontent".to_vec();
     let request = request_with(vec![Message::User(vec![
-        Part::Texto("what is written?".into()),
+        Part::Text("what is written?".into()),
         Part::Image {
             mime: "image/png".into(),
             bytes: bytes.clone(),
@@ -149,7 +149,7 @@ async fn image_goes_as_data_url_with_text() {
 
     let event_stream = m.client.stream(request).await.expect("abre");
     let events = only_events(collect_stream(event_stream).await);
-    assert_eq!(events[0], LlmEvent::Texto("BLUE MACAW 42".into()));
+    assert_eq!(events[0], LlmEvent::Text("BLUE MACAW 42".into()));
 
     let body = &server.requests()[0];
     let parts = body["messages"][0]["content"].as_array().expect("parts");
@@ -180,7 +180,7 @@ async fn retries_429_and_5xx_without_changing_request() {
         .await
         .expect("the 3rd attempt works");
     let events = only_events(collect_stream(event_stream).await);
-    assert_eq!(events[0], LlmEvent::Texto("ok".into()));
+    assert_eq!(events[0], LlmEvent::Text("ok".into()));
 
     let requests = server.requests();
     assert_eq!(requests.len(), 3);
@@ -201,9 +201,9 @@ async fn definitive_error_is_not_retried_and_does_not_echo_key() {
         .err()
         .expect("refused");
     match &error {
-        LlmError::Rejected { status, mensagem } => {
+        LlmError::Rejected { status, message } => {
             assert_eq!(*status, 401);
-            assert!(!mensagem.contains(TEST_KEY));
+            assert!(!message.contains(TEST_KEY));
         }
         other => panic!("expected Rejected, got {other:?}"),
     }
@@ -221,7 +221,7 @@ async fn exhausted_retries_return_unavailable() {
     assert_eq!(
         error,
         LlmError::Unavailable {
-            tentativas: 3,
+            attempts: 3,
             last_error: "HTTP 500".into()
         }
     );
@@ -267,7 +267,7 @@ async fn cancel_mid_stream_closes_and_releases_slots() {
             .await
             .expect("there is an event")
             .expect("no error"),
-        LlmEvent::Texto("Starting".into())
+        LlmEvent::Text("Starting".into())
     );
     assert_eq!(
         m.limiter.available_globally(),
@@ -307,7 +307,7 @@ async fn truncated_response_becomes_error_and_is_not_repeated() {
     let event_stream = m.client.stream(question("hi")).await.expect("abre");
     let items = collect_stream(event_stream).await;
     assert_eq!(items.len(), 2);
-    assert_eq!(items[0], Ok(LlmEvent::Texto("Hi".into())));
+    assert_eq!(items[0], Ok(LlmEvent::Text("Hi".into())));
     assert!(matches!(items[1], Err(LlmError::InvalidResponse(_))));
     assert_eq!(
         server.requests().len(),
@@ -326,16 +326,16 @@ async fn request_ending_in_model_turn_leaves_when_rule_is_off() {
     .await;
     let m = assemble_with_rule(&server.url_base, 0, Duration::from_secs(5), false);
     let request = request_with(vec![
-        Message::User(vec![Part::Texto("hi".into())]),
+        Message::User(vec![Part::Text("hi".into())]),
         Message::Assistant {
-            texto: "hello".into(),
+            text: "hello".into(),
             calls: vec![],
         },
     ]);
 
     let event_stream = m.client.stream(request).await.expect("request accepted");
     let events = only_events(collect_stream(event_stream).await);
-    assert!(events.contains(&LlmEvent::Texto("Hi".into())), "{events:?}");
+    assert!(events.contains(&LlmEvent::Text("Hi".into())), "{events:?}");
     let sent = server.requests();
     assert_eq!(sent.len(), 1, "the request has to reach the server");
     let messages = sent[0]["messages"].as_array().expect("list");
@@ -347,9 +347,9 @@ async fn request_ending_in_model_turn_does_not_leave_process() {
     let server = Server::start(vec![Reply::ok(sse(&["[DONE]"]))]).await;
     let m = assemble(&server.url_base, 2, Duration::from_secs(5));
     let request = request_with(vec![
-        Message::User(vec![Part::Texto("hi".into())]),
+        Message::User(vec![Part::Text("hi".into())]),
         Message::Assistant {
-            texto: "hello".into(),
+            text: "hello".into(),
             calls: vec![],
         },
     ]);

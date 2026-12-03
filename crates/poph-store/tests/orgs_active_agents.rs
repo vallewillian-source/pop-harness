@@ -41,7 +41,7 @@ impl Scenario {
             .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> poph_store::Agente {
+    fn agent(&self, org: &Org, slug: &str) -> poph_store::Agent {
         self.store()
             .agents()
             .create(
@@ -55,7 +55,7 @@ impl Scenario {
             .expect("creates the agent")
     }
 
-    fn situation(&self, org: &Org, agent: &poph_store::Agente, status: Status) {
+    fn situation(&self, org: &Org, agent: &poph_store::Agent, status: Status) {
         let current = self
             .store()
             .agents()

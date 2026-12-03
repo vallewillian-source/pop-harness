@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use poph_agent::entry_output::Fluxo;
+use poph_agent::entry_output::Flow;
 use poph_agent::turn::TransportConsole;
 use tokio::task::JoinHandle;
 
@@ -66,7 +66,7 @@ pub fn recover_interrupted_turns(state: &ServerState) -> u64 {
     closed
 }
 
-async fn acknowledge_console_output(flow: &Fluxo) {
+async fn acknowledge_console_output(flow: &Flow) {
     let orgs = match flow.orgs() {
         Ok(orgs) => orgs,
         Err(error) => {
@@ -128,7 +128,7 @@ fn known_orgs(state: &ServerState) -> Vec<poph_types::OrgId> {
     orgs
 }
 
-fn dispatch_once(flow: &Fluxo) {
+fn dispatch_once(flow: &Flow) {
     let orgs = match flow.orgs() {
         Ok(orgs) => orgs,
         Err(error) => {

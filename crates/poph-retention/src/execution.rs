@@ -17,23 +17,23 @@ pub struct Options {
     pub default_days: u32,
     pub blob_grace_ms: i64,
     pub simulate: bool,
-    pub ator_tipo: String,
+    pub actor_kind: String,
 }
 
 impl Options {
-    pub fn new(now_ms: i64, default_days: u32, simulate: bool, ator_tipo: &str) -> Self {
+    pub fn new(now_ms: i64, default_days: u32, simulate: bool, actor_kind: &str) -> Self {
         Self {
             now_ms,
             default_days,
             blob_grace_ms: BLOB_GRACE_MS,
             simulate,
-            ator_tipo: ator_tipo.to_owned(),
+            actor_kind: actor_kind.to_owned(),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum Situacao {
+pub enum Situation {
     #[serde(rename = "varrida")]
     Swept,
     #[serde(rename = "ignorada")]
@@ -46,8 +46,8 @@ pub enum Situacao {
 pub struct OrgReport {
     pub org_id: String,
     pub slug: String,
-    pub situacao: Situacao,
-    pub dias: Option<u32>,
+    pub situation: Situation,
+    pub days: Option<u32>,
     #[serde(rename = "corte_ms")]
     pub cutoff_ms: Option<i64>,
     #[serde(rename = "banco")]
@@ -56,7 +56,7 @@ pub struct OrgReport {
     pub orphan_files: Vec<String>,
     #[serde(rename = "arquivos_apagados")]
     pub deleted_files: u64,
-    pub motivo: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -94,36 +94,36 @@ pub fn run_all(
 }
 
 fn sweep_one(warehouse: &dyn Warehouse, org: &OrgRetention, options: &Options) -> OrgReport {
-    let base = |situacao: Situacao, motivo: Option<String>| OrgReport {
+    let base = |situation: Situation, reason: Option<String>| OrgReport {
         org_id: org.id.to_string(),
         slug: org.slug.clone(),
-        situacao,
-        dias: None,
+        situation,
+        days: None,
         cutoff_ms: None,
         database: None,
         orphan_files: Vec::new(),
         deleted_files: 0,
-        motivo,
+        reason,
     };
 
-    let dias = match days_of_org(&org.slug, &org.config_json, options.default_days) {
-        Ok(dias) => dias,
-        Err(error) => return base(Situacao::Failed, Some(error.to_string())),
+    let days = match days_of_org(&org.slug, &org.config_json, options.default_days) {
+        Ok(days) => days,
+        Err(error) => return base(Situation::Failed, Some(error.to_string())),
     };
-    let Some(cutoff) = cutoff_ms(options.now_ms, dias) else {
+    let Some(cutoff) = cutoff_ms(options.now_ms, days) else {
         let mut report = base(
-            Situacao::Skipped,
+            Situation::Skipped,
             Some("retention 0: nothing is deleted in this org".to_owned()),
         );
-        report.dias = Some(dias);
+        report.days = Some(days);
         return report;
     };
 
     let database = match warehouse.sweep(org.id, cutoff, options.simulate) {
         Ok(database) => database,
         Err(error) => {
-            let mut report = base(Situacao::Failed, Some(error.to_string()));
-            report.dias = Some(dias);
+            let mut report = base(Situation::Failed, Some(error.to_string()));
+            report.days = Some(days);
             report.cutoff_ms = Some(cutoff);
             return report;
         }
@@ -153,36 +153,36 @@ fn sweep_one(warehouse: &dyn Warehouse, org: &OrgRetention, options: &Options) -
 
     let detail = json!({
         "simulacao": options.simulate,
-        "dias": dias,
+        "dias": days,
         "corte_ms": cutoff,
         "mensagens": database.messages,
-        "anexos": database.anexos,
+        "anexos": database.attachments,
         "turnos": database.turns,
         "inbox": database.inbox,
         "outbox": database.outbox,
-        "conversas": database.conversas,
+        "conversas": database.conversations,
         "arquivos_sem_dono": orphans.len(),
         "arquivos_apagados": deleted,
     });
-    if let Err(error) = warehouse.record_audit(org.id, &options.ator_tipo, &detail.to_string()) {
+    if let Err(error) = warehouse.record_audit(org.id, &options.actor_kind, &detail.to_string()) {
         reasons.push(format!("audit not recorded: {error}"));
     }
 
-    let situacao = if reasons.is_empty() {
-        Situacao::Swept
+    let situation = if reasons.is_empty() {
+        Situation::Swept
     } else {
-        Situacao::Failed
+        Situation::Failed
     };
     OrgReport {
         org_id: org.id.to_string(),
         slug: org.slug.clone(),
-        situacao,
-        dias: Some(dias),
+        situation,
+        days: Some(days),
         cutoff_ms: Some(cutoff),
         database: Some(database),
         orphan_files: orphans.into_iter().map(|o| o.nome).collect(),
         deleted_files: deleted,
-        motivo: if reasons.is_empty() {
+        reason: if reasons.is_empty() {
             None
         } else {
             Some(reasons.join("; "))

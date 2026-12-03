@@ -17,8 +17,8 @@ use crate::metrics::MetricsFlow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InputEvent {
-    pub conversa: ConversationId,
-    pub mensagem: MessageId,
+    pub conversation: ConversationId,
+    pub message: MessageId,
 }
 
 impl InputEvent {
@@ -30,7 +30,7 @@ impl InputEvent {
 
     pub fn of_json(payload: &str) -> Resultado<Self> {
         serde_json::from_str(payload).map_err(|error| AgentError::EventInvalid {
-            motivo: error.to_string(),
+            reason: error.to_string(),
         })
     }
 }
@@ -38,9 +38,9 @@ impl InputEvent {
 #[derive(Debug, Clone)]
 pub struct ReceivedMessage {
     pub integration_id: IntegrationId,
-    pub id_externo: String,
-    pub conversa: ConversationId,
-    pub texto: String,
+    pub external_id: String,
+    pub conversation: ConversationId,
+    pub text: String,
     pub attachments_json: String,
 }
 
@@ -54,21 +54,21 @@ pub trait OutputTransport: Send + Sync + 'static {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendFailure {
-    pub motivo: String,
+    pub reason: String,
     pub transient: bool,
 }
 
 impl SendFailure {
-    pub fn transient(motivo: impl Into<String>) -> Self {
+    pub fn transient(reason: impl Into<String>) -> Self {
         Self {
-            motivo: motivo.into(),
+            reason: reason.into(),
             transient: true,
         }
     }
 
-    pub fn definitive(motivo: impl Into<String>) -> Self {
+    pub fn definitive(reason: impl Into<String>) -> Self {
         Self {
-            motivo: motivo.into(),
+            reason: reason.into(),
             transient: false,
         }
     }
@@ -116,8 +116,8 @@ pub struct FlowOptions {
 }
 
 impl FlowOptions {
-    pub fn with_failure_model(mut self, tentativas: u32, delay_base: Duration) -> Self {
-        self.model_failure_attempts = tentativas;
+    pub fn with_failure_model(mut self, attempts: u32, delay_base: Duration) -> Self {
+        self.model_failure_attempts = attempts;
         self.delay_failure_model = Backoff {
             base: delay_base,
             factor: 4,
@@ -182,7 +182,7 @@ impl SendReport {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResumeReport {
     pub entry: DispatchReport,
-    pub saida: SendReport,
+    pub output: SendReport,
     pub resends: u32,
 }
 
@@ -223,11 +223,11 @@ struct Internal {
 }
 
 #[derive(Clone)]
-pub struct Fluxo {
+pub struct Flow {
     internal: Arc<Internal>,
 }
 
-impl Fluxo {
+impl Flow {
     pub fn new(store: Arc<Store>, actors: Actors, options: FlowOptions) -> Self {
         Self::with_metrics(store, actors, options, MetricsFlow::own())
     }
@@ -270,12 +270,12 @@ impl Fluxo {
     }
 
     pub fn receive(&self, org: OrgId, new: NewInboxItem) -> Resultado<Received> {
-        let (situacao, _item) = self.internal.store.inbox().receive(org, new)?;
-        match situacao {
+        let (situation, _item) = self.internal.store.inbox().receive(org, new)?;
+        match situation {
             Received::New => self.internal.metrics.entries_new.increment(1),
             Received::Duplicate => self.internal.metrics.entries_duplicated.increment(1),
         }
-        Ok(situacao)
+        Ok(situation)
     }
 
     pub fn receive_message(
@@ -283,21 +283,21 @@ impl Fluxo {
         org: OrgId,
         received: ReceivedMessage,
     ) -> Resultado<ReceivedWithMessage> {
-        let mensagem = MessageId::generate();
-        let evento = InputEvent {
-            conversa: received.conversa,
-            mensagem,
+        let message = MessageId::generate();
+        let event = InputEvent {
+            conversation: received.conversation,
+            message,
         }
         .for_json()?;
         let stored = self.internal.store.inbox().receive_with_message(
             org,
             NewInboxItemWithMessage {
                 integration_id: received.integration_id,
-                external_id: received.id_externo,
-                event_json: evento,
-                conversation_id: received.conversa,
-                message_id: mensagem,
-                texto: received.texto,
+                external_id: received.external_id,
+                event_json: event,
+                conversation_id: received.conversation,
+                message_id: message,
+                text: received.text,
                 attachments_json: received.attachments_json,
             },
         )?;
@@ -383,8 +383,8 @@ impl Fluxo {
                 continue;
             }
 
-            let evento = match InputEvent::of_json(&item.event_json) {
-                Ok(evento) => evento,
+            let event = match InputEvent::of_json(&item.event_json) {
+                Ok(event) => event,
                 Err(error) => {
                     let mark = self.internal.store.inbox().mark_processed(
                         org,
@@ -400,7 +400,7 @@ impl Fluxo {
                 }
             };
 
-            let task = Task::of_entry(org, evento.conversa, evento.mensagem, id);
+            let task = Task::of_entry(org, event.conversation, event.message, id);
             match self.internal.actors.send(task) {
                 Ok(()) => {
                     self.internal.schedule_entry().remove(&id);
@@ -478,12 +478,12 @@ impl Fluxo {
             .list_pending(org, BATCH_MAXIMUM_DO_CONSOLE)?;
         let mut items = Vec::new();
         for item in pending {
-            let conversa = self
+            let conversation = self
                 .internal
                 .store
                 .conversations()
                 .get(org, item.conversation_id)?;
-            if conversa.integration_id.is_none() {
+            if conversation.integration_id.is_none() {
                 items.push(item);
             }
         }
@@ -504,9 +504,9 @@ impl Fluxo {
                 report.deferred += 1;
                 continue;
             }
-            let desfecho = self.send(org, item, transport, now).await;
+            let outcome = self.send(org, item, transport, now).await;
             self.internal.release_output(id);
-            match desfecho? {
+            match outcome? {
                 SendOutcome::Deferred => report.deferred += 1,
                 SendOutcome::Sent => report.sent += 1,
                 SendOutcome::Failed => report.failed += 1,
@@ -563,7 +563,7 @@ impl Fluxo {
                 self.internal
                     .store
                     .outbox()
-                    .fail_send(org, id, &failure.motivo, false)?;
+                    .fail_send(org, id, &failure.reason, false)?;
                 let next_in = now + self.internal.options.backoff.wait(attempt);
                 self.internal
                     .schedule_output()
@@ -575,7 +575,7 @@ impl Fluxo {
                 self.internal
                     .store
                     .outbox()
-                    .fail_send(org, id, &failure.motivo, true)?;
+                    .fail_send(org, id, &failure.reason, true)?;
                 self.internal.schedule_output().remove(&id);
                 self.internal.metrics.outputs_definitive.increment(1);
                 Ok(SendOutcome::Failed)
@@ -603,15 +603,15 @@ impl Fluxo {
         }
 
         let mut entry = DispatchReport::default();
-        let mut saida = SendReport::default();
+        let mut output = SendReport::default();
         for org in &orgs {
             entry.sum(self.dispatch(*org)?);
-            saida.sum(self.send_pending(*org, transport).await?);
+            output.sum(self.send_pending(*org, transport).await?);
         }
         self.update_medidores()?;
         Ok(ResumeReport {
             entry,
-            saida,
+            output,
             resends,
         })
     }
@@ -620,7 +620,7 @@ impl Fluxo {
         let mut resends = 0u32;
         let orgs = self.orgs()?;
         let mut entry = DispatchReport::default();
-        let mut saida = SendReport::default();
+        let mut output = SendReport::default();
         for org in &orgs {
             resends += u32::try_from(
                 self.internal
@@ -630,12 +630,12 @@ impl Fluxo {
             )
             .unwrap_or(u32::MAX);
             entry.sum(self.dispatch(*org)?);
-            saida.sum(self.send_pending(*org, transport).await?);
+            output.sum(self.send_pending(*org, transport).await?);
         }
         self.update_medidores()?;
         Ok(ResumeReport {
             entry,
-            saida,
+            output,
             resends,
         })
     }
@@ -643,11 +643,11 @@ impl Fluxo {
     pub fn start_loop(self: &Arc<Self>, transport: Arc<dyn OutputTransport>) -> Loop {
         let stop = Arc::new(AtomicBool::new(false));
         let signal = Arc::clone(&stop);
-        let fluxo = Arc::clone(self);
+        let flow = Arc::clone(self);
         let interval = self.internal.options.interval_cycle;
         tokio::spawn(async move {
             while !signal.load(Ordering::Relaxed) {
-                if let Err(error) = fluxo.cycle(transport.as_ref()).await {
+                if let Err(error) = flow.cycle(transport.as_ref()).await {
                     tracing::warn!(error = %error, "input and output cycle failed; it continues on the next one");
                 }
                 tokio::time::sleep(interval).await;

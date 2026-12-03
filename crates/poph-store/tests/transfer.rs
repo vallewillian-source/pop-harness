@@ -44,8 +44,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: self.agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -121,9 +121,9 @@ fn transfer_changes_situation_and_audits() {
         .expect("reads the audit");
     let registration = audit
         .iter()
-        .find(|registration| registration.acao == "transfer")
+        .find(|registration| registration.action == "transfer")
         .expect("the transfer is audited");
-    assert_eq!(registration.ator_tipo, "system");
+    assert_eq!(registration.actor_kind, "system");
     assert_eq!(registration.actor_id.as_deref(), Some("turn"));
     assert_eq!(registration.entity, "conversation");
     assert_eq!(
@@ -137,7 +137,7 @@ fn transfer_changes_situation_and_audits() {
 fn transfer_keeps_department() {
     let scenario = Scenario::new();
     let conversation = scenario.conversation();
-    let departamento = scenario
+    let department = scenario
         .store
         .departments()
         .create(
@@ -156,19 +156,19 @@ fn transfer_keeps_department() {
         .transfer(
             scenario.org,
             conversation,
-            Some(departamento),
+            Some(department),
             None,
             "{}".to_owned(),
         )
         .expect("transfere");
-    assert_eq!(later.target_department, Some(departamento));
+    assert_eq!(later.target_department, Some(department));
 
     let from_new = scenario
         .store
         .conversations()
         .transfer(scenario.org, conversation, None, None, "{}".to_owned())
         .expect("transfers again");
-    assert_eq!(from_new.target_department, Some(departamento));
+    assert_eq!(from_new.target_department, Some(department));
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn administrative_transfer_refuses_closed_conversation() {
             .list(scenario.org, Page::with_limit(10))
             .expect("reads the audit")
             .iter()
-            .any(|registration| registration.acao == "transfer"),
+            .any(|registration| registration.action == "transfer"),
         "the refusal does not write a transfer audit"
     );
 }
@@ -316,7 +316,7 @@ fn administrative_transfer_marks_transferred_and_audits_reason() {
         .expect("reads the audit");
     let registration = audit
         .iter()
-        .find(|registration| registration.acao == "transfer")
+        .find(|registration| registration.action == "transfer")
         .expect("the transfer is audited");
     assert_eq!(registration.actor_id.as_deref(), Some("admin"));
     assert_eq!(registration.detail_json, r#"{"motivo":"routine"}"#);

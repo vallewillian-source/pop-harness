@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
-use poph_store::{Agente, Conversa, NewAgent, NewConversation, NewOrg, Org, Store};
+use poph_store::{Agent, Conversation, NewAgent, NewConversation, NewOrg, Org, Store};
 use poph_types::ConversationId;
 
 struct Scenario {
@@ -50,7 +50,7 @@ fn create_org(store: &Store, slug: &str) -> Org {
         .expect("creates the org")
 }
 
-fn create_agent(store: &Store, org: &Org, slug: &str) -> Agente {
+fn create_agent(store: &Store, org: &Org, slug: &str) -> Agent {
     store
         .agents()
         .create(
@@ -64,7 +64,7 @@ fn create_agent(store: &Store, org: &Org, slug: &str) -> Agente {
         .expect("creates the agent")
 }
 
-fn create_conversation(store: &Store, org: &Org, agent: &Agente) -> Conversa {
+fn create_conversation(store: &Store, org: &Org, agent: &Agent) -> Conversation {
     store
         .conversations()
         .create(
@@ -72,8 +72,8 @@ fn create_conversation(store: &Store, org: &Org, agent: &Agente) -> Conversa {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "cli".to_owned(),
-                peer_externo: Some("test".to_owned()),
+                channel: "cli".to_owned(),
+                external_peer: Some("test".to_owned()),
                 target_department: None,
             },
         )

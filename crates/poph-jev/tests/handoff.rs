@@ -21,7 +21,7 @@ an emergency room without waiting for our answer.";
 const APPROVED_AUTO_MESSAGE: &str = "Your conversation has been transferred to a human attendant on \
 our team, who will answer it here. 🙋";
 
-fn estado() -> JevState {
+fn state() -> JevState {
     JevState::new("cli")
         .with_messages([JevMessage::from_customer(
             "my son swallowed the poison, what do I do?",
@@ -67,9 +67,9 @@ fn risk_jev(choice: &'static str, certainty: f64) -> Arc<FakeJev> {
 #[test]
 fn default_texts_are_exactly_the_approved_ones() {
     let guidance = HandoffGuidance::default();
-    assert_eq!(guidance.texto(INGESTION_RISK), APPROVED_INGESTION);
-    assert_eq!(guidance.texto(ANIMAL_RISK), APPROVED_ANIMAL);
-    assert_eq!(guidance.texto(OTHER_RISK), APPROVED_OTHER);
+    assert_eq!(guidance.text(INGESTION_RISK), APPROVED_INGESTION);
+    assert_eq!(guidance.text(ANIMAL_RISK), APPROVED_ANIMAL);
+    assert_eq!(guidance.text(OTHER_RISK), APPROVED_OTHER);
     assert_eq!(guidance.automatic_message, APPROVED_AUTO_MESSAGE);
     assert!(guidance.active);
     assert!((guidance.confidence - 0.5).abs() < f64::EPSILON);
@@ -101,7 +101,7 @@ async fn risk_question_stays_out_of_the_batch() {
     let jev = risk_jev(INGESTION_RISK, 0.92);
     let evaluator = engine(Arc::clone(&jev));
 
-    let batch = evaluator.evaluate(estado(), None).await;
+    let batch = evaluator.evaluate(state(), None).await;
     let requests = jev.requests();
     assert_eq!(requests.len(), 1, "the batch is a single call");
     assert!(requests[0].questions.contains_key("g1_transferir"));
@@ -111,7 +111,7 @@ async fn risk_question_stays_out_of_the_batch() {
     );
     assert!(batch.failed() || batch.decision(poph_jev::IdGate::G1).is_some());
 
-    let risk = evaluator.orientar(estado(), Duration::from_secs(1)).await;
+    let risk = evaluator.orientar(state(), Duration::from_secs(1)).await;
     assert!(risk.queried);
     assert_eq!(risk.tipo.as_deref(), Some(INGESTION_RISK));
     assert!((risk.confidence - 0.92).abs() < 1e-9);
@@ -155,7 +155,7 @@ async fn second_question_deadline_becomes_failure() {
     let evaluator = engine(Arc::clone(&jev));
     let start = std::time::Instant::now();
     let risk = evaluator
-        .orientar(estado(), Duration::from_millis(40))
+        .orientar(state(), Duration::from_millis(40))
         .await;
     let elapsed = start.elapsed();
 
@@ -172,10 +172,10 @@ async fn second_question_deadline_becomes_failure() {
 async fn provider_error_becomes_failure() {
     let jev = Arc::new(FakeJev::failing(JevError::Status {
         code: 503,
-        motivo: "Service Unavailable".to_owned(),
+        reason: "Service Unavailable".to_owned(),
     }));
     let evaluator = engine(jev);
-    let risk = evaluator.orientar(estado(), Duration::from_secs(1)).await;
+    let risk = evaluator.orientar(state(), Duration::from_secs(1)).await;
     assert!(risk.failed());
     assert!(risk.tipo.is_none());
 }
@@ -186,25 +186,25 @@ async fn without_reliable_decision_gives_no_guidance() {
 
     let none = risk_jev(NO_RISK, 0.99);
     let risk = engine(Arc::clone(&none))
-        .orientar(estado(), Duration::from_secs(1))
+        .orientar(state(), Duration::from_secs(1))
         .await;
     assert_eq!(guidance.reliable_type(&risk), None);
 
     let outside = risk_jev("any_risk", 0.99);
     let risk = engine(Arc::clone(&outside))
-        .orientar(estado(), Duration::from_secs(1))
+        .orientar(state(), Duration::from_secs(1))
         .await;
     assert_eq!(guidance.reliable_type(&risk), None);
 
     let low = risk_jev(INGESTION_RISK, 0.49);
     let risk = engine(Arc::clone(&low))
-        .orientar(estado(), Duration::from_secs(1))
+        .orientar(state(), Duration::from_secs(1))
         .await;
     assert_eq!(guidance.reliable_type(&risk), None);
 
     let reliable = risk_jev(INGESTION_RISK, 0.5);
     let risk = engine(Arc::clone(&reliable))
-        .orientar(estado(), Duration::from_secs(1))
+        .orientar(state(), Duration::from_secs(1))
         .await;
     assert_eq!(
         guidance.reliable_type(&risk),

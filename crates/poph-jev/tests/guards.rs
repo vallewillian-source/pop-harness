@@ -201,7 +201,7 @@ async fn engine_registers_every_guard_and_fails_closed() {
         let engine = JevEngine::new(
             Arc::new(FakeJev::failing(JevError::Status {
                 code: 500,
-                motivo: "Internal Server Error".to_owned(),
+                reason: "Internal Server Error".to_owned(),
             })),
             JevGates::default(),
             "jev-latest",

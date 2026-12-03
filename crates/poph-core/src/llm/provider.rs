@@ -69,9 +69,9 @@ mod tests {
 
     fn request_ending_with_model() -> Request {
         request(vec![
-            Message::User(vec![Part::Texto("hi".into())]),
+            Message::User(vec![Part::Text("hi".into())]),
             Message::Assistant {
-                texto: "hello".into(),
+                text: "hello".into(),
                 calls: vec![],
             },
         ])
@@ -94,9 +94,9 @@ mod tests {
     #[test]
     fn accepts_request_ending_with_tool_result() {
         let p = request(vec![
-            Message::User(vec![Part::Texto("price?".into())]),
+            Message::User(vec![Part::Text("price?".into())]),
             Message::Assistant {
-                texto: String::new(),
+                text: String::new(),
                 calls: vec![crate::llm::types::ToolCall {
                     id: "c1".into(),
                     nome: "buscar".into(),
@@ -119,7 +119,7 @@ mod tests {
         }])]);
         assert!(validate_request(&p, true).is_err());
 
-        p.messages = vec![Message::User(vec![Part::Texto("x".into())])];
+        p.messages = vec![Message::User(vec![Part::Text("x".into())])];
         let f = Tool {
             nome: "a".into(),
             descricao: String::new(),

@@ -9,12 +9,12 @@ pub const XML_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded {
-    pub texto: String,
+    pub text: String,
     pub characters: usize,
 }
 
-pub fn read(formato: &str, bytes: &[u8], character_limit: usize) -> Result<Loaded, String> {
-    let texto = match formato {
+pub fn read(format: &str, bytes: &[u8], character_limit: usize) -> Result<Loaded, String> {
+    let text = match format {
         "pdf" => pdf_extract::extract_text_from_mem(bytes)
             .map_err(|_| "the PDF could not be read (it may be corrupted)".to_owned())?,
         "docx" => docx(bytes)?,
@@ -22,10 +22,10 @@ pub fn read(formato: &str, bytes: &[u8], character_limit: usize) -> Result<Loade
         "xlsx" | "xls" => planilha(bytes)?,
         other => return Err(format!("unknown reading format: {other}")),
     };
-    let texto = texto.trim().to_owned();
-    let characters = texto.chars().count();
-    let texto: String = texto.chars().take(character_limit).collect();
-    Ok(Loaded { texto, characters })
+    let text = text.trim().to_owned();
+    let characters = text.chars().count();
+    let text: String = text.chars().take(character_limit).collect();
+    Ok(Loaded { text, characters })
 }
 
 fn open_zip(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, String> {
@@ -76,23 +76,23 @@ fn pptx(bytes: &[u8]) -> Result<String, String> {
         .file_names()
         .filter_map(|nome| {
             let nome = nome.ok()?;
-            let numero = nome
+            let number = nome
                 .strip_prefix("ppt/slides/slide")?
                 .strip_suffix(".xml")?
                 .parse::<u32>()
                 .ok()?;
-            Some((numero, nome.into_owned()))
+            Some((number, nome.into_owned()))
         })
         .collect();
-    slides.sort_by_key(|(numero, _)| *numero);
+    slides.sort_by_key(|(number, _)| *number);
 
     let mut total = 0;
     let mut parts = Vec::new();
-    for (numero, nome) in slides {
+    for (number, nome) in slides {
         if let Some(xml) = read_block(&mut file, &nome, &mut total)? {
-            let texto = xml_text(&xml);
-            if !texto.trim().is_empty() {
-                parts.push(format!("Slide {numero}:\n{}", texto.trim()));
+            let text = xml_text(&xml);
+            if !text.trim().is_empty() {
+                parts.push(format!("Slide {number}:\n{}", text.trim()));
             }
         }
     }
@@ -101,58 +101,58 @@ fn pptx(bytes: &[u8]) -> Result<String, String> {
 
 fn xml_text(xml: &str) -> String {
     let mut reader = quick_xml::Reader::from_str(xml);
-    let mut saida = String::new();
+    let mut output = String::new();
     let mut inside_text = false;
     let mut in_cell = false;
-    while let Ok(evento) = reader.read_event() {
-        match evento {
+    while let Ok(event) = reader.read_event() {
+        match event {
             Event::Eof => break,
             Event::Start(e) => match e.local_name().as_ref() {
                 "t" => inside_text = true,
                 "tc" => in_cell = true,
-                "tab" => saida.push('\t'),
-                "br" => saida.push('\n'),
+                "tab" => output.push('\t'),
+                "br" => output.push('\n'),
                 _ => {}
             },
             Event::Empty(e) => match e.local_name().as_ref() {
-                "tab" => saida.push('\t'),
-                "br" => saida.push('\n'),
+                "tab" => output.push('\t'),
+                "br" => output.push('\n'),
                 _ => {}
             },
             Event::End(e) => match e.local_name().as_ref() {
                 "t" => inside_text = false,
-                "p" if in_cell => saida.push(' '),
-                "p" => saida.push('\n'),
+                "p" if in_cell => output.push(' '),
+                "p" => output.push('\n'),
                 "tc" => {
                     in_cell = false;
-                    trim_trailing_spaces(&mut saida);
-                    saida.push('\t');
+                    trim_trailing_spaces(&mut output);
+                    output.push('\t');
                 }
                 "tr" => {
-                    while saida.ends_with('\t') {
-                        saida.pop();
+                    while output.ends_with('\t') {
+                        output.pop();
                     }
-                    saida.push('\n');
+                    output.push('\n');
                 }
                 _ => {}
             },
-            Event::Text(e) if inside_text => saida.push_str(&e.xml10_content()),
+            Event::Text(e) if inside_text => output.push_str(&e.xml10_content()),
             Event::GeneralRef(e) if inside_text => {
                 if let Ok(Some(character)) = e.resolve_char_ref() {
-                    saida.push(character);
+                    output.push(character);
                 } else if let Some(value) = resolve_predefined_entity(&e.xml10_content()) {
-                    saida.push_str(value);
+                    output.push_str(value);
                 }
             }
             _ => {}
         }
     }
-    saida
+    output
 }
 
-fn trim_trailing_spaces(saida: &mut String) {
-    while saida.ends_with(' ') {
-        saida.pop();
+fn trim_trailing_spaces(output: &mut String) {
+    while output.ends_with(' ') {
+        output.pop();
     }
 }
 
@@ -163,12 +163,12 @@ fn planilha(bytes: &[u8]) -> Result<String, String> {
         "the spreadsheet could not be opened (it may be corrupted or in another format)".to_owned()
     })?;
     let names = planilha.sheet_names();
-    let mut saida = String::new();
+    let mut output = String::new();
     for nome in names {
         let interval = planilha
             .worksheet_range(&nome)
             .map_err(|_| "one of the spreadsheet sheets could not be read".to_owned())?;
-        saida.push_str(&format!("Sheet: {nome}\n"));
+        output.push_str(&format!("Sheet: {nome}\n"));
         for line in interval.rows() {
             let cells: Vec<String> = line
                 .iter()
@@ -180,12 +180,12 @@ fn planilha(bytes: &[u8]) -> Result<String, String> {
             if cells.iter().all(String::is_empty) {
                 continue;
             }
-            saida.push_str(&cells.join("\t"));
-            saida.push('\n');
+            output.push_str(&cells.join("\t"));
+            output.push('\n');
         }
-        saida.push('\n');
+        output.push('\n');
     }
-    Ok(saida)
+    Ok(output)
 }
 
 #[cfg(test)]
@@ -200,10 +200,10 @@ mod tests {
             <w:tc><w:p><w:r><w:t>Treatment</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
             <w:p><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t></w:r></w:p>
         </w:body></w:document>"#;
-        let texto = xml_text(xml);
-        assert!(texto.contains("Intake & care"), "{texto:?}");
-        assert!(texto.contains("Symptom\tTreatment\n"), "{texto:?}");
-        assert!(texto.contains("a\tb"), "{texto:?}");
+        let text = xml_text(xml);
+        assert!(text.contains("Intake & care"), "{text:?}");
+        assert!(text.contains("Symptom\tTreatment\n"), "{text:?}");
+        assert!(text.contains("a\tb"), "{text:?}");
     }
 
     #[test]

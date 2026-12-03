@@ -20,19 +20,19 @@ pub struct ScanRetention {
     pub hashes_referenciados: Vec<String>,
 }
 
-pub struct Retencao<'a>(pub(crate) &'a Store);
+pub struct Retention<'a>(pub(crate) &'a Store);
 
-impl Retencao<'_> {
+impl Retention<'_> {
     pub fn scan_table(
         &self,
         org: OrgId,
         cutoff_ms: i64,
         simulate: bool,
     ) -> Resultado<ScanRetention> {
-        let texto = org.to_string();
+        let text = org.to_string();
         self.0.write(move |conn| {
             conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
-            let resultado = scan_in_transaction(conn, &texto, cutoff_ms);
+            let resultado = scan_in_transaction(conn, &text, cutoff_ms);
             let closing = if resultado.is_ok() && !simulate {
                 format!("RELEASE {SAVEPOINT}")
             } else {

@@ -52,7 +52,7 @@ impl Drop for TempFolder {
 struct Labeled {
     id: String,
     title: String,
-    texto: String,
+    text: String,
 }
 
 fn fixture() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
@@ -65,7 +65,7 @@ fn fixture() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
         .map(|item| Labeled {
             id: item["id"].as_str().expect("id").to_owned(),
             title: item["title"].as_str().expect("title").to_owned(),
-            texto: item["text"].as_str().expect("text").to_owned(),
+            text: item["text"].as_str().expect("text").to_owned(),
         })
         .collect();
     let questions = raw["questions"]
@@ -114,7 +114,7 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
     let (index, _) =
         Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
 
     let mut item_ids = Vec::new();
     let mut for_index = Vec::new();
@@ -124,12 +124,12 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
         for_index.push(ItemRag {
             id,
             title: item.title.clone(),
-            texto: item.texto.clone(),
-            versao: 1,
+            text: item.text.clone(),
+            version: 1,
         });
     }
     index
-        .index_agent(org, agente, &for_index)
+        .index_agent(org, agent, &for_index)
         .await
         .expect("index the fixture");
 
@@ -145,7 +145,7 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
             .collect();
 
         let vector = index
-            .search_vector(org, agente, question, 3)
+            .search_vector(org, agent, question, 3)
             .await
             .expect("vector search");
         let vector_matched = vector.iter().any(|hit| expected.contains(&hit.chunk.item));
@@ -158,7 +158,7 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
         let hybrid = index
             .search_hybrid(
                 org,
-                agente,
+                agent,
                 question,
                 &SearchConfig {
                     top_k: 3,
@@ -202,19 +202,19 @@ async fn relevance_cutoff_excludes_unrelated_chunk() {
     let (index, _) =
         Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
     let item = item_id("prazo");
     index
         .index_agent(
             org,
-            agente,
+            agent,
             &[ItemRag {
                 id: item,
                 title: "Scheduling deadline".to_owned(),
-                texto:
+                text:
                     "The deadline to schedule a pest control service is up to 48 business hours."
                         .to_owned(),
-                versao: 1,
+                version: 1,
             }],
         )
         .await
@@ -223,7 +223,7 @@ async fn relevance_cutoff_excludes_unrelated_chunk() {
     let without_cutoff = index
         .search_hybrid(
             org,
-            agente,
+            agent,
             "what is the price of the leather shoe",
             &SearchConfig {
                 top_k: 3,
@@ -241,7 +241,7 @@ async fn relevance_cutoff_excludes_unrelated_chunk() {
     let with_cutoff = index
         .search_hybrid(
             org,
-            agente,
+            agent,
             "what is the price of the leather shoe",
             &SearchConfig {
                 top_k: 3,
@@ -265,17 +265,17 @@ async fn hybrid_keeps_orgs_isolated() {
         Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org_a = OrgId::generate();
     let org_b = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
     let item = item_id("segredo");
     index
         .index_agent(
             org_a,
-            agente,
+            agent,
             &[ItemRag {
                 id: item,
                 title: "Internal code".to_owned(),
-                texto: "The customer internal code is turquoise blue.".to_owned(),
-                versao: 1,
+                text: "The customer internal code is turquoise blue.".to_owned(),
+                version: 1,
             }],
         )
         .await
@@ -283,7 +283,7 @@ async fn hybrid_keeps_orgs_isolated() {
     let in_other_org = index
         .search_hybrid(
             org_b,
-            agente,
+            agent,
             "internal code turquoise blue",
             &SearchConfig::default(),
         )

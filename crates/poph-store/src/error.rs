@@ -40,20 +40,20 @@ impl StoreError {
         columns: &[(&str, &'static str)],
         error: rusqlite::Error,
     ) -> Self {
-        let rusqlite::Error::SqliteFailure(failure, mensagem) = &error else {
+        let rusqlite::Error::SqliteFailure(failure, message) = &error else {
             return StoreError::Sqlite(error);
         };
-        let mensagem = mensagem.as_deref().unwrap_or("");
+        let message = message.as_deref().unwrap_or("");
         let (field, reason) = match failure.extended_code {
             ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY => {
                 (field, "a record with this value already exists in this org")
             }
             ffi::SQLITE_CONSTRAINT_CHECK => (
-                column_field(mensagem, columns).unwrap_or(field),
+                column_field(message, columns).unwrap_or(field),
                 "value outside the range or the allowed list for this field",
             ),
             ffi::SQLITE_CONSTRAINT_NOTNULL => (
-                column_field(mensagem, columns).unwrap_or(field),
+                column_field(message, columns).unwrap_or(field),
                 "required field, it cannot be empty",
             ),
             ffi::SQLITE_CONSTRAINT_FOREIGNKEY => {
@@ -72,8 +72,8 @@ impl StoreError {
     }
 }
 
-fn column_field(mensagem: &str, columns: &[(&str, &'static str)]) -> Option<&'static str> {
-    let words: Vec<&str> = mensagem
+fn column_field(message: &str, columns: &[(&str, &'static str)]) -> Option<&'static str> {
+    let words: Vec<&str> = message
         .split(|character: char| !(character.is_alphanumeric() || character == '_'))
         .collect();
     columns

@@ -66,12 +66,12 @@ impl HandoffGuidance {
         self
     }
 
-    pub fn with_text(mut self, tipo: &str, texto: impl Into<String>) -> Self {
-        self.texts.insert(tipo.to_owned(), texto.into());
+    pub fn with_text(mut self, tipo: &str, text: impl Into<String>) -> Self {
+        self.texts.insert(tipo.to_owned(), text.into());
         self
     }
 
-    pub fn texto(&self, tipo: &str) -> &str {
+    pub fn text(&self, tipo: &str) -> &str {
         self.texts.get(tipo).map(String::as_str).unwrap_or("")
     }
 
@@ -90,7 +90,7 @@ impl HandoffGuidance {
         if resultado.confidence < self.confidence {
             return None;
         }
-        if self.texto(tipo).trim().is_empty() {
+        if self.text(tipo).trim().is_empty() {
             return None;
         }
         Some(tipo.to_owned())
@@ -99,8 +99,8 @@ impl HandoffGuidance {
     pub fn compose(&self, tipo: Option<&str>) -> String {
         let automatic_message = self.automatic_message.clone();
         match tipo {
-            Some(tipo) if !self.texto(tipo).trim().is_empty() => {
-                format!("{}\n\n{automatic_message}", self.texto(tipo))
+            Some(tipo) if !self.text(tipo).trim().is_empty() => {
+                format!("{}\n\n{automatic_message}", self.text(tipo))
             }
             _ => automatic_message,
         }
@@ -156,10 +156,10 @@ pub struct GuidanceResult {
 }
 
 impl GuidanceResult {
-    pub fn not_queried(motivo: impl Into<String>) -> Self {
+    pub fn not_queried(reason: impl Into<String>) -> Self {
         Self {
             queried: false,
-            failure: Some(motivo.into()),
+            failure: Some(reason.into()),
             ..Self::default()
         }
     }

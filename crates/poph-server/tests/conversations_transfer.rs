@@ -8,7 +8,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::http::StatusCode;
 use poph_server::ServerState;
-use poph_store::{Agente, Conversa, NewAgent, NewConversation, NewDepartment, NewOrg, Org, Store};
+use poph_store::{Agent, Conversation, NewAgent, NewConversation, NewDepartment, NewOrg, Org, Store};
 use poph_types::{AgentId, HarnessConfig, OrgId};
 use rand_core::OsRng;
 use reqwest::{Client, Method};
@@ -45,7 +45,7 @@ impl Scenario {
         }
     }
 
-    fn estado(&self) -> ServerState {
+    fn state(&self) -> ServerState {
         ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
     }
 
@@ -75,7 +75,7 @@ impl Scenario {
         format!("poph_{}_{secret}", created.id)
     }
 
-    fn agente(&self, org: &Org, slug: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
         self.store
             .agents()
             .create(
@@ -89,7 +89,7 @@ impl Scenario {
             .expect("creates the agent")
     }
 
-    fn departamento(&self, org: &Org, nome: &str) -> poph_types::DepartmentId {
+    fn department(&self, org: &Org, nome: &str) -> poph_types::DepartmentId {
         self.store
             .departments()
             .create(
@@ -110,8 +110,8 @@ impl Drop for Scenario {
     }
 }
 
-async fn serve(estado: ServerState) -> (String, oneshot::Sender<()>) {
-    let app = poph_server::router(estado);
+async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
+    let app = poph_server::router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("ephemeral port");
@@ -130,7 +130,7 @@ async fn serve(estado: ServerState) -> (String, oneshot::Sender<()>) {
 struct Response {
     status: StatusCode,
     json: Value,
-    texto: String,
+    text: String,
 }
 
 async fn request(
@@ -152,33 +152,33 @@ async fn request(
     }
     let response = call.send().await.expect("HTTP request");
     let status = response.status();
-    let texto = response.text().await.unwrap_or_default();
-    let json = serde_json::from_str(&texto).unwrap_or(Value::Null);
+    let text = response.text().await.unwrap_or_default();
+    let json = serde_json::from_str(&text).unwrap_or(Value::Null);
     Response {
         status,
         json,
-        texto,
+        text,
     }
 }
 
-fn conversa(c: &Scenario, org: &Org, agente: AgentId, peer: &str) -> Conversa {
+fn conversation(c: &Scenario, org: &Org, agent: AgentId, peer: &str) -> Conversation {
     c.store
         .conversations()
         .create(
             org.id,
             NewConversation {
-                agent_id: agente,
+                agent_id: agent,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(peer.to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
         .expect("creates the conversation")
 }
 
-fn path_for(org: OrgId, conversa: impl std::fmt::Display, acao: &str) -> String {
-    format!("/admin/v1/orgs/{org}/conversations/{conversa}/{acao}")
+fn path_for(org: OrgId, conversation: impl std::fmt::Display, action: &str) -> String {
+    format!("/admin/v1/orgs/{org}/conversations/{conversation}/{action}")
 }
 
 #[tokio::test]
@@ -186,10 +186,10 @@ async fn transfer_marks_conversation_and_audits_reason() {
     let c = Scenario::new("feliz");
     let org = c.org("a");
     let token = c.token(org.id, "a");
-    let agente = c.agente(&org, "bia");
-    let destination = c.departamento(&org, "Comercial");
-    let target = conversa(&c, &org, agente.id, "5511");
-    let (base, disable) = serve(c.estado()).await;
+    let agent = c.agent(&org, "bia");
+    let destination = c.department(&org, "Comercial");
+    let target = conversation(&c, &org, agent.id, "5511");
+    let (base, disable) = serve(c.state()).await;
 
     let response = request(
         &base,
@@ -199,7 +199,7 @@ async fn transfer_marks_conversation_and_audits_reason() {
         Some(json!({ "department_id": destination.to_string(), "reason": "rotina" })),
     )
     .await;
-    assert_eq!(response.status, StatusCode::OK, "{}", response.texto);
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text);
     assert_eq!(response.json["id"], target.id.to_string());
     assert_eq!(response.json["status"], "transferred");
     assert_eq!(
@@ -223,7 +223,7 @@ async fn transfer_marks_conversation_and_audits_reason() {
         .expect("reads the audit");
     let registration = audit
         .iter()
-        .find(|registration| registration.acao == "transfer")
+        .find(|registration| registration.action == "transfer")
         .expect("the transfer is audited");
     assert_eq!(registration.entity, "conversation");
     assert_eq!(
@@ -250,18 +250,18 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
     let other_org = c.org("b");
     let token = c.token(org.id, "a");
     let token_b = c.token(other_org.id, "b");
-    let agente = c.agente(&org, "bia");
-    let agent_b = c.agente(&other_org, "leo");
-    let destination = c.departamento(&org, "Comercial");
-    let destination_b = c.departamento(&other_org, "Comercial");
-    let target = conversa(&c, &org, agente.id, "5511");
-    let from_other_org = conversa(&c, &other_org, agent_b.id, "5522");
-    let closed_conversation = conversa(&c, &org, agente.id, "5533");
+    let agent = c.agent(&org, "bia");
+    let agent_b = c.agent(&other_org, "leo");
+    let destination = c.department(&org, "Comercial");
+    let destination_b = c.department(&other_org, "Comercial");
+    let target = conversation(&c, &org, agent.id, "5511");
+    let from_other_org = conversation(&c, &other_org, agent_b.id, "5522");
+    let closed_conversation = conversation(&c, &org, agent.id, "5533");
     c.store
         .conversations()
-        .close_by_agent(org.id, closed_conversation.id, agente.id, "fim".to_owned())
+        .close_by_agent(org.id, closed_conversation.id, agent.id, "fim".to_owned())
         .expect("closes the conversation");
-    let (base, disable) = serve(c.estado()).await;
+    let (base, disable) = serve(c.state()).await;
 
     let body = json!({ "department_id": destination.to_string(), "reason": "rotina" });
     let response = request(
@@ -272,7 +272,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
         Some(body.clone()),
     )
     .await;
-    assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.texto);
+    assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.text);
     assert_eq!(response.json["code"], "not_found");
 
     let response = request(
@@ -283,7 +283,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
         Some(json!({ "department_id": destination_b.to_string(), "reason": "rotina" })),
     )
     .await;
-    assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.texto);
+    assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.text);
 
     let response = request(
         &base,
@@ -293,7 +293,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
         Some(body.clone()),
     )
     .await;
-    assert_eq!(response.status, StatusCode::CONFLICT, "{}", response.texto);
+    assert_eq!(response.status, StatusCode::CONFLICT, "{}", response.text);
     assert_eq!(response.json["code"], "conversation_closed");
 
     for (label, bad_body) in [
@@ -322,7 +322,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
             response.status,
             StatusCode::BAD_REQUEST,
             "{label}: {}",
-            response.texto
+            response.text
         );
         assert_eq!(response.json["code"], "validation_error", "{label}");
     }
@@ -339,7 +339,7 @@ async fn transfer_refuses_closed_conversation_from_other_org_and_invalid_body() 
         response.status,
         StatusCode::BAD_REQUEST,
         "{}",
-        response.texto
+        response.text
     );
     assert_eq!(response.json["code"], "invalid_request");
 
@@ -360,13 +360,13 @@ async fn list_cuts_by_last_activity_and_refuses_invalid_value() {
     let org = c.org("a");
     let other_org = c.org("b");
     let token = c.token(org.id, "a");
-    let agente = c.agente(&org, "bia");
-    let agent_b = c.agente(&other_org, "leo");
-    let first = conversa(&c, &org, agente.id, "5511");
-    let second = conversa(&c, &org, agente.id, "5522");
-    let third = conversa(&c, &org, agente.id, "5533");
-    let foreign = conversa(&c, &other_org, agent_b.id, "5511");
-    let (base, disable) = serve(c.estado()).await;
+    let agent = c.agent(&org, "bia");
+    let agent_b = c.agent(&other_org, "leo");
+    let first = conversation(&c, &org, agent.id, "5511");
+    let second = conversation(&c, &org, agent.id, "5522");
+    let third = conversation(&c, &org, agent.id, "5533");
+    let foreign = conversation(&c, &other_org, agent_b.id, "5511");
+    let (base, disable) = serve(c.state()).await;
 
     let cutoff = second.created_at + 1;
     let list_url = format!(
@@ -374,7 +374,7 @@ async fn list_cuts_by_last_activity_and_refuses_invalid_value() {
         org.id
     );
     let response = request(&base, Method::GET, &list_url, &token, None).await;
-    assert_eq!(response.status, StatusCode::OK, "{}", response.texto);
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text);
     let ids: Vec<&str> = response.json["items"]
         .as_array()
         .expect("items")
@@ -400,7 +400,7 @@ async fn list_cuts_by_last_activity_and_refuses_invalid_value() {
         response.status,
         StatusCode::BAD_REQUEST,
         "{}",
-        response.texto
+        response.text
     );
     assert_eq!(response.json["code"], "invalid_request");
 

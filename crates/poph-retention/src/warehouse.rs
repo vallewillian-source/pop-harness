@@ -16,12 +16,12 @@ pub struct OrgRetention {
 pub struct DatabaseSweep {
     #[serde(rename = "mensagens")]
     pub messages: u64,
-    pub anexos: u64,
+    pub attachments: u64,
     #[serde(rename = "turnos")]
     pub turns: u64,
     pub inbox: u64,
     pub outbox: u64,
-    pub conversas: u64,
+    pub conversations: u64,
     #[serde(rename = "ids_conversas")]
     pub conversation_ids: Vec<String>,
     #[serde(skip)]
@@ -41,7 +41,7 @@ pub trait Warehouse {
     fn record_audit(
         &self,
         org: OrgId,
-        ator_tipo: &str,
+        actor_kind: &str,
         detail_json: &str,
     ) -> Result<(), RetentionError>;
 }

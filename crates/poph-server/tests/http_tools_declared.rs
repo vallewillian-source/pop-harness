@@ -8,7 +8,7 @@ use axum::http::HeaderMap;
 use axum::{Json, Router, routing::post};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{FlowOptions, Flow};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{HttpToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
@@ -146,7 +146,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let (org, agent) = add_agent(&store, "loja-principal");
     let (other_org, other_agent) = add_agent(&store, "other-store");
     config.http_tools = configured_tool(org, TOOL, &backend_url).http_tools;
-    config.admin.tokens_globais.push(GlobalTokenConfig {
+    config.admin.global_tokens.push(GlobalTokenConfig {
         label: "teste".to_owned(),
         hash: Argon2::default()
             .hash_password(GLOBAL_TOKEN.as_bytes(), &SaltString::generate(&mut OsRng))
@@ -163,8 +163,8 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             arguments: arguments.clone(),
         })]),
         Script::Events(vec![
-            LlmEvent::Texto("Your order has been sent.".to_owned()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("Your order has been sent.".to_owned()),
+            LlmEvent::End(FinishReason::Completed),
         ]),
     ]));
     let registry = HttpToolRegistry::from_config(&config.http_tools, |name| {
@@ -185,7 +185,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     );
     let processor = Arc::new(TurnProcessor::new(engine.clone()));
     let actors = Actors::new(processor.clone(), ActorOptions::default(), memory);
-    let flow = Fluxo::new(store.clone(), actors, FlowOptions::default());
+    let flow = Flow::new(store.clone(), actors, FlowOptions::default());
     processor.attach_io(flow.clone());
     let directory = config.data.directory.clone();
     let state = ServerState::new(store.clone(), config)

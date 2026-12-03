@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo, OutputTransport, ReceivedMessage, SendFuture};
+use poph_agent::entry_output::{FlowOptions, Flow, OutputTransport, ReceivedMessage, SendFuture};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{
@@ -31,10 +31,10 @@ struct FakePause {
 }
 
 impl FakePause {
-    fn with_action(acao: impl Fn() + Send + Sync + 'static) -> Self {
+    fn with_action(action: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             requests: Arc::default(),
-            on_wait: Some(Arc::new(acao)),
+            on_wait: Some(Arc::new(action)),
         }
     }
 
@@ -52,10 +52,10 @@ impl Pause for FakePause {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .push(duration);
-        if let Some(acao) = &self.on_wait
+        if let Some(action) = &self.on_wait
             && !duration.is_zero()
         {
-            acao();
+            action();
         }
         Box::pin(async {})
     }
@@ -67,20 +67,20 @@ struct Collector {
 }
 
 impl Collector {
-    fn texto(&self) -> String {
-        let mut texto = String::new();
-        for evento in &self.events {
-            if let TurnEvent::Texto(piece) = evento {
-                texto.push_str(piece);
+    fn text(&self) -> String {
+        let mut text = String::new();
+        for event in &self.events {
+            if let TurnEvent::Text(piece) = event {
+                text.push_str(piece);
             }
         }
-        texto
+        text
     }
 }
 
 impl TurnObserver for Collector {
-    fn evento(&mut self, evento: TurnEvent) {
-        self.events.push(evento);
+    fn event(&mut self, event: TurnEvent) {
+        self.events.push(event);
     }
 }
 
@@ -88,10 +88,10 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    conversa: ConversationId,
-    agente: AgentId,
+    conversation: ConversationId,
+    agent: AgentId,
     clock: Arc<AtomicI64>,
-    integracao: IntegrationId,
+    integration: IntegrationId,
 }
 
 impl Scenario {
@@ -120,14 +120,14 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
                 NewAgent {
                     name: format!("Bia {label}"),
                     slug: format!("bia-{label}"),
-                    modelo: "gemini-3.8-flash-tiered".to_owned(),
+                    model: "gemini-3.8-flash-tiered".to_owned(),
                     grouping_window_ms: 2_000,
                     ..NewAgent::default()
                 },
@@ -137,40 +137,40 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente.id,
+                agent.id,
                 0,
                 "{}",
                 "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
             .expect("writes the instructions");
-        let conversa = Self::open_conversation(&store, org, agente.id, "cli");
+        let conversation = Self::open_conversation(&store, org, agent.id, "cli");
         Self {
             folder,
             store,
             org,
-            conversa,
-            agente: agente.id,
+            conversation,
+            agent: agent.id,
             clock,
-            integracao: IntegrationId::generate(),
+            integration: IntegrationId::generate(),
         }
     }
 
     fn open_conversation(
         store: &Store,
         org: OrgId,
-        agente: AgentId,
-        canal: &str,
+        agent: AgentId,
+        channel: &str,
     ) -> ConversationId {
         store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: canal.to_owned(),
-                    peer_externo: None,
+                    channel: channel.to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -182,20 +182,20 @@ impl Scenario {
         self.clock.fetch_add(ms, Ordering::SeqCst);
     }
 
-    fn say(&self, texto: &str) -> MessageId {
+    fn say(&self, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -241,34 +241,34 @@ impl Scenario {
         (engine, fake)
     }
 
-    fn fluxo(&self, engine: Arc<TurnEngine>) -> Fluxo {
+    fn flow(&self, engine: Arc<TurnEngine>) -> Flow {
         self.flow_with(engine, FlowOptions::default())
     }
 
-    fn flow_with(&self, engine: Arc<TurnEngine>, options: FlowOptions) -> Fluxo {
+    fn flow_with(&self, engine: Arc<TurnEngine>, options: FlowOptions) -> Flow {
         let processor = Arc::new(TurnProcessor::new(engine));
         let actors = Actors::new(
             processor.clone(),
             ActorOptions::default(),
             MetricsMemory::own(),
         );
-        let fluxo =
-            Fluxo::with_metrics(Arc::clone(&self.store), actors, options, MetricsFlow::own());
-        processor.attach_io(fluxo.clone());
-        fluxo
+        let flow =
+            Flow::with_metrics(Arc::clone(&self.store), actors, options, MetricsFlow::own());
+        processor.attach_io(flow.clone());
+        flow
     }
 
-    fn messages(&self) -> Vec<poph_store::Mensagem> {
+    fn messages(&self) -> Vec<poph_store::Message> {
         self.store
             .messages()
-            .list(self.org, self.conversa, Page::with_limit(200))
+            .list(self.org, self.conversation, Page::with_limit(200))
             .expect("lista as mensagens")
     }
 
-    fn turns(&self) -> Vec<poph_store::Turno> {
+    fn turns(&self) -> Vec<poph_store::Turn> {
         self.store
             .turns()
-            .list(self.org, self.conversa, Page::with_limit(200))
+            .list(self.org, self.conversation, Page::with_limit(200))
             .expect("lista os turnos")
     }
 }
@@ -279,14 +279,14 @@ impl Drop for Scenario {
     }
 }
 
-fn response(texto: &str) -> Script {
+fn response(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 120,
-            saida: 30,
+            output: 30,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -301,27 +301,27 @@ async fn five_messages_record_stream_messages_turn() {
 
     let mut texts = Vec::new();
     for n in 1..=5 {
-        let gatilho = scenario.say(&format!("pergunta {n}"));
+        let trigger = scenario.say(&format!("pergunta {n}"));
         let mut collector = Collector::default();
         let summary = engine
             .run(
-                TurnInput::new(scenario.org, scenario.conversa, gatilho),
+                TurnInput::new(scenario.org, scenario.conversation, trigger),
                 &mut collector,
             )
             .await
             .expect("turn runs");
-        assert_eq!(summary.estado, TurnState::Completed, "{:?}", summary.error);
-        assert_eq!(summary.texto, format!("resposta {n}"));
+        assert_eq!(summary.state, TurnState::Completed, "{:?}", summary.error);
+        assert_eq!(summary.text, format!("resposta {n}"));
         assert_eq!(
-            collector.texto(),
-            summary.texto,
+            collector.text(),
+            summary.text,
             "the stream is the final answer"
         );
         assert!(
             collector
                 .events
                 .iter()
-                .any(|evento| matches!(evento, TurnEvent::Started { .. })),
+                .any(|event| matches!(event, TurnEvent::Started { .. })),
             "the turn announces the beginning"
         );
         texts.push(summary);
@@ -331,45 +331,45 @@ async fn five_messages_record_stream_messages_turn() {
 
     let messages = scenario.messages();
     assert_eq!(messages.len(), 10);
-    for (index, mensagem) in messages.iter().enumerate() {
+    for (index, message) in messages.iter().enumerate() {
         if index % 2 == 0 {
-            assert_eq!(mensagem.role, Role::User);
-            assert_eq!(mensagem.direction, Direction::Inbound);
+            assert_eq!(message.role, Role::User);
+            assert_eq!(message.direction, Direction::Inbound);
         } else {
-            assert_eq!(mensagem.role, Role::Assistant);
-            assert_eq!(mensagem.direction, Direction::Outbound);
+            assert_eq!(message.role, Role::Assistant);
+            assert_eq!(message.direction, Direction::Outbound);
         }
     }
 
     let turns = scenario.turns();
     assert_eq!(turns.len(), 5);
-    for turno in &turns {
-        assert_eq!(turno.state, TurnState::Completed);
-        assert_eq!(turno.input_tokens, 120);
-        assert_eq!(turno.output_tokens, 30);
+    for turn in &turns {
+        assert_eq!(turn.state, TurnState::Completed);
+        assert_eq!(turn.input_tokens, 120);
+        assert_eq!(turn.output_tokens, 30);
         let times: serde_json::Value =
-            serde_json::from_str(&turno.times_json).expect("tempos em JSON");
-        for chave in [
+            serde_json::from_str(&turn.times_json).expect("tempos em JSON");
+        for key in [
             "fila_ms",
             "montagem_ms",
             "primeiro_texto_ms",
             "total_ms",
             "rodadas_ferramenta",
         ] {
-            assert!(times.get(chave).is_some(), "falta `{chave}`: {times}");
+            assert!(times.get(key).is_some(), "falta `{key}`: {times}");
         }
         assert_eq!(times["modelo"], "gemini-3.8-flash-tiered");
         assert_eq!(times["motivo_fim"], "completed");
     }
 
-    let saida = scenario
+    let output = scenario
         .store
         .outbox()
         .list_pending(scenario.org, 10)
         .expect("lists the output");
-    assert_eq!(saida.len(), 5);
+    assert_eq!(output.len(), 5);
     assert_eq!(
-        saida[0].content_json,
+        output[0].content_json,
         serde_json::json!({"texto": "resposta 1"}).to_string()
     );
 }
@@ -384,11 +384,11 @@ async fn prefix_identical_three_turns() {
     );
 
     for n in 1..=3 {
-        let gatilho = scenario.say(&format!("mensagem {n}"));
+        let trigger = scenario.say(&format!("mensagem {n}"));
         scenario.advance(60_000);
         engine
             .run(
-                TurnInput::new(scenario.org, scenario.conversa, gatilho),
+                TurnInput::new(scenario.org, scenario.conversation, trigger),
                 &mut NoopObserver,
             )
             .await
@@ -398,7 +398,7 @@ async fn prefix_identical_three_turns() {
     let requests = fake.received();
     assert_eq!(requests.len(), 3);
     let prefix = |request: &poph_core::llm::Request| match &request.messages[0] {
-        poph_core::llm::Message::System(texto) => texto.clone(),
+        poph_core::llm::Message::System(text) => text.clone(),
         other => panic!("a primeira mensagem devia ser o prefixo: {other:?}"),
     };
     let first = prefix(&requests[0]);
@@ -408,7 +408,7 @@ async fn prefix_identical_three_turns() {
     }
 
     let volatile = |request: &poph_core::llm::Request| match &request.messages[1] {
-        poph_core::llm::Message::System(texto) => texto.clone(),
+        poph_core::llm::Message::System(text) => text.clone(),
         other => panic!("the second message should be the volatile block: {other:?}"),
     };
     assert!(volatile(&requests[0]).contains("time:"));
@@ -427,19 +427,19 @@ async fn two_orgs_not_mix() {
     let (mut obs_alpha, mut obs_beta) = (NoopObserver, NoopObserver);
     let (summary_alpha, summary_beta) = tokio::join!(
         engine_alpha.run(
-            TurnInput::new(alpha.org, alpha.conversa, trigger_alpha),
+            TurnInput::new(alpha.org, alpha.conversation, trigger_alpha),
             &mut obs_alpha
         ),
         engine_beta.run(
-            TurnInput::new(beta.org, beta.conversa, trigger_beta),
+            TurnInput::new(beta.org, beta.conversation, trigger_beta),
             &mut obs_beta
         ),
     );
     let summary_alpha = summary_alpha.expect("turno da alfa");
     let summary_beta = summary_beta.expect("turno da beta");
 
-    assert_eq!(summary_alpha.texto, "sou a alfa");
-    assert_eq!(summary_beta.texto, "sou a beta");
+    assert_eq!(summary_alpha.text, "sou a alfa");
+    assert_eq!(summary_beta.text, "sou a beta");
 
     for request in fake_alpha.received() {
         assert_eq!(request.org, alpha.org);
@@ -452,8 +452,8 @@ async fn two_orgs_not_mix() {
     assert_eq!(beta.turns().len(), 1);
     let messages_beta = beta.messages();
     assert_eq!(messages_beta.len(), 2);
-    assert_eq!(messages_beta[1].texto, "sou a beta");
-    assert_eq!(messages_beta[1].conversation_id, beta.conversa);
+    assert_eq!(messages_beta[1].text, "sou a beta");
+    assert_eq!(messages_beta[1].conversation_id, beta.conversation);
 }
 
 #[tokio::test]
@@ -466,28 +466,28 @@ async fn window_grouping_joins_two_separates_after_cap() {
         let scenario_folder = scenario.folder.clone();
         let store = Arc::clone(&scenario.store);
         let org = scenario.org;
-        let conversa = scenario.conversa;
+        let conversation = scenario.conversation;
         move || {
             let mut guard = second_one.lock().unwrap_or_else(|v| v.into_inner());
             if guard.is_none() {
-                let mensagem = store
+                let message = store
                     .messages()
                     .write(
                         org,
                         NewMessage {
-                            conversation_id: conversa,
+                            conversation_id: conversation,
                             direction: Direction::Inbound,
                             role: Role::User,
-                            texto: second_text.to_owned(),
+                            text: second_text.to_owned(),
                             attachments_json: "[]".to_owned(),
                             external_id: None,
                             turn_id: None,
-                            origin: poph_store::Origin::Agente,
+                            origin: poph_store::Origin::Agent,
                             author_name: None,
                         },
                     )
                     .expect("records the message that arrives in the window");
-                *guard = Some(mensagem.id.to_string());
+                *guard = Some(message.id.to_string());
                 let _ = scenario_folder;
             }
         }
@@ -501,12 +501,12 @@ async fn window_grouping_joins_two_separates_after_cap() {
     let first = scenario.say("oi");
     let summary = engine
         .run(
-            TurnInput::new(scenario.org, scenario.conversa, first),
+            TurnInput::new(scenario.org, scenario.conversation, first),
             &mut NoopObserver,
         )
         .await
         .expect("turn runs");
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     let second_id: MessageId = second_one
         .lock()
         .unwrap_or_else(|v| v.into_inner())
@@ -528,12 +528,12 @@ async fn window_grouping_joins_two_separates_after_cap() {
     let third = scenario.say("e o prazo?");
     let summary = engine
         .run(
-            TurnInput::new(scenario.org, scenario.conversa, third),
+            TurnInput::new(scenario.org, scenario.conversation, third),
             &mut NoopObserver,
         )
         .await
         .expect("segundo turno roda");
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert_eq!(summary.messages, vec![third], "new turn, one message");
     assert_eq!(fake.received().len(), 2);
 
@@ -592,7 +592,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
         .agents()
         .update(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             1,
             poph_store::AgentChange {
                 max_tool_rounds: Some(1),
@@ -604,7 +604,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
     let instructions = scenario
         .store
         .instructions()
-        .get(scenario.org, scenario.agente)
+        .get(scenario.org, scenario.agent)
         .expect("reads the instructions");
     let structured = poph_types::StructuredInstructions {
         tools: vec![
@@ -626,7 +626,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
         .instructions()
         .save(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             instructions.version,
             &structured.to_json(),
             &instructions.markdown,
@@ -645,21 +645,21 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
             nome: "consultar_base".to_owned(),
             arguments: serde_json::json!({}),
         }),
-        LlmEvent::Fim(FinishReason::ToolCalls),
+        LlmEvent::End(FinishReason::ToolCalls),
     ]);
     let (engine, fake) = scenario.engine(vec![two_calls, response("pronto")], scenario.pause());
     let engine = engine.with_tools(Arc::new(TwoRecords));
 
-    let gatilho = scenario.say("how much does the disinfestation cost?");
+    let trigger = scenario.say("how much does the disinfestation cost?");
     let summary = engine
         .run(
-            TurnInput::new(scenario.org, scenario.conversa, gatilho),
+            TurnInput::new(scenario.org, scenario.conversation, trigger),
             &mut NoopObserver,
         )
         .await
         .expect("turn runs");
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, "pronto");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, "pronto");
 
     let requests = fake.received();
     assert_eq!(
@@ -678,7 +678,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
     let results: Vec<String> = requests[1]
         .messages
         .iter()
-        .filter_map(|mensagem| match mensagem {
+        .filter_map(|message| match message {
             poph_core::llm::Message::Resultado { content, .. } => Some(content.clone()),
             _ => None,
         })
@@ -699,32 +699,32 @@ async fn cancellation_ends_turn_concludes_entry() {
     let scenario = Scenario::new("cancelamento");
     let (engine, _fake) = scenario.engine(
         vec![Script::Pending {
-            events: vec![LlmEvent::Texto("parcial ".to_owned())],
+            events: vec![LlmEvent::Text("parcial ".to_owned())],
             after: Duration::from_secs(30),
             error: LlmError::TimedOut { seconds: 30 },
         }],
         scenario.pause(),
     );
     let shared = Cancellation::new();
-    let fluxo = scenario.fluxo(Arc::new(engine.with_cancellation(shared.clone())));
+    let flow = scenario.flow(Arc::new(engine.with_cancellation(shared.clone())));
 
-    fluxo
+    flow
         .receive_message(
             scenario.org,
             ReceivedMessage {
-                integration_id: scenario.integracao,
-                id_externo: "ext-cancel-1".to_owned(),
-                conversa: scenario.conversa,
-                texto: "tell me everything, in detail".to_owned(),
+                integration_id: scenario.integration,
+                external_id: "ext-cancel-1".to_owned(),
+                conversation: scenario.conversation,
+                text: "tell me everything, in detail".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
         .expect("records the entry");
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
 
     tokio::time::sleep(Duration::from_millis(150)).await;
     shared.cancel();
-    wait_queue_empty(&fluxo, &scenario).await;
+    wait_queue_empty(&flow, &scenario).await;
 
     let turns = scenario.turns();
     assert_eq!(turns.len(), 1);
@@ -747,12 +747,12 @@ async fn cancellation_ends_turn_concludes_entry() {
         .expect("conta a entrada");
     assert_eq!(pending, 0, "the entry was finished even on cancellation");
 
-    let saida = scenario
+    let output = scenario
         .store
         .outbox()
         .list_pending(scenario.org, 10)
         .expect("lists the output");
-    assert!(saida.is_empty(), "nada de resposta parcial na outbox");
+    assert!(output.is_empty(), "nada de resposta parcial na outbox");
     let messages = scenario.messages();
     assert_eq!(messages.len(), 1, "only the client message");
     assert_eq!(messages[0].role, Role::User);
@@ -763,31 +763,31 @@ async fn error_provider_records_turn_not_leaves_item_stuck() {
     let scenario = Scenario::new("erro-provedor");
     let (engine, _fake) = scenario.engine(
         vec![Script::Failure(LlmError::Unavailable {
-            tentativas: 3,
+            attempts: 3,
             last_error: "503".to_owned(),
         })],
         scenario.pause(),
     );
-    let fluxo = scenario.fluxo(Arc::new(engine));
+    let flow = scenario.flow(Arc::new(engine));
 
-    let incoming = fluxo
+    let incoming = flow
         .receive_message(
             scenario.org,
             ReceivedMessage {
                 integration_id: IntegrationId::generate(),
-                id_externo: "ext-erro-1".to_owned(),
-                conversa: scenario.conversa,
-                texto: "oi".to_owned(),
+                external_id: "ext-erro-1".to_owned(),
+                conversation: scenario.conversation,
+                text: "oi".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
         .expect("records the entry");
     assert_eq!(incoming.situation, poph_store::Received::New);
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, incoming.item.id, 1).await;
 
     let transport = TransportTest::default();
-    fluxo
+    flow
         .send_pending(scenario.org, &transport)
         .await
         .expect("envia");
@@ -810,12 +810,12 @@ async fn error_provider_records_turn_not_leaves_item_stuck() {
         .count_pending(scenario.org)
         .expect("conta a entrada");
     assert_eq!(pending, 1, "the entry stays for a new attempt");
-    let tentativas = scenario
+    let attempts = scenario
         .store
         .inbox()
         .attempts(scenario.org, &[incoming.item.id])
         .expect("tentativas");
-    assert_eq!(tentativas, vec![1]);
+    assert_eq!(attempts, vec![1]);
     let sending = scenario
         .store
         .outbox()
@@ -846,7 +846,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
         MetricsMemory::own(),
     ));
     let slot = limiter
-        .acquire_turn(scenario.org, scenario.agente, Duration::from_millis(10))
+        .acquire_turn(scenario.org, scenario.agent, Duration::from_millis(10))
         .await
         .expect("takes the only slot");
     let config = ConfigHot::new(
@@ -866,21 +866,21 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
         MetricsTurn::own(),
     )
     .with_pause(scenario.pause());
-    let fluxo = scenario.fluxo(Arc::new(engine));
+    let flow = scenario.flow(Arc::new(engine));
 
-    fluxo
+    flow
         .receive_message(
             scenario.org,
             ReceivedMessage {
-                integration_id: scenario.integracao,
-                id_externo: "ext-vaga-1".to_owned(),
-                conversa: scenario.conversa,
-                texto: "oi".to_owned(),
+                integration_id: scenario.integration,
+                external_id: "ext-vaga-1".to_owned(),
+                conversation: scenario.conversation,
+                text: "oi".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
         .expect("records the entry");
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_turn_closed(&scenario).await;
 
     let turns = scenario.turns();
@@ -955,7 +955,7 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
     let scenario = Scenario::new("vaga-turno-esgota");
     let limiter = limiter_slot();
     let _busy = limiter
-        .acquire_turn(scenario.org, scenario.agente, Duration::from_millis(10))
+        .acquire_turn(scenario.org, scenario.agent, Duration::from_millis(10))
         .await
         .expect("occupies the instance slot");
     let (engine, fake) = engine_with_limiter(
@@ -964,13 +964,13 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
         Arc::clone(&limiter),
     );
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(1_000)),
     );
-    let item = deliver(&fluxo, &scenario, "ext-vaga-turno-1", "oi");
+    let item = deliver(&flow, &scenario, "ext-vaga-turno-1", "oi");
 
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, item, 1).await;
     assert!(
         scenario
@@ -981,11 +981,11 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
             .is_empty()
     );
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("despacha 2");
+    flow.dispatch(scenario.org).expect("despacha 2");
     wait_attempts(&scenario, item, 2).await;
     scenario.advance(4_000);
-    fluxo.dispatch(scenario.org).expect("despacha 3");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("despacha 3");
+    wait_queue_empty(&flow, &scenario).await;
 
     assert_eq!(scenario.turns().len(), 3);
     assert!(
@@ -1003,17 +1003,17 @@ async fn missing_slot_turn_enters_ladder_exhausts_three_attempts() {
     assert!(finished.processed_at.is_some(), "finished after the limit");
     assert!(
         finished
-            .ultimo_erro
+            .last_error
             .as_deref()
             .unwrap_or_default()
             .contains("no slot"),
         "{:?}",
-        finished.ultimo_erro
+        finished.last_error
     );
     assert_eq!(scenario.messages().len(), 1, "only the client message");
 
     scenario.advance(3_600_000);
-    fluxo.dispatch(scenario.org).expect("dispatches again");
+    flow.dispatch(scenario.org).expect("dispatches again");
     leave_pass(60).await;
     assert_eq!(scenario.turns().len(), 3, "no repetition after the limit");
     assert_eq!(fake.received().len(), 0);
@@ -1029,7 +1029,7 @@ async fn missing_slot_turn_first_attempt_reply_second() {
     let scenario = Scenario::new("vaga-turno-repete");
     let limiter = limiter_slot();
     let busy = limiter
-        .acquire_turn(scenario.org, scenario.agente, Duration::from_millis(10))
+        .acquire_turn(scenario.org, scenario.agent, Duration::from_millis(10))
         .await
         .expect("occupies the instance slot");
     let (engine, fake) = engine_with_limiter(
@@ -1038,18 +1038,18 @@ async fn missing_slot_turn_first_attempt_reply_second() {
         Arc::clone(&limiter),
     );
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(1_000)),
     );
-    let item = deliver(&fluxo, &scenario, "ext-vaga-turno-2", "oi");
+    let item = deliver(&flow, &scenario, "ext-vaga-turno-2", "oi");
 
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, item, 1).await;
     drop(busy);
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("despacha 2");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("despacha 2");
+    wait_queue_empty(&flow, &scenario).await;
 
     assert_eq!(fake.received().len(), 1);
     let replies = scenario
@@ -1088,13 +1088,13 @@ async fn missing_slot_provider_enters_ladder_not_calls_model() {
         Arc::clone(&limiter),
     );
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(1_000)),
     );
-    let item = deliver(&fluxo, &scenario, "ext-vaga-prov-1", "oi");
+    let item = deliver(&flow, &scenario, "ext-vaga-prov-1", "oi");
 
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, item, 1).await;
     assert_eq!(fake.received().len(), 0);
     assert!(
@@ -1107,8 +1107,8 @@ async fn missing_slot_provider_enters_ladder_not_calls_model() {
     );
     drop(busy.take());
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("despacha 2");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("despacha 2");
+    wait_queue_empty(&flow, &scenario).await;
 
     assert_eq!(fake.received().len(), 1, "a single call to the provider");
     assert_eq!(scenario.turns().len(), 2);
@@ -1123,19 +1123,19 @@ async fn provider_refusal_key_not_spends_ladder() {
     let (engine, fake) = scenario.engine(
         vec![Script::Failure(LlmError::Rejected {
             status: 401,
-            mensagem: "chave recusada".to_owned(),
+            message: "chave recusada".to_owned(),
         })],
         scenario.pause(),
     );
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(1_000)),
     );
-    let item = deliver(&fluxo, &scenario, "ext-401-1", "oi");
+    let item = deliver(&flow, &scenario, "ext-401-1", "oi");
 
-    fluxo.dispatch(scenario.org).expect("despacha");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("despacha");
+    wait_queue_empty(&flow, &scenario).await;
 
     assert_eq!(fake.received().len(), 1);
     let turns = scenario.turns();
@@ -1152,12 +1152,12 @@ async fn provider_refusal_key_not_spends_ladder() {
     );
     assert!(
         finished
-            .ultimo_erro
+            .last_error
             .as_deref()
             .unwrap_or_default()
             .contains("401"),
         "{:?}",
-        finished.ultimo_erro
+        finished.last_error
     );
     assert!(
         scenario
@@ -1169,7 +1169,7 @@ async fn provider_refusal_key_not_spends_ladder() {
     );
 
     scenario.advance(3_600_000);
-    fluxo.dispatch(scenario.org).expect("dispatches again");
+    flow.dispatch(scenario.org).expect("dispatches again");
     leave_pass(60).await;
     assert_eq!(fake.received().len(), 1);
 
@@ -1207,23 +1207,23 @@ impl OutputTransport for TransportTest {
 async fn flow_complete_inbox_until_outbox_delivers_reply() {
     let scenario = Scenario::new("fluxo-completo");
     let (engine, fake) = scenario.engine(vec![response("claro, posso ajudar")], scenario.pause());
-    let fluxo = scenario.fluxo(Arc::new(engine));
+    let flow = scenario.flow(Arc::new(engine));
 
     let delivers = || ReceivedMessage {
-        integration_id: scenario.integracao,
-        id_externo: "ext-1".to_owned(),
-        conversa: scenario.conversa,
-        texto: "bom dia".to_owned(),
+        integration_id: scenario.integration,
+        external_id: "ext-1".to_owned(),
+        conversation: scenario.conversation,
+        text: "bom dia".to_owned(),
         attachments_json: "[]".to_owned(),
     };
     assert_eq!(
-        fluxo
+        flow
             .receive_message(scenario.org, delivers())
             .expect("grava")
             .situation,
         poph_store::Received::New
     );
-    let second_one = fluxo
+    let second_one = flow
         .receive_message(scenario.org, delivers())
         .expect("reentrega da mesma mensagem");
     assert_eq!(
@@ -1232,11 +1232,11 @@ async fn flow_complete_inbox_until_outbox_delivers_reply() {
         "the second delivery is a duplicate, not an error"
     );
 
-    fluxo.dispatch(scenario.org).expect("despacha");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("despacha");
+    wait_queue_empty(&flow, &scenario).await;
 
     let transport = TransportTest::default();
-    let report = fluxo
+    let report = flow
         .send_pending(scenario.org, &transport)
         .await
         .expect("envia");
@@ -1248,7 +1248,7 @@ async fn flow_complete_inbox_until_outbox_delivers_reply() {
         serde_json::json!({"texto": "claro, posso ajudar"}).to_string()
     );
     assert_eq!(
-        sent[0].conversation_id, scenario.conversa,
+        sent[0].conversation_id, scenario.conversation,
         "the output item is from the turn conversation"
     );
 
@@ -1269,7 +1269,7 @@ async fn wait_turn_closed(scenario: &Scenario) {
         if scenario
             .turns()
             .iter()
-            .any(|turno| turno.state != TurnState::Running)
+            .any(|turn| turn.state != TurnState::Running)
         {
             return;
         }
@@ -1278,16 +1278,16 @@ async fn wait_turn_closed(scenario: &Scenario) {
     panic!("the turn did not close in time");
 }
 
-async fn wait_queue_empty(fluxo: &Fluxo, scenario: &Scenario) {
+async fn wait_queue_empty(flow: &Flow, scenario: &Scenario) {
     for _ in 0..300 {
-        let pending = fluxo
+        let pending = flow
             .statistics(scenario.org)
             .expect("reads the statistics")
             .entry_pending;
         let turn_running = scenario
             .turns()
             .iter()
-            .any(|turno| turno.state == TurnState::Running);
+            .any(|turn| turn.state == TurnState::Running);
         if pending == 0 && !turn_running {
             return;
         }
@@ -1298,25 +1298,25 @@ async fn wait_queue_empty(fluxo: &Fluxo, scenario: &Scenario) {
 
 fn failure_provider() -> Script {
     Script::Failure(LlmError::Unavailable {
-        tentativas: 3,
+        attempts: 3,
         last_error: "503 unavailable".to_owned(),
     })
 }
 
 fn deliver(
-    fluxo: &Fluxo,
+    flow: &Flow,
     scenario: &Scenario,
-    id_externo: &str,
-    texto: &str,
+    external_id: &str,
+    text: &str,
 ) -> poph_types::InboxId {
-    fluxo
+    flow
         .receive_message(
             scenario.org,
             ReceivedMessage {
-                integration_id: scenario.integracao,
-                id_externo: id_externo.to_owned(),
-                conversa: scenario.conversa,
-                texto: texto.to_owned(),
+                integration_id: scenario.integration,
+                external_id: external_id.to_owned(),
+                conversation: scenario.conversation,
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
@@ -1356,13 +1356,13 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
         scenario.pause(),
     );
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(1_000)),
     );
-    let item = deliver(&fluxo, &scenario, "ext-repete-1", "oi");
+    let item = deliver(&flow, &scenario, "ext-repete-1", "oi");
 
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, item, 1).await;
     assert_eq!(fake.received().len(), 1);
     assert_eq!(
@@ -1384,7 +1384,7 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
         "nothing went to the output because of the failure"
     );
 
-    fluxo
+    flow
         .dispatch(scenario.org)
         .expect("despacha antes da hora");
     leave_pass(60).await;
@@ -1392,19 +1392,19 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
     assert_eq!(fake.received().len(), 1);
 
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("despacha vencido");
+    flow.dispatch(scenario.org).expect("despacha vencido");
     wait_attempts(&scenario, item, 2).await;
     assert_eq!(fake.received().len(), 2);
 
     scenario.advance(3_000);
-    fluxo
+    flow
         .dispatch(scenario.org)
         .expect("despacha antes da segunda espera");
     leave_pass(60).await;
     assert_eq!(fake.received().len(), 2, "growing wait: not due yet");
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("despacha vencido 2");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("despacha vencido 2");
+    wait_queue_empty(&flow, &scenario).await;
 
     assert_eq!(fake.received().len(), 3);
     let states: Vec<TurnState> = scenario.turns().iter().map(|t| t.state).collect();
@@ -1426,12 +1426,12 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
         .filter(|m| m.role == Role::Assistant)
         .collect();
     assert_eq!(replies.len(), 1, "one agent answer");
-    let saida = scenario
+    let output = scenario
         .store
         .outbox()
         .list_pending(scenario.org, 10)
         .expect("output");
-    assert_eq!(saida.len(), 1, "one message in the outbox");
+    assert_eq!(output.len(), 1, "one message in the outbox");
     assert_eq!(
         scenario
             .store
@@ -1454,20 +1454,20 @@ async fn failure_model_always_exhausts_three_attempts_concludes_without_reply() 
         scenario.pause(),
     );
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(1_000)),
     );
-    let item = deliver(&fluxo, &scenario, "ext-esgota-1", "oi");
+    let item = deliver(&flow, &scenario, "ext-esgota-1", "oi");
 
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, item, 1).await;
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("despacha 2");
+    flow.dispatch(scenario.org).expect("despacha 2");
     wait_attempts(&scenario, item, 2).await;
     scenario.advance(4_000);
-    fluxo.dispatch(scenario.org).expect("despacha 3");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("despacha 3");
+    wait_queue_empty(&flow, &scenario).await;
 
     assert_eq!(fake.received().len(), 3);
     let turns = scenario.turns();
@@ -1482,12 +1482,12 @@ async fn failure_model_always_exhausts_three_attempts_concludes_without_reply() 
     assert!(finished.processed_at.is_some(), "the entry was finished");
     assert!(
         finished
-            .ultimo_erro
+            .last_error
             .as_deref()
             .unwrap_or_default()
             .contains("503"),
         "{:?}",
-        finished.ultimo_erro
+        finished.last_error
     );
     assert!(
         scenario
@@ -1500,7 +1500,7 @@ async fn failure_model_always_exhausts_three_attempts_concludes_without_reply() 
     assert_eq!(scenario.messages().len(), 1, "only the client message");
 
     scenario.advance(3_600_000);
-    fluxo.dispatch(scenario.org).expect("dispatches again");
+    flow.dispatch(scenario.org).expect("dispatches again");
     leave_pass(60).await;
     assert_eq!(scenario.turns().len(), 3);
     assert_eq!(fake.received().len(), 3);
@@ -1515,13 +1515,13 @@ async fn with_limit_attempt_first_failure_definitive() {
     let scenario = Scenario::new("fail-one");
     let (engine, fake) = scenario.engine(vec![failure_provider()], scenario.pause());
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(1, Duration::from_millis(1_000)),
     );
-    deliver(&fluxo, &scenario, "ext-one-1", "oi");
-    fluxo.dispatch(scenario.org).expect("despacha");
-    wait_queue_empty(&fluxo, &scenario).await;
+    deliver(&flow, &scenario, "ext-one-1", "oi");
+    flow.dispatch(scenario.org).expect("despacha");
+    wait_queue_empty(&flow, &scenario).await;
     assert_eq!(fake.received().len(), 1);
     assert_eq!(engine.metrics().failures_model_definitive.value(), 1);
     assert_eq!(engine.metrics().failures_model_deferred.value(), 0);
@@ -1545,30 +1545,30 @@ async fn time_maximum_turn_counts_as_failure_model_enters_ladder() {
         options_turn,
     );
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(1_000)),
     );
-    let item = deliver(&fluxo, &scenario, "ext-tempo-1", "oi");
+    let item = deliver(&flow, &scenario, "ext-tempo-1", "oi");
 
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, item, 1).await;
-    let turno = scenario.turns().into_iter().next().expect("um turno");
-    assert_eq!(turno.state, TurnState::Failed);
+    let turn = scenario.turns().into_iter().next().expect("um turno");
+    assert_eq!(turn.state, TurnState::Failed);
     assert!(
-        turno
+        turn
             .error
             .as_deref()
             .unwrap_or_default()
             .contains("maximum time"),
         "{:?}",
-        turno.error
+        turn.error
     );
     assert_eq!(engine.metrics().failures_model_deferred.value(), 1);
 
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("despacha 2");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("despacha 2");
+    wait_queue_empty(&flow, &scenario).await;
     assert_eq!(fake.received().len(), 2);
     assert_eq!(
         scenario
@@ -1588,12 +1588,12 @@ async fn repeat_after_reply_recorded_not_calls_model() {
         scenario.pause(),
     );
     let engine = Arc::new(engine);
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::clone(&engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(1_000)),
     );
-    let item = deliver(&fluxo, &scenario, "ext-ja-1", "oi");
-    fluxo.dispatch(scenario.org).expect("despacha");
+    let item = deliver(&flow, &scenario, "ext-ja-1", "oi");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, item, 1).await;
     assert_eq!(fake.received().len(), 1);
 
@@ -1603,22 +1603,22 @@ async fn repeat_after_reply_recorded_not_calls_model() {
         .write(
             scenario.org,
             NewMessage {
-                conversation_id: scenario.conversa,
+                conversation_id: scenario.conversation,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: "answer that already left".to_owned(),
+                text: "answer that already left".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
         .expect("grava a resposta anterior");
 
     scenario.advance(1_000);
-    fluxo.dispatch(scenario.org).expect("dispatches again");
-    wait_queue_empty(&fluxo, &scenario).await;
+    flow.dispatch(scenario.org).expect("dispatches again");
+    wait_queue_empty(&flow, &scenario).await;
 
     assert_eq!(fake.received().len(), 1, "the model was not called again");
     assert_eq!(
@@ -1647,16 +1647,16 @@ async fn item_deferred_return_together_with_message_new_not_before_instant() {
         vec![failure_provider(), response("respondi as duas")],
         scenario.pause(),
     );
-    let fluxo = scenario.flow_with(
+    let flow = scenario.flow_with(
         Arc::new(engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(5_000)),
     );
-    let first = deliver(&fluxo, &scenario, "ext-antecipa-1", "primeira");
-    fluxo.dispatch(scenario.org).expect("despacha");
+    let first = deliver(&flow, &scenario, "ext-antecipa-1", "primeira");
+    flow.dispatch(scenario.org).expect("despacha");
     wait_attempts(&scenario, first, 1).await;
     assert_eq!(scenario.turns().len(), 1);
 
-    fluxo
+    flow
         .dispatch(scenario.org)
         .expect("dispatches without being due");
     leave_pass(60).await;
@@ -1667,9 +1667,9 @@ async fn item_deferred_return_together_with_message_new_not_before_instant() {
     );
     assert_eq!(fake.received().len(), 1);
 
-    deliver(&fluxo, &scenario, "ext-antecipa-2", "segunda");
-    fluxo.dispatch(scenario.org).expect("despacha a nova");
-    wait_queue_empty(&fluxo, &scenario).await;
+    deliver(&flow, &scenario, "ext-antecipa-2", "segunda");
+    flow.dispatch(scenario.org).expect("despacha a nova");
+    wait_queue_empty(&flow, &scenario).await;
 
     assert_eq!(fake.received().len(), 2);
     let replies = scenario

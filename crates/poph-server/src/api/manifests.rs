@@ -44,8 +44,8 @@ pub async fn show(
         return Err(ApiError::validation("kind", "required"));
     }
     match e.manifests.manifest(kind).await {
-        Ok(manifesto) => Ok(Json(
-            serde_json::to_value(&manifesto).unwrap_or_else(|_| json!({ "kind": kind })),
+        Ok(manifest) => Ok(Json(
+            serde_json::to_value(&manifest).unwrap_or_else(|_| json!({ "kind": kind })),
         )),
         Err(failure @ crate::manifests::ManifestFailure::Undeclared) => Err(ApiError::new(
             StatusCode::NOT_FOUND,

@@ -61,17 +61,17 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7480;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
         config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
-        let chave = CipherKey::derive(CIPHER_KEY).expect("cipher key");
-        let estado = ServerState::new(Arc::clone(&store), config)
+        let key = CipherKey::derive(CIPHER_KEY).expect("cipher key");
+        let state = ServerState::new(Arc::clone(&store), config)
             .expect("server state")
-            .with_encryption_key(Some(chave));
+            .with_encryption_key(Some(key));
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -79,7 +79,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -142,11 +142,11 @@ impl Scenario {
         }
         let response = request.send().await.expect("HTTP request");
         let status = response.status();
-        let texto = response.text().await.unwrap_or_default();
-        let json = if texto.trim().is_empty() {
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&texto).unwrap_or(Value::String(texto))
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
         };
         (status, json)
     }
@@ -186,11 +186,11 @@ impl Scenario {
             .await
             .expect("HTTP request");
         let status = response.status();
-        let texto = response.text().await.unwrap_or_default();
-        let json = if texto.trim().is_empty() {
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&texto).unwrap_or(Value::String(texto))
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
         };
         (status, json)
     }
@@ -221,7 +221,7 @@ impl Scenario {
         body["value"].as_str().expect("token value").to_owned()
     }
 
-    async fn criar(&self, path: &str, token: &str, body: Value) -> Value {
+    async fn create(&self, path: &str, token: &str, body: Value) -> Value {
         let (status, json) = self.send(Method::POST, path, token, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{path}: {json}");
         json
@@ -243,7 +243,7 @@ struct Backups {
 }
 
 impl Backups {
-    fn texto(&self) -> String {
+    fn text(&self) -> String {
         String::from_utf8_lossy(&self.bytes).into_owned()
     }
 
@@ -278,47 +278,47 @@ async fn build_org(c: &Scenario, slug: &str) -> (String, String, Value) {
     let id = org["id"].as_str().unwrap().to_owned();
     let token = c.create_token(&id, slug).await;
     let root = format!("/admin/v1/orgs/{id}");
-    let agente = c
-        .criar(
+    let agent = c
+        .create(
             &format!("{root}/agents"),
             &token,
             json!({"name": "Bia", "slug": format!("bia-{slug}")}),
         )
         .await;
-    let agent_id = agente["id"].as_str().unwrap().to_owned();
-    c.criar(
+    let agent_id = agent["id"].as_str().unwrap().to_owned();
+    c.create(
         &format!("{root}/agents/{agent_id}/instructions"),
         &token,
         json!({"markdown": "Answer with sympathy."}),
     )
     .await;
     let category = c
-        .criar(
+        .create(
             &format!("{root}/categories"),
             &token,
             json!({"name": format!("Categoria {slug}")}),
         )
         .await;
-    c.criar(
+    c.create(
         &format!("{root}/departments"),
         &token,
         json!({"name": format!("Departamento {slug}")}),
     )
     .await;
-    c.criar(
+    c.create(
         &format!("{root}/products"),
         &token,
         json!({"name": format!("Produto {slug}"), "price_cents": 1234, "category_id": category["id"]}),
     )
     .await;
     let group = c
-        .criar(
+        .create(
             &format!("{root}/knowledge"),
             &token,
             json!({"name": format!("Grupo {slug}")}),
         )
         .await;
-    c.criar(
+    c.create(
         &format!("{root}/knowledge/{}/items", group["id"].as_str().unwrap()),
         &token,
         json!({"title": "Prazo de entrega", "content": "The deadline is 5 business days."}),
@@ -375,7 +375,7 @@ async fn export_returns_org_file_without_secret_or_path() {
     let (org, token, file) = build_org(&c, "origem").await;
 
     let (status, downloaded_file) = c.download_backup(&org, &token, "").await;
-    assert_eq!(status, StatusCode::OK, "{}", downloaded_file.texto());
+    assert_eq!(status, StatusCode::OK, "{}", downloaded_file.text());
     assert_eq!(downloaded_file.header("content-type"), "application/json");
     assert_eq!(downloaded_file.header("x-content-type-options"), "nosniff");
     let disposition = downloaded_file.header("content-disposition");
@@ -411,16 +411,16 @@ async fn export_returns_org_file_without_secret_or_path() {
     }
     assert_eq!(document["tables"]["agents"].as_array().unwrap().len(), 1);
     assert_eq!(document["tables"]["products"].as_array().unwrap().len(), 1);
-    let integracao = &document["tables"]["integrations"][0];
-    assert_eq!(integracao["has_secret"], true);
-    assert_eq!(integracao["secret_fields"], json!(["token"]));
+    let integration = &document["tables"]["integrations"][0];
+    assert_eq!(integration["has_secret"], true);
+    assert_eq!(integration["secret_fields"], json!(["token"]));
     assert_eq!(
         document["tables"]["file_library"][0]["sha256"],
         file["sha256"]
     );
     assert!(!document["blobs"].as_array().unwrap().is_empty());
 
-    let raw = downloaded_file.texto();
+    let raw = downloaded_file.text();
     for forbidden in [
         SENTINEL_SECRET,
         "secrets_enc",
@@ -434,7 +434,7 @@ async fn export_returns_org_file_without_secret_or_path() {
         );
     }
 
-    let conversa = c
+    let conversation = c
         .store()
         .conversations()
         .create(
@@ -446,8 +446,8 @@ async fn export_returns_org_file_without_secret_or_path() {
                     .parse()
                     .expect("agent id"),
                 integration_id: None,
-                canal: "cli".into(),
-                peer_externo: None,
+                channel: "cli".into(),
+                external_peer: None,
                 target_department: None,
             },
         )
@@ -457,23 +457,23 @@ async fn export_returns_org_file_without_secret_or_path() {
         .write(
             org.parse().expect("org id"),
             poph_store::NewMessage {
-                conversation_id: conversa.id,
+                conversation_id: conversation.id,
                 direction: poph_store::Direction::Inbound,
                 role: poph_store::Role::User,
-                texto: "how are you?".to_owned(),
+                text: "how are you?".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
         .expect("mensagem");
-    let (status, com_conversas) = c
+    let (status, with_conversations) = c
         .download_backup(&org, &token, "?with_conversations=true")
         .await;
     assert_eq!(status, StatusCode::OK);
-    let document = com_conversas.json();
+    let document = with_conversations.json();
     assert_eq!(document["with_conversations"], true);
     assert_eq!(
         document["tables"]["conversations"]
@@ -500,7 +500,7 @@ async fn export_source(label: &str) -> (Vec<u8>, String) {
     let source = Scenario::new(&format!("origem-{label}")).await;
     let (org, token, _) = build_org(&source, "origem").await;
     let (status, file) = source.download_backup(&org, &token, "").await;
-    assert_eq!(status, StatusCode::OK, "{}", file.texto());
+    assert_eq!(status, StatusCode::OK, "{}", file.text());
     let sha = file.json()["tables"]["file_library"][0]["sha256"]
         .as_str()
         .unwrap()
@@ -557,7 +557,7 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
         )
         .await;
     assert_eq!(agents["items"].as_array().unwrap().len(), 1, "{agents}");
-    let agente = agents["items"][0]["id"].as_str().unwrap().to_owned();
+    let agent = agents["items"][0]["id"].as_str().unwrap().to_owned();
     let (_, products) = c
         .send(
             Method::GET,
@@ -570,7 +570,7 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
     let (_, files) = c
         .send(
             Method::GET,
-            &format!("/admin/v1/orgs/{target_id}/agents/{agente}/files"),
+            &format!("/admin/v1/orgs/{target_id}/agents/{agent}/files"),
             &target_token,
             None,
         )
@@ -580,7 +580,7 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
     let response = c
         .client
         .get(c.url(&format!(
-            "/admin/v1/orgs/{target_id}/agents/{agente}/files/{}/content",
+            "/admin/v1/orgs/{target_id}/agents/{agent}/files/{}/content",
             files["items"][0]["id"].as_str().unwrap()
         )))
         .bearer_auth(&target_token)
@@ -603,14 +603,14 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
     let (_, integrations) = c
         .send(
             Method::GET,
-            &format!("/admin/v1/orgs/{target_id}/agents/{agente}/integrations"),
+            &format!("/admin/v1/orgs/{target_id}/agents/{agent}/integrations"),
             &target_token,
             None,
         )
         .await;
-    let integracao = &integrations["items"][0];
-    assert_eq!(integracao["secrets_filled"], json!([]), "{integracao}");
-    assert_eq!(integracao["configuration"]["instance"], "bia");
+    let integration = &integrations["items"][0];
+    assert_eq!(integration["secrets_filled"], json!([]), "{integration}");
+    assert_eq!(integration["configuration"]["instance"], "bia");
 
     let (status, refusal) = c.import(&target_id, &target_token, &bytes).await;
     assert_eq!(status, StatusCode::CONFLICT, "{refusal}");
@@ -676,7 +676,7 @@ async fn slug_conflict_is_409_and_writes_nothing() {
     let target = c.create_org("Destino", "destino").await;
     let target_id = target["id"].as_str().unwrap().to_owned();
     let target_token = c.create_token(&target_id, "destino").await;
-    c.criar(
+    c.create(
         &format!("/admin/v1/orgs/{target_id}/agents"),
         &target_token,
         json!({"name": "Another Bia", "slug": "bia-origem"}),
@@ -764,20 +764,20 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
     let (org, token, _) = build_org(&c, "sobrescreve").await;
     let root = format!("/admin/v1/orgs/{org}");
     let (status, file) = c.download_backup(&org, &token, "").await;
-    assert_eq!(status, StatusCode::OK, "{}", file.texto());
+    assert_eq!(status, StatusCode::OK, "{}", file.text());
     let bytes = file.bytes;
 
     let (_, agents) = c
         .send(Method::GET, &format!("{root}/agents"), &token, None)
         .await;
-    let agente = agents["items"][0].clone();
-    let agent_id = agente["id"].as_str().unwrap().to_owned();
-    let versao = agente["version"].as_i64().expect("agent version");
+    let agent = agents["items"][0].clone();
+    let agent_id = agent["id"].as_str().unwrap().to_owned();
+    let version = agent["version"].as_i64().expect("agent version");
     let response = c
         .client
         .patch(c.url(&format!("{root}/agents/{agent_id}")))
         .bearer_auth(&token)
-        .header("if-match", versao.to_string())
+        .header("if-match", version.to_string())
         .json(&json!({"name": "Nome Depois Do Backup"}))
         .send()
         .await
@@ -789,9 +789,9 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
     assert_eq!(code(&error), "import_overwrites", "{error}");
     let rows = error["details"]["lines"].as_u64().unwrap_or(0);
     assert!(rows > 0, "{error}");
-    let tabelas = error["details"]["tables"].as_object().expect("tabelas");
+    let tables = error["details"]["tables"].as_object().expect("tabelas");
     assert_eq!(
-        tabelas.get("agents").and_then(Value::as_u64),
+        tables.get("agents").and_then(Value::as_u64),
         Some(1),
         "{error}"
     );
@@ -803,14 +803,14 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
             .any(|e| e.as_str().unwrap_or("").starts_with("agents: ")),
         "{error}"
     );
-    let sum: u64 = tabelas.values().filter_map(Value::as_u64).sum();
+    let sum: u64 = tables.values().filter_map(Value::as_u64).sum();
     assert_eq!(
         sum, rows,
         "the total matches the sum of the tables: {error}"
     );
-    let texto = error.to_string();
+    let text = error.to_string();
     for forbidden in [SENTINEL_SECRET, "secrets_enc", "blob_path"] {
-        assert!(!texto.contains(forbidden), "vazou `{forbidden}`: {texto}");
+        assert!(!text.contains(forbidden), "vazou `{forbidden}`: {text}");
     }
     let (_, after) = c
         .send(
@@ -859,7 +859,7 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         )
         .await;
     assert_eq!(
-        revertido["name"], agente["name"],
+        revertido["name"], agent["name"],
         "with overwrite the agent goes back to the file value: {revertido}"
     );
 
@@ -927,7 +927,7 @@ async fn requires_token_and_respects_token_org() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let (status, error) = c.download_backup(&b, &token_a, "").await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{}", error.texto());
+    assert_eq!(status, StatusCode::FORBIDDEN, "{}", error.text());
     let (status, error) = c.import(&b, &token_a, b"{}").await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{error}");
     assert_eq!(code(&error), "forbidden");

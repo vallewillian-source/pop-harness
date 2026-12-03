@@ -49,8 +49,8 @@ struct Gravador {
 }
 
 impl TurnObserver for Gravador {
-    fn evento(&mut self, evento: TurnEvent) {
-        self.events.push(evento);
+    fn event(&mut self, event: TurnEvent) {
+        self.events.push(event);
     }
 }
 
@@ -58,7 +58,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     provider: Arc<FakeProvider>,
 }
 
@@ -84,7 +84,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -100,7 +100,7 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 "{}",
                 "# Bia\n\nYou are the FixProLar attendant.",
@@ -112,7 +112,7 @@ impl Scenario {
                 .agents()
                 .update(
                     org,
-                    agente,
+                    agent,
                     1,
                     AgentChange {
                         handoff_active: Some(true),
@@ -128,21 +128,21 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
+            agent,
             provider,
         }
     }
 
-    fn conversa(&self) -> ConversationId {
+    fn conversation(&self) -> ConversationId {
         self.store
             .conversations()
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: self.agente,
+                    agent_id: self.agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -150,20 +150,20 @@ impl Scenario {
             .id
     }
 
-    fn say(&self, conversa: ConversationId, texto: &str) -> MessageId {
+    fn say(&self, conversation: ConversationId, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -175,14 +175,14 @@ impl Scenario {
         let current = self
             .store
             .agents()
-            .get(self.org, self.agente)
+            .get(self.org, self.agent)
             .expect("reads the agent");
         let json = serde_json::json!({ "situacoes_de_handoff": situations }).to_string();
         self.store
             .agents()
             .update(
                 self.org,
-                self.agente,
+                self.agent,
                 current.version,
                 AgentChange {
                     jev_json: Some(json),
@@ -215,59 +215,59 @@ impl Scenario {
         engine
     }
 
-    async fn turno(
+    async fn turn(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
     ) -> TurnSummary {
-        self.turn_observed(engine, conversa, gatilho, &mut NoopObserver)
+        self.turn_observed(engine, conversation, trigger, &mut NoopObserver)
             .await
     }
 
     async fn turn_observed(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
         observer: &mut dyn TurnObserver,
     ) -> TurnSummary {
         engine
-            .run(TurnInput::new(self.org, conversa, gatilho), observer)
+            .run(TurnInput::new(self.org, conversation, trigger), observer)
             .await
             .expect("o turno roda")
     }
 
-    fn conversation_recorded(&self, conversa: ConversationId) -> Vec<(Role, String)> {
+    fn conversation_recorded(&self, conversation: ConversationId) -> Vec<(Role, String)> {
         self.store
             .messages()
-            .last_set(self.org, conversa, 50)
+            .last_set(self.org, conversation, 50)
             .expect("reads the messages")
             .into_iter()
-            .map(|mensagem| (mensagem.role, mensagem.texto))
+            .map(|message| (message.role, message.text))
             .collect()
     }
 
-    fn replies_agent(&self, conversa: ConversationId) -> Vec<String> {
-        self.conversation_recorded(conversa)
+    fn replies_agent(&self, conversation: ConversationId) -> Vec<String> {
+        self.conversation_recorded(conversation)
             .into_iter()
             .filter(|(role, _)| *role == Role::Assistant)
-            .map(|(_, texto)| texto)
+            .map(|(_, text)| text)
             .collect()
     }
 
-    fn status(&self, conversa: ConversationId) -> poph_store::ConversationStatus {
+    fn status(&self, conversation: ConversationId) -> poph_store::ConversationStatus {
         self.store
             .conversations()
-            .get(self.org, conversa)
+            .get(self.org, conversation)
             .expect("reads the conversation")
             .status
     }
 
-    fn last_turn(&self, conversa: ConversationId) -> poph_store::Turno {
+    fn last_turn(&self, conversation: ConversationId) -> poph_store::Turn {
         self.store
             .turns()
-            .list(self.org, conversa, Page::with_limit(20))
+            .list(self.org, conversation, Page::with_limit(20))
             .expect("lista os turnos")
             .into_iter()
             .next_back()
@@ -281,15 +281,15 @@ impl Scenario {
             .expect("reads the audit")
     }
 
-    fn reopen(&self, conversa: ConversationId) {
+    fn reopen(&self, conversation: ConversationId) {
         let current = self
             .store
             .conversations()
-            .get(self.org, conversa)
+            .get(self.org, conversation)
             .expect("reads the conversation");
         self.store
             .conversations()
-            .reopen_audited(self.org, conversa, current.version, "teste".to_owned())
+            .reopen_audited(self.org, conversation, current.version, "teste".to_owned())
             .expect("reabre a conversa");
     }
 }
@@ -300,14 +300,14 @@ impl Drop for Scenario {
     }
 }
 
-fn script(texto: &str) -> Script {
+fn script(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 10,
-            saida: 5,
+            output: 5,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -328,11 +328,11 @@ fn response(choice: &str, confidence: f64) -> JevResponse {
     item
 }
 
-fn jev(decisao: &'static str, confidence: f64, risk: Option<(&'static str, f64)>) -> Arc<FakeJev> {
+fn jev(decision: &'static str, confidence: f64, risk: Option<(&'static str, f64)>) -> Arc<FakeJev> {
     Arc::new(FakeJev::new(move |request: &JevRequest| {
         let mut replies = BTreeMap::new();
         if request.questions.contains_key("g1_transferir") {
-            replies.insert("g1_transferir".to_owned(), response(decisao, confidence));
+            replies.insert("g1_transferir".to_owned(), response(decision, confidence));
         }
         if request.questions.contains_key(RISK_QUESTION_ID)
             && let Some((tipo, confidence)) = risk
@@ -355,34 +355,34 @@ fn engine_judge(jev: Arc<FakeJev>) -> Arc<JevEngine> {
 async fn transfers_with_guidance_not_calls_model() {
     let scenario = Scenario::new("orientacao", true);
     scenario.situations_handoff(&["risk with a product"]);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = jev(G1_TRANSFER, 0.95, Some((INGESTION_RISK, 0.9)));
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev))),
         HandoffGuidance::default(),
     );
 
-    let gatilho = scenario.say(conversa, "my son swallowed the bait poison, what now?");
+    let trigger = scenario.say(conversation, "my son swallowed the bait poison, what now?");
     let mut observer = Gravador::default();
     let summary = scenario
-        .turn_observed(&engine, conversa, gatilho, &mut observer)
+        .turn_observed(&engine, conversation, trigger, &mut observer)
         .await;
 
     assert!(
         scenario.provider.received().is_empty(),
         "a transferred conversation cannot call the LLM"
     );
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     let expected = format!("{APROVADO_INGESTAO}\n\n{APPROVED_AUTOMATIC}");
-    assert_eq!(summary.texto, expected);
+    assert_eq!(summary.text, expected);
     assert_eq!(
-        summary.motivo_fim.as_deref(),
+        summary.end_reason.as_deref(),
         Some("transferred to a human")
     );
 
-    assert_eq!(scenario.replies_agent(conversa), vec![expected.clone()]);
+    assert_eq!(scenario.replies_agent(conversation), vec![expected.clone()]);
     assert_eq!(
-        scenario.status(conversa),
+        scenario.status(conversation),
         poph_store::ConversationStatus::Transferred
     );
     let pending = scenario
@@ -398,24 +398,24 @@ async fn transfers_with_guidance_not_calls_model() {
         expected
     );
 
-    let turno = scenario.last_turn(conversa);
+    let turn = scenario.last_turn(conversation);
     let stored: serde_json::Value =
-        serde_json::from_str(&turno.jev_json).expect("jev_json is JSON");
+        serde_json::from_str(&turn.jev_json).expect("jev_json is JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g1");
     assert_eq!(stored["decisoes"][0]["escolha"], G1_TRANSFER);
     assert_eq!(stored["risco"]["tipo"], INGESTION_RISK);
-    assert_eq!(turno.state, TurnState::Completed);
+    assert_eq!(turn.state, TurnState::Completed);
 
     let records = scenario.audit();
     let transfer = records
         .iter()
-        .find(|registration| registration.acao == "transfer")
+        .find(|registration| registration.action == "transfer")
         .expect("the transfer is audited");
-    assert_eq!(transfer.ator_tipo, "system");
+    assert_eq!(transfer.actor_kind, "system");
     assert_eq!(transfer.entity, "conversation");
     assert_eq!(
         transfer.entity_id.as_deref(),
-        Some(conversa.to_string().as_str())
+        Some(conversation.to_string().as_str())
     );
     let detail: serde_json::Value =
         serde_json::from_str(&transfer.detail_json).expect("detail is JSON");
@@ -423,8 +423,8 @@ async fn transfers_with_guidance_not_calls_model() {
     assert_eq!(detail["risco"], INGESTION_RISK);
 
     assert!(
-        observer.events.iter().any(|evento| matches!(
-            evento,
+        observer.events.iter().any(|event| matches!(
+            event,
             TurnEvent::Handoff {
                 guidance: true,
                 risk_kind: Some(tipo),
@@ -440,20 +440,20 @@ async fn transfers_with_guidance_not_calls_model() {
         requests[1].questions.keys().collect::<Vec<_>>(),
         vec![RISK_QUESTION_ID]
     );
-    assert_eq!(requests[1].estado["canal"], "cli");
+    assert_eq!(requests[1].state["canal"], "cli");
 }
 
 #[tokio::test]
 async fn others_two_kinds_risk_use_texts_approved() {
     for (tipo, aprovado) in [(ANIMAL_RISK, APROVADO_ANIMAL), (OTHER_RISK, APPROVED_OTHER)] {
         let scenario = Scenario::new(&format!("tipo-{tipo}"), true);
-        let conversa = scenario.conversa();
+        let conversation = scenario.conversation();
         let jev = jev(G1_TRANSFER, 0.95, Some((tipo, 0.8)));
         let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
-        let gatilho = scenario.say(conversa, "there is a scorpion in my son crib");
-        let summary = scenario.turno(&engine, conversa, gatilho).await;
+        let trigger = scenario.say(conversation, "there is a scorpion in my son crib");
+        let summary = scenario.turn(&engine, conversation, trigger).await;
         assert_eq!(
-            summary.texto,
+            summary.text,
             format!("{aprovado}\n\n{APPROVED_AUTOMATIC}"),
             "wrong text for {tipo}"
         );
@@ -463,12 +463,12 @@ async fn others_two_kinds_risk_use_texts_approved() {
 #[tokio::test]
 async fn transferred_not_answers_until_reopen() {
     let scenario = Scenario::new("reabrir", true);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = Arc::new(FakeJev::new(|request: &JevRequest| {
-        let last = request.estado["conversa"]["mensagens"]
+        let last = request.state["conversa"]["mensagens"]
             .as_array()
             .and_then(|messages| messages.last())
-            .and_then(|mensagem| mensagem["texto"].as_str())
+            .and_then(|message| message["texto"].as_str())
             .unwrap_or("")
             .to_owned();
         let mut replies = BTreeMap::new();
@@ -491,50 +491,50 @@ async fn transferred_not_answers_until_reopen() {
     }));
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
 
-    let gatilho = scenario.say(
-        conversa,
+    let trigger = scenario.say(
+        conversation,
         "I want to talk to a person, there is a snake here",
     );
-    let first = scenario.turno(&engine, conversa, gatilho).await;
-    assert_eq!(first.estado, TurnState::Completed);
+    let first = scenario.turn(&engine, conversation, trigger).await;
+    assert_eq!(first.state, TurnState::Completed);
     assert_eq!(scenario.provider.received().len(), 0);
 
-    let second_trigger = scenario.say(conversa, "anyone there?");
-    let second = scenario.turno(&engine, conversa, second_trigger).await;
-    assert_eq!(second.estado, TurnState::Skipped);
+    let second_trigger = scenario.say(conversation, "anyone there?");
+    let second = scenario.turn(&engine, conversation, second_trigger).await;
+    assert_eq!(second.state, TurnState::Skipped);
     assert!(
         second.error.unwrap_or_default().contains("transferred"),
         "the ignored turn reason says the conversation is transferred"
     );
     assert_eq!(scenario.provider.received().len(), 0);
     let texts: Vec<String> = scenario
-        .conversation_recorded(conversa)
+        .conversation_recorded(conversation)
         .into_iter()
-        .map(|(_, texto)| texto)
+        .map(|(_, text)| text)
         .collect();
     assert!(texts.contains(&"anyone there?".to_owned()));
 
-    scenario.reopen(conversa);
+    scenario.reopen(conversation);
     assert_eq!(
-        scenario.status(conversa),
+        scenario.status(conversation),
         poph_store::ConversationStatus::Open
     );
-    let third_trigger = scenario.say(conversa, "e o prazo de entrega?");
-    let third_one = scenario.turno(&engine, conversa, third_trigger).await;
-    assert_eq!(third_one.estado, TurnState::Completed);
-    assert_eq!(third_one.texto, REPLY_MODEL);
+    let third_trigger = scenario.say(conversation, "e o prazo de entrega?");
+    let third_one = scenario.turn(&engine, conversation, third_trigger).await;
+    assert_eq!(third_one.state, TurnState::Completed);
+    assert_eq!(third_one.text, REPLY_MODEL);
     assert_eq!(scenario.provider.received().len(), 1);
 }
 
 #[tokio::test]
 async fn error_question_risk_transfers_with_message_automatic() {
     let scenario = Scenario::new("risco-erro", true);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = Arc::new(FakeJev::new(|request: &JevRequest| {
         if request.questions.contains_key(RISK_QUESTION_ID) {
             return Err(poph_jev::JevError::Status {
                 code: 503,
-                motivo: "Service Unavailable".to_owned(),
+                reason: "Service Unavailable".to_owned(),
             });
         }
         let mut replies = BTreeMap::new();
@@ -547,29 +547,29 @@ async fn error_question_risk_transfers_with_message_automatic() {
     }));
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "quero um atendente");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "quero um atendente");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, APPROVED_AUTOMATIC);
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, APPROVED_AUTOMATIC);
     assert_eq!(
-        scenario.status(conversa),
+        scenario.status(conversation),
         poph_store::ConversationStatus::Transferred
     );
     assert_eq!(
-        scenario.replies_agent(conversa),
+        scenario.replies_agent(conversation),
         vec![APPROVED_AUTOMATIC.to_owned()]
     );
     assert!(scenario.provider.received().is_empty());
-    let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
+    let turn = scenario.last_turn(conversation);
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
     assert!(stored["risco"]["falha"].as_str().is_some());
 }
 
 #[tokio::test]
 async fn deadline_question_risk_suppresses_guidance() {
     let scenario = Scenario::new("risco-prazo", true);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = Arc::new(
         FakeJev::with_choices(BTreeMap::from([
             ("g1_transferir".to_owned(), G1_TRANSFER.to_owned()),
@@ -580,15 +580,15 @@ async fn deadline_question_risk_suppresses_guidance() {
     let guidance = HandoffGuidance::default().with_timeout(Duration::from_millis(20));
     let engine = scenario.engine(Some(engine_judge(jev)), guidance);
 
-    let gatilho = scenario.say(conversa, "meu filho tomou o veneno");
+    let trigger = scenario.say(conversation, "meu filho tomou o veneno");
     let beginning = Instant::now();
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let summary = scenario.turn(&engine, conversation, trigger).await;
     assert!(beginning.elapsed() < Duration::from_secs(5));
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, APPROVED_AUTOMATIC);
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, APPROVED_AUTOMATIC);
     assert_eq!(
-        scenario.status(conversa),
+        scenario.status(conversation),
         poph_store::ConversationStatus::Transferred
     );
 }
@@ -600,14 +600,14 @@ async fn without_risk_reliable_sends_message_automatic() {
         ("confianca-baixa", (INGESTION_RISK, 0.2)),
     ] {
         let scenario = Scenario::new(&format!("risco-{label}"), true);
-        let conversa = scenario.conversa();
+        let conversation = scenario.conversation();
         let jev = jev(G1_TRANSFER, 0.95, Some(risk));
         let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
-        let gatilho = scenario.say(conversa, "I want to speak to the attendant, please");
-        let summary = scenario.turno(&engine, conversa, gatilho).await;
-        assert_eq!(summary.texto, APPROVED_AUTOMATIC, "caso {label}");
+        let trigger = scenario.say(conversation, "I want to speak to the attendant, please");
+        let summary = scenario.turn(&engine, conversation, trigger).await;
+        assert_eq!(summary.text, APPROVED_AUTOMATIC, "caso {label}");
         assert_eq!(
-            scenario.status(conversa),
+            scenario.status(conversation),
             poph_store::ConversationStatus::Transferred
         );
     }
@@ -616,7 +616,7 @@ async fn without_risk_reliable_sends_message_automatic() {
 #[tokio::test]
 async fn guidance_disabled_not_does_second_question() {
     let scenario = Scenario::new("orientacao-desligada", true);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = jev(G1_TRANSFER, 0.95, Some((INGESTION_RISK, 0.9)));
     let guidance = HandoffGuidance {
         active: false,
@@ -624,10 +624,10 @@ async fn guidance_disabled_not_does_second_question() {
     };
     let engine = scenario.engine(Some(engine_judge(Arc::clone(&jev))), guidance);
 
-    let gatilho = scenario.say(conversa, "I want to talk to someone");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to talk to someone");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.texto, APPROVED_AUTOMATIC);
+    assert_eq!(summary.text, APPROVED_AUTOMATIC);
     assert_eq!(jev.requests().len(), 1, "only the turn batch was called");
     assert_eq!(jev.calls(), 1);
 }
@@ -635,31 +635,31 @@ async fn guidance_disabled_not_does_second_question() {
 #[tokio::test]
 async fn text_empty_configuration_not_guides() {
     let scenario = Scenario::new("texto-vazio", true);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = jev(G1_TRANSFER, 0.95, Some((INGESTION_RISK, 0.9)));
     let guidance = HandoffGuidance::default().with_text(INGESTION_RISK, "");
     let engine = scenario.engine(Some(engine_judge(jev)), guidance);
 
-    let gatilho = scenario.say(conversa, "meu filho engoliu o veneno");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
-    assert_eq!(summary.texto, APPROVED_AUTOMATIC);
+    let trigger = scenario.say(conversation, "meu filho engoliu o veneno");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
+    assert_eq!(summary.text, APPROVED_AUTOMATIC);
 }
 
 #[tokio::test]
 async fn g1_disabled_not_transfers() {
     let scenario = Scenario::new("g1-desligado", true);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = jev(G1_TRANSFER, 0.99, Some((INGESTION_RISK, 0.99)));
     let evaluator = Arc::new(JevEngine::new(jev, JevGates::default(), "jev-latest"));
     let engine = scenario.engine(Some(evaluator), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "I want to speak to a human attendant");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to speak to a human attendant");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, REPLY_MODEL);
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, REPLY_MODEL);
     assert_eq!(
-        scenario.status(conversa),
+        scenario.status(conversation),
         poph_store::ConversationStatus::Open
     );
     assert_eq!(scenario.provider.received().len(), 1);
@@ -669,16 +669,16 @@ async fn g1_disabled_not_transfers() {
 #[tokio::test]
 async fn agent_without_handoff_not_transfers() {
     let scenario = Scenario::new("without-handoff", false);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = jev(G1_TRANSFER, 0.99, Some((INGESTION_RISK, 0.99)));
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "I want to speak to a human attendant");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to speak to a human attendant");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.texto, REPLY_MODEL);
+    assert_eq!(summary.text, REPLY_MODEL);
     assert_eq!(
-        scenario.status(conversa),
+        scenario.status(conversation),
         poph_store::ConversationStatus::Open
     );
 }
@@ -686,17 +686,17 @@ async fn agent_without_handoff_not_transfers() {
 #[tokio::test]
 async fn g1_continue_answers_normally() {
     let scenario = Scenario::new("continuar", true);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = jev(G1_CONTINUE, 0.99, None);
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "what is the delivery deadline?");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "what is the delivery deadline?");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, REPLY_MODEL);
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, REPLY_MODEL);
     assert_eq!(
-        scenario.status(conversa),
+        scenario.status(conversation),
         poph_store::ConversationStatus::Open
     );
     assert_eq!(
@@ -711,7 +711,7 @@ async fn g1_continue_answers_normally() {
         !scenario
             .audit()
             .iter()
-            .any(|registration| registration.acao == "transfer")
+            .any(|registration| registration.action == "transfer")
     );
 }
 
@@ -733,14 +733,14 @@ async fn transfer_keeps_department_agent() {
     let current = scenario
         .store
         .agents()
-        .get(scenario.org, scenario.agente)
+        .get(scenario.org, scenario.agent)
         .expect("reads the agent");
     scenario
         .store
         .agents()
         .update(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             current.version,
             AgentChange {
                 handoff_department: Some(default),
@@ -749,16 +749,16 @@ async fn transfer_keeps_department_agent() {
         )
         .expect("define o departamento humano");
 
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = jev(G1_TRANSFER, 0.95, Some((ANIMAL_RISK, 0.9)));
     let engine = scenario.engine(Some(engine_judge(jev)), HandoffGuidance::default());
-    let gatilho = scenario.say(conversa, "there is a spider in the bedroom");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "there is a spider in the bedroom");
+    scenario.turn(&engine, conversation, trigger).await;
 
     let stored = scenario
         .store
         .conversations()
-        .get(scenario.org, conversa)
+        .get(scenario.org, conversation)
         .expect("reads the conversation");
     assert_eq!(stored.status, poph_store::ConversationStatus::Transferred);
     assert_eq!(stored.target_department, Some(default));
@@ -767,20 +767,20 @@ async fn transfer_keeps_department_agent() {
 #[tokio::test]
 async fn second_question_not_uses_cache_batch() {
     let scenario = Scenario::new("cache", true);
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = jev(G1_TRANSFER, 0.95, Some((INGESTION_RISK, 0.9)));
     let evaluator = engine_judge(Arc::clone(&jev));
     let engine = scenario.engine(Some(evaluator), HandoffGuidance::default());
 
-    let gatilho = scenario.say(conversa, "engoliu o produto");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "engoliu o produto");
+    scenario.turn(&engine, conversation, trigger).await;
     assert_eq!(jev.requests().len(), 2);
     assert_eq!(
         jev.requests()[1].questions.keys().collect::<Vec<_>>(),
         vec![RISK_QUESTION_ID]
     );
     assert_eq!(
-        jev.requests()[0].estado["conversa"],
-        jev.requests()[1].estado["conversa"]
+        jev.requests()[0].state["conversa"],
+        jev.requests()[1].state["conversa"]
     );
 }

@@ -20,7 +20,7 @@ pub struct RecoveredPassage {
     pub title: String,
     #[serde(rename = "grupo")]
     pub group: String,
-    pub texto: String,
+    pub text: String,
     #[serde(rename = "similaridade")]
     pub similarity: f32,
     #[serde(rename = "relevancia")]
@@ -49,7 +49,7 @@ pub trait KnowledgeSearcher: Send + Sync {
     fn search(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         query: String,
         parameters: SearchParameters,
     ) -> SearchFuture<'_>;
@@ -73,18 +73,18 @@ impl KnowledgeBase {
         &self.store
     }
 
-    pub async fn synchronise_agent(&self, org: OrgId, agente: AgentId) -> Resultado<IndexReport> {
-        let items = self.store.knowledge().agent_items(org, agente)?;
+    pub async fn synchronise_agent(&self, org: OrgId, agent: AgentId) -> Resultado<IndexReport> {
+        let items = self.store.knowledge().agent_items(org, agent)?;
         let for_index: Vec<poph_rag::ItemRag> = items
             .into_iter()
             .map(|item| poph_rag::ItemRag {
                 id: item.id,
                 title: item.title,
-                texto: item.content,
-                versao: item.version,
+                text: item.content,
+                version: item.version,
             })
             .collect();
-        Ok(self.index.index_agent(org, agente, &for_index).await?)
+        Ok(self.index.index_agent(org, agent, &for_index).await?)
     }
 
     pub async fn synchronise_group(
@@ -94,8 +94,8 @@ impl KnowledgeBase {
     ) -> Resultado<Vec<(AgentId, IndexReport)>> {
         let agents = self.store.knowledge().agents_from_group(org, group)?;
         let mut reports = Vec::with_capacity(agents.len());
-        for agente in agents {
-            reports.push((agente, self.synchronise_agent(org, agente).await?));
+        for agent in agents {
+            reports.push((agent, self.synchronise_agent(org, agent).await?));
         }
         Ok(reports)
     }
@@ -108,9 +108,9 @@ impl KnowledgeBase {
             if batch.is_empty() {
                 return Ok(reports);
             }
-            page.after = batch.last().map(|agente| agente.id.as_uuid());
-            for agente in batch {
-                reports.push((agente.id, self.synchronise_agent(org, agente.id).await?));
+            page.after = batch.last().map(|agent| agent.id.as_uuid());
+            for agent in batch {
+                reports.push((agent.id, self.synchronise_agent(org, agent.id).await?));
             }
         }
     }
@@ -120,12 +120,12 @@ impl KnowledgeSearcher for KnowledgeBase {
     fn search(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         query: String,
         parameters: SearchParameters,
     ) -> SearchFuture<'_> {
         Box::pin(async move {
-            match self.store.agents().get(org, agente) {
+            match self.store.agents().get(org, agent) {
                 Ok(a) if a.status == poph_store::Status::Active => {}
                 Ok(_) => return Ok(Vec::new()),
                 Err(e) if e.is_not_found() => return Ok(Vec::new()),
@@ -136,7 +136,7 @@ impl KnowledgeSearcher for KnowledgeBase {
                 .index
                 .search_hybrid(
                     org,
-                    agente,
+                    agent,
                     &query,
                     &SearchConfig {
                         top_k,
@@ -145,17 +145,17 @@ impl KnowledgeSearcher for KnowledgeBase {
                     },
                 )
                 .await?;
-            match self.store.agents().get(org, agente) {
+            match self.store.agents().get(org, agent) {
                 Ok(a) if a.status == poph_store::Status::Active => {}
                 Ok(_) => return Ok(Vec::new()),
                 Err(e) if e.is_not_found() => return Ok(Vec::new()),
                 Err(e) => return Err(e.into()),
             }
-            let index = self.index.indexed_items(org, agente)?;
+            let index = self.index.indexed_items(org, agent)?;
             let elegiveis: std::collections::HashMap<_, _> = self
                 .store
                 .knowledge()
-                .agent_items(org, agente)?
+                .agent_items(org, agent)?
                 .into_iter()
                 .filter(|item| {
                     let current = poph_rag::chunks::source_hash(
@@ -167,21 +167,21 @@ impl KnowledgeSearcher for KnowledgeBase {
                 })
                 .map(|item| (item.id, item.group))
                 .collect();
-            let mut saida = Vec::with_capacity(findings.len());
+            let mut output = Vec::with_capacity(findings.len());
             for finding in findings {
                 let Some(group) = elegiveis.get(&finding.chunk.item).cloned() else {
                     continue;
                 };
-                saida.push(RecoveredPassage {
+                output.push(RecoveredPassage {
                     item: finding.chunk.item,
                     title: finding.chunk.title,
                     group,
-                    texto: finding.chunk.texto,
+                    text: finding.chunk.text,
                     similarity: finding.similarity,
                     relevance: finding.relevance,
                 });
             }
-            Ok(saida)
+            Ok(output)
         })
     }
 }
@@ -237,11 +237,11 @@ impl InternalTool for QueryKnowledge {
                 .get("consulta")
                 .and_then(serde_json::Value::as_str)
                 .map(str::trim)
-                .filter(|texto| !texto.is_empty())
+                .filter(|text| !text.is_empty())
                 .ok_or_else(|| "error: the `consulta` argument is required".to_owned())?
                 .to_owned();
             let hot = config
-                .load_verify(context.org, context.agente)
+                .load_verify(context.org, context.agent)
                 .map_err(|error| {
                     format!("error: could not load the agent configuration: {error}")
                 })?;
@@ -250,7 +250,7 @@ impl InternalTool for QueryKnowledge {
                 cutoff: hot.cutoff as f32,
             };
             let passages = base
-                .search(context.org, context.agente, query, parameters)
+                .search(context.org, context.agent, query, parameters)
                 .await
                 .map_err(|error| format!("error: the search failed: {error}"))?;
             Ok(format_passages(&passages))

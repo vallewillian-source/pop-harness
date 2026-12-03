@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use poph_store::{
-    Agente, ExecutionStart, ExecutionState, FlowTransition, NewAgent, NewConversation, NewOrg, Org,
+    Agent, ExecutionStart, ExecutionState, FlowTransition, NewAgent, NewConversation, NewOrg, Org,
     Store, StoredExecution, TransitionEffect, TransitionEvent, TransitionExtras,
 };
 use poph_types::{
@@ -62,7 +62,7 @@ impl Scenario {
             .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
         self.store()
             .agents()
             .create(
@@ -76,7 +76,7 @@ impl Scenario {
             .expect("creates the agent")
     }
 
-    fn case(&self, org: &Org, agent: &Agente) -> (poph_store::Conversa, RecordId) {
+    fn case(&self, org: &Org, agent: &Agent) -> (poph_store::Conversation, RecordId) {
         let conversation = self
             .store()
             .conversations()
@@ -85,8 +85,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "console".to_owned(),
-                    peer_externo: Some("client-1".to_owned()),
+                    channel: "console".to_owned(),
+                    external_peer: Some("client-1".to_owned()),
                     target_department: None,
                 },
             )
@@ -131,7 +131,7 @@ impl Scenario {
     fn open(
         &self,
         org: &Org,
-        agent: &Agente,
+        agent: &Agent,
         case: RecordId,
         flow: FlowId,
         revision: RevisionId,
@@ -145,12 +145,12 @@ impl Scenario {
             .start_execution(
                 org.id,
                 ExecutionStart {
-                    chave_idempotencia: None,
+                    idempotency_key: None,
                     case,
                     flow,
                     revision,
                     actor: EventActor::Agent,
-                    ator_ref: Some("test-agent"),
+                    actor_ref: Some("test-agent"),
                     jev_decision: None,
                     initial_state: state_initial("collection"),
                     inbound_effects: Vec::new(),
@@ -167,23 +167,23 @@ impl Drop for Scenario {
     }
 }
 
-fn state_initial(etapa: &str) -> ExecutionState {
+fn state_initial(step: &str) -> ExecutionState {
     ExecutionState {
         status: ExecutionStatus::Active,
-        no_atual: etapa.to_owned(),
-        dados_json: "{}".to_owned(),
+        current_node: step.to_owned(),
+        data_json: "{}".to_owned(),
         acting_actors: Vec::new(),
         result: None,
         reason: None,
     }
 }
 
-fn transition_partial(etapa: &str) -> FlowTransition {
+fn transition_partial(step: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
-            no_atual: etapa.to_owned(),
-            dados_json: format!("{{\"{etapa}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
+            current_node: step.to_owned(),
+            data_json: format!("{{\"{step}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
             acting_actors: vec![ActionActor::Agent],
             result: None,
             reason: None,
@@ -191,21 +191,21 @@ fn transition_partial(etapa: &str) -> FlowTransition {
         events: vec![
             TransitionEvent {
                 tipo: RecordEventKind::FieldsFilled,
-                ator_tipo: EventActor::Agent,
+                actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{etapa}\",\"campos\":{{\"endereco\":\"x\"}}}}"
+                    "{{\"etapa\":\"{step}\",\"campos\":{{\"endereco\":\"x\"}}}}"
                 ),
             },
             TransitionEvent {
                 tipo: RecordEventKind::ActionExecuted,
-                ator_tipo: EventActor::Agent,
+                actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{etapa}\",\"acao\":\"register\",\"parcial\":true}}"
+                    "{{\"etapa\":\"{step}\",\"acao\":\"register\",\"parcial\":true}}"
                 ),
             },
         ],
         effects: vec![TransitionEffect {
-            key: format!("acao:{etapa}.register/0"),
+            key: format!("acao:{step}.register/0"),
             tipo: "mensagem_ao_cliente".to_owned(),
             payload_json: "{\"texto\":\"I received your address\"}".to_owned(),
         }],
@@ -219,8 +219,8 @@ fn transition_advance(of: &str, to: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
-            no_atual: to.to_owned(),
-            dados_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
+            current_node: to.to_owned(),
+            data_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
             acting_actors: Vec::new(),
             result: None,
             reason: None,
@@ -228,17 +228,17 @@ fn transition_advance(of: &str, to: &str) -> FlowTransition {
         events: vec![
             TransitionEvent {
                 tipo: RecordEventKind::ActionExecuted,
-                ator_tipo: EventActor::Attendant,
+                actor_kind: EventActor::Attendant,
                 payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::StepCompleted,
-                ator_tipo: EventActor::System,
+                actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::System,
+                actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{to}\"}}"),
             },
         ],
@@ -253,8 +253,8 @@ fn transition_completes(of: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Completed,
-            no_atual: "completed".to_owned(),
-            dados_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
+            current_node: "completed".to_owned(),
+            data_json: format!("{{\"{of}\":{{\"endereco\":\"10 Flower Street\"}}}}"),
             acting_actors: Vec::new(),
             result: Some("Visit scheduled".to_owned()),
             reason: None,
@@ -262,12 +262,12 @@ fn transition_completes(of: &str) -> FlowTransition {
         events: vec![
             TransitionEvent {
                 tipo: RecordEventKind::StepCompleted,
-                ator_tipo: EventActor::System,
+                actor_kind: EventActor::System,
                 payload_json: format!("{{\"etapa\":\"{of}\"}}"),
             },
             TransitionEvent {
                 tipo: RecordEventKind::ExecutionCompleted,
-                ator_tipo: EventActor::System,
+                actor_kind: EventActor::System,
                 payload_json: "{\"resultado\":\"Visit scheduled\"}".to_owned(),
             },
         ],
@@ -284,14 +284,14 @@ fn without_extras() -> TransitionExtras<'static> {
 
 fn status_of_case(scenario: &Scenario, org: &Org, case: RecordId) -> RecordStatus {
     let conn = scenario.connection();
-    let texto: String = conn
+    let text: String = conn
         .query_row(
             "SELECT status FROM cases WHERE org_id = ?1 AND id = ?2",
             rusqlite::params![org.id.to_string(), case.to_string()],
             |row| row.get(0),
         )
         .expect("case status");
-    RecordStatus::from_text(&texto).expect("known situation")
+    RecordStatus::from_text(&text).expect("known situation")
 }
 
 fn total(scenario: &Scenario, table: &str, org: &Org) -> i64 {
@@ -323,12 +323,12 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Jev,
-                ator_ref: Some("jev"),
+                actor_ref: Some("jev"),
                 jev_decision: Some(poph_store::JevDecision {
                     choice: "schedule_visit",
                     confidence: Some(0.93),
@@ -344,18 +344,18 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
         .expect("starts");
 
     assert_eq!(stored.execution.status, ExecutionStatus::Active);
-    assert_eq!(stored.execution.no_atual, "collection");
-    assert_eq!(stored.execution.ficha_id, case);
-    assert_eq!(stored.execution.revisao_id, revision);
+    assert_eq!(stored.execution.current_node, "collection");
+    assert_eq!(stored.execution.case_id, case);
+    assert_eq!(stored.execution.revision_id, revision);
     assert_eq!(stored.execution.version, 1);
-    assert_eq!(stored.execution.finalizada_em, None);
+    assert_eq!(stored.execution.finished_at, None);
     assert!(!stored.closed_service);
     assert!(!stored.repeated);
 
     assert_eq!(stored.events.len(), 1);
     assert_eq!(stored.events[0].tipo, RecordEventKind::FlowStarted);
-    assert_eq!(stored.events[0].ator_tipo, EventActor::Jev);
-    assert_eq!(stored.events[0].ator_ref.as_deref(), Some("jev"));
+    assert_eq!(stored.events[0].actor_kind, EventActor::Jev);
+    assert_eq!(stored.events[0].actor_ref.as_deref(), Some("jev"));
     assert!(
         stored.events[0].payload_json.contains("schedule_visit"),
         "the event mentions the flow: {}",
@@ -374,7 +374,7 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
         .expect("stages");
     assert_eq!(stages.len(), 1);
     assert_eq!(stages[0].no_id, "collection");
-    assert_eq!(stages[0].ordem, 1);
+    assert_eq!(stages[0].order, 1);
     assert_eq!(stages[0].status, StepStatus::Pending);
     assert_eq!(stages[0].concluiu_em, None);
 
@@ -411,7 +411,7 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
             without_extras(),
         )
         .expect("applies the partial");
-    assert_eq!(partial.execution.no_atual, "collection");
+    assert_eq!(partial.execution.current_node, "collection");
     assert_eq!(partial.execution.version, 2);
     assert_eq!(partial.execution.status, ExecutionStatus::Active);
     assert_eq!(partial.events.len(), 2);
@@ -426,7 +426,7 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
     assert_eq!(stages[0].status, StepStatus::Partial);
     assert_eq!(stages[0].acting_actors, vec![ActionActor::Agent]);
     assert!(
-        stages[0].dados_json.contains("10 Flower Street"),
+        stages[0].data_json.contains("10 Flower Street"),
         "stage fields"
     );
 
@@ -452,7 +452,7 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
             without_extras(),
         )
         .expect("applies the advance");
-    assert_eq!(advanced.execution.no_atual, "confirmation");
+    assert_eq!(advanced.execution.current_node, "confirmation");
     assert_eq!(advanced.execution.version, 3);
 
     let stages = scenario
@@ -468,7 +468,7 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
         "completed stage has a stamp"
     );
     assert_eq!(stages[1].no_id, "confirmation");
-    assert_eq!(stages[1].ordem, 2);
+    assert_eq!(stages[1].order, 2);
     assert_eq!(stages[1].status, StepStatus::Pending);
 
     let events = scenario
@@ -476,7 +476,7 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
         .cases()
         .events(org.id, case, None, 100)
         .expect("events");
-    let seqs: Vec<i64> = events.iter().map(|evento| evento.seq).collect();
+    let seqs: Vec<i64> = events.iter().map(|event| event.seq).collect();
     let expected_value: Vec<i64> = (1..=seqs.len() as i64).collect();
     assert_eq!(
         seqs, expected_value,
@@ -485,14 +485,14 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::StepCompleted)
+            .filter(|event| event.tipo == RecordEventKind::StepCompleted)
             .count(),
         1
     );
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::StepEntered)
+            .filter(|event| event.tipo == RecordEventKind::StepEntered)
             .count(),
         1
     );
@@ -544,7 +544,7 @@ fn failure_midway_leaves_no_event_without_state() {
         .get(org.id, opened.execution.id)
         .expect("reads the execution");
     assert_eq!(later.version, opened.execution.version);
-    assert_eq!(later.no_atual, "collection");
+    assert_eq!(later.current_node, "collection");
     assert_eq!(later.status, ExecutionStatus::Active);
     assert_eq!(total(&scenario, "case_events", &org), events_before);
     assert_eq!(total(&scenario, "flow_execution_steps", &org), steps_before);
@@ -562,7 +562,7 @@ fn failure_midway_leaves_no_event_without_state() {
             without_extras(),
         )
         .expect("the key was not marked by the failed transition");
-    assert_eq!(certa.execution.no_atual, "confirmation");
+    assert_eq!(certa.execution.current_node, "confirmation");
     assert!(!certa.repeated);
 }
 
@@ -635,7 +635,7 @@ fn old_version_gets_412_and_changes_nothing() {
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::ActionExecuted)
+            .filter(|event| event.tipo == RecordEventKind::ActionExecuted)
             .count(),
         1,
         "the refusal does not record an event"
@@ -740,12 +740,12 @@ fn start_refused_with_closed_case() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
                 initial_state: state_initial("collection"),
                 inbound_effects: Vec::new(),
@@ -775,12 +775,12 @@ fn start_refused_with_unreleased_flow() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
                 initial_state: state_initial("collection"),
                 inbound_effects: Vec::new(),
@@ -788,8 +788,8 @@ fn start_refused_with_unreleased_flow() {
         )
         .expect_err("without permission it does not open");
     match error {
-        poph_store::StoreError::Domain(DomainError::FlowNotAllowed { fluxo_id, agent_id }) => {
-            assert_eq!(fluxo_id, flow.to_string());
+        poph_store::StoreError::Domain(DomainError::FlowNotAllowed { flow_id, agent_id }) => {
+            assert_eq!(flow_id, flow.to_string());
             assert_eq!(agent_id, agent.id.to_string());
         }
         another => panic!("expected flow not released, got {another:?}"),
@@ -821,12 +821,12 @@ fn start_refused_with_inactive_flow() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
                 initial_state: state_initial("collection"),
                 inbound_effects: Vec::new(),
@@ -857,12 +857,12 @@ fn start_refused_with_second_active_execution() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
                 initial_state: state_initial("collection"),
                 inbound_effects: Vec::new(),
@@ -871,11 +871,11 @@ fn start_refused_with_second_active_execution() {
         .expect_err("one active execution per case (PRD L6)");
     match error {
         poph_store::StoreError::Domain(DomainError::ExecutionAlreadyActive {
-            ficha_id,
-            execucao_id,
+            case_id,
+            execution_id,
         }) => {
-            assert_eq!(ficha_id, case.to_string());
-            assert_eq!(execucao_id, opened.execution.id.to_string());
+            assert_eq!(case_id, case.to_string());
+            assert_eq!(execution_id, opened.execution.id.to_string());
         }
         another => panic!("expected execution already active, got {another:?}"),
     }
@@ -909,16 +909,16 @@ fn end_with_close_service_closes_conversation_and_case_in_same_write() {
             &transition_completes("collection"),
             "end-key",
             TransitionExtras {
-                ator_ref: Some("attendant-1"),
+                actor_ref: Some("attendant-1"),
                 ..TransitionExtras::default()
             },
         )
         .expect("applies the end");
 
     assert_eq!(stored.execution.status, ExecutionStatus::Completed);
-    assert_eq!(stored.execution.no_atual, "completed");
+    assert_eq!(stored.execution.current_node, "completed");
     assert_eq!(stored.execution.result.as_deref(), Some("Visit scheduled"));
-    assert!(stored.execution.finalizada_em.is_some());
+    assert!(stored.execution.finished_at.is_some());
     assert!(stored.closed_service);
 
     let case_stored = scenario
@@ -927,9 +927,9 @@ fn end_with_close_service_closes_conversation_and_case_in_same_write() {
         .get(org.id, case)
         .expect("reads the case");
     assert_eq!(case_stored.status, RecordStatus::Closed);
-    assert_eq!(case_stored.fechada_por, Some(ClosedBy::Flow));
+    assert_eq!(case_stored.closed_by, Some(ClosedBy::Flow));
     assert_eq!(
-        case_stored.fechada_motivo.as_deref(),
+        case_stored.closed_reason.as_deref(),
         Some("Visit scheduled")
     );
 
@@ -949,7 +949,7 @@ fn end_with_close_service_closes_conversation_and_case_in_same_write() {
         .cases()
         .events(org.id, case, None, 100)
         .expect("events");
-    let kinds: Vec<RecordEventKind> = events.iter().map(|evento| evento.tipo).collect();
+    let kinds: Vec<RecordEventKind> = events.iter().map(|event| event.tipo).collect();
     assert!(kinds.contains(&RecordEventKind::ExecutionCompleted));
     assert_eq!(
         kinds.last().copied(),
@@ -1112,12 +1112,12 @@ fn closed_execution_accepts_no_transition() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow: other_flow,
                 revision: other_revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
                 initial_state: state_initial("delivery"),
                 inbound_effects: Vec::new(),
@@ -1156,12 +1156,12 @@ fn two_threads_agent_and_attendant_only_one_wins() {
         let store = Arc::clone(&store);
         let barreira = Arc::clone(&barreira);
         let mut transition = transition_partial("collection");
-        transition.events[0].ator_tipo = actor;
+        transition.events[0].actor_kind = actor;
         transition.new_state.acting_actors = vec![match actor {
             EventActor::Agent => ActionActor::Agent,
             _ => ActionActor::Attendant,
         }];
-        let chave = format!("key-{label}");
+        let key = format!("key-{label}");
         results.push(std::thread::spawn(move || {
             barreira.wait();
             store.executions().apply_transition(
@@ -1169,7 +1169,7 @@ fn two_threads_agent_and_attendant_only_one_wins() {
                 id,
                 expected,
                 &transition,
-                &chave,
+                &key,
                 TransitionExtras::default(),
             )
         }));
@@ -1179,12 +1179,12 @@ fn two_threads_agent_and_attendant_only_one_wins() {
         .map(|thread| thread.join().expect("the thread does not panic"))
         .collect();
 
-    let vencedoras = outputs.iter().filter(|saida| saida.is_ok()).count();
+    let vencedoras = outputs.iter().filter(|output| output.is_ok()).count();
     let perdedoras = outputs
         .iter()
-        .filter(|saida| {
+        .filter(|output| {
             matches!(
-                saida,
+                output,
                 Err(poph_store::StoreError::Domain(
                     DomainError::VersionConflict { .. }
                 ))
@@ -1203,7 +1203,7 @@ fn two_threads_agent_and_attendant_only_one_wins() {
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::ActionExecuted)
+            .filter(|event| event.tipo == RecordEventKind::ActionExecuted)
             .count(),
         1
     );
@@ -1278,7 +1278,7 @@ fn execution_from_other_org_is_neither_seen_nor_written() {
         .get(org_a.id, opened.execution.id)
         .expect("reads");
     assert_eq!(later.version, 1);
-    assert_eq!(later.no_atual, "collection");
+    assert_eq!(later.current_node, "collection");
     assert_eq!(total(&scenario, "flow_effects", &org_a), 0);
     assert_eq!(total(&scenario, "flow_effects", &org_b), 0);
 }

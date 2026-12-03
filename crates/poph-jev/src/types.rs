@@ -58,8 +58,8 @@ impl IdGate {
         }
     }
 
-    pub fn from_text(texto: &str) -> Option<Self> {
-        let clean = texto.trim().to_ascii_lowercase();
+    pub fn from_text(text: &str) -> Option<Self> {
+        let clean = text.trim().to_ascii_lowercase();
         let clean = clean.strip_prefix('g').unwrap_or(&clean);
         let number: u8 = clean.parse().ok()?;
         let wanted = format!("g{number}");
@@ -400,8 +400,8 @@ pub enum JevError {
     #[error("TLS failure while calling the Jev: {0}")]
     Tls(String),
 
-    #[error("the Jev answered {code} ({motivo})")]
-    Status { code: u16, motivo: String },
+    #[error("the Jev answered {code} ({reason})")]
+    Status { code: u16, reason: String },
 
     #[error("Jev response outside the contract: {0}")]
     InvalidResponse(String),

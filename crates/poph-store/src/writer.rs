@@ -22,20 +22,20 @@ struct Command {
     response: Sender<Resultado<Boxed>>,
 }
 
-enum Mensagem {
+enum Message {
     Command(Command),
     Shutdown(Sender<()>),
 }
 
 pub(crate) struct Writer {
-    canal: Mutex<Option<Sender<Mensagem>>>,
+    channel: Mutex<Option<Sender<Message>>>,
     tratador: Option<JoinHandle<()>>,
 }
 
 impl Writer {
     pub fn start(path: PathBuf) -> Resultado<Self> {
         let mut conn = open_for_write(&path)?;
-        let (canal, receiver) = mpsc::channel();
+        let (channel, receiver) = mpsc::channel();
         let tratador = thread::Builder::new()
             .name("poph-writer".to_owned())
             .spawn(move || run_loop(&mut conn, &receiver))
@@ -43,7 +43,7 @@ impl Writer {
                 StoreError::Internal(format!("could not create the write thread: {error}"))
             })?;
         let writer = Self {
-            canal: Mutex::new(Some(canal)),
+            channel: Mutex::new(Some(channel)),
             tratador: Some(tratador),
         };
         writer.run(|conn| {
@@ -59,11 +59,11 @@ impl Writer {
     ) -> Resultado<T> {
         let (response, recebedor) = mpsc::channel();
         let delivery = {
-            let canal = self.canal.lock().unwrap_or_else(|e| e.into_inner());
-            canal
+            let channel = self.channel.lock().unwrap_or_else(|e| e.into_inner());
+            channel
                 .as_ref()
                 .ok_or(StoreError::WriterClosed)?
-                .send(Mensagem::Command(Command {
+                .send(Message::Command(Command {
                     task: Box::new(move |conn| task(conn).map(|value| Box::new(value) as Boxed)),
                     response,
                 }))
@@ -79,14 +79,14 @@ impl Writer {
 
 impl Drop for Writer {
     fn drop(&mut self) {
-        let canal = self
-            .canal
+        let channel = self
+            .channel
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .take();
-        if let Some(canal) = canal {
+        if let Some(channel) = channel {
             let (notice, wait) = mpsc::channel();
-            if canal.send(Mensagem::Shutdown(notice)).is_ok() {
+            if channel.send(Message::Shutdown(notice)).is_ok() {
                 let _ = wait.recv_timeout(Duration::from_secs(5));
             }
         }
@@ -98,27 +98,27 @@ impl Drop for Writer {
     }
 }
 
-fn run_loop(conn: &mut Connection, receiver: &Receiver<Mensagem>) {
+fn run_loop(conn: &mut Connection, receiver: &Receiver<Message>) {
     loop {
         let first = match receiver.recv_timeout(POLL_INTERVAL) {
-            Ok(mensagem) => mensagem,
+            Ok(message) => message,
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return,
         };
         let mut batch = vec![first];
         while batch.len() < MAX_BATCH {
             match receiver.try_recv() {
-                Ok(mensagem) => batch.push(mensagem),
+                Ok(message) => batch.push(message),
                 Err(_) => break,
             }
         }
 
         let mut commands = Vec::with_capacity(batch.len());
         let mut shutdown = None;
-        for mensagem in batch {
-            match mensagem {
-                Mensagem::Command(command) => commands.push(command),
-                Mensagem::Shutdown(notice) => shutdown = Some(notice),
+        for message in batch {
+            match message {
+                Message::Command(command) => commands.push(command),
+                Message::Shutdown(notice) => shutdown = Some(notice),
             }
         }
 

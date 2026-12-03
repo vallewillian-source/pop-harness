@@ -69,27 +69,27 @@ impl Scenario {
     }
 
     fn ok_json(&self, args: &[&str]) -> Value {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            saida.status.success(),
+            output.status.success(),
             "`poph {}` falhou: {}",
             args.join(" "),
-            String::from_utf8_lossy(&saida.stderr)
+            String::from_utf8_lossy(&output.stderr)
         );
-        let texto = String::from_utf8_lossy(&saida.stdout);
-        serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("output is not JSON ({error}): {texto}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        serde_json::from_str(&text).unwrap_or_else(|error| {
+            panic!("output is not JSON ({error}): {text}");
         })
     }
 
     fn failure(&self, args: &[&str]) -> String {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            !saida.status.success(),
+            !output.status.success(),
             "`poph {}` devia falhar",
             args.join(" ")
         );
-        String::from_utf8_lossy(&saida.stderr).into_owned()
+        String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
     fn open_store(&self) -> Store {
@@ -282,8 +282,8 @@ fn seed_origin(scenario: &Scenario) {
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "test".to_owned(),
-                peer_externo: None,
+                channel: "test".to_owned(),
+                external_peer: None,
                 target_department: None,
             },
         )
@@ -303,11 +303,11 @@ fn seed_origin(scenario: &Scenario) {
                 conversation_id: conversation.id,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: "What is the deadline? The receipt follows.".to_owned(),
+                text: "What is the deadline? The receipt follows.".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
             &[NewChannelAttachment {
@@ -341,11 +341,11 @@ fn seed_origin(scenario: &Scenario) {
                 conversation_id: conversation.id,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: "The deadline is 5 business days.".to_owned(),
+                text: "The deadline is 5 business days.".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: Some(turn.id),
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
@@ -469,15 +469,15 @@ fn export_and_import_rebuild_org_in_a_single_file() {
     assert_eq!(report["com_conversas"], true);
     assert!(report["blobs"].as_u64().unwrap() >= 2, "biblioteca + anexo");
 
-    let texto = fs::read_to_string(&file).expect("reads the backup");
+    let text = fs::read_to_string(&file).expect("reads the backup");
     assert!(
-        !texto.contains(SECRET_SENTINEL),
+        !text.contains(SECRET_SENTINEL),
         "segredo em claro no arquivo"
     );
-    assert!(!texto.contains(LLM_SENTINEL), "segredo do LLM no arquivo");
-    assert!(!texto.contains("blob_path"), "caminho de blob no arquivo");
-    assert!(!texto.contains("secrets_enc"), "segredo cifrado no arquivo");
-    let document: Value = serde_json::from_str(&texto).expect("JSON do backup");
+    assert!(!text.contains(LLM_SENTINEL), "segredo do LLM no arquivo");
+    assert!(!text.contains("blob_path"), "caminho de blob no arquivo");
+    assert!(!text.contains("secrets_enc"), "segredo cifrado no arquivo");
+    let document: Value = serde_json::from_str(&text).expect("JSON do backup");
     assert_eq!(document["format"], "poph-backup-org");
     assert_eq!(document["format_version"], 2);
     assert_eq!(document["source_org"]["slug"], origin.slug);
@@ -517,7 +517,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
             .expect("lists integrations");
         assert_eq!(integrations.len(), 1);
         assert!(!integrations[0].has_secret, "the secret cannot be imported");
-        assert_eq!(integrations[0].configuracao["instancia"], "bia");
+        assert_eq!(integrations[0].configuration["instancia"], "bia");
     }
 
     if model_installed() {
@@ -695,11 +695,11 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    let texto = fs::read_to_string(&file).expect("reads");
+    let text = fs::read_to_string(&file).expect("reads");
 
     let destination = Scenario::new("corrompido-destino");
     let truncated = destination.dir.join("truncado.json");
-    fs::write(&truncated, &texto[..texto.len() / 2]).expect("grava o truncado");
+    fs::write(&truncated, &text[..text.len() / 2]).expect("grava o truncado");
     let error = destination.failure(&[
         "--offline",
         "backup",
@@ -709,7 +709,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
     ]);
     assert!(error.contains("invalid JSON"), "{error}");
 
-    let mut document: Value = serde_json::from_str(&texto).expect("JSON");
+    let mut document: Value = serde_json::from_str(&text).expect("JSON");
     document["format_version"] = serde_json::json!(99);
     let future = destination.dir.join("futuro.json");
     fs::write(&future, document.to_string()).expect("grava");

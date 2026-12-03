@@ -6,14 +6,14 @@ use poph_store::Store;
 use poph_types::HarnessConfig;
 
 pub fn open_index(config: &HarnessConfig, store: &Arc<Store>) -> Result<Index, String> {
-    let modelo = ModelConfig {
+    let model = ModelConfig {
         directory: config.models(),
         ..ModelConfig::default()
     };
-    let embedder = OrtEmbedder::open_model(&modelo, None).map_err(|error| {
+    let embedder = OrtEmbedder::open_model(&model, None).map_err(|error| {
         format!(
             "embedding model unavailable at {} ({error}); run `poph model install`",
-            modelo.directory.display()
+            model.directory.display()
         )
     })?;
     let embedder: Arc<dyn Embedder> = Arc::new(embedder);
@@ -57,9 +57,9 @@ pub fn run(
     environment: &crate::config::Environment,
     offline: bool,
     org: Option<&str>,
-    acao: RagAction,
+    action: RagAction,
 ) -> std::process::ExitCode {
-    match acao {
+    match action {
         RagAction::Reindex(args) => crate::kb::run(
             flag,
             environment,
@@ -75,14 +75,14 @@ pub fn open_queued_knowledge_base(
     store: Arc<Store>,
     org: poph_types::OrgId,
 ) -> Result<Arc<KnowledgeBase>, String> {
-    let modelo = ModelConfig {
+    let model = ModelConfig {
         directory: config.models(),
         ..ModelConfig::default()
     };
-    let base = OrtEmbedder::open_model(&modelo, None).map_err(|error| {
+    let base = OrtEmbedder::open_model(&model, None).map_err(|error| {
         format!(
             "embedding model unavailable at {} ({error}); run `poph model install`",
-            modelo.directory.display()
+            model.directory.display()
         )
     })?;
     let identity = base.identity().clone();

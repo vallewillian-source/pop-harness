@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{FlowOptions, Flow};
 use poph_agent::metrics::MetricsMemory;
 use poph_agent::queue_integration::{ConversationChannel, InboxChannel, SendByChannel};
 use poph_plugins::{PluginOptions, Supervisor};
@@ -59,14 +59,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         NewConversation {
             agent_id: agent,
             integration_id: None,
-            canal: "eco".to_owned(),
-            peer_externo: Some("5511999999999".to_owned()),
+            channel: "eco".to_owned(),
+            external_peer: Some("5511999999999".to_owned()),
             target_department: None,
         },
     )?;
     println!(
         "1. conversation opened with contact {} (echo channel)",
-        conversation.peer_externo.as_deref().unwrap_or("-")
+        conversation.external_peer.as_deref().unwrap_or("-")
     );
 
     let actors = Actors::new(
@@ -74,7 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ActorOptions::default(),
         MetricsMemory::own(),
     );
-    let flow = Fluxo::new(Arc::clone(&store), actors, FlowOptions::default());
+    let flow = Flow::new(Arc::clone(&store), actors, FlowOptions::default());
 
     let resolver = Arc::new(ConversationChannel::new(
         Arc::clone(&store),
@@ -127,7 +127,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "5. inbox → message ({}/{}): {:?}",
             message.direction.as_text(),
             message.role.as_text(),
-            message.texto
+            message.text
         );
     }
 

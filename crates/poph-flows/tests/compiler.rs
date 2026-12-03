@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use poph_flows::compiler::MAX_SOURCE_BYTES;
-use poph_flows::{Code, Compiled, Limites, LoadFailure, compile, load};
+use poph_flows::{Code, Compiled, Limits, LoadFailure, compile, load};
 
 const BASE: &str = r#"flow(
     id = "teste",
@@ -22,12 +22,12 @@ step(
 )
 "#;
 
-fn limites() -> Limites {
-    Limites::default()
+fn limits() -> Limits {
+    Limits::default()
 }
 
 fn compiles(source: &str) -> Compiled {
-    compile(source, &limites())
+    compile(source, &limits())
 }
 
 fn example(name: &str) -> String {
@@ -47,7 +47,7 @@ fn with_rule(rule: &str) -> String {
 struct Case {
     code: Code,
     source: String,
-    limites: Limites,
+    limits: Limits,
     line: u32,
     column: u32,
 }
@@ -111,7 +111,7 @@ fn case(code: Code, source: impl Into<String>) -> Case {
     Case {
         code,
         source: source.into(),
-        limites: limites(),
+        limits: limits(),
         line,
         column,
     }
@@ -129,9 +129,9 @@ fn cases() -> Vec<Case> {
         Case {
             code: Code::LoadLimit,
             source: BASE.to_owned(),
-            limites: Limites {
+            limits: Limits {
                 max_heap_bytes: 1,
-                ..limites()
+                ..limits()
             },
             line: line_load,
             column: column_load,
@@ -413,7 +413,7 @@ fn each_code_list_closed_has_case() {
 fn each_diagnostic_points_line_and_column_passage() {
     let mut failures: Vec<String> = Vec::new();
     for case in cases() {
-        let compiled = compile(&case.source, &case.limites);
+        let compiled = compile(&case.source, &case.limits);
         let Some(diagnostic) = compiled.diagnostics.iter().find(|d| d.code == case.code) else {
             failures.push(format!(
                 "{} não apareceu (diagnósticos: {:?})",
@@ -450,7 +450,7 @@ fn base_flow_fires_none_of_41_codes() {
 #[test]
 fn error_blocks_ir_and_notice_does_not() {
     for case in cases() {
-        let compiled = compile(&case.source, &case.limites);
+        let compiled = compile(&case.source, &case.limits);
         let error = !matches!(
             case.code,
             Code::StageWithoutAction
@@ -489,7 +489,7 @@ fn error_blocks_ir_and_notice_does_not() {
 #[ignore]
 fn inventario() {
     for case in cases() {
-        let compiled = compile(&case.source, &case.limites);
+        let compiled = compile(&case.source, &case.limits);
         match compiled.diagnostics.iter().find(|d| d.code == case.code) {
             Some(d) => {
                 let line = case
@@ -711,9 +711,9 @@ fn source_large_and_refused_before_compile() {
 
 #[test]
 fn load_limits_are_really_enabled() {
-    let tight = Limites {
+    let tight = Limits {
         load_deadline: Duration::ZERO,
-        ..Limites::default()
+        ..Limits::default()
     };
     let compiled = compile(BASE, &tight);
     assert!(
@@ -731,7 +731,7 @@ fn load_limits_are_really_enabled() {
 fn load_accepts_ir_that_came_from_own_text() {
     let source = example("schedule_visit.star");
     let ir = compiles(&source).ir.expect("IR");
-    let loaded = load(&ir, &source, &limites()).expect("a IR do text tem de carregar");
+    let loaded = load(&ir, &source, &limits()).expect("a IR do text tem de carregar");
     assert_eq!(loaded, ir);
 }
 
@@ -740,12 +740,12 @@ fn load_refuses_tampered_ir_with_divergent_ir() {
     let source = example("schedule_visit.star");
     let mut ir = compiles(&source).ir.expect("IR");
     ir.steps[1].actions[0].label = "Visita combinada (adulterado)".to_owned();
-    match load(&ir, &source, &limites()) {
-        Err(LoadFailure::Divergent { flow, motivo }) => {
+    match load(&ir, &source, &limits()) {
+        Err(LoadFailure::Divergent { flow, reason }) => {
             assert_eq!(flow, "agendar_visita");
             assert!(
-                motivo.contains("the steps"),
-                "o motivo tem de dizer o que divergiu: {motivo}"
+                reason.contains("the steps"),
+                "o motivo tem de dizer o que divergiu: {reason}"
             );
         }
         other => panic!("devia falhar com ir_divergent, e voltou {other:?}"),
@@ -757,7 +757,7 @@ fn load_refuses_text_that_does_not_compile() {
     let source = example("schedule_visit.star");
     let ir = compiles(&source).ir.expect("IR");
     let quebrado = source.replace("start = \"coleta\",", "");
-    match load(&ir, &quebrado, &limites()) {
+    match load(&ir, &quebrado, &limits()) {
         Err(LoadFailure::Form(diagnostics)) => {
             assert!(
                 diagnostics.iter().any(|d| d.code == Code::MissingArgument),

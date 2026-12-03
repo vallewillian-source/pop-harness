@@ -43,15 +43,15 @@ pub use agents::{Agents, agents_by_provider_at};
 pub use analytics::{Analytics, NodeCount, OperationalSummary};
 pub use boxes::{Inbox, Outbox};
 pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
-pub use cases::{Fichas, REASON_ABANDONMENT_SERVICE};
+pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
 pub use conversations::{
-    Conversas, FilterConversations, LIMIT_NAME_CLIENT, OrderConversations, normalise_name_client,
+    Conversations, FilterConversations, LIMIT_NAME_CLIENT, OrderConversations, normalise_name_client,
 };
 pub use departments::Departments;
 pub use effects::Effects;
 pub use executions::{Executions, LIMIT_EXECUTIONS};
-pub use flows::{CAP_FLOWS_BY_AGENT, Fluxos, REASON_EXCLUSION_FLOW};
+pub use flows::{CAP_FLOWS_BY_AGENT, Flows, REASON_EXCLUSION_FLOW};
 pub use instructions::InstructionsRepo;
 pub use knowledge::Knowledge;
 pub use library::{LIMIT_DESCRIPTION_FILE, LIMIT_NAME_FILE, Library};
@@ -66,7 +66,7 @@ pub use matrix_asset::{
 pub use messages::{LIMIT_SINCE, MessageSince, Messages};
 pub use orgs::Orgs;
 pub use products::{ProductReferences, Products};
-pub use retention::{Retencao, ScanRetention};
+pub use retention::{Retention, ScanRetention};
 pub use revisions::{ACTION_PUBLISH, ACTORS_OF_AUDIT, LIMIT_REVISIONS, Revisions};
 pub use site_chat::{
     SiteChat, SiteEvent, SiteMessage, SiteOutcome, SiteReply, SiteSubmission, SiteTurn, SiteTurnKey,
@@ -80,8 +80,8 @@ pub(crate) fn column_id<T>(row: &Row<'_>, index: usize) -> rusqlite::Result<T>
 where
     T: std::str::FromStr<Err = DomainError>,
 {
-    let texto: String = row.get(index)?;
-    texto.parse().map_err(|error: DomainError| {
+    let text: String = row.get(index)?;
+    text.parse().map_err(|error: DomainError| {
         rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
     })
 }
@@ -90,9 +90,9 @@ pub(crate) fn id_optional<T>(row: &Row<'_>, index: usize) -> rusqlite::Result<Op
 where
     T: std::str::FromStr<Err = DomainError>,
 {
-    let texto: Option<String> = row.get(index)?;
-    match texto {
-        Some(texto) => texto.parse().map(Some).map_err(|error: DomainError| {
+    let text: Option<String> = row.get(index)?;
+    match text {
+        Some(text) => text.parse().map(Some).map_err(|error: DomainError| {
             rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
         }),
         None => Ok(None),
@@ -100,8 +100,8 @@ where
 }
 
 pub(crate) fn column_status(row: &Row<'_>, index: usize) -> rusqlite::Result<Status> {
-    let texto: String = row.get(index)?;
-    Status::from_text(&texto).map_err(|error| {
+    let text: String = row.get(index)?;
+    Status::from_text(&text).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
     })
 }

@@ -186,17 +186,17 @@ fn row(row: &Row<'_>) -> rusqlite::Result<LibraryFile> {
     })
 }
 
-fn validate_text(campo: &'static str, value: &str, limit: usize) -> Resultado<String> {
+fn validate_text(field: &'static str, value: &str, limit: usize) -> Resultado<String> {
     let clean_value = value.trim().to_owned();
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: campo,
+            field: field,
             reason: "cannot be empty".to_owned(),
         }));
     }
     if clean_value.chars().count() > limit {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: campo,
+            field: field,
             reason: format!("use at most {limit} characters"),
         }));
     }
@@ -204,13 +204,13 @@ fn validate_text(campo: &'static str, value: &str, limit: usize) -> Resultado<St
 }
 
 fn validate_sha256(value: &str) -> Resultado<String> {
-    let texto = value.trim().to_lowercase();
-    let valid = texto.len() == 64 && texto.chars().all(|c| c.is_ascii_hexdigit());
+    let text = value.trim().to_lowercase();
+    let valid = text.len() == 64 && text.chars().all(|c| c.is_ascii_hexdigit());
     if !valid {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
             field: "sha256",
             reason: "must be the hexadecimal hash (64 characters)".to_owned(),
         }));
     }
-    Ok(texto)
+    Ok(text)
 }

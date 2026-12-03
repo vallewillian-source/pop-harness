@@ -9,7 +9,7 @@ use poph_jev::{
 };
 use poph_types::JevGates;
 
-fn estado(candidate: &str) -> JevState {
+fn state(candidate: &str) -> JevState {
     JevState::new("whatsapp")
         .with_messages(vec![
             JevMessage::from_agent("What is your question?"),
@@ -32,7 +32,7 @@ fn response(choice: &str, confidence_value: f64) -> JevResponse {
 
 #[test]
 fn question_has_approved_and_five_reasons() {
-    let question = G6.question(&estado("It costs R$ 180.00."));
+    let question = G6.question(&state("It costs R$ 180.00."));
     assert_eq!(question.tipo, QuestionType::Choice);
     assert!(!question.instructions.is_empty());
     let options: Vec<&String> = question.rubric.keys().collect();
@@ -55,48 +55,48 @@ fn gate_does_not_apply_without_candidate_under_review() {
         .with_messages(vec![JevMessage::from_customer("hi")])
         .with_capabilities(true, true);
     assert!(!G6.applies(&no_candidate));
-    assert!(G6.applies(&estado("It costs R$ 180.00.")));
+    assert!(G6.applies(&state("It costs R$ 180.00.")));
 }
 
 #[test]
 fn candidate_under_review_is_truncated() {
     let long_text = "a".repeat(poph_jev::MAX_CANDIDATE_RESPONSE_CHARS + 50);
-    let estado = JevState::new("whatsapp").with_candidate_response(long_text);
-    let texto = estado.candidate_response.unwrap_or_default();
+    let state = JevState::new("whatsapp").with_candidate_response(long_text);
+    let text = state.candidate_response.unwrap_or_default();
     assert_eq!(
-        texto.chars().count(),
+        text.chars().count(),
         poph_jev::MAX_CANDIDATE_RESPONSE_CHARS + 1
     );
-    assert!(texto.ends_with('…'));
+    assert!(text.ends_with('…'));
 }
 
 #[test]
 fn approved_is_reliable_decision() {
-    let decisao = G6.interpret(
-        &estado("It costs R$ 180.00 per visit."),
+    let decision = G6.interpret(
+        &state("It costs R$ 180.00 per visit."),
         Some(&response(G6_APPROVED, 0.93)),
         G6.thresholds(),
     );
-    assert_eq!(decisao.origin, DecisionOrigin::Jev);
-    assert_eq!(decisao.choice.as_deref(), Some(G6_APPROVED));
-    assert_eq!(decisao.motivo, None);
+    assert_eq!(decision.origin, DecisionOrigin::Jev);
+    assert_eq!(decision.choice.as_deref(), Some(G6_APPROVED));
+    assert_eq!(decision.reason, None);
 }
 
 #[test]
 fn each_review_reason_is_reliable_decision_with_guidance() {
-    for motivo in G6_REVIEW {
-        let decisao = G6.interpret(
-            &estado("Tomorrow we will send someone."),
-            Some(&response(motivo, 0.88)),
+    for reason in G6_REVIEW {
+        let decision = G6.interpret(
+            &state("Tomorrow we will send someone."),
+            Some(&response(reason, 0.88)),
             G6.thresholds(),
         );
-        assert_eq!(decisao.origin, DecisionOrigin::Jev, "{motivo}");
-        assert_eq!(decisao.choice.as_deref(), Some(motivo));
-        assert!(g6_needs_review(motivo));
-        let guidance = g6_guidance(motivo);
+        assert_eq!(decision.origin, DecisionOrigin::Jev, "{reason}");
+        assert_eq!(decision.choice.as_deref(), Some(reason));
+        assert!(g6_needs_review(reason));
+        let guidance = g6_guidance(reason);
         assert!(
             guidance.starts_with("Review the previous answer"),
-            "{motivo}"
+            "{reason}"
         );
     }
     assert!(!g6_needs_review(G6_APPROVED));
@@ -104,36 +104,36 @@ fn each_review_reason_is_reliable_decision_with_guidance() {
 
 #[test]
 fn low_confidence_approves() {
-    let decisao = G6.interpret(
-        &estado("It costs R$ 180.00."),
+    let decision = G6.interpret(
+        &state("It costs R$ 180.00."),
         Some(&response(G6_REVIEW_PRICE, 0.45)),
         G6.thresholds(),
     );
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
-    assert_eq!(decisao.choice.as_deref(), Some(G6_APPROVED));
-    let motivo = decisao.motivo.unwrap_or_default();
-    assert!(motivo.contains("below the threshold"), "{motivo}");
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
+    assert_eq!(decision.choice.as_deref(), Some(G6_APPROVED));
+    let reason = decision.reason.unwrap_or_default();
+    assert!(reason.contains("below the threshold"), "{reason}");
 }
 
 #[test]
 fn option_outside_contract_approves() {
-    let decisao = G6.interpret(
-        &estado("It costs R$ 180.00."),
+    let decision = G6.interpret(
+        &state("It costs R$ 180.00."),
         Some(&response("rewrite_everything", 1.0)),
         G6.thresholds(),
     );
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
-    assert_eq!(decisao.choice.as_deref(), Some(G6_APPROVED));
-    let motivo = decisao.motivo.unwrap_or_default();
-    assert!(motivo.contains("outside the options"), "{motivo}");
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
+    assert_eq!(decision.choice.as_deref(), Some(G6_APPROVED));
+    let reason = decision.reason.unwrap_or_default();
+    assert!(reason.contains("outside the options"), "{reason}");
 }
 
 #[test]
 fn missing_jev_response_approves() {
-    let decisao = G6.interpret(&estado("It costs R$ 180.00."), None, G6.thresholds());
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
-    assert_eq!(decisao.choice.as_deref(), Some(G6_APPROVED));
-    assert_eq!(decisao.motivo.as_deref(), Some("no response from the Jev"));
+    let decision = G6.interpret(&state("It costs R$ 180.00."), None, G6.thresholds());
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
+    assert_eq!(decision.choice.as_deref(), Some(G6_APPROVED));
+    assert_eq!(decision.reason.as_deref(), Some("no response from the Jev"));
 }
 
 #[tokio::test]
@@ -157,7 +157,7 @@ async fn g6_is_asked_outside_batch_only_with_candidate_under_review() {
 
     let resultado = evaluator
         .evaluate(
-            estado("It costs R$ 180.00."),
+            state("It costs R$ 180.00."),
             Some(gate_override(IdGate::G6)),
         )
         .await;
@@ -173,15 +173,15 @@ async fn g6_is_asked_outside_batch_only_with_candidate_under_review() {
     );
     assert_eq!(resultado.reliable_choice(IdGate::G6), Some(G6_REVIEW_PRICE));
     assert_eq!(
-        requests[0].estado["resposta_candidata"].as_str(),
+        requests[0].state["resposta_candidata"].as_str(),
         Some("It costs R$ 180.00.")
     );
 }
 
 #[test]
 fn state_without_candidate_has_no_field() {
-    let estado = JevState::new("whatsapp").with_messages(vec![JevMessage::from_customer("hi")]);
-    let json = estado.to_json();
+    let state = JevState::new("whatsapp").with_messages(vec![JevMessage::from_customer("hi")]);
+    let json = state.to_json();
     assert!(json.get("resposta_candidata").is_none());
 }
 

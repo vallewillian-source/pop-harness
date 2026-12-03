@@ -111,7 +111,7 @@ fn prepare_instance(label: &str) -> InstanceSetup {
     let directory = directory(label);
     let mut config = HarnessConfig::default();
     config.data.directory = directory.join("dados");
-    config.admin.tokens_globais = vec![GlobalTokenConfig {
+    config.admin.global_tokens = vec![GlobalTokenConfig {
         label: "teste".to_owned(),
         hash: hash_argon2(TOKEN_GLOBAL),
     }];

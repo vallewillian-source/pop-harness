@@ -34,32 +34,32 @@ const ENCHIMENTO: &str = "palavra palavra palavra palavra palavra palavra palavr
 palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra \
 palavra palavra palavra palavra palavra palavra";
 
-fn texto(i: usize) -> String {
+fn text(i: usize) -> String {
     format!("[#{i:02}] {ENCHIMENTO}")
 }
 
 fn is_summary_request(request: &Request) -> bool {
-    matches!(request.messages.first(), Some(Message::System(texto)) if texto.starts_with("You keep the summary"))
+    matches!(request.messages.first(), Some(Message::System(text)) if text.starts_with("You keep the summary"))
 }
 
 fn history(request: &Request) -> Vec<String> {
     request
         .messages
         .iter()
-        .filter_map(|mensagem| match mensagem {
+        .filter_map(|message| match message {
             Message::User(parts) => parts.iter().find_map(|part| match part {
-                Part::Texto(texto) => Some(texto.clone()),
+                Part::Text(text) => Some(text.clone()),
                 Part::Image { .. } => None,
             }),
-            Message::Assistant { texto, .. } => Some(texto.clone()),
+            Message::Assistant { text, .. } => Some(text.clone()),
             _ => None,
         })
         .collect()
 }
 
 fn block_volatile(request: &Request) -> Option<String> {
-    request.messages.iter().find_map(|mensagem| match mensagem {
-        Message::System(texto) if texto.starts_with("<contexto_do_turno>") => Some(texto.clone()),
+    request.messages.iter().find_map(|message| match message {
+        Message::System(text) if text.starts_with("<contexto_do_turno>") => Some(text.clone()),
         _ => None,
     })
 }
@@ -67,7 +67,7 @@ fn block_volatile(request: &Request) -> Option<String> {
 fn tokens(texts: &[String]) -> u64 {
     texts
         .iter()
-        .map(|texto| estimate_tokens(texto) + COST_BY_MESSAGE)
+        .map(|text| estimate_tokens(text) + COST_BY_MESSAGE)
         .sum()
 }
 
@@ -81,34 +81,34 @@ impl LlmProvider for ProviderSlow {
         Box::pin(async move {
             tokio::time::sleep(self.latency).await;
             self.calls.fetch_add(1, Ordering::SeqCst);
-            let texto = if is_summary_request(&request) {
+            let text = if is_summary_request(&request) {
                 "Summary: client asked for a quote and a deadline.".to_owned()
             } else {
                 format!("[#zz] {ENCHIMENTO}")
             };
             let events = vec![
-                LlmEvent::Texto(texto),
+                LlmEvent::Text(text),
                 LlmEvent::Usage(Usage {
                     input: 100,
-                    saida: 20,
+                    output: 20,
                 }),
-                LlmEvent::Fim(FinishReason::Completed),
+                LlmEvent::End(FinishReason::Completed),
             ];
             Ok(Box::pin(stream::iter(events.into_iter().map(Ok))) as LlmStream)
         })
     }
 }
 
-fn response(texto: &str) -> Script {
+fn response(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
-        LlmEvent::Usage(Usage { input: 1, saida: 1 }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::Usage(Usage { input: 1, output: 1 }),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
 fn failure() -> Script {
-    Script::Failure(LlmError::Configuracao(
+    Script::Failure(LlmError::Configuration(
         "model unavailable in this test".to_owned(),
     ))
 }
@@ -117,7 +117,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     clock: Arc<AtomicI64>,
 }
 
@@ -147,14 +147,14 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
                 NewAgent {
                     name: format!("Bia {label}"),
                     slug: format!("bia-{label}"),
-                    modelo: "gemini-3.8-flash-tiered".to_owned(),
+                    model: "gemini-3.8-flash-tiered".to_owned(),
                     grouping_window_ms: 2_000,
                     max_context_tokens: 1_000,
                     ..NewAgent::default()
@@ -166,7 +166,7 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 "{}",
                 "# Bia\n\nYou are the FixProLar attendant.",
@@ -177,21 +177,21 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
+            agent,
             clock,
         }
     }
 
-    fn conversa(&self) -> ConversationId {
+    fn conversation(&self) -> ConversationId {
         self.store
             .conversations()
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: self.agente,
+                    agent_id: self.agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -199,7 +199,7 @@ impl Scenario {
             .id
     }
 
-    fn write(&self, conversa: ConversationId, role: Role, texto: String) -> MessageId {
+    fn write(&self, conversation: ConversationId, role: Role, text: String) -> MessageId {
         let direction = match role {
             Role::User => Direction::Inbound,
             _ => Direction::Outbound,
@@ -209,14 +209,14 @@ impl Scenario {
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction,
                     role,
-                    texto,
+                    text,
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -224,18 +224,18 @@ impl Scenario {
             .id
     }
 
-    fn say(&self, conversa: ConversationId, texto: String) -> MessageId {
-        self.write(conversa, Role::User, texto)
+    fn say(&self, conversation: ConversationId, text: String) -> MessageId {
+        self.write(conversation, Role::User, text)
     }
 
-    fn history_initial(&self, conversa: ConversationId, beginning: usize, n: usize) {
+    fn history_initial(&self, conversation: ConversationId, beginning: usize, n: usize) {
         for i in beginning..beginning + n {
             let role = if i % 2 == 0 {
                 Role::User
             } else {
                 Role::Assistant
             };
-            self.write(conversa, role, texto(i));
+            self.write(conversation, role, text(i));
         }
         self.advance(1_000);
     }
@@ -244,11 +244,11 @@ impl Scenario {
         self.clock.fetch_add(ms, Ordering::SeqCst);
     }
 
-    fn summary_conversation(&self, conversa: ConversationId) -> Summary {
+    fn summary_conversation(&self, conversation: ConversationId) -> Summary {
         let registration = self
             .store
             .conversations()
-            .get(self.org, conversa)
+            .get(self.org, conversation)
             .expect("reads the conversation");
         Summary::decode(registration.summary.as_deref())
     }
@@ -272,15 +272,15 @@ impl Scenario {
         .with_summary(summary)
     }
 
-    async fn turno(
+    async fn turn(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
     ) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, conversa, gatilho),
+                TurnInput::new(self.org, conversation, trigger),
                 &mut NoopObserver,
             )
             .await
@@ -297,20 +297,20 @@ impl Drop for Scenario {
 #[tokio::test]
 async fn window_fits_budget_summary_used_turn_next() {
     let scenario = Scenario::new("janela");
-    let conversa = scenario.conversa();
-    scenario.history_initial(conversa, 0, 59);
-    let gatilho = scenario.say(conversa, texto(59));
+    let conversation = scenario.conversation();
+    scenario.history_initial(conversation, 0, 59);
+    let trigger = scenario.say(conversation, text(59));
 
     let fake = Arc::new(FakeProvider::with_scripts(vec![
-        response(&texto(60)),
+        response(&text(60)),
         response("Summary: client asked for a product quote."),
-        response(&texto(62)),
+        response(&text(62)),
         response("Updated summary: client asked for a quote and a deadline."),
     ]));
     let engine = scenario.engine(fake.clone(), SummaryOptions::default());
 
-    let first = scenario.turno(&engine, conversa, gatilho).await;
-    assert_eq!(first.estado, TurnState::Completed);
+    let first = scenario.turn(&engine, conversation, trigger).await;
+    assert_eq!(first.state, TurnState::Completed);
     assert!(
         engine.wait_for_summaries(Duration::from_secs(10)).await,
         "the summary did not finish in time"
@@ -323,7 +323,7 @@ async fn window_fits_budget_summary_used_turn_next() {
         hist1.len() < 60,
         "the window cannot be the whole conversation"
     );
-    assert_eq!(hist1.last().map(String::as_str), Some(texto(59).as_str()));
+    assert_eq!(hist1.last().map(String::as_str), Some(text(59).as_str()));
     assert!(tokens(&hist1) <= 1_000, "the window blew the budget");
     assert!(
         block_volatile(&requests[0]).is_none_or(|block| !block.contains("conversation summary"))
@@ -331,15 +331,15 @@ async fn window_fits_budget_summary_used_turn_next() {
 
     let n = hist1.len();
     let cutoff = 60 - n;
-    let summary = scenario.summary_conversation(conversa);
-    assert_eq!(summary.texto, "Summary: client asked for a product quote.");
+    let summary = scenario.summary_conversation(conversation);
+    assert_eq!(summary.text, "Summary: client asked for a product quote.");
     let until = summary.until.expect("o resumo tem ponto de corte");
     let until_text = scenario
         .store
         .messages()
-        .get(scenario.org, conversa, until)
+        .get(scenario.org, conversation, until)
         .expect("reads the last covered message")
-        .texto;
+        .text;
     assert!(
         until_text.starts_with(&format!("[#{cutoff:02}]")),
         "the summary must stop at the last message that left the window, got {}",
@@ -349,7 +349,7 @@ async fn window_fits_budget_summary_used_turn_next() {
     assert!(is_summary_request(summary_request));
     let body = match summary_request.messages.last() {
         Some(Message::User(parts)) => match parts.first() {
-            Some(Part::Texto(texto)) => texto.clone(),
+            Some(Part::Text(text)) => text.clone(),
             _ => String::new(),
         },
         _ => String::new(),
@@ -360,9 +360,9 @@ async fn window_fits_budget_summary_used_turn_next() {
         "do not summarise what is still in the window"
     );
 
-    let trigger2 = scenario.say(conversa, texto(61));
-    let second = scenario.turno(&engine, conversa, trigger2).await;
-    assert_eq!(second.estado, TurnState::Completed);
+    let trigger2 = scenario.say(conversation, text(61));
+    let second = scenario.turn(&engine, conversation, trigger2).await;
+    assert_eq!(second.state, TurnState::Completed);
     assert!(engine.wait_for_summaries(Duration::from_secs(10)).await);
 
     let requests = fake.received();
@@ -378,7 +378,7 @@ async fn window_fits_budget_summary_used_turn_next() {
         tokens(&hist2) + cost_summary <= 1_000,
         "the second turn window blew the budget"
     );
-    assert_eq!(hist2.last().map(String::as_str), Some(texto(61).as_str()));
+    assert_eq!(hist2.last().map(String::as_str), Some(text(61).as_str()));
     assert!(
         hist2[0].starts_with(&format!("[#{:02}]", cutoff + 1)),
         "the message right after the summary should be in the prompt, got {}",
@@ -389,34 +389,34 @@ async fn window_fits_budget_summary_used_turn_next() {
 #[tokio::test]
 async fn failure_summary_not_crashes_turn() {
     let scenario = Scenario::new("falha");
-    let conversa = scenario.conversa();
-    scenario.history_initial(conversa, 0, 40);
-    let gatilho = scenario.say(conversa, texto(40));
+    let conversation = scenario.conversation();
+    scenario.history_initial(conversation, 0, 40);
+    let trigger = scenario.say(conversation, text(40));
 
     let fake = Arc::new(FakeProvider::with_scripts(vec![
-        response(&texto(41)),
+        response(&text(41)),
         failure(),
-        response(&texto(43)),
+        response(&text(43)),
         failure(),
     ]));
     let engine = scenario.engine(fake.clone(), SummaryOptions::default());
 
-    let first = scenario.turno(&engine, conversa, gatilho).await;
-    assert_eq!(first.estado, TurnState::Completed);
+    let first = scenario.turn(&engine, conversation, trigger).await;
+    assert_eq!(first.state, TurnState::Completed);
     assert!(
-        !first.texto.is_empty(),
+        !first.text.is_empty(),
         "the answer left even with the summary failing"
     );
     assert!(engine.wait_for_summaries(Duration::from_secs(10)).await);
     assert!(
-        scenario.summary_conversation(conversa).vazio(),
+        scenario.summary_conversation(conversation).empty(),
         "a failure does not record a summary"
     );
 
-    let trigger2 = scenario.say(conversa, texto(42));
-    let second = scenario.turno(&engine, conversa, trigger2).await;
-    assert_eq!(second.estado, TurnState::Completed);
-    assert_eq!(second.texto, texto(43));
+    let trigger2 = scenario.say(conversation, text(42));
+    let second = scenario.turn(&engine, conversation, trigger2).await;
+    assert_eq!(second.state, TurnState::Completed);
+    assert_eq!(second.text, text(43));
     assert!(engine.wait_for_summaries(Duration::from_secs(10)).await);
 
     let records = scenario
@@ -426,7 +426,7 @@ async fn failure_summary_not_crashes_turn() {
         .expect("reads the audit");
     let failures = records
         .iter()
-        .filter(|registration| registration.acao == "resumo_falhou")
+        .filter(|registration| registration.action == "resumo_falhou")
         .count();
     assert!(
         failures >= 1,
@@ -437,29 +437,29 @@ async fn failure_summary_not_crashes_turn() {
 #[tokio::test]
 async fn conversation_new_not_inherits_summary() {
     let scenario = Scenario::new("nova");
-    let previous = scenario.conversa();
+    let previous = scenario.conversation();
     scenario.history_initial(previous, 0, 40);
-    let gatilho = scenario.say(previous, texto(40));
+    let trigger = scenario.say(previous, text(40));
     let fake = Arc::new(FakeProvider::with_scripts(vec![
-        response(&texto(41)),
+        response(&text(41)),
         response("Summary: client of the old conversation asked for a quote."),
     ]));
     let engine = scenario.engine(fake.clone(), SummaryOptions::default());
-    scenario.turno(&engine, previous, gatilho).await;
+    scenario.turn(&engine, previous, trigger).await;
     assert!(engine.wait_for_summaries(Duration::from_secs(10)).await);
     assert!(
-        !scenario.summary_conversation(previous).vazio(),
+        !scenario.summary_conversation(previous).empty(),
         "a conversa antiga tem resumo"
     );
 
-    let new = scenario.conversa();
+    let new = scenario.conversation();
     let trigger_new = scenario.say(new, "oi, sou um cliente novo".to_owned());
     let fake2 = Arc::new(FakeProvider::with_scripts(vec![response(
         "Hello! How can I help?",
     )]));
     let engine2 = scenario.engine(fake2.clone(), SummaryOptions::default());
-    let resultado = scenario.turno(&engine2, new, trigger_new).await;
-    assert_eq!(resultado.estado, TurnState::Completed);
+    let resultado = scenario.turn(&engine2, new, trigger_new).await;
+    assert_eq!(resultado.state, TurnState::Completed);
 
     let request = &fake2.received()[0];
     let block = block_volatile(request).expect("the turn carries the volatile block");
@@ -468,7 +468,7 @@ async fn conversation_new_not_inherits_summary() {
         "a new conversation has no summary"
     );
     assert!(!block.contains("client of the old conversation"));
-    assert!(scenario.summary_conversation(new).vazio());
+    assert!(scenario.summary_conversation(new).empty());
 }
 
 #[tokio::test]
@@ -486,25 +486,25 @@ async fn summary_not_increases_time_turn() {
     let mut with_summary = Vec::new();
     for round in 0..2 {
         for linked in [false, true] {
-            let conversa = scenario.conversa();
-            scenario.history_initial(conversa, 0, 40);
+            let conversation = scenario.conversation();
+            scenario.history_initial(conversation, 0, 40);
             let options = SummaryOptions {
                 active: linked,
                 ..SummaryOptions::default()
             };
             let engine = scenario.engine(Arc::clone(&provider), options);
             let mut times = Vec::new();
-            for turno in 0..TURNS {
-                let gatilho = scenario.say(conversa, texto(40 + turno + round * 10));
-                let resultado = scenario.turno(&engine, conversa, gatilho).await;
-                assert_eq!(resultado.estado, TurnState::Completed);
+            for turn in 0..TURNS {
+                let trigger = scenario.say(conversation, text(40 + turn + round * 10));
+                let resultado = scenario.turn(&engine, conversation, trigger).await;
+                assert_eq!(resultado.state, TurnState::Completed);
                 times.push(resultado.timings.total_ms as f64);
                 scenario.advance(5_000);
             }
             engine.wait_for_summaries(Duration::from_secs(10)).await;
             if linked {
                 assert!(
-                    !scenario.summary_conversation(conversa).vazio(),
+                    !scenario.summary_conversation(conversation).empty(),
                     "with the summary enabled, the conversation has a summary"
                 );
                 with_summary.extend(times);
@@ -533,35 +533,35 @@ async fn summary_not_increases_time_turn() {
 #[tokio::test]
 async fn conversation_long_without_summary_reaches_window() {
     let scenario = Scenario::new("longa");
-    let conversa = scenario.conversa();
-    scenario.history_initial(conversa, 0, 300);
-    let gatilho = scenario.say(conversa, texto(300));
+    let conversation = scenario.conversation();
+    scenario.history_initial(conversation, 0, 300);
+    let trigger = scenario.say(conversation, text(300));
     let provider: Arc<dyn LlmProvider> = Arc::new(ProviderSlow {
         latency: Duration::ZERO,
         calls: AtomicU64::new(0),
     });
     let engine = scenario.engine(Arc::clone(&provider), SummaryOptions::default());
 
-    let resultado = scenario.turno(&engine, conversa, gatilho).await;
-    assert_eq!(resultado.estado, TurnState::Completed);
+    let resultado = scenario.turn(&engine, conversation, trigger).await;
+    assert_eq!(resultado.state, TurnState::Completed);
     assert!(engine.wait_for_summaries(Duration::from_secs(20)).await);
 
     let all = scenario
         .store
         .messages()
-        .last_set(scenario.org, conversa, 200)
+        .last_set(scenario.org, conversation, 200)
         .expect("reads the last messages");
-    let summary = scenario.summary_conversation(conversa);
+    let summary = scenario.summary_conversation(conversation);
     let until = summary.until.expect("o resumo tem ponto de corte");
     let after_until = all
         .iter()
-        .position(|mensagem| mensagem.id == until)
+        .position(|message| message.id == until)
         .expect("the covered message is among the last");
     let assembly = summary::build(&all, &summary, 1_000, 30);
     let first = assembly.messages[0].id;
     let after_first = all
         .iter()
-        .position(|mensagem| mensagem.id == first)
+        .position(|message| message.id == first)
         .expect("the first message of the prompt is among the last");
     assert!(
         after_first <= after_until + 1,
@@ -575,7 +575,7 @@ async fn conversation_long_without_summary_reaches_window() {
         after_until + 5 >= cutoff && after_until < cutoff + 5,
         "the summary must get close to the window cutoff (cutoff {cutoff}, covered up to {after_until})"
     );
-    assert!(!scenario.summary_conversation(conversa).vazio());
+    assert!(!scenario.summary_conversation(conversation).empty());
 }
 
 fn median(values: &mut [f64]) -> f64 {

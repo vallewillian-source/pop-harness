@@ -23,7 +23,7 @@ async fn ram_latency_and_log_without_model_path() {
 
     let path_text = folder.display().to_string();
     let open_start = Instant::now();
-    let modelo = OrtEmbedder::open_model(
+    let model = OrtEmbedder::open_model(
         &ModelConfig {
             directory: folder,
             threads: 4,
@@ -32,13 +32,13 @@ async fn ram_latency_and_log_without_model_path() {
     )
     .expect("open the model");
     let open_ms = open_start.elapsed().as_secs_f64() * 1000.0;
-    let load = modelo.warm_up().await.expect("load the session");
+    let load = model.warm_up().await.expect("load the session");
     let (texts, _) = reference_vectors();
 
     let mut single_text = Vec::new();
     for _ in 0..20 {
         let start = Instant::now();
-        modelo
+        model
             .embed_batch(std::slice::from_ref(&texts[0]))
             .await
             .expect("text");
@@ -47,7 +47,7 @@ async fn ram_latency_and_log_without_model_path() {
     let mut batch = Vec::new();
     for _ in 0..5 {
         let start = Instant::now();
-        modelo.embed_batch(&texts).await.expect("batch");
+        model.embed_batch(&texts).await.expect("batch");
         batch.push(start.elapsed().as_secs_f64() * 1000.0);
     }
     let base: Vec<char> = texts.join(" ").chars().collect();
@@ -57,7 +57,7 @@ async fn ram_latency_and_log_without_model_path() {
     let mut long_single = Vec::new();
     for _ in 0..10 {
         let start = Instant::now();
-        modelo
+        model
             .embed_batch(std::slice::from_ref(&long_texts[0]))
             .await
             .expect("long text");
@@ -66,7 +66,7 @@ async fn ram_latency_and_log_without_model_path() {
     let mut long_batch = Vec::new();
     for _ in 0..3 {
         let start = Instant::now();
-        modelo.embed_batch(&long_texts).await.expect("long batch");
+        model.embed_batch(&long_texts).await.expect("long batch");
         long_batch.push(start.elapsed().as_secs_f64() * 1000.0);
     }
 

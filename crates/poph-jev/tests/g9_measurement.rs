@@ -10,7 +10,7 @@ use poph_types::JevGates;
 
 const MAX_TRIGGER_CHARS: usize = 400;
 
-fn fluxo(index: usize) -> JevFlow {
+fn flow(index: usize) -> JevFlow {
     let filler = "a".repeat(MAX_TRIGGER_CHARS);
     JevFlow {
         id: format!("fluxo_{index}"),
@@ -25,7 +25,7 @@ fn fluxo(index: usize) -> JevFlow {
     }
 }
 
-fn estado(round: usize, fluxos: usize) -> JevState {
+fn state(round: usize, flows: usize) -> JevState {
     let messages = [
         JevMessage::from_customer("Hi, I need help with my internet."),
         JevMessage::from_agent("Of course, I can help. What happened?"),
@@ -36,10 +36,10 @@ fn estado(round: usize, fluxos: usize) -> JevState {
     let base = JevState::new("whatsapp")
         .with_messages(messages)
         .with_capabilities(true, false);
-    if fluxos == 0 {
+    if flows == 0 {
         base
     } else {
-        base.with_released_flows((0..fluxos).map(fluxo))
+        base.with_released_flows((0..flows).map(flow))
     }
 }
 
@@ -85,16 +85,16 @@ fn percentile(sorted: &[u128], p: f64) -> u128 {
 #[allow(clippy::type_complexity)]
 async fn measure(
     rounds: usize,
-    fluxos: usize,
+    flows: usize,
     overrides: Option<GateOverrides>,
     label: &str,
 ) -> (u128, u128, usize, usize, usize) {
     let (fake, engine) = fake_engine();
     let mut samples = Vec::with_capacity(rounds);
     for round in 0..rounds {
-        let estado = estado(round, fluxos);
+        let state = state(round, flows);
         let started = Instant::now();
-        let resultado = engine.evaluate(estado, overrides).await;
+        let resultado = engine.evaluate(state, overrides).await;
         samples.push(started.elapsed().as_micros());
         assert!(!resultado.failed(), "the {label} batch failed");
     }
@@ -103,7 +103,7 @@ async fn measure(
     let bytes = serde_json::to_vec(&last_request.to_json())
         .expect("serialises the request")
         .len();
-    let state_bytes = serde_json::to_vec(&last_request.estado)
+    let state_bytes = serde_json::to_vec(&last_request.state)
         .expect("serialises the state")
         .len();
     let questions = last_request.questions.len();

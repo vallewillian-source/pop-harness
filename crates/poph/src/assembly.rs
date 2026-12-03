@@ -4,7 +4,7 @@ use std::sync::Arc;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::base_knowledge::KnowledgeBase;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{FlowOptions, Flow};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::providers::{Providers, ResolvedProvider};
@@ -59,8 +59,8 @@ pub struct ProcessFlows {
 }
 
 impl ProcessFlows {
-    pub fn from_server(estado: &poph_server::ServerState) -> Self {
-        let g9 = estado
+    pub fn from_server(state: &poph_server::ServerState) -> Self {
+        let g9 = state
             .flow_metrics()
             .map(|metrics| poph_agent::metrics::MetricsG9 {
                 start: metrics.g9_started.clone(),
@@ -69,7 +69,7 @@ impl ProcessFlows {
                 fallback: metrics.g9_fallback.clone(),
             });
         Self {
-            cache: Some(Arc::clone(&estado.flow_cache)),
+            cache: Some(Arc::clone(&state.flow_cache)),
             g9,
         }
     }
@@ -77,7 +77,7 @@ impl ProcessFlows {
 
 pub struct Assembly {
     pub engine: Arc<TurnEngine>,
-    pub flow: Fluxo,
+    pub flow: Flow,
     pub base: Option<Arc<KnowledgeBase>>,
     pub catalog: Option<Arc<ProductCatalog>>,
 }
@@ -270,7 +270,7 @@ pub fn assemble(
         configuration.turn.model_failure_attempts,
         std::time::Duration::from_millis(configuration.turn.model_failure_delay_ms),
     );
-    let flow = Fluxo::with_metrics(Arc::clone(&store), actors, flow_options, metrics.flow);
+    let flow = Flow::with_metrics(Arc::clone(&store), actors, flow_options, metrics.flow);
     processor.attach_io(flow.clone());
 
     Ok(Assembly {

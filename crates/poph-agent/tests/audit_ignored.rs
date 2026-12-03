@@ -30,7 +30,7 @@ async fn turn_ignored_records_audit_with_actor_system() {
         })
         .expect("cria a org")
         .id;
-    let agente = store
+    let agent = store
         .agents()
         .create(
             org,
@@ -43,28 +43,28 @@ async fn turn_ignored_records_audit_with_actor_system() {
         )
         .expect("cria o agente")
         .id;
-    let conversa: ConversationId = store
+    let conversation: ConversationId = store
         .conversations()
         .create(
             org,
             NewConversation {
-                agent_id: agente,
+                agent_id: agent,
                 integration_id: None,
-                canal: "cli".to_owned(),
-                peer_externo: None,
+                channel: "cli".to_owned(),
+                external_peer: None,
                 target_department: None,
             },
         )
         .expect("abre a conversa")
         .id;
-    let versao = store
+    let version = store
         .conversations()
-        .get(org, conversa)
+        .get(org, conversation)
         .expect("reads")
         .version;
     store
         .conversations()
-        .change_status(org, conversa, versao, ConversationStatus::Closed, None)
+        .change_status(org, conversation, version, ConversationStatus::Closed, None)
         .expect("fecha a conversa");
 
     let provider: Arc<dyn LlmProvider> = Arc::new(FakeProvider::with_scripts(Vec::new()));
@@ -82,19 +82,19 @@ async fn turn_ignored_records_audit_with_actor_system() {
         TurnOptions::default(),
         MetricsTurn::own(),
     );
-    let mensagem = store
+    let message = store
         .messages()
         .write(
             org,
             poph_store::NewMessage {
-                conversation_id: conversa,
+                conversation_id: conversation,
                 direction: poph_store::Direction::Inbound,
                 role: poph_store::Role::User,
-                texto: "oi".to_owned(),
+                text: "oi".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
@@ -102,10 +102,10 @@ async fn turn_ignored_records_audit_with_actor_system() {
         .id;
 
     let summary = engine
-        .run(TurnInput::new(org, conversa, mensagem), &mut NoopObserver)
+        .run(TurnInput::new(org, conversation, message), &mut NoopObserver)
         .await
         .expect("o turno roda");
-    assert_eq!(summary.estado.as_text(), "skipped");
+    assert_eq!(summary.state.as_text(), "skipped");
 
     let records = store
         .audit()
@@ -113,13 +113,13 @@ async fn turn_ignored_records_audit_with_actor_system() {
         .expect("reads the audit");
     let turn_ignored = records
         .iter()
-        .find(|registration| registration.acao == "skip")
+        .find(|registration| registration.action == "skip")
         .expect("a linha de turno ignorado foi gravada");
-    assert_eq!(turn_ignored.ator_tipo, "system");
+    assert_eq!(turn_ignored.actor_kind, "system");
     assert_eq!(turn_ignored.entity, "turn");
     assert_eq!(
         turn_ignored.entity_id.as_deref(),
-        Some(summary.turno.to_string().as_str())
+        Some(summary.turn.to_string().as_str())
     );
 
     let _ = std::fs::remove_dir_all(&folder);

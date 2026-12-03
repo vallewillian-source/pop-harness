@@ -388,8 +388,8 @@ async fn read(response: Response, status: StatusCode) -> Value {
 
 fn answer(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(text.to_owned()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -599,9 +599,9 @@ async fn adapter_events_page_in_order_and_survive_a_server_restart() {
     let scripts = vec![
         tool_call("call-1", "consultar_base", json!({"consulta": "prazo"})),
         Script::Events(vec![
-            LlmEvent::Texto("Cinco ".to_owned()),
-            LlmEvent::Texto("business days.".to_owned()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("Cinco ".to_owned()),
+            LlmEvent::Text("business days.".to_owned()),
+            LlmEvent::End(FinishReason::Completed),
         ]),
     ];
     let server = fixture
@@ -736,7 +736,7 @@ async fn adapter_events_page_in_order_and_survive_a_server_restart() {
 async fn replay_is_idempotent_and_a_second_turn_gets_409_until_cancelled() {
     let fixture = Fixture::new();
     let fake = Arc::new(FakeProvider::with_scripts(vec![Script::Pending {
-        events: vec![LlmEvent::Texto("Provisional answer.".to_owned())],
+        events: vec![LlmEvent::Text("Provisional answer.".to_owned())],
         after: Duration::from_secs(60),
         error: LlmError::Cancelled,
     }]));
@@ -1029,11 +1029,11 @@ async fn restart_keeps_a_turn_whose_reply_is_already_stored_succeeded() {
                 conversation_id: conversation,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: "Resposta antes da queda.".to_owned(),
+                text: "Resposta antes da queda.".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: Some(engine_turn),
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
             },
         )
@@ -1087,14 +1087,14 @@ fn to_customer(text: &str) -> TransitionEffect {
 }
 
 fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
-    let fluxo: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("flow");
+    let flow: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("flow");
     let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revision");
     let conn = rusqlite::Connection::open(store.harness_path()).expect("open for write");
     conn.execute(
         "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
                              current_revision, version)
          VALUES (?1, ?2, 'boas_vindas', 'Boas-vindas', '', 'active', '', 1, 1)",
-        rusqlite::params![fluxo.to_string(), org.to_string()],
+        rusqlite::params![flow.to_string(), org.to_string()],
     )
     .expect("flow");
     conn.execute(
@@ -1102,10 +1102,10 @@ fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
                                     definition_json, schema_versao, published_at, published_by,
                                     resolutions_json)
          VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
-        rusqlite::params![revision.to_string(), org.to_string(), fluxo.to_string()],
+        rusqlite::params![revision.to_string(), org.to_string(), flow.to_string()],
     )
     .expect("revision");
-    (fluxo, revision)
+    (flow, revision)
 }
 
 #[tokio::test]
@@ -1152,17 +1152,17 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
         .start_execution(
             account.org,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: Some("agente-de-teste"),
+                actor_ref: Some("agente-de-teste"),
                 jev_decision: None,
                 initial_state: ExecutionState {
                     status: ExecutionStatus::Active,
-                    no_atual: "boas_vindas".to_owned(),
-                    dados_json: "{}".to_owned(),
+                    current_node: "boas_vindas".to_owned(),
+                    data_json: "{}".to_owned(),
                     acting_actors: Vec::new(),
                     result: None,
                     reason: None,
@@ -1202,8 +1202,8 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
     for effect in &queued {
         assert_eq!(effect.state, EffectState::Pending, "{}", effect.tipo);
         assert_eq!(effect.attempts, 0, "waiting consumes no attempt");
-        assert!(effect.ultimo_erro.is_none());
-        assert!(effect.proxima_tentativa.is_some());
+        assert!(effect.last_error.is_none());
+        assert!(effect.next_attempt.is_some());
     }
     assert!(
         queued

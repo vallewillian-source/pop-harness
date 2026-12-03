@@ -6,7 +6,7 @@ use rusqlite::{OptionalExtension, Row, named_params, params};
 
 use crate::Store;
 use crate::error::{Resultado, StoreError};
-use crate::model::{AgentChange, Agente, NewAgent, Page, Status};
+use crate::model::{AgentChange, Agent, NewAgent, Page, Status};
 use crate::repos::{
     belongs, column_id, column_status, column_u32, column_u64, conflict_or_missing, id_optional,
 };
@@ -55,19 +55,19 @@ const COLUMNS: &str = "id, org_id, name, slug, description, status, agent_type, 
 pub struct Agents<'a>(pub(crate) &'a Store);
 
 impl Agents<'_> {
-    pub fn create(&self, org: OrgId, new: NewAgent) -> Resultado<Agente> {
+    pub fn create(&self, org: OrgId, new: NewAgent) -> Resultado<Agent> {
         let id = AgentId::generate();
         let now = self.0.now();
         let text_id = id.to_string();
         let text_org = org.to_string();
         self.0.write(move |conn| {
-            if let Some(departamento) = new.default_department {
+            if let Some(department) = new.default_department {
                 belongs(
                     conn,
                     "departments",
                     "department",
                     &text_org,
-                    &departamento.to_string(),
+                    &department.to_string(),
                 )?;
             }
             conn.execute(
@@ -96,7 +96,7 @@ impl Agents<'_> {
                     new.category,
                     new.default_department.map(|dep| dep.to_string()),
                     new.provider,
-                    new.modelo,
+                    new.model,
                     new.temperature,
                     new.max_output_tokens,
                     new.max_context_tokens,
@@ -114,7 +114,7 @@ impl Agents<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: AgentId) -> Resultado<Agente> {
+    pub fn get(&self, org: OrgId, id: AgentId) -> Resultado<Agent> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -129,7 +129,7 @@ impl Agents<'_> {
         super::require(located, "agent", &id.to_string())
     }
 
-    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Agente> {
+    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Agent> {
         let text_org = org.to_string();
         let procurado = slug.to_owned();
         let label = slug.to_owned();
@@ -160,7 +160,7 @@ impl Agents<'_> {
         super::require(found, "agent", &id.to_string())
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Agente>> {
+    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Agent>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -231,7 +231,7 @@ impl Agents<'_> {
         })
     }
 
-    pub fn get_for_turn(&self, org: OrgId, id: AgentId) -> Resultado<Agente> {
+    pub fn get_for_turn(&self, org: OrgId, id: AgentId) -> Resultado<Agent> {
         let agent = self.get(org, id)?;
         if !agent.can_open_turn() {
             return Err(StoreError::Domain(poph_types::DomainError::AgentInactive {
@@ -242,7 +242,7 @@ impl Agents<'_> {
         Ok(agent)
     }
 
-    pub fn list_active(&self, org: OrgId) -> Resultado<Vec<Agente>> {
+    pub fn list_active(&self, org: OrgId) -> Resultado<Vec<Agent>> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
@@ -263,7 +263,7 @@ impl Agents<'_> {
         id: AgentId,
         expected: u64,
         change: AgentChange,
-    ) -> Resultado<Agente> {
+    ) -> Resultado<Agent> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -271,7 +271,7 @@ impl Agents<'_> {
         let handoff_active = change.handoff_active.map(i64::from);
         let expected_i64 = expected as i64;
         let effect = self.0.write(move |conn| {
-            for departamento in [change.default_department, change.handoff_department]
+            for department in [change.default_department, change.handoff_department]
                 .into_iter()
                 .flatten()
             {
@@ -280,7 +280,7 @@ impl Agents<'_> {
                     "departments",
                     "department",
                     &text_org,
-                    &departamento.to_string(),
+                    &department.to_string(),
                 )?;
             }
             conn.execute(
@@ -313,7 +313,7 @@ impl Agents<'_> {
                     ":handoff_active": handoff_active,
                     ":handoff_department": change.handoff_department.map(|dep| dep.to_string()),
                     ":provider": change.provider,
-                    ":model": change.modelo,
+                    ":model": change.model,
                     ":temperature": change.temperature,
                     ":max_output_tokens": change.max_output_tokens,
                     ":max_context_tokens": change.max_context_tokens.map(i64::from),
@@ -359,7 +359,7 @@ impl Agents<'_> {
         id: AgentId,
         expected: u64,
         categories: &[ProductCategoryId],
-    ) -> Resultado<Agente> {
+    ) -> Resultado<Agent> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -444,8 +444,8 @@ fn not_found(id: AgentId) -> StoreError {
     })
 }
 
-fn row(row: &Row<'_>) -> rusqlite::Result<Agente> {
-    Ok(Agente {
+fn row(row: &Row<'_>) -> rusqlite::Result<Agent> {
+    Ok(Agent {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
         name: row.get(2)?,
@@ -458,7 +458,7 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Agente> {
         handoff_active: row.get::<_, i64>(9)? != 0,
         handoff_department: id_optional(row, 10)?,
         provider: row.get(11)?,
-        modelo: row.get(12)?,
+        model: row.get(12)?,
         temperature: row.get(13)?,
         max_output_tokens: row.get(14)?,
         max_context_messages: column_u32(row, 15)?,

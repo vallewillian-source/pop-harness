@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use poph_agent::turn::{Desfecho, TurnEvent, TurnInput, TurnObserver};
+use poph_agent::turn::{Outcome, TurnEvent, TurnInput, TurnObserver};
 use poph_store::{AdapterTurnKey, AdapterTurnOutcome, AdapterTurnProgress, Store};
 use poph_types::TurnId;
 
@@ -76,7 +76,7 @@ pub(crate) fn launch(state: ServerState, key: AdapterTurnKey) {
         };
         let outcome = match result {
             Ok(summary) if summary.replied() => AdapterTurnOutcome::Success {
-                engine_turn: summary.turno,
+                engine_turn: summary.turn,
                 input_tokens: summary.input_tokens,
                 output_tokens: summary.output_tokens,
             },
@@ -102,11 +102,11 @@ struct AdapterObserver<'a> {
 }
 
 impl TurnObserver for AdapterObserver<'_> {
-    fn evento(&mut self, event: TurnEvent) {
+    fn event(&mut self, event: TurnEvent) {
         let chat = self.store.adapter_chat();
         let result = match event {
-            TurnEvent::Started { turno, .. } => chat.record_engine_turn(self.key, turno),
-            TurnEvent::Texto(text) => {
+            TurnEvent::Started { turn, .. } => chat.record_engine_turn(self.key, turn),
+            TurnEvent::Text(text) => {
                 chat.record_progress(self.key, AdapterTurnProgress::TextDelta(text))
             }
             TurnEvent::Tool { nome, .. } => {
@@ -117,10 +117,10 @@ impl TurnObserver for AdapterObserver<'_> {
         self.log_persistence_error(result);
     }
 
-    fn tool_result(&mut self, name: &str, outcome: Desfecho) {
+    fn tool_result(&mut self, name: &str, outcome: Outcome) {
         let refusal = match outcome {
-            Desfecho::Executed => None,
-            Desfecho::Refused(code) => Some(code),
+            Outcome::Executed => None,
+            Outcome::Refused(code) => Some(code),
         };
         self.log_persistence_error(self.store.adapter_chat().record_progress(
             self.key,

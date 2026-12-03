@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use poph_flows::compiler::Limites;
+use poph_flows::compiler::Limits;
 use poph_flows::ir::Rule;
 use poph_flows::rules::{
     DEADLINE_TOLERANCE, Data, MAX_NESTING, RULE_DEADLINE, RuleError, RuleEvaluator, RuleLimits,
@@ -710,9 +710,9 @@ def aloca_gigante(dados):
 
 #[test]
 fn limits_load_become_rule_limit() {
-    let tight = Limites {
+    let tight = Limits {
         max_heap_bytes: 1,
-        ..Limites::default()
+        ..Limits::default()
     };
     let error = RuleEvaluator::new_with(SCRIPT, &tight, RuleLimits::default())
         .expect_err("heap de 1 byte não carrega o script");
@@ -753,7 +753,7 @@ fn rule_limits_are_really_enabled() {
         max_ticks: 100,
         ..RuleLimits::default()
     };
-    let evaluator = RuleEvaluator::new_with(SCRIPT, &Limites::default(), tight)
+    let evaluator = RuleEvaluator::new_with(SCRIPT, &Limits::default(), tight)
         .expect("o script carrega com os limites de carga");
     let error = evaluator
         .evaluate(
@@ -770,7 +770,7 @@ fn rule_limits_are_really_enabled() {
         ..RuleLimits::default()
     };
     let evaluator =
-        RuleEvaluator::new_with(SCRIPT, &Limites::default(), without_heap).expect("carrega");
+        RuleEvaluator::new_with(SCRIPT, &Limits::default(), without_heap).expect("carrega");
     let error = evaluator
         .evaluate(
             &Rule::Function {
@@ -786,7 +786,7 @@ fn rule_limits_are_really_enabled() {
         ..RuleLimits::default()
     };
     let evaluator =
-        RuleEvaluator::new_with(SCRIPT, &Limites::default(), without_stack).expect("carrega");
+        RuleEvaluator::new_with(SCRIPT, &Limits::default(), without_stack).expect("carrega");
     let error = evaluator
         .evaluate(
             &Rule::Function {

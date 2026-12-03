@@ -134,7 +134,7 @@ impl Default for AdapterChatConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct AdminConfig {
     #[serde(rename = "global_tokens")]
-    pub tokens_globais: Vec<GlobalTokenConfig>,
+    pub global_tokens: Vec<GlobalTokenConfig>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -922,7 +922,7 @@ fn validate_handoff(handoff: &HandoffConfig) -> DomainResult<()> {
 }
 
 fn validate_admin(admin: &AdminConfig) -> DomainResult<()> {
-    for (position, token) in admin.tokens_globais.iter().enumerate() {
+    for (position, token) in admin.global_tokens.iter().enumerate() {
         let label = token.label.trim();
         if label.is_empty() || label.chars().count() > 80 {
             return Err(invalid(
@@ -1760,7 +1760,7 @@ mod tests {
     #[test]
     fn global_token_without_argon2_hash_is_rejected() {
         let mut cfg = HarnessConfig::default();
-        cfg.admin.tokens_globais.push(GlobalTokenConfig {
+        cfg.admin.global_tokens.push(GlobalTokenConfig {
             label: "console".to_owned(),
             hash: "plain-text".to_owned(),
         });
@@ -1776,7 +1776,7 @@ mod tests {
     #[test]
     fn global_token_with_hash_and_label_passes() {
         let mut cfg = HarnessConfig::default();
-        cfg.admin.tokens_globais.push(GlobalTokenConfig {
+        cfg.admin.global_tokens.push(GlobalTokenConfig {
             label: "console".to_owned(),
             hash: "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA".to_owned(),
         });

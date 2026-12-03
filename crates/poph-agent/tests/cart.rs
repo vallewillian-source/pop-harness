@@ -31,8 +31,8 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
-    conversa: ConversationId,
+    agent: AgentId,
+    conversation: ConversationId,
     products: Vec<ProductId>,
     jardim: ProductId,
 }
@@ -59,7 +59,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -87,7 +87,7 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 &structured.to_json(),
                 "# Bia\n\nYou are the FixProLar attendant.",
@@ -152,28 +152,28 @@ impl Scenario {
             )
             .expect("cria o produto de jardim")
             .id;
-        let conversa = Self::open_conversation(&store, org, agente);
+        let conversation = Self::open_conversation(&store, org, agent);
         Self {
             folder,
             store,
             org,
-            agente,
-            conversa,
+            agent,
+            conversation,
             products,
             jardim,
         }
     }
 
-    fn open_conversation(store: &Store, org: OrgId, agente: AgentId) -> ConversationId {
+    fn open_conversation(store: &Store, org: OrgId, agent: AgentId) -> ConversationId {
         store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -181,32 +181,32 @@ impl Scenario {
             .id
     }
 
-    fn context(&self, conversa: ConversationId) -> ToolContext {
+    fn context(&self, conversation: ConversationId) -> ToolContext {
         ToolContext {
             org: self.org,
-            conversa,
-            agente: self.agente,
-            turno: TurnId::generate(),
+            conversation,
+            agent: self.agent,
+            turn: TurnId::generate(),
             usage: UseTools::new(),
         }
     }
 
     async fn invoke(
         &self,
-        conversa: ConversationId,
+        conversation: ConversationId,
         nome: &str,
         arguments: Value,
     ) -> Result<String, String> {
         let registration = cart::register(DefaultRegistry::new(), Arc::clone(&self.store));
         let tool = registration.tool(nome).expect("ferramenta registrada");
-        tool.run(self.context(conversa), arguments).await
+        tool.run(self.context(conversation), arguments).await
     }
 
-    fn total(&self, conversa: ConversationId) -> (i64, usize) {
+    fn total(&self, conversation: ConversationId) -> (i64, usize) {
         let summary = self
             .store
             .carts()
-            .summary(self.org, conversa)
+            .summary(self.org, conversation)
             .expect("reads the cart");
         (summary.total_cents, summary.items.len())
     }
@@ -234,20 +234,20 @@ impl Scenario {
         (engine, fake)
     }
 
-    fn say(&self, conversa: ConversationId, texto: &str) -> poph_types::MessageId {
+    fn say(&self, conversation: ConversationId, text: &str) -> poph_types::MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 poph_store::NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction: poph_store::Direction::Inbound,
                     role: poph_store::Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -262,10 +262,10 @@ impl Drop for Scenario {
     }
 }
 
-fn response(texto: &str) -> Script {
+fn response(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -276,7 +276,7 @@ fn call(nome: &str, id: &str, arguments: Value) -> Script {
             nome: nome.to_owned(),
             arguments,
         }),
-        LlmEvent::Fim(FinishReason::ToolCalls),
+        LlmEvent::End(FinishReason::ToolCalls),
     ])
 }
 
@@ -343,7 +343,7 @@ async fn ten_cases_total_match_with_server() {
 
     let scenario = Scenario::new("totais", &[NAME_ADD, NAME_REMOVE, NAME_SUMMARY]);
     for (nome, operations, total_expected, lines_expected) in cases {
-        let conversa = Scenario::open_conversation(&scenario.store, scenario.org, scenario.agente);
+        let conversation = Scenario::open_conversation(&scenario.store, scenario.org, scenario.agent);
         for operation in operations {
             let (name_tool, arguments) = match operation {
                 Op::Add(index, quantity) => (
@@ -356,21 +356,21 @@ async fn ten_cases_total_match_with_server() {
                 ),
             };
             scenario
-                .invoke(conversa, name_tool, arguments)
+                .invoke(conversation, name_tool, arguments)
                 .await
                 .unwrap_or_else(|error| panic!("{nome}: a ferramenta recusou: {error}"));
         }
-        let (total, lines) = scenario.total(conversa);
+        let (total, lines) = scenario.total(conversation);
         assert_eq!(total, total_expected, "caso: {nome} (total)");
         assert_eq!(lines, lines_expected, "caso: {nome} (linhas)");
 
-        let texto = scenario
-            .invoke(conversa, NAME_SUMMARY, json!({}))
+        let text = scenario
+            .invoke(conversation, NAME_SUMMARY, json!({}))
             .await
             .expect("resumo");
         assert!(
-            texto.contains(&format!("Total: {}", format_brl(total_expected))),
-            "case: {nome}: text without the right total: {texto}"
+            text.contains(&format!("Total: {}", format_brl(total_expected))),
+            "case: {nome}: text without the right total: {text}"
         );
     }
 }
@@ -385,7 +385,7 @@ fn product_quantity(product: ProductId, quantity: Option<u32>) -> Value {
 #[tokio::test]
 async fn tool_refusal_price_not_records_nothing() {
     let scenario = Scenario::new("recusa", &[NAME_ADD]);
-    let conversa = scenario.conversa;
+    let conversation = scenario.conversation;
     let product = scenario.products[0].to_string();
 
     for arguments in [
@@ -394,13 +394,13 @@ async fn tool_refusal_price_not_records_nothing() {
         json!({"produto_id": product, "total": 1}),
     ] {
         let error = scenario
-            .invoke(conversa, NAME_ADD, arguments)
+            .invoke(conversation, NAME_ADD, arguments)
             .await
             .expect_err("price cannot enter");
         assert!(error.contains("is not accepted"), "{error}");
         assert!(error.contains("catalog"), "{error}");
     }
-    assert_eq!(scenario.total(conversa), (0, 0), "nada foi gravado");
+    assert_eq!(scenario.total(conversation), (0, 0), "nada foi gravado");
 }
 
 #[test]
@@ -443,21 +443,21 @@ async fn llm_sends_price_turn_total_continues_catalog() {
         ),
         response("Noted, the disinfestation is in the quote."),
     ]);
-    let mensagem = scenario.say(scenario.conversa, "I want the disinfestation");
+    let message = scenario.say(scenario.conversation, "I want the disinfestation");
     let summary = engine
         .run(
-            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversation, message),
             &mut NoopObserver,
         )
         .await
         .expect("o turno roda");
-    assert_eq!(summary.estado.as_text(), "done");
+    assert_eq!(summary.state.as_text(), "done");
 
     let requests = fake.received();
     let resultado = requests[1]
         .messages
         .iter()
-        .find_map(|mensagem| match mensagem {
+        .find_map(|message| match message {
             poph_core::llm::Message::Resultado { id, content } if id == "c1" => {
                 Some(content.clone())
             }
@@ -466,17 +466,17 @@ async fn llm_sends_price_turn_total_continues_catalog() {
         .expect("resultado da primeira chamada");
     assert!(resultado.contains("is not accepted"), "{resultado}");
 
-    assert_eq!(scenario.total(scenario.conversa), (32_000, 1));
+    assert_eq!(scenario.total(scenario.conversation), (32_000, 1));
 }
 
 #[tokio::test]
 async fn agent_without_tool_not_receives() {
     let scenario = Scenario::new("habilitacao", &[NAME_SUMMARY]);
     let (engine, fake) = scenario.engine(vec![response("Your cart is empty.")]);
-    let mensagem = scenario.say(scenario.conversa, "how much is it so far?");
+    let message = scenario.say(scenario.conversation, "how much is it so far?");
     engine
         .run(
-            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversation, message),
             &mut NoopObserver,
         )
         .await
@@ -493,10 +493,10 @@ async fn agent_without_tool_not_receives() {
 async fn agent_with_four_receives_four() {
     let scenario = Scenario::new("quatro", &[NAME_ADD, NAME_REMOVE, NAME_SUMMARY, NAME_CLEAN]);
     let (engine, fake) = scenario.engine(vec![response("ok")]);
-    let mensagem = scenario.say(scenario.conversa, "oi");
+    let message = scenario.say(scenario.conversation, "oi");
     engine
         .run(
-            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversation, message),
             &mut NoopObserver,
         )
         .await
@@ -519,7 +519,7 @@ async fn agent_with_four_receives_four() {
 #[tokio::test]
 async fn cart_by_conversation_conversation_new_starts_empty() {
     let scenario = Scenario::new("conversas", &[NAME_ADD, NAME_SUMMARY]);
-    let first = scenario.conversa;
+    let first = scenario.conversation;
     scenario
         .invoke(
             first,
@@ -530,17 +530,17 @@ async fn cart_by_conversation_conversation_new_starts_empty() {
         .expect("adiciona");
     assert_eq!(scenario.total(first), (18_000, 1));
 
-    let new = Scenario::open_conversation(&scenario.store, scenario.org, scenario.agente);
+    let new = Scenario::open_conversation(&scenario.store, scenario.org, scenario.agent);
     assert_eq!(
         scenario.total(new),
         (0, 0),
         "a new conversation starts empty"
     );
-    let texto = scenario
+    let text = scenario
         .invoke(new, NAME_SUMMARY, json!({}))
         .await
         .expect("resumo");
-    assert!(texto.contains("empty"), "{texto}");
+    assert!(text.contains("empty"), "{text}");
     assert_eq!(
         scenario.total(first),
         (18_000, 1),
@@ -551,10 +551,10 @@ async fn cart_by_conversation_conversation_new_starts_empty() {
 #[tokio::test]
 async fn org_other_token_not_touches_cart() {
     let scenario = Scenario::new("isolamento", &[NAME_ADD]);
-    let conversa = scenario.conversa;
+    let conversation = scenario.conversation;
     scenario
         .invoke(
-            conversa,
+            conversation,
             NAME_ADD,
             product_quantity(scenario.products[0], None),
         )
@@ -574,18 +574,18 @@ async fn org_other_token_not_touches_cart() {
     let summary = scenario
         .store
         .carts()
-        .summary(other, conversa)
+        .summary(other, conversation)
         .expect("reads");
     assert!(summary.items.is_empty());
     assert!(summary.cart.is_none());
     let error = scenario
         .store
         .carts()
-        .add(other, conversa, scenario.agente, scenario.products[1], 1)
+        .add(other, conversation, scenario.agent, scenario.products[1], 1)
         .expect_err("a foreign org does not add");
     assert!(error.is_not_found(), "{error}");
     assert_eq!(
-        scenario.total(conversa),
+        scenario.total(conversation),
         (32_000, 1),
         "the owner cart did not change"
     );
@@ -603,37 +603,37 @@ async fn product_out_categories_agent_not_enters() {
         .filter(|category| category.name == "Pragas")
         .map(|category| category.id)
         .collect::<Vec<_>>();
-    let agente = scenario
+    let agent = scenario
         .store
         .agents()
-        .get(scenario.org, scenario.agente)
+        .get(scenario.org, scenario.agent)
         .expect("agente");
     scenario
         .store
         .agents()
-        .define_categories(scenario.org, scenario.agente, agente.version, &categories)
+        .define_categories(scenario.org, scenario.agent, agent.version, &categories)
         .expect("vincula o agente a Pragas");
 
     let error = scenario
         .invoke(
-            scenario.conversa,
+            scenario.conversation,
             NAME_ADD,
             product_quantity(scenario.jardim, Some(1)),
         )
         .await
         .expect_err("a Garden product is not visible");
     assert!(error.contains("not available"), "{error}");
-    assert_eq!(scenario.total(scenario.conversa), (0, 0));
+    assert_eq!(scenario.total(scenario.conversation), (0, 0));
 
     scenario
         .invoke(
-            scenario.conversa,
+            scenario.conversation,
             NAME_ADD,
             product_quantity(scenario.products[0], Some(1)),
         )
         .await
         .expect("produto de Pragas entra");
-    assert_eq!(scenario.total(scenario.conversa), (32_000, 1));
+    assert_eq!(scenario.total(scenario.conversation), (32_000, 1));
 }
 
 #[tokio::test]
@@ -641,7 +641,7 @@ async fn remove_not_this_cart_failure_without_change_nothing() {
     let scenario = Scenario::new("remover", &[NAME_REMOVE]);
     scenario
         .invoke(
-            scenario.conversa,
+            scenario.conversation,
             NAME_ADD,
             product_quantity(scenario.products[0], Some(2)),
         )
@@ -649,14 +649,14 @@ async fn remove_not_this_cart_failure_without_change_nothing() {
         .expect("adiciona");
     let error = scenario
         .invoke(
-            scenario.conversa,
+            scenario.conversation,
             NAME_REMOVE,
             product_quantity(scenario.products[1], None),
         )
         .await
         .expect_err("was not in the cart");
     assert!(error.contains("not in the cart"), "{error}");
-    assert_eq!(scenario.total(scenario.conversa), (64_000, 1));
+    assert_eq!(scenario.total(scenario.conversation), (64_000, 1));
 }
 
 #[tokio::test]
@@ -664,7 +664,7 @@ async fn quantity_accumulated_above_999_refused() {
     let scenario = Scenario::new("limite", &[NAME_ADD]);
     scenario
         .invoke(
-            scenario.conversa,
+            scenario.conversation,
             NAME_ADD,
             product_quantity(scenario.products[2], Some(999)),
         )
@@ -672,7 +672,7 @@ async fn quantity_accumulated_above_999_refused() {
         .expect("999 cabem");
     let error = scenario
         .invoke(
-            scenario.conversa,
+            scenario.conversation,
             NAME_ADD,
             product_quantity(scenario.products[2], Some(1)),
         )
@@ -682,7 +682,7 @@ async fn quantity_accumulated_above_999_refused() {
     assert!(
         scenario
             .invoke(
-                scenario.conversa,
+                scenario.conversation,
                 NAME_ADD,
                 json!({"produto_id": scenario.products[0].to_string(), "quantidade": 0}),
             )
@@ -700,26 +700,26 @@ async fn clean_empties_counts_lines() {
             .carts()
             .add(
                 scenario.org,
-                scenario.conversa,
-                scenario.agente,
+                scenario.conversation,
+                scenario.agent,
                 scenario.products[index],
                 1,
             )
             .expect("adiciona");
     }
-    let texto = scenario
-        .invoke(scenario.conversa, NAME_CLEAN, json!({}))
+    let text = scenario
+        .invoke(scenario.conversation, NAME_CLEAN, json!({}))
         .await
         .expect("limpa");
-    assert!(texto.contains("3 item(s) removed"), "{texto}");
-    assert_eq!(scenario.total(scenario.conversa), (0, 0));
+    assert!(text.contains("3 item(s) removed"), "{text}");
+    assert_eq!(scenario.total(scenario.conversation), (0, 0));
     scenario
         .store
         .carts()
         .add(
             scenario.org,
-            scenario.conversa,
-            scenario.agente,
+            scenario.conversation,
+            scenario.agent,
             scenario.products[0],
             1,
         )
@@ -727,7 +727,7 @@ async fn clean_empties_counts_lines() {
     let summary = scenario
         .store
         .carts()
-        .summary(scenario.org, scenario.conversa)
+        .summary(scenario.org, scenario.conversation)
         .expect("reads");
     assert!(summary.cart.is_some(), "the open cart stays the same");
 }

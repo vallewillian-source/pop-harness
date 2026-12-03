@@ -47,14 +47,14 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7480;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
         config.validate().expect("valid configuration");
 
         let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
+        let state = ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -62,7 +62,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -116,11 +116,11 @@ impl Scenario {
         }
         let response = request.send().await.expect("HTTP request");
         let status = response.status();
-        let texto = response.text().await.unwrap_or_default();
-        let json = if texto.trim().is_empty() {
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&texto).unwrap_or(Value::String(texto))
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
         };
         (status, json)
     }
@@ -169,7 +169,7 @@ impl Scenario {
         body["value"].as_str().expect("token value").to_owned()
     }
 
-    async fn listar(&self, token: &str, query: &str) -> Value {
+    async fn list(&self, token: &str, query: &str) -> Value {
         let (status, body) = self
             .send_request(Method::GET, &format!("/admin/v1/orgs{query}"), token, None)
             .await;
@@ -220,18 +220,18 @@ async fn listing_shows_active_agents_per_org() {
     }
     let inactive = scenario.create_agent(&with_agents, "agente-quatro").await;
     let org: poph_types::OrgId = with_agents.parse().expect("org");
-    let agente: poph_types::AgentId = inactive.parse().expect("agente");
+    let agent: poph_types::AgentId = inactive.parse().expect("agente");
     let current = scenario
         .store
         .agents()
-        .get(org, agente)
+        .get(org, agent)
         .expect("reads the agent");
     scenario
         .store
         .agents()
         .update(
             org,
-            agente,
+            agent,
             current.version,
             AgentChange {
                 status: Some(Status::Inactive),
@@ -240,7 +240,7 @@ async fn listing_shows_active_agents_per_org() {
         )
         .expect("inativa o agente");
 
-    let body = scenario.listar(TOKEN_GLOBAL, "?limit=200").await;
+    let body = scenario.list(TOKEN_GLOBAL, "?limit=200").await;
     let items = body["items"].as_array().expect("items");
     assert_eq!(
         active(&item(items, &with_agents), &with_agents),
@@ -265,7 +265,7 @@ async fn listing_shows_active_agents_per_org() {
     assert_eq!(active(&one, &with_agents), 3, "{one}");
 
     let token_org = scenario.create_token(&with_agents).await;
-    let own = scenario.listar(&token_org, "").await;
+    let own = scenario.list(&token_org, "").await;
     let items = own["items"].as_array().expect("items");
     assert_eq!(items.len(), 1, "{own}");
     assert_eq!(active(&items[0], &with_agents), 3, "{own}");
@@ -285,7 +285,7 @@ async fn cursor_pagination_stays_the_same() {
         created.push(org);
     }
 
-    let first = scenario.listar(TOKEN_GLOBAL, "?limit=2").await;
+    let first = scenario.list(TOKEN_GLOBAL, "?limit=2").await;
     let items = first["items"].as_array().expect("items");
     assert_eq!(items.len(), 2, "{first}");
     let cursor = first["next_cursor"]
@@ -300,7 +300,7 @@ async fn cursor_pagination_stays_the_same() {
     }
 
     let second = scenario
-        .listar(TOKEN_GLOBAL, &format!("?limit=2&cursor={cursor}"))
+        .list(TOKEN_GLOBAL, &format!("?limit=2&cursor={cursor}"))
         .await;
     let items = second["items"].as_array().expect("items");
     assert_eq!(items.len(), 1, "{second}");
@@ -319,11 +319,11 @@ async fn page_makes_no_per_row_query() {
     }
 
     let before = scenario.store.reads_done();
-    let small = scenario.listar(TOKEN_GLOBAL, "?limit=1").await;
+    let small = scenario.list(TOKEN_GLOBAL, "?limit=1").await;
     let reads_small = scenario.store.reads_done() - before;
 
     let before = scenario.store.reads_done();
-    let large = scenario.listar(TOKEN_GLOBAL, "?limit=200").await;
+    let large = scenario.list(TOKEN_GLOBAL, "?limit=200").await;
     let reads_large = scenario.store.reads_done() - before;
 
     assert_eq!(small["items"].as_array().map(Vec::len), Some(1), "{small}");

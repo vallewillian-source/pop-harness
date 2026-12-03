@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::migrations::migrate;
 use poph_store::{
-    Agente, Conversa, HARNESS_MIGRATIONS, LIMIT_NAME_CLIENT, NewAgent, NewChannelInboxItem,
+    Agent, Conversation, HARNESS_MIGRATIONS, LIMIT_NAME_CLIENT, NewAgent, NewChannelInboxItem,
     NewConversation, NewOrg, Org, Received, Store, file_version, harness_target_version,
     normalise_name_client,
 };
@@ -66,7 +66,7 @@ fn create_org(store: &Store, slug: &str) -> Org {
         .expect("creates the org")
 }
 
-fn create_agent(store: &Store, org: OrgId) -> Agente {
+fn create_agent(store: &Store, org: OrgId) -> Agent {
     store
         .agents()
         .create(
@@ -80,7 +80,7 @@ fn create_agent(store: &Store, org: OrgId) -> Agente {
         .expect("creates the agent")
 }
 
-fn create_conversation(store: &Store, org: OrgId, agent: &Agente) -> Conversa {
+fn create_conversation(store: &Store, org: OrgId, agent: &Agent) -> Conversation {
     store
         .conversations()
         .create(
@@ -88,8 +88,8 @@ fn create_conversation(store: &Store, org: OrgId, agent: &Agente) -> Conversa {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some("5511999990000".to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990000".to_owned()),
                 target_department: None,
             },
         )
@@ -373,18 +373,18 @@ fn create_integration(store: &Store, org: OrgId, agent: poph_types::AgentId) -> 
 
 fn entry_from_channel(
     integration: IntegrationId,
-    agent: &Agente,
+    agent: &Agent,
     external_id: &str,
     nome: Option<&str>,
 ) -> NewChannelInboxItem {
     NewChannelInboxItem {
         integration_id: integration,
         agent_id: agent.id,
-        canal: "whatsapp".to_owned(),
+        channel: "whatsapp".to_owned(),
         external_id: external_id.to_owned(),
         peer: "5511999990000".to_owned(),
         event_json: "{}".to_owned(),
-        texto: "oi".to_owned(),
+        text: "oi".to_owned(),
         attachments: Vec::new(),
         customer_name: nome.map(str::to_owned),
     }
@@ -410,7 +410,7 @@ fn channel_delivery_writes_name_together_with_message() {
     let conversation = database
         .store
         .conversations()
-        .get(org.id, received.mensagem.conversation_id)
+        .get(org.id, received.message.conversation_id)
         .expect("conversation");
     assert_eq!(conversation.customer_name.as_deref(), Some("Ana Maria"));
     assert_eq!(
@@ -455,7 +455,7 @@ fn failure_writing_name_in_delivery_does_not_drop_message() {
     let conversation = database
         .store
         .conversations()
-        .get(org.id, received.mensagem.conversation_id)
+        .get(org.id, received.message.conversation_id)
         .expect("the conversation exists even without the name");
     assert_eq!(
         conversation.customer_name, None,
@@ -486,12 +486,12 @@ fn redelivery_of_same_event_does_not_rewrite_name() {
         )
         .expect("repeated");
     assert!(matches!(repeated_item.situation, Received::Duplicate));
-    assert_eq!(repeated_item.mensagem.id, first.mensagem.id);
+    assert_eq!(repeated_item.message.id, first.message.id);
 
     let conversation = database
         .store
         .conversations()
-        .get(org.id, first.mensagem.conversation_id)
+        .get(org.id, first.message.conversation_id)
         .expect("conversation");
     assert_eq!(conversation.customer_name.as_deref(), Some("Ana"));
 }

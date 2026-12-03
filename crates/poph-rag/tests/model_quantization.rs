@@ -22,15 +22,15 @@ fn quantize_fixed_scale(v: &[f32]) -> Vec<i8> {
 }
 
 fn rank_scores(scores: &[f32], k: usize) -> Vec<usize> {
-    let mut ordem: Vec<usize> = (0..scores.len()).collect();
-    ordem.sort_by(|a, b| {
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_by(|a, b| {
         scores[*b]
             .partial_cmp(&scores[*a])
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.cmp(b))
     });
-    ordem.truncate(k);
-    ordem
+    order.truncate(k);
+    order
 }
 
 fn ranking_int8(query: &[i8], corpus: &[Vec<i8>], norms: &[f32], k: usize) -> Vec<usize> {
@@ -76,7 +76,7 @@ async fn int8_quantization_preserves_search_on_spike_corpus() {
         })
         .collect();
 
-    let modelo = OrtEmbedder::open_model(
+    let model = OrtEmbedder::open_model(
         &ModelConfig {
             directory: folder,
             threads: 4,
@@ -84,9 +84,9 @@ async fn int8_quantization_preserves_search_on_spike_corpus() {
         None,
     )
     .expect("open the installed model");
-    let corpus_vectors = modelo.embed_batch(&corpus).await.expect("corpus vectors");
+    let corpus_vectors = model.embed_batch(&corpus).await.expect("corpus vectors");
     let query_texts: Vec<String> = queries.iter().map(|(q, _)| q.clone()).collect();
-    let query_vectors = modelo
+    let query_vectors = model
         .embed_batch(&query_texts)
         .await
         .expect("query vectors");
@@ -96,8 +96,8 @@ async fn int8_quantization_preserves_search_on_spike_corpus() {
         .map(|v| quantize_fixed_scale(v))
         .collect();
     let fixed_norms: Vec<f32> = fixed.iter().map(|q| norm(q)).collect();
-    let maior: Vec<Vec<i8>> = corpus_vectors.iter().map(|v| quantize(v)).collect();
-    let scaled_norms: Vec<f32> = maior.iter().map(|q| norm(q)).collect();
+    let greater: Vec<Vec<i8>> = corpus_vectors.iter().map(|v| quantize(v)).collect();
+    let scaled_norms: Vec<f32> = greater.iter().map(|q| norm(q)).collect();
 
     let mean_cosine = |quantized: &[Vec<i8>]| -> f32 {
         corpus_vectors
@@ -123,7 +123,7 @@ async fn int8_quantization_preserves_search_on_spike_corpus() {
         let float_rank = rank_scores(&scores_f32, 3);
 
         let fixed_rank = ranking_int8(&quantize_fixed_scale(query), &fixed, &fixed_norms, 3);
-        let scaled_rank = ranking_int8(&quantize(query), &maior, &scaled_norms, 3);
+        let scaled_rank = ranking_int8(&quantize(query), &greater, &scaled_norms, 3);
 
         float_hits += usize::from(float_rank[0] == *gold);
         fixed_hits += usize::from(fixed_rank[0] == *gold);
@@ -145,7 +145,7 @@ async fn int8_quantization_preserves_search_on_spike_corpus() {
     );
     println!(
         "mean cosine float × int8, by the largest component (current): {:.5}",
-        mean_cosine(&maior)
+        mean_cosine(&greater)
     );
     println!("first-place hits, float: {float_hits}/{}", queries.len());
     println!(
@@ -167,7 +167,7 @@ async fn int8_quantization_preserves_search_on_spike_corpus() {
     println!("top-3 with the same order as float (current int8): {agreement:.3}");
 
     assert!(
-        mean_cosine(&maior) > 0.9999,
+        mean_cosine(&greater) > 0.9999,
         "the current quantization distorts the vectors beyond what is expected"
     );
 }

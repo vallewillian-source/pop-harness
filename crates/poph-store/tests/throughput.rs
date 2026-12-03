@@ -43,8 +43,8 @@ impl Load {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: Some("vazao".to_owned()),
+                    channel: "cli".to_owned(),
+                    external_peer: Some("vazao".to_owned()),
                     target_department: None,
                 },
             )
@@ -67,11 +67,11 @@ impl Load {
                     conversation_id: self.conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: "load message".to_owned(),
+                    text: "load message".to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -136,11 +136,11 @@ fn throughput_and_latency_against_hr01_targets() {
                                 conversation_id: conversation,
                                 direction: Direction::Inbound,
                                 role: Role::User,
-                                texto: "batch".to_owned(),
+                                text: "batch".to_owned(),
                                 attachments_json: "[]".to_owned(),
                                 external_id: None,
                                 turn_id: None,
-                                origin: poph_store::Origin::Agente,
+                                origin: poph_store::Origin::Agent,
                                 author_name: None,
                             },
                         )

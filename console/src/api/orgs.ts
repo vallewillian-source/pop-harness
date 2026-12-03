@@ -23,13 +23,13 @@ export function retentionDays(org: Pick<Org, "config">): number | undefined {
 
 export function withRetention(
     config: Record<string, unknown> | undefined,
-    dias: number | null,
+    days: number | null,
 ): Record<string, unknown> {
     const copy: Record<string, unknown> = { ...(config ?? {}) };
-    if (dias === null) {
+    if (days === null) {
         delete copy[RETENTION_KEY];
     } else {
-        copy[RETENTION_KEY] = dias;
+        copy[RETENTION_KEY] = days;
     }
     return copy;
 }
