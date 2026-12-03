@@ -66,7 +66,11 @@ impl EvalGate {
             .or_else(|| GuardId::from_text(text).map(Self::Guard))
     }
 
-    async fn measure(self, engine: &JevEngine, cases: &[LabeledCase]) -> Result<EvalReport, String> {
+    async fn measure(
+        self,
+        engine: &JevEngine,
+        cases: &[LabeledCase],
+    ) -> Result<EvalReport, String> {
         match self {
             Self::Legacy(id) => Ok(evaluate_dataset(engine, id, cases).await),
             Self::Guard(id) if engine.has_guard(id) => {
