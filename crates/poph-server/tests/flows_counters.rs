@@ -16,41 +16,41 @@ use poph_types::{ActionActor, EventActor, ExecutionStatus, FlowId, HarnessConfig
 
 const CONCLUSIVO: &str = r#"flow(
     id = "triagem_contadores",
-    name = "Triagem dos contadores",
+    name = "Counters triage",
     start = "coleta",
     trigger = trigger(
-        when = "O cliente precisa de ajuda com o equipamento.",
-        not_when = "O cliente quer apenas o preço.",
-        examples = ["preciso de ajuda"],
+        when = "The client needs help with the equipment.",
+        not_when = "The client only wants the price.",
+        examples = ["I need help"],
     ),
 )
 
 step(
     id = "coleta",
-    name = "Coleta",
-    fields = [field("resumo", "Resumo", kind = "texto")],
+    name = "Collection",
+    fields = [field("resumo", "Summary", kind = "texto")],
     actions = [
-        action("concluir", "Concluir", actor = "agente", goes_to = end("pronto", result = "Resolvido")),
+        action("concluir", "Finish", actor = "agente", goes_to = end("pronto", result = "Resolved")),
     ],
 )
 "#;
 
 const BROKEN_RULE: &str = r#"flow(
     id = "quebra_de_regra",
-    name = "Quebra de regra",
+    name = "Rule break",
     start = "coleta",
     trigger = trigger(
-        when = "O cliente relata um defeito.",
-        not_when = "O cliente quer comprar.",
-        examples = ["deu defeito"],
+        when = "The client reports a defect.",
+        not_when = "The client wants to buy.",
+        examples = ["it broke"],
     ),
 )
 
 step(
     id = "coleta",
-    name = "Coleta",
+    name = "Collection",
     actions = [
-        action("ir", "Ir para a decisão", actor = "agente", goes_to = "escolher"),
+        action("ir", "Go to the decision", actor = "agente", goes_to = "escolher"),
     ],
 )
 
@@ -70,21 +70,21 @@ def quebrada(dados):
 
 const TWO_DECISIONS: &str = r#"flow(
     id = "laco_de_decisoes",
-    name = "Laço de decisões",
+    name = "Decision loop",
     start = "coleta",
     trigger = trigger(
-        when = "O cliente quer falar sobre a fatura.",
-        not_when = "O cliente quer marcar visita.",
-        examples = ["fatura"],
+        when = "The client wants to talk about the invoice.",
+        not_when = "The client wants to schedule a visit.",
+        examples = ["invoice"],
     ),
 )
 
 step(
     id = "coleta",
-    name = "Coleta",
-    fields = [field("marca", "Marca", kind = "texto")],
+    name = "Collection",
+    fields = [field("marca", "Brand", kind = "texto")],
     actions = [
-        action("ir", "Ir para a decisão", actor = "agente", goes_to = "primeira"),
+        action("ir", "Go to the decision", actor = "agente", goes_to = "primeira"),
     ],
 )
 
@@ -248,7 +248,7 @@ impl Scenario {
                     flow: fluxo,
                     revision,
                     actor: EventActor::Agent,
-                    ator_ref: Some("atendente-de-teste"),
+                    ator_ref: Some("test-attendant"),
                     jev_decision: None,
                     initial_state: ExecutionState {
                         status: ExecutionStatus::Active,
@@ -303,7 +303,7 @@ impl Scenario {
                 &transition_engine(&resultado),
                 chave,
                 TransitionExtras {
-                    ator_ref: Some("atendente-de-teste"),
+                    ator_ref: Some("test-attendant"),
                     ..TransitionExtras::default()
                 },
             )
@@ -372,7 +372,7 @@ fn open_counts_once_and_repeat_key_does_not_count_again() {
                 flow: fluxo,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: Some("atendente-de-teste"),
+                ator_ref: Some("test-attendant"),
                 jev_decision: None,
                 initial_state: ExecutionState {
                     status: ExecutionStatus::Active,
@@ -487,12 +487,7 @@ fn closing_case_with_active_execution_counts_abandon() {
     scenario
         .store()
         .conversations()
-        .close_audited(
-            scenario.org,
-            conversa,
-            versao,
-            "atendente-de-teste".to_owned(),
-        )
+        .close_audited(scenario.org, conversa, versao, "test-attendant".to_owned())
         .expect("fecha o atendimento");
 
     assert_eq!(

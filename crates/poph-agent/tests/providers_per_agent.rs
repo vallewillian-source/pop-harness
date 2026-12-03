@@ -34,7 +34,7 @@ fn first_agent(scenario: &Scenario) -> AgentId {
         .list(scenario.org, Page::with_limit(10))
         .expect("lista os agentes")
         .first()
-        .expect("o cenário cria um agente")
+        .expect("the scenario creates an agent")
         .id
 }
 
@@ -44,7 +44,7 @@ fn define_provider_agent(scenario: &Scenario, provider: &str) {
         .store
         .agents()
         .get(scenario.org, id)
-        .expect("lê o agente");
+        .expect("reads the agent");
     scenario
         .store
         .agents()
@@ -118,7 +118,7 @@ impl Palco {
 
 #[tokio::test]
 async fn agent_with_provider_named_receives_reply_its() {
-    let palco = Palco::new("nomeado", "resposta do padrão", "resposta do forte");
+    let palco = Palco::new("nomeado", "default response", "resposta do forte");
     define_provider_agent(&palco.scenario, "openai-forte");
     let engine = palco.engine();
 
@@ -131,7 +131,7 @@ async fn agent_with_provider_named_receives_reply_its() {
     assert_eq!(request.modelo.as_deref(), Some("modelo-do-forte"));
     assert!(
         palco.default.received().is_empty(),
-        "o provedor padrão não deveria receber pedido"
+        "the default provider should not receive a request"
     );
     let texto = palco
         .scenario
@@ -154,7 +154,7 @@ async fn agent_with_provider_named_receives_reply_its() {
 #[tokio::test]
 async fn choice_empty_name_protocol_fall_provider_default() {
     for choice in ["", "antigravity2api", "openai_compativel"] {
-        let palco = Palco::new("padrao", "resposta do padrão", "resposta do forte");
+        let palco = Palco::new("padrao", "default response", "resposta do forte");
         define_provider_agent(&palco.scenario, choice);
         let engine = palco.engine();
         let gatilho = palco.scenario.speak_with_files("oi", Vec::new());
@@ -163,14 +163,14 @@ async fn choice_empty_name_protocol_fall_provider_default() {
         assert_eq!(palco.default.received().len(), 1, "escolha `{choice}`");
         assert!(
             palco.designated.received().is_empty(),
-            "escolha `{choice}`: o nomeado não deveria receber pedido"
+            "choice `{choice}`: the named one should not receive a request"
         );
     }
 }
 
 #[tokio::test]
 async fn provider_unknown_failure_turn_without_call_nobody() {
-    let palco = Palco::new("desconhecido", "resposta do padrão", "resposta do forte");
+    let palco = Palco::new("desconhecido", "default response", "resposta do forte");
     define_provider_agent(&palco.scenario, "sumiu-do-toml");
     let engine = palco.engine();
     let gatilho = palco.scenario.speak_with_files("oi", Vec::new());

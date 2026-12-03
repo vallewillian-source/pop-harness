@@ -127,10 +127,10 @@ impl Scenario {
                 agente,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         let conversa = store
             .conversations()
             .create(
@@ -274,36 +274,37 @@ async fn call_executed_records_arguments_result_duration_round() {
         vec![
             call(
                 "consultar_base",
-                serde_json::json!({"consulta": "prazo de entrega"}),
+                serde_json::json!({"consulta": "delivery deadline"}),
             ),
-            response("O prazo é de cinco dias úteis."),
+            response("The deadline is five business days."),
         ],
-        record_query_base(Behavior::WithDelay("Prazo de 5 dias úteis.".to_owned(), 20)),
+        record_query_base(Behavior::WithDelay(
+            "Deadline of 5 business days.".to_owned(),
+            20,
+        )),
     );
 
-    let registration = scenario.execute(&engine, "qual o prazo?").await;
+    let registration = scenario.execute(&engine, "what is the deadline?").await;
     assert_eq!(registration["nomes"], serde_json::json!(["consultar_base"]));
-    let calls = registration["chamadas"]
-        .as_array()
-        .expect("lista de chamadas");
+    let calls = registration["chamadas"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
     let item = &calls[0];
     assert_eq!(item["nome"], "consultar_base");
     assert_eq!(item["estado"], "executada");
-    assert!(item["motivo"].is_null(), "executada não tem motivo");
+    assert!(item["motivo"].is_null(), "finished has no reason");
     assert_eq!(item["rodada"], 0);
     assert_eq!(item["ordem"], 1);
     assert!(
-        item["duracao_ms"].as_u64().expect("duração") >= 5,
-        "a duração mede a execução: {item}"
+        item["duracao_ms"].as_u64().expect("duration") >= 5,
+        "the duration measures the execution: {item}"
     );
     assert!(
         item["argumentos"]
             .as_str()
             .expect("argumentos")
-            .contains("prazo de entrega")
+            .contains("delivery deadline")
     );
-    assert_eq!(item["resultado"], "Prazo de 5 dias úteis.");
+    assert_eq!(item["resultado"], "Deadline of 5 business days.");
 }
 
 #[tokio::test]
@@ -315,15 +316,13 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
                 "cart_add_item",
                 serde_json::json!({"produto_id": "qualquer", "quantidade": 1}),
             ),
-            response("Não consigo montar o carrinho."),
+            response("I cannot build the cart."),
         ],
         record_query_base_cart(),
     );
 
-    let registration = scenario.execute(&engine, "põe no carrinho").await;
-    let calls = registration["chamadas"]
-        .as_array()
-        .expect("lista de chamadas");
+    let registration = scenario.execute(&engine, "adds to the cart").await;
+    let calls = registration["chamadas"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0]["estado"], "recusada");
     assert_eq!(calls[0]["motivo"], REASON_NOT_ENABLED);
@@ -339,8 +338,11 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
             Message::Resultado { content, .. } => Some(content.clone()),
             _ => None,
         })
-        .expect("o resultado da chamada vai para o modelo");
-    assert!(error.contains("is not enabled"), "erro ao modelo: {error}");
+        .expect("the call result goes to the model");
+    assert!(
+        error.contains("is not enabled"),
+        "error to the model: {error}"
+    );
 }
 
 #[tokio::test]
@@ -349,15 +351,13 @@ async fn tool_unknown_records_refusal_with_reason_own() {
     let (engine, _) = scenario.engine(
         vec![
             call("cart_add_item", serde_json::json!({"produto_id": "x"})),
-            response("Sigo sem o carrinho."),
+            response("I go on without the cart."),
         ],
         record_query_base(Behavior::Texto("ok".to_owned())),
     );
 
-    let registration = scenario.execute(&engine, "põe no carrinho").await;
-    let calls = registration["chamadas"]
-        .as_array()
-        .expect("lista de chamadas");
+    let registration = scenario.execute(&engine, "adds to the cart").await;
+    let calls = registration["chamadas"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0]["estado"], "recusada");
     assert_eq!(calls[0]["motivo"], REASON_UNKNOWN);
@@ -369,24 +369,22 @@ async fn error_argument_tool_becomes_reason_argument_invalid() {
     let (engine, _) = scenario.engine(
         vec![
             call("consultar_base", serde_json::json!({})),
-            response("Não encontrei."),
+            response("I did not find it."),
         ],
         record_query_base(Behavior::Error(
-            "erro: o argumento `consulta` é obrigatório".to_owned(),
+            "error: the `consulta` argument is required".to_owned(),
         )),
     );
 
     let registration = scenario.execute(&engine, "consulta").await;
-    let calls = registration["chamadas"]
-        .as_array()
-        .expect("lista de chamadas");
+    let calls = registration["chamadas"].as_array().expect("list of calls");
     assert_eq!(calls[0]["estado"], "recusada");
     assert_eq!(calls[0]["motivo"], "argumento_invalido");
     assert!(
         calls[0]["resultado"]
             .as_str()
             .expect("resultado")
-            .contains("obrigatório")
+            .contains("required")
     );
 }
 
@@ -407,9 +405,7 @@ async fn arguments_result_respect_cap_size() {
     );
 
     let registration = scenario.execute(&engine, "consulta grande").await;
-    let calls = registration["chamadas"]
-        .as_array()
-        .expect("lista de chamadas");
+    let calls = registration["chamadas"].as_array().expect("list of calls");
     let arguments = calls[0]["argumentos"].as_str().expect("argumentos");
     let resultado = calls[0]["resultado"].as_str().expect("resultado");
     assert!(arguments.ends_with(MARK_OF_CUTOFF), "argumentos cortados");
@@ -433,30 +429,30 @@ async fn argument_with_name_secret_not_goes_for_record() {
             call(
                 "consultar_base",
                 serde_json::json!({
-                    "consulta": "prazo",
-                    "token": "segredo-que-nao-pode-vazar",
-                    "api_key": "chave-que-nao-pode-vazar",
+                    "consulta": "deadline",
+                    "token": "secret-that-cannot-leak",
+                    "api_key": "key-that-cannot-leak",
                 }),
             ),
-            response("Prazo de 5 dias."),
+            response("Deadline of 5 days."),
         ],
         record_query_base(Behavior::Texto("ok".to_owned())),
     );
 
-    let registration = scenario.execute(&engine, "qual o prazo?").await;
+    let registration = scenario.execute(&engine, "what is the deadline?").await;
     let texto = registration.to_string();
-    assert!(texto.contains("prazo"));
+    assert!(texto.contains("deadline"));
     assert!(texto.contains("[redigido]"));
-    for forbidden in ["segredo-que-nao-pode-vazar", "chave-que-nao-pode-vazar"] {
+    for forbidden in ["secret-that-cannot-leak", "key-that-cannot-leak"] {
         assert!(!texto.contains(forbidden), "vazou `{forbidden}`: {texto}");
     }
 }
 
 #[tokio::test]
 async fn turn_without_tool_records_list_calls_empty() {
-    let scenario = Scenario::new("sem-ferramenta", &["consultar_base"]);
+    let scenario = Scenario::new("without-tool", &["consultar_base"]);
     let (engine, _) = scenario.engine(
-        vec![response("Olá! Como posso ajudar?")],
+        vec![response("Hello! How can I help?")],
         record_query_base(Behavior::Texto("ok".to_owned())),
     );
 

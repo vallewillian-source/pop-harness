@@ -39,7 +39,7 @@ fn test_dir(label: &str) -> PathBuf {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let dir = std::env::temp_dir().join(format!(
-        "poph-sem-base-{label}-{}-{stamp}",
+        "poph-without-base-{label}-{}-{stamp}",
         std::process::id()
     ));
     fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
@@ -92,7 +92,7 @@ fn evento(fluxo: &mut TcpStream, object: Value) {
 
 fn fake_provider(file_id: String) -> (u16, Arc<Mutex<Vec<Value>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("porta do provedor falso");
-    let port = listener.local_addr().expect("endereço do provedor").port();
+    let port = listener.local_addr().expect("provider address").port();
     let requests = Arc::new(Mutex::new(Vec::new()));
     let stored = Arc::clone(&requests);
     thread::spawn(move || {
@@ -130,7 +130,7 @@ fn fake_provider(file_id: String) -> (u16, Arc<Mutex<Vec<Value>>>) {
                     json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
                 );
             } else {
-                for chunk in ["Enviei a ", "tabela de preços", " agora."] {
+                for chunk in ["Enviei a ", "price list", " now."] {
                     evento(
                         &mut fluxo,
                         json!({"choices": [{"delta": {"content": chunk}}]}),
@@ -221,7 +221,7 @@ impl Scenario {
                     &poph_agent::compose_instructions(&instructions),
                     true,
                 )
-                .expect("instruções");
+                .expect("instructions");
             let written = poph_files::blob::write(&dados.join("blobs"), org, &bytes).expect("blob");
             let file = store
                 .library()
@@ -230,7 +230,7 @@ impl Scenario {
                     poph_store::NewLibraryFile {
                         agent_id: agente,
                         name: "Tabela de precos".to_owned(),
-                        description: "tabela de preços".to_owned(),
+                        description: "price list".to_owned(),
                         mime: "application/pdf".to_owned(),
                         size_bytes: bytes.len() as u64,
                         sha256: written.sha256.clone(),
@@ -244,7 +244,7 @@ impl Scenario {
         let (llm_port, requests) = fake_provider(file_id.clone());
         let port = {
             let listener = TcpListener::bind("127.0.0.1:0").expect("porta do servidor");
-            listener.local_addr().expect("endereço do servidor").port()
+            listener.local_addr().expect("server address").port()
         };
 
         let mut config = HarnessConfig::default();
@@ -260,9 +260,9 @@ impl Scenario {
         }];
         fs::write(
             dir.join("poph.toml"),
-            toml::to_string(&config).expect("configuração em TOML"),
+            toml::to_string(&config).expect("configuration in TOML"),
         )
-        .expect("grava a configuração");
+        .expect("writes the configuration");
 
         let servidor = Servidor(
             Command::new(env!("CARGO_BIN_EXE_poph"))
@@ -308,7 +308,7 @@ impl Scenario {
             }
             assert!(
                 started.elapsed() < Duration::from_secs(20),
-                "o servidor não subiu: {}",
+                "the server did not start: {}",
                 self.dir.display()
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -336,7 +336,7 @@ impl Scenario {
     }
 
     async fn send(&self, conversa: &str) -> String {
-        let (tipo, body) = multipart("manda a tabela de preços por favor");
+        let (tipo, body) = multipart("please send the price list");
         let response = self
             .client
             .post(format!("{}/{conversa}/messages", self.root()))
@@ -345,8 +345,8 @@ impl Scenario {
             .body(body)
             .send()
             .await
-            .expect("envia a mensagem");
-        assert_eq!(response.status(), 200, "envia a mensagem");
+            .expect("sends the message");
+        assert_eq!(response.status(), 200, "sends the message");
         response.text().await.expect("corpo do SSE")
     }
 
@@ -357,10 +357,10 @@ impl Scenario {
             .bearer_auth(TOKEN_GLOBAL)
             .send()
             .await
-            .expect("histórico");
-        assert_eq!(response.status(), 200, "histórico");
-        let texto = response.text().await.expect("corpo do histórico");
-        let json: Value = serde_json::from_str(&texto).expect("histórico em JSON");
+            .expect("history");
+        assert_eq!(response.status(), 200, "history");
+        let texto = response.text().await.expect("history body");
+        let json: Value = serde_json::from_str(&texto).expect("history in JSON");
         (json, texto)
     }
 
@@ -403,7 +403,7 @@ async fn without_embedding_model_turn_offers_file_tool_and_file_is_sent() {
     assert!(sse.contains("\"state\":\"done\""), "fim do turno: {sse}");
 
     let requests = scenario.requests.lock().expect("pedidos").clone();
-    assert_eq!(requests.len(), 2, "o turno faz duas chamadas ao modelo");
+    assert_eq!(requests.len(), 2, "the turn makes two calls to the model");
     let tools: Vec<String> = requests[0]["tools"]
         .as_array()
         .unwrap_or(&Vec::new())
@@ -413,11 +413,11 @@ async fn without_embedding_model_turn_offers_file_tool_and_file_is_sent() {
     assert_eq!(
         tools,
         vec!["enviar_arquivo".to_owned()],
-        "ferramentas oferecidas sem base: {tools:?}"
+        "tools offered without a base: {tools:?}"
     );
     assert!(
         requests[1]["messages"].to_string().contains("\"tool\""),
-        "o resultado da ferramenta não voltou ao modelo"
+        "the tool result did not return to the model"
     );
 
     let (history, texto) = scenario.history(&conversa).await;
@@ -431,7 +431,7 @@ async fn without_embedding_model_turn_offers_file_tool_and_file_is_sent() {
     for forbidden in ["blob_ref", "blobs/", "conteudo_json"] {
         assert!(
             !texto.contains(forbidden),
-            "{forbidden} apareceu no histórico"
+            "{forbidden} appeared in the history"
         );
     }
 
@@ -441,7 +441,7 @@ async fn without_embedding_model_turn_offers_file_tool_and_file_is_sent() {
     assert_eq!(
         downloaded.as_ref(),
         scenario.bytes.as_slice(),
-        "bytes idênticos"
+        "identical bytes"
     );
 }
 
@@ -492,14 +492,14 @@ async fn without_embedding_model_disabled_tool_stays_out() {
                 &poph_agent::compose_instructions(&instructions),
                 true,
             )
-            .expect("instruções");
+            .expect("instructions");
         (org, agente)
     };
 
     let (llm_port, requests) = fake_provider("nao-usado".to_owned());
     let port = {
         let listener = TcpListener::bind("127.0.0.1:0").expect("porta do servidor");
-        listener.local_addr().expect("endereço").port()
+        listener.local_addr().expect("address").port()
     };
     let mut config = HarnessConfig::default();
     config.data.directory = dados;
@@ -515,7 +515,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         dir.join("poph.toml"),
         toml::to_string(&config).expect("TOML"),
     )
-    .expect("configuração");
+    .expect("configuration");
     let _server = Servidor(
         Command::new(env!("CARGO_BIN_EXE_poph"))
             .args(["serve", "--config", "poph.toml"])
@@ -542,7 +542,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         }
         assert!(
             started.elapsed() < Duration::from_secs(20),
-            "servidor não subiu"
+            "server did not start"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -558,7 +558,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         .await
         .expect("json da conversa");
     let conversa = conversa["id"].as_str().expect("id").to_owned();
-    let (tipo, body) = multipart("olá");
+    let (tipo, body) = multipart("hello");
     let response = client
         .post(format!("{root}/{conversa}/messages"))
         .bearer_auth(TOKEN_GLOBAL)
@@ -566,7 +566,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
         .body(body)
         .send()
         .await
-        .expect("envia a mensagem");
+        .expect("sends the message");
     assert_eq!(response.status(), 200);
     let _ = response.text().await.expect("SSE");
 

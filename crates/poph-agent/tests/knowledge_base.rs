@@ -61,7 +61,7 @@ impl Scenario {
             .create_group(
                 org,
                 NewKnowledgeGroup {
-                    name: "Políticas".to_owned(),
+                    name: "Policies".to_owned(),
                     description: String::new(),
                 },
             )
@@ -70,10 +70,10 @@ impl Scenario {
         store
             .knowledge()
             .link_agent(org, agente, group)
-            .expect("liga o grupo ao agente");
+            .expect("links the group to the agent");
         let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
-        let (index, _) =
-            Index::open(store.rag_path(), embedder, IndexConfig::default()).expect("abre o índice");
+        let (index, _) = Index::open(store.rag_path(), embedder, IndexConfig::default())
+            .expect("opens the index");
         let base = KnowledgeBase::new(Arc::clone(&store), Arc::new(index));
         Self {
             folder,
@@ -106,7 +106,7 @@ impl Scenario {
         self.base
             .synchronise_agent(self.org, self.agente)
             .await
-            .expect("sincroniza o índice");
+            .expect("synchronises the index");
     }
 
     async fn search(&self, query: &str, cutoff: f32) -> Vec<poph_agent::RecoveredPassage> {
@@ -132,22 +132,24 @@ impl Drop for Scenario {
 async fn index_tracks_create_edit_delete() {
     let scenario = Scenario::new("ciclo");
     let item = scenario.criar_item(
-        "Prazo de agendamento",
-        "O prazo para agendar a dedetização é de 48 horas úteis.",
+        "Scheduling deadline",
+        "The deadline to schedule the disinfestation is 48 business hours.",
     );
     scenario.synchronise().await;
 
-    let findings = scenario.search("prazo agendamento dedetização", 0.0).await;
-    assert_eq!(findings.len(), 1, "o item novo entra no índice");
-    assert_eq!(findings[0].title, "Prazo de agendamento");
-    assert_eq!(findings[0].group, "Políticas");
+    let findings = scenario
+        .search("scheduling deadline disinfestation", 0.0)
+        .await;
+    assert_eq!(findings.len(), 1, "the new item enters the index");
+    assert_eq!(findings[0].title, "Scheduling deadline");
+    assert_eq!(findings[0].group, "Policies");
     assert_eq!(findings[0].item, item);
 
     let versao = scenario
         .store
         .knowledge()
         .get_item(scenario.org, item)
-        .expect("lê o item")
+        .expect("reads the item")
         .version;
     scenario
         .store
@@ -157,19 +159,17 @@ async fn index_tracks_create_edit_delete() {
             item,
             versao,
             KnowledgeItemChange {
-                content: Some("O agendamento agora é imediato pelo aplicativo.".to_owned()),
+                content: Some("Scheduling is now immediate through the app.".to_owned()),
                 ..KnowledgeItemChange::default()
             },
         )
         .expect("edita o item");
     scenario.synchronise().await;
-    let new = scenario
-        .search("agendamento aplicativo imediato", 0.0)
-        .await;
+    let new = scenario.search("scheduling app immediate", 0.0).await;
     assert_eq!(new.len(), 1);
-    assert!(new[0].texto.contains("aplicativo"));
+    assert!(new[0].texto.contains("app"));
     let old = scenario.search("Xilofone quartzo vulcanico", 0.0).await;
-    assert!(old.is_empty() || !old[0].texto.contains("48 horas"));
+    assert!(old.is_empty() || !old[0].texto.contains("48 business hours"));
 
     scenario
         .store
@@ -178,11 +178,8 @@ async fn index_tracks_create_edit_delete() {
         .expect("apaga o item");
     scenario.synchronise().await;
     assert!(
-        scenario
-            .search("agendamento aplicativo", 0.0)
-            .await
-            .is_empty(),
-        "item apagado não volta da busca"
+        scenario.search("scheduling app", 0.0).await.is_empty(),
+        "a deleted item does not come back from the search"
     );
 }
 
@@ -190,8 +187,8 @@ async fn index_tracks_create_edit_delete() {
 async fn query_base_respects_list_enabled_returns_source() {
     let scenario = Scenario::new("ferramenta");
     scenario.criar_item(
-        "Região atendida",
-        "Atendemos a região metropolitana de São Paulo e o ABC paulista.",
+        "Served region",
+        "We serve the Sao Paulo metropolitan region and the ABC region.",
     );
     scenario.synchronise().await;
 
@@ -206,7 +203,10 @@ async fn query_base_respects_list_enabled_returns_source() {
     assert_eq!(registration.names(), vec![NAME_TOOL.to_owned()]);
 
     let disabled = offered(&registration, &[]);
-    assert!(disabled.is_empty(), "sem habilitação, não é oferecida");
+    assert!(
+        disabled.is_empty(),
+        "without the enabling, it is not offered"
+    );
     let enabled = offered(&registration, &[NAME_TOOL.to_owned()]);
     assert_eq!(enabled.len(), 1);
 
@@ -221,18 +221,18 @@ async fn query_base_respects_list_enabled_returns_source() {
     let response = tool
         .run(
             context.clone(),
-            serde_json::json!({"consulta": "vocês atendem o ABC?"}),
+            serde_json::json!({"consulta": "do you serve the ABC region?"}),
         )
         .await
         .expect("a ferramenta executa");
-    assert!(response.contains("source: Região atendida"), "{response}");
-    assert!(response.contains("group: Políticas"), "{response}");
-    assert!(response.contains("ABC paulista"), "{response}");
+    assert!(response.contains("source: Served region"), "{response}");
+    assert!(response.contains("group: Policies"), "{response}");
+    assert!(response.contains("ABC region"), "{response}");
 
     let without_argument = tool.run(context, serde_json::json!({})).await;
     assert!(
         without_argument.is_err(),
-        "consulta vazia devolve erro ao modelo"
+        "an empty query returns an error to the model"
     );
 }
 
@@ -240,19 +240,19 @@ async fn query_base_respects_list_enabled_returns_source() {
 async fn cutoff_blocks_chunk_without_relation() {
     let scenario = Scenario::new("corte");
     scenario.criar_item(
-        "Prazo de agendamento",
-        "O prazo para agendar a dedetização é de 48 horas úteis.",
+        "Scheduling deadline",
+        "The deadline to schedule the disinfestation is 48 business hours.",
     );
     scenario.synchronise().await;
     let without_cutoff = scenario.search("Xilofone quartzo vulcanico", 0.0).await;
     assert!(
         !without_cutoff.is_empty(),
-        "sem corte, o top-k sempre volta"
+        "without a cutoff, the top-k always returns"
     );
     let with_cutoff = scenario.search("Xilofone quartzo vulcanico", 0.4).await;
     assert!(
         with_cutoff.is_empty(),
-        "com corte, o trecho sem relação não é injetado: {with_cutoff:?}"
+        "with a cutoff, the unrelated passage is not injected: {with_cutoff:?}"
     );
 }
 
@@ -260,31 +260,34 @@ async fn cutoff_blocks_chunk_without_relation() {
 async fn search_does_not_cross_org() {
     let scenario = Scenario::new("orgs");
     scenario.criar_item(
-        "Código interno",
-        "O código interno do cliente é azul turquesa.",
+        "Internal code",
+        "The client internal code is turquoise blue.",
     );
     scenario.synchronise().await;
     let other_org = scenario
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra".to_owned(),
-            slug: format!("outra-{}", AgentId::generate()),
+            name: "Other".to_owned(),
+            slug: format!("other-{}", AgentId::generate()),
             config_json: "{}".to_owned(),
         })
-        .expect("cria a outra org")
+        .expect("creates the other org")
         .id;
     let findings = scenario
         .base
         .search(
             other_org,
             scenario.agente,
-            "código interno azul turquesa".to_owned(),
+            "internal code turquoise blue".to_owned(),
             SearchParameters::default(),
         )
         .await
         .expect("busca");
-    assert!(findings.is_empty(), "trecho de outra org não aparece");
+    assert!(
+        findings.is_empty(),
+        "a passage from another org does not appear"
+    );
 }
 
 #[tokio::test]
@@ -297,7 +300,7 @@ async fn limit_thousand_characters_validated_with_error_clear() {
             .store
             .knowledge()
             .get_item(scenario.org, item)
-            .expect("lê")
+            .expect("reads")
             .content
             .chars()
             .count(),
@@ -317,7 +320,7 @@ async fn limit_thousand_characters_validated_with_error_clear() {
                 position: 0,
             },
         )
-        .expect_err("1001 caracteres são recusados");
+        .expect_err("1001 characters are refused");
     let texto = error.to_string();
     assert!(
         texto.contains("1000") && texto.contains("1001"),
@@ -329,17 +332,17 @@ async fn limit_thousand_characters_validated_with_error_clear() {
 async fn item_group_inactive_leave_index() {
     let scenario = Scenario::new("inativo");
     let item = scenario.criar_item(
-        "Prazo de agendamento",
-        "O prazo para agendar a dedetização é de 48 horas úteis.",
+        "Scheduling deadline",
+        "The deadline to schedule the disinfestation is 48 business hours.",
     );
     scenario.synchronise().await;
-    assert!(!scenario.search("prazo agendamento", 0.0).await.is_empty());
+    assert!(!scenario.search("scheduling deadline", 0.0).await.is_empty());
 
     let versao = scenario
         .store
         .knowledge()
         .get_item(scenario.org, item)
-        .expect("lê")
+        .expect("reads")
         .version;
     scenario
         .store
@@ -356,15 +359,15 @@ async fn item_group_inactive_leave_index() {
         .expect("inativa o item");
     scenario.synchronise().await;
     assert!(
-        scenario.search("prazo agendamento", 0.0).await.is_empty(),
-        "item inativo sai do índice"
+        scenario.search("scheduling deadline", 0.0).await.is_empty(),
+        "an inactive item leaves the index"
     );
 
     let versao = scenario
         .store
         .knowledge()
         .get_item(scenario.org, item)
-        .expect("lê")
+        .expect("reads")
         .version;
     scenario
         .store
@@ -383,7 +386,7 @@ async fn item_group_inactive_leave_index() {
         .store
         .knowledge()
         .get_group(scenario.org, scenario.group)
-        .expect("lê o grupo")
+        .expect("reads the group")
         .version;
     scenario
         .store
@@ -400,8 +403,8 @@ async fn item_group_inactive_leave_index() {
         .expect("inativa o grupo");
     scenario.synchronise().await;
     assert!(
-        scenario.search("prazo agendamento", 0.0).await.is_empty(),
-        "grupo inativo tira os itens do índice"
+        scenario.search("scheduling deadline", 0.0).await.is_empty(),
+        "an inactive group takes the items out of the index"
     );
 
     let items = scenario
@@ -432,11 +435,11 @@ async fn search_filters_eligibility_same_with_index_outdated() {
         c.criar_item(texto, texto);
     }
     c.synchronise().await;
-    let before = c.search("prazo entrega", 0.0).await;
+    let before = c.search("delivery deadline", 0.0).await;
     assert_eq!(before.len(), 3);
     assert_eq!(
         before,
-        c.search("prazo entrega", 0.0).await,
+        c.search("delivery deadline", 0.0).await,
         "top-3 permanece igual"
     );
     let group = c.store.knowledge().get_group(c.org, c.group).unwrap();
@@ -453,7 +456,7 @@ async fn search_filters_eligibility_same_with_index_outdated() {
         )
         .unwrap();
     assert!(
-        c.search("prazo entrega", 0.0).await.is_empty(),
+        c.search("delivery deadline", 0.0).await.is_empty(),
         "grupo inativo"
     );
     let group = c.store.knowledge().get_group(c.org, c.group).unwrap();
@@ -469,7 +472,7 @@ async fn search_filters_eligibility_same_with_index_outdated() {
             },
         )
         .unwrap();
-    assert_eq!(before, c.search("prazo entrega", 0.0).await);
+    assert_eq!(before, c.search("delivery deadline", 0.0).await);
     let agente = c.store.agents().get(c.org, c.agente).unwrap();
     let agente = c
         .store
@@ -485,7 +488,7 @@ async fn search_filters_eligibility_same_with_index_outdated() {
         )
         .unwrap();
     assert!(
-        c.search("prazo entrega", 0.0).await.is_empty(),
+        c.search("delivery deadline", 0.0).await.is_empty(),
         "agente inativo"
     );
     c.store
@@ -505,7 +508,7 @@ async fn search_filters_eligibility_same_with_index_outdated() {
         .unlink_agent(c.org, c.agente, c.group)
         .unwrap();
     assert!(
-        c.search("prazo entrega", 0.0).await.is_empty(),
+        c.search("delivery deadline", 0.0).await.is_empty(),
         "grupo desvinculado"
     );
     let new = c
@@ -545,7 +548,7 @@ async fn search_filters_eligibility_same_with_index_outdated() {
     let failure = KnowledgeBase::new(Arc::clone(&c.store), Arc::new(index));
     assert!(failure.synchronise_agent(c.org, c.agente).await.is_err());
     assert!(
-        c.search("prazo entrega", 0.0).await.is_empty(),
-        "falha de reindexação não revela base desvinculada"
+        c.search("delivery deadline", 0.0).await.is_empty(),
+        "a reindex failure does not reveal an unlinked base"
     );
 }

@@ -78,7 +78,7 @@ impl Scenario {
         );
         let texto = String::from_utf8_lossy(&saida.stdout);
         serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("saída não é JSON ({error}): {texto}");
+            panic!("output is not JSON ({error}): {texto}");
         })
     }
 
@@ -104,7 +104,7 @@ impl Scenario {
         self.open_store()
             .orgs()
             .by_slug(slug)
-            .expect("org do cenário")
+            .expect("scenario org")
             .id
     }
 }
@@ -172,7 +172,7 @@ fn seed_origin(scenario: &Scenario) {
         "product",
         "create",
         "--name",
-        "Dedetização de baratas",
+        "Cockroach disinfestation",
         "--slug",
         "dedetizacao-de-baratas",
         "--category",
@@ -207,7 +207,7 @@ fn seed_origin(scenario: &Scenario) {
         "--title",
         "Prazo de entrega",
         "--content",
-        "O prazo é de 5 dias úteis.",
+        "The deadline is 5 business days.",
         "--json",
     ]);
     scenario.ok_json(&[
@@ -242,7 +242,7 @@ fn seed_origin(scenario: &Scenario) {
     let prompt = scenario.dir.join("prompt.md");
     fs::write(
         &prompt,
-        "# Identidade\n\nVocê é a Bia, da Dedetizadora Exemplo.\n",
+        "# Identity\n\nYou are Bia, from Example Pest Control.\n",
     )
     .expect("grava o prompt");
     scenario.ok_json(&[
@@ -273,7 +273,7 @@ fn seed_origin(scenario: &Scenario) {
             serde_json::json!({"instancia": "bia"}),
             Some(blob),
         )
-        .expect("cria a integração");
+        .expect("creates the integration");
 
     let conversation = store
         .conversations()
@@ -303,7 +303,7 @@ fn seed_origin(scenario: &Scenario) {
                 conversation_id: conversation.id,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: "Qual o prazo? Segue o comprovante.".to_owned(),
+                texto: "What is the deadline? The receipt follows.".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -320,7 +320,7 @@ fn seed_origin(scenario: &Scenario) {
                 extraction_status: "skipped",
             }],
         )
-        .expect("grava a mensagem com anexo");
+        .expect("writes the message with an attachment");
     let turn = store
         .turns()
         .start(org, conversation.id, Some(agent))
@@ -341,7 +341,7 @@ fn seed_origin(scenario: &Scenario) {
                 conversation_id: conversation.id,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: "O prazo é de 5 dias úteis.".to_owned(),
+                texto: "The deadline is 5 business days.".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: Some(turn.id),
@@ -359,10 +359,10 @@ fn seed_origin(scenario: &Scenario) {
                 turn_id: turn.id,
                 seq: 1,
                 tipo: "text".to_owned(),
-                content_json: "{\"text\":\"O prazo é de 5 dias úteis.\"}".to_owned(),
+                content_json: "{\"text\":\"The deadline is 5 business days.\"}".to_owned(),
             },
         )
-        .expect("enfileira a saída");
+        .expect("enqueues the output");
 }
 
 fn compare_snapshots(origin: &OrgSnapshot, destination: &OrgSnapshot) {
@@ -378,7 +378,7 @@ fn compare_snapshots(origin: &OrgSnapshot, destination: &OrgSnapshot) {
             .iter()
             .map(|row| normalize(table, row))
             .collect();
-        assert_eq!(expected, obtained, "conteúdo da tabela `{table}`");
+        assert_eq!(expected, obtained, "content of table `{table}`");
     }
 }
 
@@ -417,7 +417,7 @@ fn compare_blobs(
             }
         }
     }
-    assert!(!hashes.is_empty(), "o cenário devia ter blobs");
+    assert!(!hashes.is_empty(), "the scenario should have blobs");
     for sha in hashes {
         let original = fs::read(
             origin
@@ -426,7 +426,7 @@ fn compare_blobs(
                 .join(origin_org.to_string())
                 .join(&sha),
         )
-        .expect("lê o blob original");
+        .expect("reads the original blob");
         let copy = fs::read(
             destination
                 .data_dir()
@@ -434,8 +434,8 @@ fn compare_blobs(
                 .join(destination_org.to_string())
                 .join(&sha),
         )
-        .expect("lê o blob importado");
-        assert_eq!(original, copy, "conteúdo do blob {sha}");
+        .expect("reads the imported blob");
+        assert_eq!(original, copy, "content of blob {sha}");
         assert_eq!(
             poph_files::blob::sha256_hex(&copy),
             sha,
@@ -469,7 +469,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
     assert_eq!(report["com_conversas"], true);
     assert!(report["blobs"].as_u64().unwrap() >= 2, "biblioteca + anexo");
 
-    let texto = fs::read_to_string(&file).expect("lê o backup");
+    let texto = fs::read_to_string(&file).expect("reads the backup");
     assert!(
         !texto.contains(SECRET_SENTINEL),
         "segredo em claro no arquivo"
@@ -484,12 +484,12 @@ fn export_and_import_rebuild_org_in_a_single_file() {
     let integration = &document["tables"]["integrations"][0];
     assert_eq!(
         integration["has_secret"], true,
-        "a marca de que havia segredo"
+        "the mark that there was a secret"
     );
     assert_eq!(
         integration["secret_fields"],
         serde_json::json!(["token"]),
-        "o nome do campo, sem o valor"
+        "the field name, without the value"
     );
 
     let destination = Scenario::with_model("destino", true);
@@ -514,19 +514,16 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         let agent = agent_by_slug(&store, origin_org, "bia");
         let integrations = store
             .list_integrations(origin_org, agent, poph_store::Page::default())
-            .expect("lista integrações");
+            .expect("lists integrations");
         assert_eq!(integrations.len(), 1);
-        assert!(
-            !integrations[0].has_secret,
-            "o segredo não pode ser importado"
-        );
+        assert!(!integrations[0].has_secret, "the secret cannot be imported");
         assert_eq!(integrations[0].configuracao["instancia"], "bia");
     }
 
     if model_installed() {
         assert!(
             import_report["aviso"].is_null(),
-            "com o modelo instalado não deveria haver aviso: {import_report}"
+            "with the model installed there should be no warning: {import_report}"
         );
         let search = destination.ok_json(&[
             "--offline",
@@ -543,12 +540,12 @@ fn export_and_import_rebuild_org_in_a_single_file() {
             search["chunks"]
                 .as_array()
                 .is_some_and(|list| !list.is_empty()),
-            "a base importada devia ser buscável: {search}"
+            "the imported base should be searchable: {search}"
         );
     } else {
         assert!(
             import_report["aviso"].is_string(),
-            "sem modelo, o import termina com aviso: {import_report}"
+            "without the model, the import ends with a warning: {import_report}"
         );
     }
 
@@ -585,7 +582,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
     for (table, saved) in second["tabelas"].as_object().expect("tabelas") {
         assert_eq!(
             saved["inseridas"], 0,
-            "`{table}` duplicou na segunda importação"
+            "`{table}` duplicated on the second import"
         );
     }
     compare_snapshots(
@@ -659,7 +656,7 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
     assert_eq!(
         after.tables["agents"].len(),
         before.tables["agents"].len() + 1,
-        "um agente importado além do próprio"
+        "one imported agent besides its own"
     );
     let store = destination.open_store();
     assert!(store.agents().by_slug(neighbor, "vizinho").is_ok());
@@ -675,12 +672,12 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
     let own = before.tables["agents"]
         .iter()
         .find(|row| row["slug"] == "vizinho")
-        .expect("agente próprio")
+        .expect("own agent")
         .clone();
     let same = after.tables["agents"]
         .iter()
         .find(|row| row["slug"] == "vizinho")
-        .expect("agente próprio depois");
+        .expect("own agent afterwards");
     assert_eq!(&own, same);
 }
 
@@ -698,7 +695,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    let texto = fs::read_to_string(&file).expect("lê");
+    let texto = fs::read_to_string(&file).expect("reads");
 
     let destination = Scenario::new("corrompido-destino");
     let truncated = destination.dir.join("truncado.json");
@@ -752,7 +749,7 @@ fn export_refuses_overwrite_without_flag() {
     ]);
     assert!(error.contains("--overwrite"), "{error}");
     assert_eq!(
-        fs::read_to_string(&file).expect("lê"),
+        fs::read_to_string(&file).expect("reads"),
         "nao-apague-por-engano"
     );
     origin.ok_json(&[
@@ -767,14 +764,14 @@ fn export_refuses_overwrite_without_flag() {
     ]);
     assert!(
         fs::read_to_string(&file)
-            .expect("lê")
+            .expect("reads")
             .contains("poph-backup-org")
     );
 }
 
 #[test]
 fn export_refuses_blob_missing_on_disk() {
-    let origin = Scenario::new("sem-blob");
+    let origin = Scenario::new("without-blob");
     seed_origin(&origin);
     let org = origin.org_by_slug(&origin.slug);
     let snapshot = origin
@@ -794,7 +791,7 @@ fn export_refuses_blob_missing_on_disk() {
     )
     .expect("apaga o blob");
 
-    let file = origin.dir.join("nao-deve-existir.json");
+    let file = origin.dir.join("must-not-exist.json");
     let error = origin.failure(&[
         "--offline",
         "backup",
@@ -806,7 +803,7 @@ fn export_refuses_blob_missing_on_disk() {
     ]);
     assert!(error.contains("Logo da empresa"), "{error}");
     assert!(error.contains(&sha), "{error}");
-    assert!(!file.exists(), "não pode deixar arquivo pela metade");
+    assert!(!file.exists(), "cannot leave a half-written file");
 }
 
 #[test]

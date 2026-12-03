@@ -27,32 +27,32 @@ const TOKEN_GLOBAL: &str = "pophg_teste-global-fx30";
 
 const SCRIPT: &str = r#"flow(
     id = "agendar",
-    name = "Agendar visita",
+    name = "Schedule visit",
     start = "coleta",
     trigger = trigger(
-        when = "O cliente quer agendar uma visita.",
-        not_when = "O cliente nao quer agendar.",
-        examples = ["quero agendar"],
+        when = "The client wants to schedule a visit.",
+        not_when = "The client does not want to schedule.",
+        examples = ["I want to schedule"],
     ),
 )
 
 step(
     id = "coleta",
-    name = "Coleta",
+    name = "Collection",
     actors = ["agente", "atendente"],
-    fields = [field("nome", "Nome", required = True)],
+    fields = [field("nome", "Name", required = True)],
     actions = [
-        action("registrar", "Registrar", actor = "agente", requires = ["nome"], goes_to = "revisao"),
-        action("confirmar", "Confirmar", actor = "atendente", goes_to = "revisao"),
+        action("registrar", "Record", actor = "agente", requires = ["nome"], goes_to = "revisao"),
+        action("confirmar", "Confirm", actor = "atendente", goes_to = "revisao"),
     ],
 )
 
 step(
     id = "revisao",
-    name = "Revisão",
+    name = "Revision",
     actors = ["atendente"],
     actions = [
-        action("concluir", "Concluir", actor = "atendente", goes_to = end("concluido", result = "Agendado")),
+        action("concluir", "Finish", actor = "atendente", goes_to = end("concluido", result = "Scheduled")),
     ],
 )
 "#;
@@ -601,28 +601,14 @@ async fn repeating_start_key_does_not_duplicate_even_after_finishing() {
     let versao = c.case_version(&b.org, ficha);
 
     let (status, first) = c
-        .start_flow(
-            &b.org,
-            &b.token,
-            ficha,
-            Some(versao),
-            b.fluxo,
-            "abrir-visita",
-        )
+        .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "open-visit")
         .await;
     assert_eq!(status, StatusCode::CREATED, "{first}");
     let run = first["id"].as_str().expect("execution id").to_owned();
     let events = c.count_events(&b.org, ficha);
 
     let (status, repeated) = c
-        .start_flow(
-            &b.org,
-            &b.token,
-            ficha,
-            Some(versao),
-            b.fluxo,
-            "abrir-visita",
-        )
+        .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "open-visit")
         .await;
     assert_eq!(status, StatusCode::OK, "{repeated}");
     assert_eq!(repeated["id"], first["id"]);
@@ -643,14 +629,7 @@ async fn repeating_start_key_does_not_duplicate_even_after_finishing() {
         .await;
     assert_eq!(status, StatusCode::OK);
     let (status, after) = c
-        .start_flow(
-            &b.org,
-            &b.token,
-            ficha,
-            Some(versao),
-            b.fluxo,
-            "abrir-visita",
-        )
+        .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "open-visit")
         .await;
     assert_eq!(status, StatusCode::OK, "{after}");
     assert_eq!(after["id"], first["id"]);
@@ -707,7 +686,7 @@ async fn attendant_confirms_agent_completes_and_attendant_concludes() {
         .await;
     assert_eq!(status, StatusCode::OK, "{completed}");
     assert_eq!(completed["status"], json!("concluida"), "{completed}");
-    assert_eq!(completed["result"], json!("Agendado"));
+    assert_eq!(completed["result"], json!("Scheduled"));
 }
 
 #[tokio::test]
@@ -811,14 +790,7 @@ async fn repeating_open_after_closing_case_returns_same() {
     let versao = c.case_version(&b.org, ficha);
 
     let (status, first) = c
-        .start_flow(
-            &b.org,
-            &b.token,
-            ficha,
-            Some(versao),
-            b.fluxo,
-            "abrir-visita",
-        )
+        .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "open-visit")
         .await;
     assert_eq!(status, StatusCode::CREATED, "{first}");
 
@@ -827,14 +799,7 @@ async fn repeating_open_after_closing_case_returns_same() {
     let events = c.count_events(&b.org, ficha);
 
     let (status, repeated) = c
-        .start_flow(
-            &b.org,
-            &b.token,
-            ficha,
-            Some(versao),
-            b.fluxo,
-            "abrir-visita",
-        )
+        .start_flow(&b.org, &b.token, ficha, Some(versao), b.fluxo, "open-visit")
         .await;
     assert_eq!(status, StatusCode::OK, "{repeated}");
     assert_eq!(repeated["id"], first["id"]);

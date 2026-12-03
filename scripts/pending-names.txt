@@ -189,7 +189,6 @@ M10a	12	crates/poph-agent/src/turn/site_chat.rs
 M10a	42	crates/poph-agent/src/turn/tools.rs
 M10b	19	crates/poph-agent/tests/audit_ignored.rs
 M10b	93	crates/poph-agent/tests/cart.rs
-M10b	39	crates/poph-agent/tests/composer_parity.rs
 M10b	24	crates/poph-agent/tests/console_output.rs
 M10b	79	crates/poph-agent/tests/file_library.rs
 M10b	262	crates/poph-agent/tests/flow_tools.rs

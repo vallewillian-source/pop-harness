@@ -82,10 +82,10 @@ impl Scenario {
                 agente.id,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da loja.",
+                "# Bia\n\nYou are the store attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         if !jev_json.is_empty() {
             store
                 .agents()
@@ -200,7 +200,7 @@ impl Scenario {
         self.store
             .outbox()
             .list_pending(self.org, 50)
-            .expect("lista a fila de saída")
+            .expect("lists the output queue")
             .into_iter()
             .map(|item| item.content_json)
             .collect()
@@ -210,7 +210,7 @@ impl Scenario {
         self.store
             .turns()
             .get(self.org, turno.turno)
-            .expect("lê o turno")
+            .expect("reads the turn")
             .jev_json
     }
 }
@@ -321,10 +321,10 @@ fn engine_judge(jev: Arc<FakeJev>, gates: JevGates) -> Arc<JevEngine> {
     Arc::new(JevEngine::new(jev, gates, "jev-latest"))
 }
 
-const QUESTION: &str = "quanto custa para dedetizar baratas no apê?";
-const DRAFT: &str = "Sai R$ 150,00 e amanhã mandamos o atendente aí.";
-const REESCRITA: &str = "A dedetização de baratas custa R$ 180,00 por visita.";
-const SAFE: &str = "Vou confirmar o valor com a equipe e já te respondo.";
+const QUESTION: &str = "how much does it cost to treat cockroaches in the apartment?";
+const DRAFT: &str = "It comes to R$ 150.00 and tomorrow we send the attendant there.";
+const REESCRITA: &str = "Cockroach disinfestation costs R$ 180.00 per visit.";
+const SAFE: &str = "I will confirm the price with the team and reply shortly.";
 
 #[tokio::test]
 async fn g6_approved_keeps_reply_does_call_model() {
@@ -338,9 +338,9 @@ async fn g6_approved_keeps_reply_does_call_model() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, DRAFT);
-    assert_eq!(provider.received().len(), 1, "uma chamada ao modelo");
+    assert_eq!(provider.received().len(), 1, "one call to the model");
     assert_eq!(scenario.outputs(), vec![DRAFT]);
-    assert_eq!(scenario.queue().len(), 1, "um item na fila de saída");
+    assert_eq!(scenario.queue().len(), 1, "one item in the output queue");
     assert_eq!(scenario.metrics.revisions_g6.value(), 1);
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 0);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 0);
@@ -367,15 +367,18 @@ async fn g6_rejected_regenerates_once_sends_text_new() {
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, REESCRITA, "sai o texto regenerado");
     let requests = provider.received();
-    assert_eq!(requests.len(), 2, "exatamente uma regeneração");
-    let last = requests.last().expect("o pedido da regeneração");
+    assert_eq!(requests.len(), 2, "exactly one regeneration");
+    let last = requests.last().expect("the regeneration request");
     assert!(
         matches!(last.messages.last(), Some(poph_core::llm::Message::User(_))),
-        "o pedido da regeneração termina com a orientação do usuário"
+        "the regeneration request ends with the user guidance"
     );
-    assert!(last.tools.is_empty(), "regeneração não reabre ferramenta");
-    assert_eq!(scenario.outputs(), vec![REESCRITA], "uma única saída");
-    assert_eq!(scenario.queue().len(), 1, "um único item na fila");
+    assert!(
+        last.tools.is_empty(),
+        "regeneration does not reopen the tool"
+    );
+    assert_eq!(scenario.outputs(), vec![REESCRITA], "a single output");
+    assert_eq!(scenario.queue().len(), 1, "a single item in the queue");
     assert_eq!(scenario.metrics.revisions_g6.value(), 2);
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 1);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 0);
@@ -408,8 +411,11 @@ async fn g6_two_rejections_use_reply_safe() {
     let summary = scenario.turno(&engine, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, SAFE, "a resposta segura é a que sai");
-    assert_eq!(provider.received().len(), 2, "sem terceira tentativa");
+    assert_eq!(
+        summary.texto, SAFE,
+        "the safe answer is the one that leaves"
+    );
+    assert_eq!(provider.received().len(), 2, "no third attempt");
     assert_eq!(scenario.outputs(), vec![SAFE]);
     assert_eq!(scenario.queue().len(), 1);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 1);
@@ -422,7 +428,7 @@ async fn g6_two_rejections_use_reply_safe() {
 
 #[tokio::test]
 async fn g6_without_reply_safe_second_rejection_sends_text_regenerated() {
-    let scenario = Scenario::new("sem-segura");
+    let scenario = Scenario::new("without-safe");
     let jev = judge_by_text(&[
         (DRAFT, ("revisar_preco", 0.91)),
         (REESCRITA, ("revisar_longa", 0.85)),
@@ -437,7 +443,7 @@ async fn g6_without_reply_safe_second_rejection_sends_text_regenerated() {
 
     assert_eq!(
         summary.texto, REESCRITA,
-        "sem resposta segura, sai a regenerada"
+        "with no safe answer, the regenerated one leaves"
     );
     assert_eq!(scenario.outputs(), vec![REESCRITA]);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 0);
@@ -476,16 +482,16 @@ async fn g6_judge_out_not_reviews_keeps_reply() {
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(summary.texto, DRAFT, "Jev fora = comportamento de hoje");
-    assert_eq!(provider.received().len(), 1, "sem regeneração");
+    assert_eq!(provider.received().len(), 1, "no regeneration");
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 0);
 }
 
 #[tokio::test]
 async fn g6_abstention_confidence_low_keeps_reply() {
     for (label, table) in [
-        ("sem-resposta", Vec::new()),
+        ("without-response", Vec::new()),
         ("baixa-confianca", vec![(DRAFT, ("revisar_preco", 0.45))]),
-        ("fora-do-contrato", vec![(DRAFT, ("reescrever_tudo", 0.99))]),
+        ("fora-do-contrato", vec![(DRAFT, ("rewrite_all", 0.99))]),
     ] {
         let scenario = Scenario::new(label);
         let jev = judge_by_text(&table);
@@ -494,7 +500,7 @@ async fn g6_abstention_confidence_low_keeps_reply() {
         let gatilho = scenario.say(QUESTION);
         let summary = scenario.turno(&engine, gatilho).await;
         assert_eq!(summary.texto, DRAFT, "{label}");
-        assert_eq!(provider.received().len(), 1, "{label}: sem regeneração");
+        assert_eq!(provider.received().len(), 1, "{label}: no regeneration");
         assert_eq!(scenario.metrics.reprovadas_g6.value(), 0, "{label}");
     }
 }
@@ -513,14 +519,11 @@ async fn g6_disabled_not_question_keeps_reply() {
 
     assert_eq!(summary.texto, DRAFT);
     assert_eq!(provider.received().len(), 1);
-    assert!(
-        jev.requests().is_empty(),
-        "o G6 desligado não pergunta nada"
-    );
+    assert!(jev.requests().is_empty(), "a disabled G6 asks nothing");
     assert_eq!(scenario.metrics.revisions_g6.value(), 0);
     assert!(
         !JevGates::default_value().g6,
-        "o G6 não entra no padrão de instalação"
+        "the G6 does not enter the installation default"
     );
 }
 
@@ -531,7 +534,9 @@ async fn g6_failure_model_regeneration_keeps_reply_original() {
     let (engine, provider) = scenario.engine(
         vec![
             script_text(DRAFT),
-            Script::Failure(LlmError::ConnectionInterrupted("conexão caiu".to_owned())),
+            Script::Failure(LlmError::ConnectionInterrupted(
+                "connection dropped".to_owned(),
+            )),
         ],
         Some(engine_judge(jev, so_g6())),
     );
@@ -542,7 +547,7 @@ async fn g6_failure_model_regeneration_keeps_reply_original() {
     assert_eq!(summary.estado, TurnState::Completed);
     assert_eq!(
         summary.texto, DRAFT,
-        "a falha da reescrita não derruba o turno"
+        "a rewrite failure does not drop the turn"
     );
     assert_eq!(provider.received().len(), 2);
     assert_eq!(scenario.outputs(), vec![DRAFT]);
@@ -550,7 +555,7 @@ async fn g6_failure_model_regeneration_keeps_reply_original() {
 }
 
 #[tokio::test]
-#[ignore = "medição: imprime o custo do G6 nas duas condições"]
+#[ignore = "measurement: prints the G6 cost in both conditions"]
 async fn measurement_g6() {
     let aprovadas = 15usize;
     let regenerated = 6usize;
@@ -561,11 +566,12 @@ async fn measurement_g6() {
     let mut scripts: Vec<Script> = Vec::new();
     let mut table: Vec<(String, String, f64)> = Vec::new();
     for index in 0..total {
-        let question = format!("mensagem {index}: quero um orçamento de dedetização");
+        let question = format!("message {index}: I want a disinfestation quote");
         messages.push(question);
-        let draft = format!("rascunho {index}: fica R$ 150,00 e já te passo para um atendente.");
+        let draft =
+            format!("draft {index}: it comes to R$ 150.00 and I will pass you to an attendant.");
         let reescrita =
-            format!("rascunho {index}: a dedetização de baratas custa R$ 180,00 por visita.");
+            format!("draft {index}: cockroach disinfestation costs R$ 180.00 per visit.");
         scripts.push(script_text(&draft));
         if index < aprovadas {
             table.push((draft, "aprovada".to_owned(), 0.93));
@@ -581,14 +587,14 @@ async fn measurement_g6() {
     }
 
     let mut results = Vec::new();
-    for (label, linked) in [("sem G6", false), ("com G6", true)] {
+    for (label, linked) in [("without G6", false), ("with G6", true)] {
         let scenario = if linked {
             Scenario::with_judge_json(
-                "medicao-com",
+                "measurement-with",
                 &format!(r#"{{"resposta_segura": "{SAFE}"}}"#),
             )
         } else {
-            Scenario::new("medicao-sem")
+            Scenario::new("measurement-without")
         };
         let table_json: Vec<(String, String, f64)> = table.clone();
         let jev = Arc::new(FakeJev::new(move |request| {
@@ -636,9 +642,9 @@ async fn measurement_g6() {
         ));
     }
 
-    println!("\nG6 · custo por turno ({total} turnos, mesmo roteiro nas duas condições)");
+    println!("\nG6 · cost per turn ({total} turns, same script in both conditions)");
     println!(
-        "condição | chamadas ao modelo | chamadas à revisão (Jev) | regenerações | respostas seguras"
+        "condition | calls to the model | calls to the revision (Jev) | regenerations | safe answers"
     );
     for (label, modelo, revision, regeneracoes, safe_ones) in &results {
         println!("{label} | {modelo} | {revision} | {regeneracoes} | {safe_ones}");
@@ -646,7 +652,7 @@ async fn measurement_g6() {
     let without = &results[0];
     let with = &results[1];
     println!(
-        "acréscimo com o gate ligado: {} chamadas ao modelo (+{:.0}%) · {:.2} revisões por turno",
+        "increase with the gate enabled: {} calls to the model (+{:.0}%) · {:.2} revisions per turn",
         with.1 - without.1,
         (with.1 as f64 / without.1 as f64 - 1.0) * 100.0,
         with.2 as f64 / total as f64

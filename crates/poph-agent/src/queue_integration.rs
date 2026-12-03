@@ -462,13 +462,13 @@ mod tests {
 
     #[test]
     fn text_becomes_send_text_with_a_key_of_outbox() {
-        let item = item("text", serde_json::json!({"texto": "olá"}));
+        let item = item("text", serde_json::json!({"texto": "hello"}));
         let command = command_item(&item, "5511", &chave_idempotencia(&item)).unwrap();
         let OutboundCommand::Text(texto) = command else {
             panic!("expected send_text");
         };
         assert_eq!(texto.peer, "5511");
-        assert_eq!(texto.text, "olá");
+        assert_eq!(texto.text, "hello");
         assert_eq!(texto.idempotency, format!("{}:3", item.turn_id));
     }
 
@@ -513,7 +513,7 @@ mod tests {
     #[test]
     fn text_without_field_failure_definitive() {
         let error = command_item(
-            &item("text", serde_json::json!({"outro": 1})),
+            &item("text", serde_json::json!({"other": 1})),
             "5511",
             "t:1",
         )

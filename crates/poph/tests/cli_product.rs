@@ -21,7 +21,7 @@ impl Scenario {
     fn new(label: &str) -> Option<Self> {
         let models = repo_models_dir();
         if !models.join("model_int8.onnx").is_file() || !models.join("tokenizer.json").is_file() {
-            eprintln!("PULADO ({label}): modelo não instalado; rode `poph model install`");
+            eprintln!("SKIPPED ({label}): model not installed; run `poph model install`");
             return None;
         }
         let dir =
@@ -96,7 +96,7 @@ impl Scenario {
         let texto = String::from_utf8_lossy(&saida.stdout);
         assert!(!texto.contains(CIPHER_SENTINEL) && !texto.contains(LLM_SENTINEL));
         serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("saída não é JSON ({error}): {texto}");
+            panic!("output is not JSON ({error}): {texto}");
         })
     }
 
@@ -130,7 +130,7 @@ fn cli_product_creates_shows_updates_and_deletes() {
         "product",
         "create",
         "--name",
-        "Dedetização de baratas",
+        "Cockroach disinfestation",
         "--category",
         "Pragas urbanas",
         "--alias",
@@ -146,11 +146,11 @@ fn cli_product_creates_shows_updates_and_deletes() {
         "--unit",
         "por visita",
         "--conditions",
-        "Pagamento em até 3x",
+        "Payment in up to 3 instalments",
         "--json",
     ]);
     let product = &created["product"];
-    assert_eq!(product["name"], "Dedetização de baratas");
+    assert_eq!(product["name"], "Cockroach disinfestation");
     assert_eq!(product["slug"], "dedetizacao-de-baratas");
     assert_eq!(product["price_cents"], 32_000);
     assert_eq!(product["aliases"][0], "baratas");
@@ -195,8 +195,8 @@ fn cli_product_creates_shows_updates_and_deletes() {
         "1000",
     ]);
     assert!(
-        error.to_lowercase().contains("versão") || error.to_lowercase().contains("versao"),
-        "erro de conflito de versão esperado: {error}"
+        error.to_lowercase().contains("version") || error.to_lowercase().contains("versao"),
+        "expected version conflict error: {error}"
     );
 
     let without_force = scenario.fail(&["--org", &org, "product", "delete", &id]);
@@ -220,7 +220,7 @@ fn cli_product_reindexes_and_respects_the_price_limit() {
         "product",
         "create",
         "--name",
-        "Desratização",
+        "Rodent control",
         "--category",
         "Pragas urbanas",
         "--alias",
@@ -254,9 +254,9 @@ fn cli_product_reindexes_and_respects_the_price_limit() {
         "product",
         "create",
         "--name",
-        "Produto sem categoria",
+        "Product without a category",
         "--category",
-        "Não existe",
+        "Does not exist",
         "--price",
         "100",
     ]);

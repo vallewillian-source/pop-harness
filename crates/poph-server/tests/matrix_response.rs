@@ -727,10 +727,10 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
                 "event": "messages.upsert",
                 "instance": INSTANCIA,
                 "apikey": EVO_KEY,
-                "destination": "http://harness.teste/webhook/evolution/x/loja",
+                "destination": "http://harness.test/webhook/evolution/x/store",
                 "data": {
                     "key": { "id": "MSG-CLIENTE-1", "remoteJid": JID, "fromMe": false },
-                    "pushName": "Cliente Teste",
+                    "pushName": "Test Customer",
                     "messageType": "conversation",
                     "message": { "conversation": "and now?" },
                     "messageTimestamp": 1_795_300_100i64

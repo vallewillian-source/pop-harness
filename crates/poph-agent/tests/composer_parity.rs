@@ -1,7 +1,7 @@
 use poph_agent::composer::compose_instructions;
 use poph_types::StructuredInstructions;
 
-const FIXTURAS: &[(&str, &str, &str)] = &[
+const FIXTURES: &[(&str, &str, &str)] = &[
     (
         "exemplo_bia",
         include_str!("fixtures/composer/example_bia.json"),
@@ -43,7 +43,7 @@ const FIXTURAS: &[(&str, &str, &str)] = &[
         include_str!("fixtures/composer/scope.expected.txt"),
     ),
     (
-        "identidade_sem_descricao",
+        "identity_without_description",
         include_str!("fixtures/composer/identity_without_description.json"),
         include_str!("fixtures/composer/identity_without_description.expected.txt"),
     ),
@@ -51,84 +51,81 @@ const FIXTURAS: &[(&str, &str, &str)] = &[
 
 #[test]
 fn byte_for_byte_parity_with_pop_atende() {
-    for (nome, entry, expected) in FIXTURAS {
-        let dados = StructuredInstructions::from_tolerant_json(entry)
-            .unwrap_or_else(|error| panic!("fixtura `{nome}` não é JSON válido: {error}"));
-        let obtained = compose_instructions(&dados);
+    for (name, entry, expected) in FIXTURES {
+        let data = StructuredInstructions::from_tolerant_json(entry)
+            .unwrap_or_else(|error| panic!("fixture `{name}` is not valid JSON: {error}"));
+        let obtained = compose_instructions(&data);
         assert_eq!(
             obtained, *expected,
-            "saída diferente da referência do POP Atende na fixtura `{nome}`\n\
-             --- obtido ---\n{obtained}\n--- esperado ---\n{expected}"
+            "output different from the POP Atende reference in fixture `{name}`\n\
+             --- obtained ---\n{obtained}\n--- expected ---\n{expected}"
         );
     }
 }
 
 #[test]
-fn example_document_parity_has_663_characters_679_bytes() {
-    let (_name, entry, expected) = FIXTURAS
+fn example_document_parity_has_666_characters_668_bytes() {
+    let (_name, entry, expected) = FIXTURES
         .iter()
-        .find(|(nome, _, _)| *nome == "exemplo_bia")
+        .find(|(name, _, _)| *name == "exemplo_bia")
         .expect("fixtura exemplo_bia");
-    let texto = compose_instructions(&StructuredInstructions::from_tolerant_json(entry).unwrap());
-    assert_eq!(texto, *expected);
-    assert_eq!(texto.chars().count(), 663, "character count of §9.3");
-    assert_eq!(texto.len(), 679, "UTF-8 byte count of §9.3");
+    let text = compose_instructions(&StructuredInstructions::from_tolerant_json(entry).unwrap());
+    assert_eq!(text, *expected);
+    assert_eq!(text.chars().count(), 666, "character count of §9.3");
+    assert_eq!(text.len(), 668, "UTF-8 byte count of §9.3");
     assert!(
-        !texto.ends_with('\n'),
-        "o texto do compositor não termina em \\n"
+        !text.ends_with('\n'),
+        "the composer text does not end in \\n"
     );
 }
 
 #[test]
 fn composition_is_deterministic() {
-    for (nome, entry, _expected) in FIXTURAS {
-        let dados = StructuredInstructions::from_tolerant_json(entry).unwrap();
-        let first = compose_instructions(&dados);
-        let second_one = compose_instructions(&dados);
+    for (name, entry, _expected) in FIXTURES {
+        let data = StructuredInstructions::from_tolerant_json(entry).unwrap();
+        let first = compose_instructions(&data);
+        let second_one = compose_instructions(&data);
         assert_eq!(
             first.as_bytes(),
             second_one.as_bytes(),
-            "duas composições da fixtura `{nome}` divergiram"
+            "two compositions of fixture `{name}` diverged"
         );
     }
 }
 
 #[test]
 fn case_edge_identity_without_name_nor_company_not_emits_header() {
-    let dados = StructuredInstructions::from_tolerant_json(
+    let data = StructuredInstructions::from_tolerant_json(
         r#"{"identity":{"role":"atendente","company_description":"perdida"}}"#,
     )
     .unwrap();
-    let texto = compose_instructions(&dados);
+    let text = compose_instructions(&data);
+    assert!(text.starts_with("\n## Tone and Communication\n"), "{text}");
+    assert!(!text.contains("perdida"));
     assert!(
-        texto.starts_with("\n## Tone and Communication\n"),
-        "{texto}"
-    );
-    assert!(!texto.contains("perdida"));
-    assert!(
-        !texto.starts_with("# "),
-        "não pode haver cabeçalho de identidade"
+        !text.starts_with("# "),
+        "there cannot be an identity header"
     );
 }
 
 #[test]
 fn case_edge_company_without_name_has_two_spaces_header() {
-    let dados =
+    let data =
         StructuredInstructions::from_tolerant_json(r#"{"identity":{"company":"FixProLar"}}"#)
             .unwrap();
-    let texto = compose_instructions(&dados);
-    assert!(texto.starts_with("#  at FixProLar\n"), "{texto}");
+    let text = compose_instructions(&data);
+    assert!(text.starts_with("#  at FixProLar\n"), "{text}");
 }
 
 #[test]
 fn case_edge_tool_disabled_not_enters_markdown() {
-    let dados = StructuredInstructions::from_tolerant_json(
-        r#"{"tools":[{"name":"enviar_arquivo","enabled":false,"when_to_use":"catálogo"}]}"#,
+    let data = StructuredInstructions::from_tolerant_json(
+        r#"{"tools":[{"name":"enviar_arquivo","enabled":false,"when_to_use":"catalog"}]}"#,
     )
     .unwrap();
-    let texto = compose_instructions(&dados);
-    assert!(!texto.contains("Available Tools"));
-    assert!(!texto.contains("enviar_arquivo"));
+    let text = compose_instructions(&data);
+    assert!(!text.contains("Available Tools"));
+    assert!(!text.contains("enviar_arquivo"));
 }
 
 #[test]
@@ -148,35 +145,36 @@ fn case_edge_flow_steps_not_alter_output() {
 #[test]
 fn reads_legacy_double_encoding_from_jsonb() {
     let object = r#"{"identity":{"name":"Bia"}}"#;
-    let duplo = serde_json::to_string(&serde_json::Value::String(object.to_owned())).unwrap();
-    let dados = StructuredInstructions::from_tolerant_json(&duplo).expect("lê o duplo encoding");
-    assert_eq!(dados.identity.name, "Bia");
+    let double = serde_json::to_string(&serde_json::Value::String(object.to_owned())).unwrap();
+    let data =
+        StructuredInstructions::from_tolerant_json(&double).expect("reads the double encoding");
+    assert_eq!(data.identity.name, "Bia");
 }
 
 #[test]
 fn field_unknown_ignored_read() {
-    let dados = StructuredInstructions::from_tolerant_json(r#"{"linked_template_id":"tpl_1"}"#)
+    let data = StructuredInstructions::from_tolerant_json(r#"{"linked_template_id":"tpl_1"}"#)
         .expect("ignora campo fora da V1");
-    assert_eq!(dados, StructuredInstructions::default());
+    assert_eq!(data, StructuredInstructions::default());
 }
 
 #[test]
 fn names_old_tool_are_refused_write() {
-    let dados = StructuredInstructions::from_tolerant_json(
+    let data = StructuredInstructions::from_tolerant_json(
         r#"{"tools":[{"name":"search_knowledge_base","enabled":true}]}"#,
     )
     .unwrap();
-    let error = dados
+    let error = data
         .validate()
-        .expect_err("nome fora da V1 deve ser recusado");
-    let mensagem = error.to_string();
-    assert!(mensagem.contains("search_knowledge_base"), "{mensagem}");
-    assert!(mensagem.contains("consultar_base"), "{mensagem}");
+        .expect_err("a name outside V1 must be refused");
+    let message = error.to_string();
+    assert!(message.contains("search_knowledge_base"), "{message}");
+    assert!(message.contains("consultar_base"), "{message}");
 }
 
 #[test]
 fn tools_v1_are_accepted() {
-    let dados = StructuredInstructions::from_tolerant_json(
+    let data = StructuredInstructions::from_tolerant_json(
         r#"{"tools":[
             {"name":"consultar_base","enabled":true},
             {"name":"buscar_produto","enabled":true},
@@ -189,14 +187,14 @@ fn tools_v1_are_accepted() {
         ]}"#,
     )
     .unwrap();
-    dados.validate().expect("toda ferramenta da V1 é aceita");
-    assert_eq!(dados.enabled_tools().len(), 8);
+    data.validate().expect("every V1 tool is accepted");
+    assert_eq!(data.enabled_tools().len(), 8);
 }
 
 #[test]
 fn tool_without_enabled_comes_enabled_as_contract() {
-    let dados =
+    let data =
         StructuredInstructions::from_tolerant_json(r#"{"tools":[{"name":"consultar_base"}]}"#)
             .unwrap();
-    assert!(dados.tools[0].enabled);
+    assert!(data.tools[0].enabled);
 }

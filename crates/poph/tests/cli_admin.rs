@@ -80,7 +80,7 @@ fn text(bytes: &[u8]) -> String {
 
 fn json(output: &Output) -> Value {
     serde_json::from_str(&text(&output.stdout))
-        .unwrap_or_else(|error| panic!("saída não é JSON ({error}): {}", text(&output.stdout)))
+        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", text(&output.stdout)))
 }
 
 fn field(value: &Value, path: &str) -> String {
@@ -90,7 +90,7 @@ fn field(value: &Value, path: &str) -> String {
     }
     current
         .as_str()
-        .unwrap_or_else(|| panic!("campo {path} ausente ou não é texto"))
+        .unwrap_or_else(|| panic!("field {path} missing or not text"))
         .to_owned()
 }
 
@@ -98,13 +98,13 @@ fn field(value: &Value, path: &str) -> String {
 fn end_to_end_creates_and_lists_the_four() {
     let scenario = Scenario::new("ponta-a-ponta");
 
-    let org = scenario.create_org("loja-teste");
+    let org = scenario.create_org("test-store");
     assert!(org.len() == 36, "id da org: {org}");
 
     let token = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "token",
         "create",
         "--label",
@@ -117,7 +117,7 @@ fn end_to_end_creates_and_lists_the_four() {
     let category = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "category",
         "create",
         "--name",
@@ -132,7 +132,7 @@ fn end_to_end_creates_and_lists_the_four() {
     let department = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "department",
         "create",
         "--name",
@@ -147,7 +147,7 @@ fn end_to_end_creates_and_lists_the_four() {
     let tokens = json(&scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "token",
         "list",
         "--json",
@@ -156,7 +156,7 @@ fn end_to_end_creates_and_lists_the_four() {
     let categories = json(&scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "category",
         "list",
         "--json",
@@ -165,21 +165,25 @@ fn end_to_end_creates_and_lists_the_four() {
     let departments = json(&scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "department",
         "list",
         "--json",
     ]));
     assert_eq!(departments["total"], 1);
 
-    let show_org = scenario.poph(&["--offline", "org", "show", "loja-teste"]);
+    let show_org = scenario.poph(&["--offline", "org", "show", "test-store"]);
     assert_eq!(exit_code(&show_org), 0);
-    assert!(text(&show_org.stdout).contains("Org loja-teste"));
+    assert!(
+        text(&show_org.stdout).contains("name: Org test-store"),
+        "{}",
+        text(&show_org.stdout)
+    );
 
     let show_category = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "category",
         "show",
         &category_id,
@@ -190,7 +194,7 @@ fn end_to_end_creates_and_lists_the_four() {
     let show_department = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "department",
         "show",
         &department_id,
@@ -212,7 +216,7 @@ fn org_token_shows_once_and_stays_only_as_hash() {
         "token",
         "create",
         "--label",
-        "integração",
+        "integration",
         "--json",
     ]);
     assert_eq!(exit_code(&created), 0, "{}", text(&created.stderr));
@@ -288,7 +292,7 @@ fn org_token_shows_once_and_stays_only_as_hash() {
                 !bytes
                     .windows(value.len())
                     .any(|chunk| chunk == value.as_bytes()),
-                "o valor em claro está no arquivo {}",
+                "the plaintext value is in the file {}",
                 file.display()
             );
         }
@@ -314,24 +318,24 @@ fn org_token_shows_once_and_stays_only_as_hash() {
         Argon2::default()
             .verify_password(secret.as_bytes(), &parsed)
             .is_ok(),
-        "o hash não confere com o segredo"
+        "the hash does not match the secret"
     );
     assert!(
         Argon2::default()
             .verify_password(value.as_bytes(), &parsed)
             .is_err(),
-        "o hash não pode conferir com o valor inteiro (o valor tem de ir por id)"
+        "the hash cannot match the whole value (the value must go by id)"
     );
 }
 
 #[test]
 fn revoked_token_is_no_longer_active_and_repeating_revocation_is_fine() {
     let scenario = Scenario::new("token-revoga");
-    scenario.create_org("loja-revoga");
+    scenario.create_org("store-revokes");
     let created = json(&scenario.poph(&[
         "--offline",
         "--org",
-        "loja-revoga",
+        "store-revokes",
         "token",
         "create",
         "--label",
@@ -343,7 +347,7 @@ fn revoked_token_is_no_longer_active_and_repeating_revocation_is_fine() {
     let first = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-revoga",
+        "store-revokes",
         "token",
         "delete",
         &token_id,
@@ -355,7 +359,7 @@ fn revoked_token_is_no_longer_active_and_repeating_revocation_is_fine() {
     let show = json(&scenario.poph(&[
         "--offline",
         "--org",
-        "loja-revoga",
+        "store-revokes",
         "token",
         "show",
         &token_id,
@@ -366,20 +370,20 @@ fn revoked_token_is_no_longer_active_and_repeating_revocation_is_fine() {
     let second = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-revoga",
+        "store-revokes",
         "token",
         "delete",
         &token_id,
         "--json",
     ]);
-    assert_eq!(exit_code(&second), 0, "revogar de novo não é erro");
+    assert_eq!(exit_code(&second), 0, "revoking again is not an error");
     assert_eq!(json(&second)["ja_estava_revogado"], true);
 }
 
 #[test]
 fn org_with_agents_only_goes_with_force() {
     let scenario = Scenario::new("org-agentes");
-    let org = scenario.create_org("org-com-agente");
+    let org = scenario.create_org("org-with-agent");
     {
         let store = scenario.store();
         let id = org.parse::<OrgId>().expect("id da org");
@@ -396,13 +400,17 @@ fn org_with_agents_only_goes_with_force() {
             .expect("cria o agente");
     }
 
-    let refused = scenario.poph(&["--offline", "org", "delete", "org-com-agente"]);
-    assert_eq!(exit_code(&refused), 1, "sem --force a exclusão é recusada");
+    let refused = scenario.poph(&["--offline", "org", "delete", "org-with-agent"]);
+    assert_eq!(
+        exit_code(&refused),
+        1,
+        "without --force the deletion is refused"
+    );
     let warning = text(&refused.stderr);
     assert!(warning.contains("--force"), "mensagem: {warning}");
     assert!(warning.contains("1 agent"), "mensagem: {warning}");
 
-    let still_exists = scenario.poph(&["--offline", "org", "show", "org-com-agente"]);
+    let still_exists = scenario.poph(&["--offline", "org", "show", "org-with-agent"]);
     assert_eq!(exit_code(&still_exists), 0);
     assert!(text(&still_exists.stdout).contains("agents: 1"));
 
@@ -410,16 +418,16 @@ fn org_with_agents_only_goes_with_force() {
         "--offline",
         "org",
         "delete",
-        "org-com-agente",
+        "org-with-agent",
         "--force",
         "--json",
     ]);
     assert_eq!(exit_code(&confirmed), 0, "{}", text(&confirmed.stderr));
     assert_eq!(json(&confirmed)["agentes_removidos"], 1);
 
-    let gone = scenario.poph(&["--offline", "org", "show", "org-com-agente"]);
+    let gone = scenario.poph(&["--offline", "org", "show", "org-with-agent"]);
     assert_eq!(exit_code(&gone), 1);
-    assert!(text(&gone.stderr).contains("no org with slug `org-com-agente`"));
+    assert!(text(&gone.stderr).contains("no org with slug `org-with-agent`"));
 }
 
 #[test]
@@ -492,7 +500,7 @@ fn error_messages_are_readable() {
         "org",
         "create",
         "--name",
-        "Outra",
+        "Other",
         "--slug",
         "org-msg",
     ]);
@@ -602,7 +610,7 @@ fn change_requires_the_right_version() {
         "--if-match",
         "1",
         "--name",
-        "Outro",
+        "Other",
     ]);
     assert_eq!(exit_code(&old), 1);
     assert!(text(&old.stderr).contains("version mismatch"));
@@ -658,7 +666,7 @@ fn category_only_goes_with_force_and_department_goes_directly() {
         "list",
         "--json",
     ]));
-    assert_eq!(list["total"], 1, "a recusa não pode apagar a categoria");
+    assert_eq!(list["total"], 1, "the refusal cannot delete the category");
 
     let with_force = scenario.poph(&[
         "--offline",
@@ -734,7 +742,7 @@ fn data_from_one_org_does_not_show_in_another() {
 
     let list_b =
         json(&scenario.poph(&["--offline", "--org", "org-b", "category", "list", "--json"]));
-    assert_eq!(list_b["total"], 0, "org B não pode ver categoria da org A");
+    assert_eq!(list_b["total"], 0, "org B cannot see a category from org A");
 
     let show_b = scenario.poph(&[
         "--offline",
@@ -750,8 +758,12 @@ fn data_from_one_org_does_not_show_in_another() {
     assert_eq!(
         exit_code(&token_b),
         1,
-        "token da org A não aparece na org B"
+        "a token from org A does not appear in org B"
     );
     let revoke_b = scenario.poph(&["--offline", "--org", "org-b", "token", "delete", &token_id]);
-    assert_eq!(exit_code(&revoke_b), 1, "org B não revoga token da org A");
+    assert_eq!(
+        exit_code(&revoke_b),
+        1,
+        "org B does not revoke a token from org A"
+    );
 }

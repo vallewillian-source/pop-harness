@@ -328,8 +328,8 @@ fn migration_json(reports: &poph_store::MigrationReports) -> String {
         serde_json::json!({
             "banco": report.database,
             "caminho": report.path.display().to_string(),
-            "versao_antes": report.version_before,
-            "versao_depois": report.version_after,
+            "version_before": report.version_before,
+            "version_after": report.version_after,
             "aplicadas": report.applied.iter().map(|m| serde_json::json!({
                 "versao": m.version,
                 "nome": m.name,

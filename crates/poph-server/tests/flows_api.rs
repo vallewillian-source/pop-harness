@@ -20,101 +20,101 @@ const TOKEN_GLOBAL: &str = "pophg_teste-global-fx27";
 
 const SCRIPT_V1: &str = r#"flow(
     id = "agendar_visita",
-    name = "Agendar visita",
-    description = "Marca uma visita técnica no endereço do cliente.",
+    name = "Schedule visit",
+    description = "Schedules a technical visit at the client address.",
     start = "coleta",
     trigger = trigger(
-        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
-        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+        when = "The client wants to schedule, reschedule or cancel a technical visit.",
+        not_when = "They only want to know the price or deadline, without asking for a visit.",
+        examples = ["I wanted to schedule a visit", "can you come here tomorrow?"],
     ),
 )
 
 step(
     id = "coleta",
-    name = "Coletar dados",
-    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    name = "Collect data",
+    instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Endereço completo", kind = "texto", required = True),
-        field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True),
+        field("endereco", "Full address", kind = "texto", required = True),
+        field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu")),
+        action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
+        action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up")),
     ],
 )
 
 step(
     id = "confirmacao",
-    name = "Confirmar visita",
-    instruction = "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+    name = "Confirm visit",
+    instruction = "Repeat the agreed address and period and ask the client to confirm.",
     actions = [
-        action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada")),
+        action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled")),
     ],
 )
 "#;
 
 const SCRIPT_V2: &str = r#"flow(
     id = "agendar_visita",
-    name = "Agendar visita",
-    description = "Marca uma visita técnica no endereço do cliente.",
+    name = "Schedule visit",
+    description = "Schedules a technical visit at the client address.",
     start = "coleta",
     trigger = trigger(
-        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
-        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+        when = "The client wants to schedule, reschedule or cancel a technical visit.",
+        not_when = "They only want to know the price or deadline, without asking for a visit.",
+        examples = ["I wanted to schedule a visit", "can you come here tomorrow?"],
     ),
 )
 
 step(
     id = "coleta",
-    name = "Coletar dados",
-    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    name = "Collect data",
+    instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Endereço completo", kind = "texto", required = True),
-        field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True),
+        field("endereco", "Full address", kind = "texto", required = True),
+        field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu")),
+        action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
+        action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up")),
     ],
 )
 
 step(
     id = "confirmacao",
-    name = "Confirmar visita",
-    instruction = "Confirme o endereço e o período e pergunte se o cliente está no local.",
+    name = "Confirm visit",
+    instruction = "Confirm the address and the period and ask whether the client is on site.",
     actions = [
-        action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada")),
+        action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled")),
     ],
 )
 "#;
 
-const SCRIPT_TORTO: &str = r#"flow(id = "agendar_visita", name = "Agendar visita", description = "Marca uma visita técnica no endereço do cliente.", start = "coleta", trigger = trigger(when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.", not_when = "Só quer saber preço ou prazo, sem pedir visita.", examples = ["queria agendar uma visita", "pode vir aqui amanhã?"]))
+const SCRIPT_TORTO: &str = r#"flow(id = "agendar_visita", name = "Schedule visit", description = "Schedules a technical visit at the client address.", start = "coleta", trigger = trigger(when = "The client wants to schedule, reschedule or cancel a technical visit.", not_when = "They only want to know the price or deadline, without asking for a visit.", examples = ["I wanted to schedule a visit", "can you come here tomorrow?"]))
 
-step(id = "coleta", name = "Coletar dados", instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.", fields = [field("endereco", "Endereço completo", kind = "texto", required = True), field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True)], actions = [action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu"))])
+step(id = "coleta", name = "Collect data", instruction = "Ask for the address and the preferred period. One question at a time.", fields = [field("endereco", "Full address", kind = "texto", required = True), field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True)], actions = [action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up"))])
 
-step(id = "confirmacao", name = "Confirmar visita", instruction = "Repita o endereço e o período combinados e peça a confirmação do cliente.", actions = [action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada"))])
+step(id = "confirmacao", name = "Confirm visit", instruction = "Repeat the agreed address and period and ask the client to confirm.", actions = [action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled"))])
 "#;
 
 const DELIVERY_SCRIPT: &str = r#"flow(
     id = "confirmar_entrega",
-    name = "Confirmar entrega",
-    description = "Confirma o horário da entrega com o cliente.",
+    name = "Confirm delivery",
+    description = "Confirms the delivery time with the client.",
     start = "confirma",
     trigger = trigger(
-        when = "O cliente quer confirmar o horário de uma entrega.",
-        not_when = "O cliente quer remarcar a entrega para outro dia.",
-        examples = ["a entrega sai hoje?", "que horas chega?"],
+        when = "The client wants to confirm the time of a delivery.",
+        not_when = "The client wants to reschedule the delivery to another day.",
+        examples = ["does the delivery go out today?", "what time does it arrive?"],
     ),
 )
 
 step(
     id = "confirma",
-    name = "Confirmar",
-    instruction = "Confirme o horário previsto e pergunte se alguém recebe.",
+    name = "Confirm",
+    instruction = "Confirm the expected time and ask whether someone is there to receive it.",
     actions = [
-        action("ok", "Confirmado", goes_to = end("confirmada", result = "Entrega confirmada")),
+        action("ok", "Confirmed", goes_to = end("confirmada", result = "Delivery confirmed")),
     ],
 )
 "#;
@@ -330,7 +330,7 @@ impl Scenario {
                     flow: fluxo,
                     revision,
                     actor: EventActor::Agent,
-                    ator_ref: Some("atendente-de-teste"),
+                    ator_ref: Some("test-attendant"),
                     jev_decision: None,
                     initial_state: poph_store::ExecutionState {
                         status: ExecutionStatus::Active,
@@ -547,7 +547,7 @@ async fn validate_format_create_and_isolate() {
     assert_eq!(s, StatusCode::CREATED, "{body}");
     let fluxo = body["id"].as_str().expect("flow id").to_owned();
     assert_eq!(body["slug"], json!("agendar_visita"));
-    assert_eq!(body["name"], json!("Agendar visita"));
+    assert_eq!(body["name"], json!("Schedule visit"));
     assert_eq!(body["current_revision"], Value::Null);
     assert_eq!(body["version"], json!(1));
     assert_eq!(body["draft_source"], json!(SCRIPT_V1));
@@ -766,7 +766,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("{route}/diff?de=1&para=2"),
+            &format!("{route}/diff?from=1&to=2"),
             &ta,
             None,
             None,
@@ -788,7 +788,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         instruction["text"]
             .as_str()
             .unwrap_or("")
-            .contains("confirmação"),
+            .contains("instruction of step `confirmacao` changed"),
         "diff sentence: {instruction}"
     );
 
@@ -805,8 +805,8 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     assert_eq!(body["stage"], json!("coleta"));
     assert_eq!(body["revision"], json!(2));
     let prompt = body["prompt"].as_str().expect("bloco do prompt");
-    assert!(prompt.contains("Pergunte o endereço"), "{prompt}");
-    assert!(prompt.contains("Coletar dados"), "{prompt}");
+    assert!(prompt.contains("Ask for the address"), "{prompt}");
+    assert!(prompt.contains("Collect data"), "{prompt}");
     let (s, body) = c
         .ask(Method::GET, &format!("{route}/preview"), &ta, None, None)
         .await;
@@ -831,7 +831,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("{route}/diff?de=1&para=2"),
+            &format!("{route}/diff?from=1&to=2"),
             &ta,
             None,
             None,

@@ -111,7 +111,7 @@ struct Registro {
 
 impl Registro {
     fn quantity(&self) -> usize {
-        self.arrived.lock().expect("sem veneno").len()
+        self.arrived.lock().expect("without poison").len()
     }
 }
 
@@ -123,7 +123,11 @@ impl Processor for ProcessorTest {
             if !registration.wait.is_zero() {
                 tokio::time::sleep(registration.wait).await;
             }
-            registration.arrived.lock().expect("sem veneno").push(task);
+            registration
+                .arrived
+                .lock()
+                .expect("without poison")
+                .push(task);
             if let (Some(entry), Some(fluxo)) = (task.entry, fluxo.get()) {
                 fluxo.concluir_entry(task.org, entry, None)?;
             }
@@ -202,13 +206,13 @@ impl TransportTest {
 
     fn with_wait(wait: Duration) -> Arc<Self> {
         let mut transport = Self::new();
-        Arc::get_mut(&mut transport).expect("recém-criado").wait = wait;
+        Arc::get_mut(&mut transport).expect("freshly-created").wait = wait;
         transport
     }
 
     fn with_failure(failure: SendFailure) -> Arc<Self> {
         let transport = Self::new();
-        *transport.failure.lock().expect("sem veneno") = Some(failure);
+        *transport.failure.lock().expect("without poison") = Some(failure);
         transport
     }
 
@@ -220,8 +224,8 @@ impl TransportTest {
 impl OutputTransport for TransportTest {
     fn send(&self, item: OutboxItem) -> SendFuture {
         self.sends.fetch_add(1, Ordering::SeqCst);
-        self.received.lock().expect("sem veneno").push(item);
-        let failure = self.failure.lock().expect("sem veneno").clone();
+        self.received.lock().expect("without poison").push(item);
+        let failure = self.failure.lock().expect("without poison").clone();
         let wait = self.wait;
         Box::pin(async move {
             if !wait.is_zero() {
@@ -247,7 +251,7 @@ fn enqueue_text(fluxo: &Fluxo, scenario: &Scenario, turno: TurnId, seq: u32) -> 
                 content_json: format!("{{\"texto\":\"resposta {seq}\"}}"),
             },
         )
-        .expect("enfileira a saída");
+        .expect("enqueues the output");
     item
 }
 
@@ -295,7 +299,7 @@ async fn same_message_delivered_two_times_processed_once() {
     assert_eq!(
         first.situation,
         poph_store::Received::New,
-        "a primeira entrega é nova"
+        "the first delivery is new"
     );
 
     let second_one = fluxo
@@ -309,19 +313,19 @@ async fn same_message_delivered_two_times_processed_once() {
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("reentrega não é erro");
+        .expect("redelivery is not an error");
     assert_eq!(
         second_one.situation,
         poph_store::Received::Duplicate,
-        "a segunda entrega é descartada como duplicada"
+        "the second delivery is discarded as duplicated"
     );
     assert_eq!(
         second_one.item.id, first.item.id,
-        "as duas entregas apontam para o mesmo item da inbox"
+        "both deliveries point to the same inbox item"
     );
     assert_eq!(
         second_one.mensagem.id, first.mensagem.id,
-        "e para a mesma mensagem"
+        "and to the same message"
     );
 
     let raw = fluxo
@@ -342,19 +346,19 @@ async fn same_message_delivered_two_times_processed_once() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    assert_eq!(registration.quantity(), 1, "um único processamento");
+    assert_eq!(registration.quantity(), 1, "a single processing");
     assert_eq!(
         fluxo
             .statistics(scenario.org)
-            .expect("estatísticas")
+            .expect("statistics")
             .entry_pending,
         0,
-        "o item saiu da fila depois de concluído"
+        "the item left the queue after being finished"
     );
     assert_eq!(
         fluxo.metrics().entries_duplicated.value(),
         2,
-        "as duas reentregas contam como duplicadas"
+        "both redeliveries count as duplicated"
     );
 }
 
@@ -371,15 +375,15 @@ fn child_records_entry_locks() {
     let org: OrgId = std::env::var("POPH_HR12_ORG")
         .expect("org")
         .parse()
-        .expect("org válida");
+        .expect("valid org");
     let conversa: ConversationId = std::env::var("POPH_HR12_CONVERSATION")
         .expect("conversa")
         .parse()
-        .expect("conversa válida");
+        .expect("valid conversation");
     let integracao: IntegrationId = std::env::var("POPH_HR12_INTEGRATION")
-        .expect("integração")
+        .expect("integration")
         .parse()
-        .expect("integração válida");
+        .expect("valid integration");
 
     let store = Arc::new(
         Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("abre o banco"),
@@ -393,11 +397,11 @@ fn child_records_entry_locks() {
                 integration_id: integracao,
                 id_externo: "wamid-sigkill".to_owned(),
                 conversa,
-                texto: "mensagem que não pode se perder".to_owned(),
+                texto: "message that cannot be lost".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("grava a entrada");
+        .expect("records the entry");
     assert_eq!(stored.situation, poph_store::Received::New);
 
     std::fs::write(&marker, "gravado").expect("escreve o marcador");
@@ -417,7 +421,7 @@ fn sigkill_between_write_process_not_loses_message() {
         Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("reabre"),
     );
 
-    let child = std::process::Command::new(std::env::current_exe().expect("binário de teste"))
+    let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
         .args([
             "--exact",
             "child_records_entry_locks",
@@ -440,7 +444,7 @@ fn sigkill_between_write_process_not_loses_message() {
     assert_eq!(
         scenario.store.inbox().count_pending(org).expect("conta"),
         1,
-        "a entrada pendente sobreviveu à queda"
+        "the pending entry survived the crash"
     );
     let pending = scenario.store.inbox().list_pending(org, 10).expect("lista");
     assert_eq!(pending[0].external_id, "wamid-sigkill");
@@ -464,7 +468,11 @@ fn sigkill_between_write_process_not_loses_message() {
         resumed.entry.dispatch, 1,
         "a retomada despachou o item pendente"
     );
-    assert_eq!(registration.quantity(), 1, "processado uma vez na retomada");
+    assert_eq!(
+        registration.quantity(),
+        1,
+        "processed once on the resumption"
+    );
     assert_eq!(
         scenario.store.inbox().count_pending(org).expect("conta"),
         0,
@@ -478,8 +486,8 @@ fn sigkill_between_write_process_not_loses_message() {
     assert!(
         messages
             .iter()
-            .any(|mensagem| mensagem.texto == "mensagem que não pode se perder"),
-        "a mensagem gravada na mesma transação continua lá"
+            .any(|mensagem| mensagem.texto == "message that cannot be lost"),
+        "the message written in the same transaction is still there"
     );
 }
 
@@ -542,7 +550,7 @@ fn sigkill_between_sending_sent_resends_once() {
         Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("reabre"),
     );
 
-    let child = std::process::Command::new(std::env::current_exe().expect("binário de teste"))
+    let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
         .args([
             "--exact",
             "child_stays_sending_locks",
@@ -584,24 +592,24 @@ fn sigkill_between_sending_sent_resends_once() {
         .expect("retomada");
 
     assert_eq!(resumed.resends, 1, "um item estava em sending");
-    assert_eq!(transport.sends(), 1, "reenviou exatamente uma vez");
+    assert_eq!(transport.sends(), 1, "resent exactly once");
     assert_eq!(
         fluxo.metrics().resends_resumption.value(),
         1,
-        "a métrica de reenvio conta a retomada"
+        "the resend metric counts the resumption"
     );
     let pending = scenario
         .store
         .outbox()
         .list_pending(org, 10)
         .expect("lista");
-    assert!(pending.is_empty(), "nada sobrou na fila de saída");
+    assert!(pending.is_empty(), "nothing is left in the output queue");
     let items = scenario
         .store
         .outbox()
         .count_by_state(org, OutboxState::Sent)
         .expect("conta");
-    assert_eq!(items, 1, "e o item terminou como enviado");
+    assert_eq!(items, 1, "and the item ended as sent");
 
     let second_one = runtime
         .block_on(fluxo.retomar(transport.as_ref()))
@@ -639,16 +647,13 @@ async fn failure_repeated_goes_for_failed_with_reason_counter() {
         .get(scenario.org, item.id)
         .expect("busca");
     assert_eq!(stored.state, OutboxState::Failed);
-    assert_eq!(
-        stored.attempts, 3,
-        "três tentativas reais antes de desistir"
-    );
+    assert_eq!(stored.attempts, 3, "three real attempts before giving up");
     assert_eq!(
         stored.ultimo_erro.as_deref(),
         Some("send attempts exhausted"),
-        "o motivo fica legível no banco"
+        "the reason is readable in the database"
     );
-    assert_eq!(transport.sends(), 3, "não tentou depois de esgotar");
+    assert_eq!(transport.sends(), 3, "did not try after exhausting");
     assert_eq!(fluxo.metrics().outputs_transient.value(), 3);
     assert_eq!(fluxo.metrics().outputs_exhausted.value(), 1);
 }
@@ -658,7 +663,7 @@ async fn failure_definitive_not_retries() {
     let scenario = Scenario::new("falha-definitiva");
     let (fluxo, _actors, _record) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
-    let transport = TransportTest::with_failure(SendFailure::definitive("destinatário inválido"));
+    let transport = TransportTest::with_failure(SendFailure::definitive("invalid recipient"));
     let item = enqueue_text(&fluxo, &scenario, TurnId::generate(), 0);
 
     fluxo
@@ -676,8 +681,8 @@ async fn failure_definitive_not_retries() {
         .get(scenario.org, item.id)
         .expect("busca");
     assert_eq!(stored.state, OutboxState::Failed);
-    assert_eq!(stored.ultimo_erro.as_deref(), Some("destinatário inválido"));
-    assert_eq!(stored.attempts, 1, "erro definitivo não repete");
+    assert_eq!(stored.ultimo_erro.as_deref(), Some("invalid recipient"));
+    assert_eq!(stored.attempts, 1, "a definitive error does not repeat");
     assert_eq!(transport.sends(), 1);
     assert_eq!(fluxo.metrics().outputs_definitive.value(), 1);
 }
@@ -697,14 +702,17 @@ async fn output_idempotent_by_turn_sequence() {
                 turn_id: turno,
                 seq: 0,
                 tipo: "text".to_owned(),
-                content_json: "{\"texto\":\"outro\"}".to_owned(),
+                content_json: "{\"texto\":\"other\"}".to_owned(),
             },
         )
         .expect("enfileira de novo");
-    assert_eq!(first.id, second_one.id, "a mesma chave não duplica a linha");
+    assert_eq!(
+        first.id, second_one.id,
+        "the same key does not duplicate the row"
+    );
     assert_eq!(
         second_one.content_json, "{\"texto\":\"resposta 0\"}",
-        "o conteúdo original é preservado"
+        "the original content is preserved"
     );
 }
 
@@ -749,7 +757,7 @@ async fn item_backoff_not_resent_before_hour() {
         Duration::ZERO,
     );
     fluxo.with_clock(Arc::new(move || {
-        *clock_for_flow.lock().expect("sem veneno")
+        *clock_for_flow.lock().expect("without poison")
     }));
 
     let transport = TransportTest::with_failure(SendFailure::transient("429"));
@@ -766,10 +774,10 @@ async fn item_backoff_not_resent_before_hour() {
         .send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia");
-    assert_eq!(deferred.deferred, 1, "ainda dentro do backoff");
-    assert_eq!(transport.sends(), 1, "não chamou o canal de novo");
+    assert_eq!(deferred.deferred, 1, "still inside the backoff");
+    assert_eq!(transport.sends(), 1, "did not call the channel again");
 
-    *clock.lock().expect("sem veneno") += Duration::from_secs(2);
+    *clock.lock().expect("without poison") += Duration::from_secs(2);
     let second = fluxo
         .send_pending(scenario.org, transport.as_ref())
         .await
@@ -777,7 +785,7 @@ async fn item_backoff_not_resent_before_hour() {
     assert_eq!(second.failed, 1);
     assert_eq!(transport.sends(), 2, "repetiu depois da espera");
 
-    *clock.lock().expect("sem veneno") += Duration::from_secs(3);
+    *clock.lock().expect("without poison") += Duration::from_secs(3);
     let ainda = fluxo
         .send_pending(scenario.org, transport.as_ref())
         .await
@@ -793,11 +801,11 @@ async fn boxes_not_cross_org() {
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra org".to_owned(),
-            slug: "outra-org-hr12".to_owned(),
+            name: "Other org".to_owned(),
+            slug: "other-org-hr12".to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a outra org")
+        .expect("creates the other org")
         .id;
     let (fluxo, _actors, _record) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
@@ -819,7 +827,7 @@ async fn boxes_not_cross_org() {
     assert_eq!(
         scenario.store.inbox().count_pending(other).expect("conta"),
         0,
-        "a org B não vê a entrada da org A"
+        "org B does not see the entry from org A"
     );
     assert!(
         scenario
@@ -831,7 +839,7 @@ async fn boxes_not_cross_org() {
     );
     assert!(
         scenario.store.inbox().get(other, incoming.item.id).is_err(),
-        "buscar o item da org A com a org B falha"
+        "getting the item of org A with org B fails"
     );
     assert!(
         scenario
@@ -843,7 +851,7 @@ async fn boxes_not_cross_org() {
     );
     assert!(
         scenario.store.outbox().get(other, saida.id).is_err(),
-        "buscar a saída da org A com a org B falha"
+        "getting the output of org A with org B fails"
     );
     assert!(
         scenario
@@ -855,7 +863,7 @@ async fn boxes_not_cross_org() {
     );
     assert!(
         scenario.store.outbox().start_send(other, saida.id).is_err(),
-        "não dá para mexer no estado da saída de outra org"
+        "the output state of another org cannot be touched"
     );
     assert_eq!(
         scenario
@@ -865,7 +873,7 @@ async fn boxes_not_cross_org() {
             .expect("na org certa, existe")
             .state,
         OutboxState::Pending,
-        "a tentativa da org errada não mudou nada"
+        "the attempt from the wrong org changed nothing"
     );
 }
 
@@ -902,7 +910,7 @@ async fn queue_full_postpones_not_loses_event() {
         3,
         "todos os eventos foram vistos no despacho"
     );
-    assert!(first.dispatch >= 1, "ao menos um foi despachado");
+    assert!(first.dispatch >= 1, "at least one was dispatched");
     assert_eq!(
         scenario
             .store
@@ -910,7 +918,7 @@ async fn queue_full_postpones_not_loses_event() {
             .count_pending(scenario.org)
             .expect("conta"),
         3,
-        "nada foi marcado como processado no despacho"
+        "nothing was marked as processed in the dispatch"
     );
 
     for _ in 0..60 {
@@ -926,7 +934,7 @@ async fn queue_full_postpones_not_loses_event() {
     assert_eq!(
         registration.quantity(),
         3,
-        "as três mensagens foram processadas"
+        "all three messages were processed"
     );
     assert_eq!(
         scenario
@@ -939,7 +947,7 @@ async fn queue_full_postpones_not_loses_event() {
     if first.deferred > 0 {
         assert!(
             fluxo.metrics().entries_deferred.value() >= 1,
-            "evento adiado conta na métrica"
+            "a deferred event counts in the metric"
         );
     }
     let _ = items;
@@ -957,7 +965,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
                 integration_id: scenario.integracao,
                 id_externo: "wamid-lista-antiga".to_owned(),
                 conversa: scenario.conversa,
-                texto: "mensagem única".to_owned(),
+                texto: "single message".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
@@ -974,7 +982,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
     assert_eq!(first.dispatch, 1);
     assert!(actors.wait_queues_empty(Duration::from_secs(10)).await);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(registration.quantity(), 1, "o turno rodou uma vez");
+    assert_eq!(registration.quantity(), 1, "the turn ran once");
     assert_eq!(
         scenario
             .store
@@ -982,7 +990,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
             .count_pending(scenario.org)
             .expect("conta"),
         0,
-        "o item já está processado no banco"
+        "the item is already processed in the database"
     );
 
     let report = fluxo
@@ -990,14 +998,14 @@ async fn list_read_before_completion_not_repeats_item_processed() {
         .expect("despacha a lista antiga");
     assert_eq!(
         report.dispatch, 0,
-        "item já processado não pode ser despachado de novo"
+        "an already processed item cannot be dispatched again"
     );
     assert!(actors.wait_queues_empty(Duration::from_secs(10)).await);
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(
         registration.quantity(),
         1,
-        "o turno não pode rodar duas vezes para o mesmo item"
+        "the turn cannot run twice for the same item"
     );
 }
 
@@ -1044,14 +1052,10 @@ async fn two_dispatches_concurrent_not_duplicate_event() {
     });
 
     let dispatch: u32 = results.iter().map(|report| report.dispatch).sum();
-    assert_eq!(dispatch, 6, "cada item foi reservado uma única vez");
+    assert_eq!(dispatch, 6, "each item was reserved exactly once");
     assert!(actors.wait_queues_empty(Duration::from_secs(10)).await);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(
-        registration.quantity(),
-        6,
-        "seis processamentos, nem um a mais"
-    );
+    assert_eq!(registration.quantity(), 6, "six processings, not one more");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1071,7 +1075,11 @@ async fn two_sends_concurrent_not_duplicate_output() {
     let first = first.expect("envia");
     let second = second.expect("envia");
 
-    assert_eq!(transport.sends(), 4, "cada item foi ao canal uma vez só");
+    assert_eq!(
+        transport.sends(),
+        4,
+        "each item went to the channel only once"
+    );
     assert_eq!(
         first.sent + second.sent,
         4,
@@ -1080,7 +1088,7 @@ async fn two_sends_concurrent_not_duplicate_output() {
     assert_eq!(
         fluxo
             .statistics(scenario.org)
-            .expect("estatísticas")
+            .expect("statistics")
             .output_pending,
         0
     );
@@ -1094,7 +1102,7 @@ fn wait_marker(marker: &Path) {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    panic!("o filho não escreveu o marcador em {} s", 30);
+    panic!("the child did not write the marker within {} s", 30);
 }
 
 fn kill_child(mut child: std::process::Child) {
@@ -1102,12 +1110,12 @@ fn kill_child(mut child: std::process::Child) {
     let saida = child.wait().expect("espera o filho");
     assert!(
         !saida.success(),
-        "o filho devia ter morrido por sinal, não saído com sucesso"
+        "the child should have died by signal, not exited successfully"
     );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "medição, não checagem"]
+#[ignore = "measurement, not a check"]
 async fn measure_ingestion() {
     const THREADS: usize = 8;
     const BY_THREAD: usize = 1500;
@@ -1136,7 +1144,7 @@ async fn measure_ingestion() {
                                 integration_id: integracao,
                                 id_externo: id,
                                 conversa,
-                                texto: "mensagem de medição".to_owned(),
+                                texto: "measurement message".to_owned(),
                                 attachments_json: "[]".to_owned(),
                             },
                         )
@@ -1148,7 +1156,7 @@ async fn measure_ingestion() {
         }
         let mut all = Vec::with_capacity(THREADS * BY_THREAD);
         for handle in handles {
-            all.extend(handle.join().expect("thread de medição"));
+            all.extend(handle.join().expect("measurement thread"));
         }
         all
     });
@@ -1159,7 +1167,7 @@ async fn measure_ingestion() {
     };
     let quantity = latencies.len();
     println!(
-        "ingestão atômica: {quantity} mensagens em {:.2} s = {:.0} msg/s; ACK p50 {} µs, p95 {} µs, p99 {} µs",
+        "atomic ingestion: {quantity} messages in {:.2} s = {:.0} msg/s; ACK p50 {} µs, p95 {} µs, p99 {} µs",
         total.as_secs_f64(),
         quantity as f64 / total.as_secs_f64(),
         p(0.50),
@@ -1173,6 +1181,6 @@ async fn measure_ingestion() {
             .count_pending(scenario.org)
             .expect("conta"),
         (THREADS * BY_THREAD) as u64,
-        "todas as mensagens ficaram na fila, nenhuma duplicada nem perdida"
+        "all messages stayed in the queue, none duplicated or lost"
     );
 }

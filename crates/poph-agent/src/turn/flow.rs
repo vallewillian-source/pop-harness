@@ -742,15 +742,15 @@ mod tests {
 
     const SCRIPT: &str = r#"flow(
     id = "agendar_visita",
-    name = "Agendar visita",
+    name = "Schedule visit",
     start = "coleta",
     trigger = trigger(when = "O cliente quer marcar visita."),
 )
 
 step(
     id = "coleta",
-    name = "Coleta",
-    actions = [action("seguir", "Seguir", goes_to = end("pronto"))],
+    name = "Collection",
+    actions = [action("seguir", "Follow", goes_to = end("pronto"))],
 )
 "#;
 
@@ -973,7 +973,7 @@ step(
 
     #[test]
     fn flow_not_released_refused() {
-        let scenario = Scenario::new("sem-permissao");
+        let scenario = Scenario::new("without-permission");
         let adjustments = scenario.adjustments();
         let beginning = start(
             &adjustments,
@@ -1004,8 +1004,8 @@ step(
             &scenario.store,
             scenario.org,
             &scenario.ficha,
-            "cancelar_tudo",
-            Initiator::Jev(decisao("cancelar_tudo")),
+            "cancel_all",
+            Initiator::Jev(decisao("cancel_all")),
             None,
         )
         .expect("without storage error");
@@ -1020,14 +1020,14 @@ step(
 
     #[test]
     fn flow_without_revision_published_refused() {
-        let scenario = Scenario::new("sem-revisao");
+        let scenario = Scenario::new("without-revision");
         let without_revision = scenario
             .store
             .flows()
             .create(
                 scenario.org,
                 NewFlow {
-                    slug: "sem_revisao".to_owned(),
+                    slug: "without_revision".to_owned(),
                     name: "Without revision".to_owned(),
                     description: String::new(),
                     rascunho_fonte: String::new(),
@@ -1045,8 +1045,8 @@ step(
             &scenario.store,
             scenario.org,
             &scenario.ficha,
-            "sem_revisao",
-            Initiator::Jev(decisao("sem_revisao")),
+            "without_revision",
+            Initiator::Jev(decisao("without_revision")),
             None,
         )
         .expect("without storage error");

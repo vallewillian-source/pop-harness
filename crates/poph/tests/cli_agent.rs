@@ -129,18 +129,18 @@ fn without_secret(output: &str) {
     for sentinel in [CIPHER_SENTINEL, LLM_SENTINEL] {
         assert!(
             !output.contains(sentinel),
-            "segredo vazou na saída: {output}"
+            "secret leaked in the output: {output}"
         );
     }
 }
 
 const INSTRUCTIONS: &str = r#"{
-  "identity": {"name": "Bia", "role": "atendente", "company": "Clínica Sorriso Vivo", "company_description": "Clínica odontológica em Niterói."},
-  "principles": [{"rule": "Nunca informar preços sem confirmar no sistema.", "fallback_action": "say_dont_know"}],
-  "scope": {"does": "Agenda consultas e informa horários disponíveis.", "does_not": "Não dá orientação clínica.", "handoff": {"department_id": "", "reasons": ["pedido de humano"]}},
-  "tone": {"language": "pt-BR", "style": "professional", "emoji_policy": "moderate", "format": "simple_lists", "extra_restrictions": "Nunca use tabelas."},
-  "tools": [{"name": "consultar_base", "enabled": true, "when_to_use": "dúvidas da clínica"}, {"name": "buscar_produto", "enabled": false, "when_to_use": ""}],
-  "extra_instructions": "Sempre confirme o nome do paciente."
+  "identity": {"name": "Bia", "role": "attendant", "company": "Smile Alive Clinic", "company_description": "Dental clinic in Niteroi."},
+  "principles": [{"rule": "Never give prices without confirming them in the system.", "fallback_action": "say_dont_know"}],
+  "scope": {"does": "Schedules appointments and informs available times.", "does_not": "Does not give clinical guidance.", "handoff": {"department_id": "", "reasons": ["human request"]}},
+  "tone": {"language": "pt-BR", "style": "professional", "emoji_policy": "moderate", "format": "simple_lists", "extra_restrictions": "Never use tables."},
+  "tools": [{"name": "consultar_base", "enabled": true, "when_to_use": "clinic questions"}, {"name": "buscar_produto", "enabled": false, "when_to_use": ""}],
+  "extra_instructions": "Always confirm the patient name."
 }"#;
 
 #[test]
@@ -196,17 +196,17 @@ fn cli_creates_agent_with_instructions_and_lists_showing_the_composed_text() {
         .expect("markdown no JSON")
         .to_owned();
     let expected = compose_instructions(
-        &StructuredInstructions::from_tolerant_json(INSTRUCTIONS).expect("JSON de instruções"),
+        &StructuredInstructions::from_tolerant_json(INSTRUCTIONS).expect("instructions JSON"),
     );
     assert_eq!(
         markdown, expected,
         "a CLI precisa gravar o texto do compositor"
     );
-    assert!(markdown.contains("# Bia, atendente at Clínica Sorriso Vivo"));
-    assert!(markdown.contains("- `consultar_base` — dúvidas da clínica"));
+    assert!(markdown.contains("# Bia, attendant at Smile Alive Clinic"));
+    assert!(markdown.contains("- `consultar_base` — clinic questions"));
     assert!(
         !markdown.contains("buscar_produto"),
-        "ferramenta desabilitada não entra"
+        "a disabled tool does not enter"
     );
 
     let shown = scenario.poph(&["--org", &org, "agent", "show", "bia-atendente"]);
@@ -214,7 +214,7 @@ fn cli_creates_agent_with_instructions_and_lists_showing_the_composed_text() {
     let output = text(&shown.stdout);
     assert!(
         output.contains(&markdown),
-        "show não trouxe o texto composto"
+        "show did not bring the composed text"
     );
     without_secret(&output);
 
@@ -298,7 +298,7 @@ fn stale_if_match_is_refused_and_version_rises_on_every_write() {
         "--if-match",
         "1",
         "--description",
-        "nova descrição",
+        "new description",
         "--json",
     ]);
     assert!(updated.status.success(), "{}", text(&updated.stderr));
@@ -368,7 +368,10 @@ fn d05_inactive_agent_stops_opening_turn_via_cli() {
 
     let all = scenario.poph(&["--org", &org, "agent", "list", "--json"]);
     let json: Value = serde_json::from_slice(&all.stdout).unwrap();
-    assert_eq!(json["total"], 1, "inativo continua listado para o Console");
+    assert_eq!(
+        json["total"], 1,
+        "an inactive agent stays listed for the Console"
+    );
 
     let wrong = scenario.poph(&[
         "--org",
@@ -421,7 +424,7 @@ fn one_org_neither_sees_nor_deletes_another_org_agent() {
     let still_there = scenario.poph(&["--org", &org_a, "agent", "show", "agente-exclusivo"]);
     assert!(
         still_there.status.success(),
-        "o agente da org A não pode ser apagado pela org B"
+        "an agent of org A cannot be deleted by org B"
     );
 }
 
@@ -486,7 +489,7 @@ fn hand_edited_markdown_is_preserved_without_recomposition() {
 
 #[test]
 fn without_org_the_command_fails_saying_what_is_missing() {
-    let scenario = Scenario::new("sem-org");
+    let scenario = Scenario::new("without-org");
     let output = scenario.poph(&["agent", "list"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).contains("--org"));
@@ -515,7 +518,7 @@ fn product_category_link_stays_scoped_by_org() {
         "Agente Categoria",
     ]);
     let category_a = scenario.create_category(&org_a, "Bebidas");
-    let category_b = scenario.create_category(&org_b, "De Outra Org");
+    let category_b = scenario.create_category(&org_b, "From Another Org");
 
     let linked = scenario.poph(&[
         "--org",

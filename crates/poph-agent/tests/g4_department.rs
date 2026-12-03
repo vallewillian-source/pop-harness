@@ -18,7 +18,7 @@ use poph_store::{
 };
 use poph_types::{AgentId, ConversationId, DepartmentId, JevGates, MessageId, OrgId};
 
-const REPLY_MODEL: &str = "Olá! Como posso ajudar?";
+const REPLY_MODEL: &str = "Hello! How can I help?";
 
 struct NoWait;
 
@@ -77,11 +77,11 @@ impl Scenario {
                 agente,
                 0,
                 "{}",
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
-        let current = store.agents().get(org, agente).expect("lê o agente");
+            .expect("writes the instructions");
+        let current = store.agents().get(org, agente).expect("reads the agent");
         store
             .agents()
             .update(
@@ -138,11 +138,11 @@ impl Scenario {
         self.store
             .orgs()
             .create(NewOrg {
-                name: "Outra org".to_owned(),
-                slug: format!("outra-{}", AgentId::generate()),
+                name: "Other org".to_owned(),
+                slug: format!("other-{}", AgentId::generate()),
                 config_json: "{}".to_owned(),
             })
-            .expect("cria a outra org")
+            .expect("creates the other org")
             .id
     }
 
@@ -151,7 +151,7 @@ impl Scenario {
             .store
             .departments()
             .get(self.org, departamento)
-            .expect("lê o departamento");
+            .expect("reads the department");
         self.store
             .departments()
             .update(
@@ -190,7 +190,7 @@ impl Scenario {
                     ..AgentChange::default()
                 },
             )
-            .expect("define o departamento de transferência");
+            .expect("sets the transfer department");
     }
 
     fn conversa(&self) -> ConversationId {
@@ -273,7 +273,7 @@ impl Scenario {
         self.store
             .conversations()
             .get(self.org, conversa)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
     }
 
     fn last_turn(&self, conversa: ConversationId) -> poph_store::Turno {
@@ -283,7 +283,7 @@ impl Scenario {
             .expect("lista os turnos")
             .into_iter()
             .next_back()
-            .expect("há um turno gravado")
+            .expect("there is a recorded turn")
     }
 
     fn audit_transfer(&self) -> serde_json::Value {
@@ -291,11 +291,11 @@ impl Scenario {
             .store
             .audit()
             .list(self.org, Page::with_limit(50))
-            .expect("lê a auditoria")
+            .expect("reads the audit")
             .into_iter()
             .find(|registration| registration.acao == "transfer")
-            .expect("a transferência é auditada");
-        serde_json::from_str(&registration.detail_json).expect("detalhe é JSON")
+            .expect("the transfer is audited");
+        serde_json::from_str(&registration.detail_json).expect("detail is JSON")
     }
 }
 
@@ -364,20 +364,20 @@ fn engine_judge(jev: Arc<FakeJev>, with_g4: bool) -> Arc<JevEngine> {
 #[tokio::test]
 async fn g4_sends_conversation_for_department_chosen() {
     let scenario = Scenario::new("escolha-valida");
-    let default = scenario.departamento("Atendimento humano");
+    let default = scenario.departamento("Human service");
     let selected = scenario.departamento("Financeiro");
     scenario.define_default(default);
     let conversa = scenario.conversa();
     let jev = jev(Some(("Financeiro", 0.93)), true);
     let engine = scenario.engine(Some(engine_judge(jev, true)));
 
-    let gatilho = scenario.say(conversa, "vocês cobraram duas vezes no meu cartão");
+    let gatilho = scenario.say(conversa, "you charged my card twice");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Completed);
     assert!(
         scenario.provider.received().is_empty(),
-        "transferida não chama o modelo"
+        "transferred does not call the model"
     );
     let stored = scenario.conversation_recorded(conversa);
     assert_eq!(stored.status, poph_store::ConversationStatus::Transferred);
@@ -398,7 +398,7 @@ async fn g4_sends_conversation_for_department_chosen() {
     );
     let g4 = stored["decisoes"]
         .as_array()
-        .expect("decisões")
+        .expect("decisions")
         .iter()
         .find(|decisao| decisao["gate"] == "g4")
         .expect("o G4 decidiu no turno");
@@ -423,17 +423,14 @@ async fn choice_equal_default_continues_coming_g4() {
 
 #[tokio::test]
 async fn department_other_org_falls_default() {
-    let scenario = Scenario::new("outra-org");
-    let default = scenario.departamento("Atendimento humano");
+    let scenario = Scenario::new("other-org");
+    let default = scenario.departamento("Human service");
     scenario.departamento("Comercial");
     scenario.define_default(default);
-    scenario.department(scenario.other_org(), "Jurídico");
+    scenario.department(scenario.other_org(), "Legal");
 
     let conversa = scenario.conversa();
-    let engine = scenario.engine(Some(engine_judge(
-        jev(Some(("Jurídico", 0.97)), true),
-        true,
-    )));
+    let engine = scenario.engine(Some(engine_judge(jev(Some(("Legal", 0.97)), true), true)));
     let gatilho = scenario.say(conversa, "quero falar do contrato");
     scenario.turno(&engine, conversa, gatilho).await;
 
@@ -454,7 +451,7 @@ async fn department_other_org_falls_default() {
 #[tokio::test]
 async fn department_inactive_falls_default() {
     let scenario = Scenario::new("inativo");
-    let default = scenario.departamento("Atendimento humano");
+    let default = scenario.departamento("Human service");
     let desativado = scenario.departamento("Fiscal");
     scenario.departamento("Comercial");
     scenario.define_default(default);
@@ -474,18 +471,18 @@ async fn department_inactive_falls_default() {
 #[tokio::test]
 async fn department_deleted_falls_default() {
     let scenario = Scenario::new("apagado");
-    let default = scenario.departamento("Atendimento humano");
-    let deleted = scenario.departamento("Logística");
+    let default = scenario.departamento("Human service");
+    let deleted = scenario.departamento("Logistics");
     scenario.departamento("Comercial");
     scenario.define_default(default);
     scenario.delete(deleted);
 
     let conversa = scenario.conversa();
     let engine = scenario.engine(Some(engine_judge(
-        jev(Some(("Logística", 0.95)), true),
+        jev(Some(("Logistics", 0.95)), true),
         true,
     )));
-    let gatilho = scenario.say(conversa, "meu pedido não chegou");
+    let gatilho = scenario.say(conversa, "my order did not arrive");
     scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(
@@ -508,7 +505,7 @@ fn database_not_leaves_two_departments_with_same_name() {
                 description: String::new(),
             },
         )
-        .expect_err("nome repetido (sem diferenciar maiúsculas) devia ser recusado");
+        .expect_err("a repeated name (case-insensitive) should be refused");
     assert!(
         error.to_string().contains("already exists"),
         "erro inesperado: {error}"
@@ -519,18 +516,18 @@ fn database_not_leaves_two_departments_with_same_name() {
 async fn abstention_g4_falls_default_without_lock_turn() {
     type Case = (&'static str, Option<(&'static str, f64)>, bool);
     let cases: [Case; 3] = [
-        ("fora-das-opcoes", Some(("Marketing", 0.99)), true),
-        ("sem-resposta", None, false),
+        ("outside-the-options", Some(("Marketing", 0.99)), true),
+        ("without-response", None, false),
         ("confianca-baixa", Some(("Comercial", 0.41)), true),
     ];
     for (label, departamento, veio) in cases {
         let scenario = Scenario::new(label);
-        let default = scenario.departamento("Atendimento humano");
+        let default = scenario.departamento("Human service");
         scenario.departamento("Comercial");
         scenario.define_default(default);
         let conversa = scenario.conversa();
         let engine = scenario.engine(Some(engine_judge(jev(departamento, veio), true)));
-        let gatilho = scenario.say(conversa, "quero falar com alguém sobre o pedido");
+        let gatilho = scenario.say(conversa, "I want to talk to someone about the order");
         let summary = scenario.turno(&engine, conversa, gatilho).await;
 
         assert_eq!(summary.estado, TurnState::Completed, "caso {label}");
@@ -551,7 +548,7 @@ async fn abstention_g4_falls_default_without_lock_turn() {
 #[tokio::test]
 async fn judge_out_ar_not_locks_turn() {
     let scenario = Scenario::new("jev-fora");
-    let default = scenario.departamento("Atendimento humano");
+    let default = scenario.departamento("Human service");
     scenario.departamento("Comercial");
     scenario.define_default(default);
     let conversa = scenario.conversa();
@@ -579,7 +576,7 @@ async fn judge_out_ar_not_locks_turn() {
         }),
     );
     let engine = scenario.engine(Some(evaluator));
-    let gatilho = scenario.say(conversa, "quero falar com um atendente");
+    let gatilho = scenario.say(conversa, "I want to speak to an attendant");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
 
     assert_eq!(summary.estado, TurnState::Completed);
@@ -593,7 +590,7 @@ async fn judge_out_ar_not_locks_turn() {
 #[tokio::test]
 async fn g4_disabled_behaviour_today() {
     let scenario = Scenario::new("desligado");
-    let default = scenario.departamento("Atendimento humano");
+    let default = scenario.departamento("Human service");
     scenario.departamento("Comercial");
     scenario.define_default(default);
     let conversa = scenario.conversa();
@@ -601,7 +598,7 @@ async fn g4_disabled_behaviour_today() {
     let evaluator = engine_judge(Arc::clone(&jev), false);
     let engine = scenario.engine(Some(evaluator));
 
-    let gatilho = scenario.say(conversa, "quero falar com um atendente");
+    let gatilho = scenario.say(conversa, "I want to speak to an attendant");
     scenario.turno(&engine, conversa, gatilho).await;
 
     let stored = scenario.conversation_recorded(conversa);
@@ -613,7 +610,7 @@ async fn g4_disabled_behaviour_today() {
         requests
             .iter()
             .all(|request| !request.questions.contains_key(IdGate::G4.question_id())),
-        "G4 desligado não pode perguntar o departamento"
+        "a disabled G4 cannot ask the department"
     );
     let detail = scenario.audit_transfer();
     assert_eq!(detail["departamento"], default.to_string());
@@ -627,29 +624,33 @@ async fn g4_disabled_behaviour_today() {
     let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
     let gates: Vec<&str> = stored["decisoes"]
         .as_array()
-        .expect("decisões")
+        .expect("decisions")
         .iter()
         .filter_map(|decisao| decisao["gate"].as_str())
         .collect();
-    assert_eq!(gates, vec!["g1"], "só o G1 decide com o G4 desligado");
+    assert_eq!(
+        gates,
+        vec!["g1"],
+        "only the G1 decides with the G4 disabled"
+    );
     assert_eq!(stored["transferencia"]["origem"], "padrao");
     assert_eq!(stored["transferencia"]["departamento"], default.to_string());
     assert_eq!(
         stored["transferencia"]["motivo"],
         serde_json::Value::Null,
-        "G4 desligado não inventa motivo de fallback"
+        "a disabled G4 does not invent a fallback reason"
     );
 }
 
 #[tokio::test]
 async fn without_default_configured_transfers_without_department() {
-    let scenario = Scenario::new("sem-padrao");
+    let scenario = Scenario::new("without-default");
     scenario.departamento("Comercial");
     let conversa = scenario.conversa();
     for (label, with_g4) in [("desligado", false), ("ligado-recusado", true)] {
         let jev = jev(Some(("Marketing", 0.97)), true);
         let engine = scenario.engine(Some(engine_judge(jev, with_g4)));
-        let gatilho = scenario.say(conversa, "quero falar com uma pessoa");
+        let gatilho = scenario.say(conversa, "I want to talk to a person");
         scenario.turno(&engine, conversa, gatilho).await;
         let stored = scenario.conversation_recorded(conversa);
         assert_eq!(
@@ -669,7 +670,7 @@ async fn without_default_configured_transfers_without_department() {
 #[tokio::test]
 async fn choice_department_not_changes_text_client() {
     let scenario = Scenario::new("texto");
-    let default = scenario.departamento("Atendimento humano");
+    let default = scenario.departamento("Human service");
     scenario.departamento("Financeiro");
     scenario.define_default(default);
     let conversa = scenario.conversa();
@@ -677,7 +678,7 @@ async fn choice_department_not_changes_text_client() {
         jev(Some(("Financeiro", 0.95)), true),
         true,
     )));
-    let gatilho = scenario.say(conversa, "quero falar com um atendente sobre a cobrança");
+    let gatilho = scenario.say(conversa, "I want to speak to an attendant about the charge");
     let summary = scenario.turno(&engine, conversa, gatilho).await;
     assert_eq!(summary.texto, HandoffGuidance::default().automatic_message);
 }

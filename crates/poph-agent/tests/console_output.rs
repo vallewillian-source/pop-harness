@@ -31,7 +31,7 @@ impl TransportTest {
     }
 
     fn conversations_sent(&self) -> Vec<ConversationId> {
-        self.received.lock().expect("sem veneno").clone()
+        self.received.lock().expect("without poison").clone()
     }
 }
 
@@ -40,7 +40,7 @@ impl OutputTransport for TransportTest {
         self.sends.fetch_add(1, Ordering::SeqCst);
         self.received
             .lock()
-            .expect("sem veneno")
+            .expect("without poison")
             .push(item.conversation_id);
         Box::pin(async { Ok(()) })
     }
@@ -87,10 +87,10 @@ impl Scenario {
             .id;
         let integracao = store
             .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
         let console = store
             .conversations()
             .create(
@@ -113,7 +113,7 @@ impl Scenario {
                     agent_id: agente,
                     integration_id: Some(integracao),
                     canal: "whatsapp".to_owned(),
-                    peer_externo: Some("cliente-de-teste".to_owned()),
+                    peer_externo: Some("test-client".to_owned()),
                     target_department: None,
                 },
             )
@@ -155,7 +155,7 @@ impl Scenario {
                     content_json: format!("{{\"texto\":\"resposta {seq}\"}}"),
                 },
             )
-            .expect("enfileira a saída");
+            .expect("enqueues the output");
         item
     }
 
@@ -163,7 +163,7 @@ impl Scenario {
         self.store
             .outbox()
             .get(self.org, item.id)
-            .expect("lê o item")
+            .expect("reads the item")
             .state
     }
 }
@@ -185,14 +185,14 @@ async fn chat_confirms_console_does_not_touch_whatsapp() {
         .fluxo()
         .send_pending_console(scenario.org, &transport)
         .await
-        .expect("envia o que é do console");
+        .expect("sends what belongs to the console");
 
-    assert_eq!(report.sent, 1, "só o do console sai");
-    assert_eq!(transport.sends(), 1, "o transporte foi chamado uma vez");
+    assert_eq!(report.sent, 1, "only the console one leaves");
+    assert_eq!(transport.sends(), 1, "the transport was called once");
     assert_eq!(
         transport.conversations_sent(),
         vec![scenario.console],
-        "a única chamada é da conversa do console"
+        "the only call is from the console conversation"
     );
     assert_eq!(scenario.estado(&do_console), OutboxState::Sent);
     assert_eq!(
@@ -204,7 +204,7 @@ async fn chat_confirms_console_does_not_touch_whatsapp() {
         .store
         .outbox()
         .get(scenario.org, whatsapp_item.id)
-        .expect("lê o item de WhatsApp");
+        .expect("reads the WhatsApp item");
     assert_eq!(stored.attempts, 0, "nenhuma tentativa foi gasta nele");
     assert!(stored.ultimo_erro.is_none(), "nenhum erro foi gravado nele");
 }
@@ -238,6 +238,6 @@ async fn whatsapp_pending_does_not_call_transport() {
         .await
         .expect("envio do console");
 
-    assert_eq!(transport.sends(), 0, "nenhuma chamada ao canal do chat");
+    assert_eq!(transport.sends(), 0, "no call to the chat channel");
     assert_eq!(report.sent, 0);
 }

@@ -90,10 +90,10 @@ impl Scenario {
                 agente,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         let pragas = store
             .categories()
             .create(
@@ -118,9 +118,9 @@ impl Scenario {
             .id;
         let mut products = Vec::new();
         for (nome, cents) in [
-            ("Dedetização de baratas", 32_000),
+            ("Cockroach disinfestation", 32_000),
             ("Desentupimento", 9_000),
-            ("Visita técnica gratuita", 0),
+            ("Free technical visit", 0),
             ("Projeto completo", 123_456),
         ] {
             let product = store
@@ -132,7 +132,7 @@ impl Scenario {
                         name: nome.to_owned(),
                         price_text: String::new(),
                         price_cents: cents,
-                        unit: "por serviço".to_owned(),
+                        unit: "per service".to_owned(),
                         ..NewProduct::default()
                     },
                 )
@@ -145,7 +145,7 @@ impl Scenario {
                 org,
                 NewProduct {
                     category_id: Some(garden_category),
-                    name: "Poda de árvores".to_owned(),
+                    name: "Tree pruning".to_owned(),
                     price_cents: 15_000,
                     ..NewProduct::default()
                 },
@@ -207,7 +207,7 @@ impl Scenario {
             .store
             .carts()
             .summary(self.org, conversa)
-            .expect("lê o carrinho");
+            .expect("reads the cart");
         (summary.total_cents, summary.items.len())
     }
 
@@ -289,18 +289,18 @@ enum Op {
 async fn ten_cases_total_match_with_server() {
     let cases: Vec<(&str, Vec<Op>, i64, usize)> = vec![
         (
-            "um item, quantidade padrão",
+            "one item, default quantity",
             vec![Op::Add(0, None)],
             32_000,
             1,
         ),
         (
-            "quantidade maior que 1",
+            "quantity greater than 1",
             vec![Op::Add(0, Some(3))],
             96_000,
             1,
         ),
-        ("preço zero", vec![Op::Add(2, Some(2))], 0, 1),
+        ("zero price", vec![Op::Add(2, Some(2))], 0, 1),
         (
             "produto repetido soma na mesma linha",
             vec![Op::Add(0, Some(1)), Op::Add(0, Some(2))],
@@ -326,13 +326,13 @@ async fn ten_cases_total_match_with_server() {
             0,
         ),
         (
-            "item removido e outro fica",
+            "item removed and another stays",
             vec![Op::Add(0, None), Op::Add(1, None), Op::Rem(0, None)],
             9_000,
             1,
         ),
         (
-            "valor alto com milhar",
+            "high value with a thousands separator",
             vec![Op::Add(3, Some(2))],
             246_912,
             1,
@@ -370,7 +370,7 @@ async fn ten_cases_total_match_with_server() {
             .expect("resumo");
         assert!(
             texto.contains(&format!("Total: {}", format_brl(total_expected))),
-            "caso: {nome}: texto sem o total certo: {texto}"
+            "case: {nome}: text without the right total: {texto}"
         );
     }
 }
@@ -396,7 +396,7 @@ async fn tool_refusal_price_not_records_nothing() {
         let error = scenario
             .invoke(conversa, NAME_ADD, arguments)
             .await
-            .expect_err("preço não pode entrar");
+            .expect_err("price cannot enter");
         assert!(error.contains("is not accepted"), "{error}");
         assert!(error.contains("catalog"), "{error}");
     }
@@ -441,9 +441,9 @@ async fn llm_sends_price_turn_total_continues_catalog() {
             "c2",
             json!({"produto_id": product, "quantidade": 1}),
         ),
-        response("Anotado, a dedetização está no orçamento."),
+        response("Noted, the disinfestation is in the quote."),
     ]);
-    let mensagem = scenario.say(scenario.conversa, "quero a dedetização");
+    let mensagem = scenario.say(scenario.conversa, "I want the disinfestation");
     let summary = engine
         .run(
             poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
@@ -472,8 +472,8 @@ async fn llm_sends_price_turn_total_continues_catalog() {
 #[tokio::test]
 async fn agent_without_tool_not_receives() {
     let scenario = Scenario::new("habilitacao", &[NAME_SUMMARY]);
-    let (engine, fake) = scenario.engine(vec![response("Seu carrinho está vazio.")]);
-    let mensagem = scenario.say(scenario.conversa, "quanto deu até agora?");
+    let (engine, fake) = scenario.engine(vec![response("Your cart is empty.")]);
+    let mensagem = scenario.say(scenario.conversa, "how much is it so far?");
     engine
         .run(
             poph_agent::turn::TurnInput::new(scenario.org, scenario.conversa, mensagem),
@@ -531,7 +531,11 @@ async fn cart_by_conversation_conversation_new_starts_empty() {
     assert_eq!(scenario.total(first), (18_000, 1));
 
     let new = Scenario::open_conversation(&scenario.store, scenario.org, scenario.agente);
-    assert_eq!(scenario.total(new), (0, 0), "conversa nova começa vazia");
+    assert_eq!(
+        scenario.total(new),
+        (0, 0),
+        "a new conversation starts empty"
+    );
     let texto = scenario
         .invoke(new, NAME_SUMMARY, json!({}))
         .await
@@ -540,7 +544,7 @@ async fn cart_by_conversation_conversation_new_starts_empty() {
     assert_eq!(
         scenario.total(first),
         (18_000, 1),
-        "a antiga continua com o item"
+        "the old one keeps the item"
     );
 }
 
@@ -561,25 +565,29 @@ async fn org_other_token_not_touches_cart() {
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra".to_owned(),
-            slug: format!("outra-{}", AgentId::generate()),
+            name: "Other".to_owned(),
+            slug: format!("other-{}", AgentId::generate()),
             config_json: "{}".to_owned(),
         })
-        .expect("cria a outra org")
+        .expect("creates the other org")
         .id;
-    let summary = scenario.store.carts().summary(other, conversa).expect("lê");
+    let summary = scenario
+        .store
+        .carts()
+        .summary(other, conversa)
+        .expect("reads");
     assert!(summary.items.is_empty());
     assert!(summary.cart.is_none());
     let error = scenario
         .store
         .carts()
         .add(other, conversa, scenario.agente, scenario.products[1], 1)
-        .expect_err("org alheia não adiciona");
+        .expect_err("a foreign org does not add");
     assert!(error.is_not_found(), "{error}");
     assert_eq!(
         scenario.total(conversa),
         (32_000, 1),
-        "o carrinho da dona não mudou"
+        "the owner cart did not change"
     );
 }
 
@@ -613,7 +621,7 @@ async fn product_out_categories_agent_not_enters() {
             product_quantity(scenario.jardim, Some(1)),
         )
         .await
-        .expect_err("produto de Jardim não é visível");
+        .expect_err("a Garden product is not visible");
     assert!(error.contains("not available"), "{error}");
     assert_eq!(scenario.total(scenario.conversa), (0, 0));
 
@@ -646,7 +654,7 @@ async fn remove_not_this_cart_failure_without_change_nothing() {
             product_quantity(scenario.products[1], None),
         )
         .await
-        .expect_err("não estava no carrinho");
+        .expect_err("was not in the cart");
     assert!(error.contains("not in the cart"), "{error}");
     assert_eq!(scenario.total(scenario.conversa), (64_000, 1));
 }
@@ -720,6 +728,6 @@ async fn clean_empties_counts_lines() {
         .store
         .carts()
         .summary(scenario.org, scenario.conversa)
-        .expect("lê");
-    assert!(summary.cart.is_some(), "o carrinho aberto continua o mesmo");
+        .expect("reads");
+    assert!(summary.cart.is_some(), "the open cart stays the same");
 }

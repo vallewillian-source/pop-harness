@@ -123,19 +123,19 @@ mod tests {
             tracing::info!("turno iniciado");
         });
         let saida = capture.texto();
-        assert!(saida.contains(&org.to_string()), "faltou org: {saida}");
+        assert!(saida.contains(&org.to_string()), "missing org: {saida}");
         assert!(
             saida.contains(&agente.to_string()),
-            "faltou agente: {saida}"
+            "missing agent: {saida}"
         );
         assert!(
             saida.contains(&conversa.to_string()),
-            "faltou conversa: {saida}"
+            "missing conversation: {saida}"
         );
-        assert!(saida.contains(&turno.to_string()), "faltou turno: {saida}");
+        assert!(saida.contains(&turno.to_string()), "missing turn: {saida}");
         for line in saida.lines() {
             serde_json::from_str::<serde_json::Value>(line)
-                .unwrap_or_else(|error| panic!("linha de log não é JSON válido ({error}): {line}"));
+                .unwrap_or_else(|error| panic!("log line is not valid JSON ({error}): {line}"));
         }
     }
 
@@ -151,7 +151,7 @@ mod tests {
                 TurnId::generate(),
             );
             let _inside = span.enter();
-            tracing::info!("evento de teste");
+            tracing::info!("test event");
         });
         assert!(capture.texto().contains(&org.to_string()));
     }
@@ -160,28 +160,25 @@ mod tests {
     fn sensitive_value_never_appears_in_log() {
         let (dispatch, capture) = capture_with(Format::Json, "trace");
         tracing::dispatcher::with_default(&dispatch, || {
-            let content = Sensitive::new("texto-privado-do-cliente-42".to_owned());
-            tracing::info!(content = %content, "mensagem recebida");
-            tracing::debug!(content = ?content, "depuração");
+            let content = Sensitive::new("private-client-text-42".to_owned());
+            tracing::info!(content = %content, "message received");
+            tracing::debug!(content = ?content, "debug");
         });
         let saida = capture.texto();
-        assert!(saida.contains("mensagem recebida"));
-        assert!(
-            !saida.contains("texto-privado-do-cliente-42"),
-            "vazou: {saida}"
-        );
+        assert!(saida.contains("message received"));
+        assert!(!saida.contains("private-client-text-42"), "leaked: {saida}");
     }
 
     #[test]
     fn level_filters_events_below_it() {
         let (dispatch, capture) = capture_with(Format::Legible, "warn");
         tracing::dispatcher::with_default(&dispatch, || {
-            tracing::info!("nao deve sair");
-            tracing::warn!("deve sair");
+            tracing::info!("must not appear");
+            tracing::warn!("must appear");
         });
         let saida = capture.texto();
-        assert!(!saida.contains("nao deve sair"));
-        assert!(saida.contains("deve sair"));
+        assert!(!saida.contains("must not appear"));
+        assert!(saida.contains("must appear"));
     }
 
     #[test]

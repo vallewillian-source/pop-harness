@@ -80,7 +80,7 @@ impl Scenario {
     fn ok_json(&self, args: &[&str]) -> Value {
         let text = self.ok(args);
         serde_json::from_str(&text)
-            .unwrap_or_else(|error| panic!("saída não é JSON ({error}): {text}"))
+            .unwrap_or_else(|error| panic!("output is not JSON ({error}): {text}"))
     }
 
     fn failed(&self, args: &[&str]) -> (i32, String) {
@@ -148,13 +148,13 @@ fn uploads_lists_shows_and_deletes_file() {
             "--name",
             "Logo da empresa",
             "--description",
-            "logotipo para o cliente",
+            "logo for the client",
         ],
     );
     let file = &created["arquivo"];
     let id = file["id"].as_str().expect("id no JSON").to_owned();
     assert_eq!(file["nome"], "Logo da empresa");
-    assert_eq!(file["descricao"], "logotipo para o cliente");
+    assert_eq!(file["descricao"], "logo for the client");
     assert_eq!(file["mime"], "image/png");
     assert!(
         file["agent_id"].as_str().is_some(),
@@ -185,10 +185,10 @@ fn same_content_twice_yields_a_single_blob() {
     let second = upload_json(&scenario, &path, &[]);
     assert_eq!(
         first["arquivo"]["sha256"], second["arquivo"]["sha256"],
-        "mesmo conteúdo, mesmo hash"
+        "same content, same hash"
     );
     assert_ne!(first["arquivo"]["id"], second["arquivo"]["id"]);
-    assert_eq!(scenario.blobs().len(), 1, "um blob só por hash");
+    assert_eq!(scenario.blobs().len(), 1, "one blob per hash");
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn missing_file_and_wrong_agent_fail_with_code_one() {
     let (exit_code, error) = scenario.failed(&[
         "file",
         "upload",
-        "/caminho/que/nao/existe.png",
+        "/path/that/does/not/exist.png",
         "--agent",
         &scenario.agent,
     ]);
@@ -251,7 +251,7 @@ fn missing_file_and_wrong_agent_fail_with_code_one() {
         "upload",
         &path.to_string_lossy(),
         "--agent",
-        "agente-que-nao-existe",
+        "agent-that-does-not-exist",
     ]);
     assert_eq!(exit_code, 1, "{error}");
 

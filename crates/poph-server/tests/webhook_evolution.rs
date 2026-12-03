@@ -368,10 +368,10 @@ fn text_event(id: &str, texto: &str) -> Value {
         "event": "messages.upsert",
         "instance": "loja",
         "apikey": EVOLUTION_KEY,
-        "destination": "http://harness.teste/webhook/evolution/x/loja",
+        "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {
             "key": {"id": id, "remoteJid": format!("{PHONE}@s.whatsapp.net"), "fromMe": false},
-            "pushName": "Cliente Teste",
+            "pushName": "Test Customer",
             "messageType": "conversation",
             "message": {"conversation": texto},
             "messageTimestamp": 1795177000
@@ -384,10 +384,10 @@ fn image_event(id: &str, caption: &str) -> Value {
         "event": "messages.upsert",
         "instance": "loja",
         "apikey": EVOLUTION_KEY,
-        "destination": "http://harness.teste/webhook/evolution/x/loja",
+        "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {
             "key": {"id": id, "remoteJid": format!("{PHONE}@s.whatsapp.net"), "fromMe": false},
-            "pushName": "Cliente Teste",
+            "pushName": "Test Customer",
             "messageType": "imageMessage",
             "message": {"imageMessage": {"mimetype": "image/png", "caption": caption}},
             "messageTimestamp": 1795177000
@@ -934,7 +934,7 @@ async fn real_evolution_223_bodies_change_right_state() {
                 "code": "2@teste-codigo-de-qr",
                 "base64": "data:image/png;base64,iVBORw0KGgo="
             }},
-            "destination": "http://harness.teste/webhook/evolution/x/loja",
+            "destination": "http://harness.test/webhook/evolution/x/store",
             "date_time": "2026-11-20T08:34:28.673Z",
             "server_url": "http://127.0.0.1:18081",
             "apikey": EVOLUTION_KEY
@@ -953,7 +953,7 @@ async fn real_evolution_223_bodies_change_right_state() {
             "event": "connection.update",
             "instance": "loja",
             "data": {"instance": "loja", "state": "connecting", "statusReason": 200},
-            "destination": "http://harness.teste/webhook/evolution/x/loja",
+            "destination": "http://harness.test/webhook/evolution/x/store",
             "server_url": "http://127.0.0.1:18081",
             "apikey": EVOLUTION_KEY
         }))
@@ -996,14 +996,14 @@ fn event_with_name(id: &str, texto: &str, nome: Value) -> Value {
 async fn push_name_creates_conversation_with_customer_name() {
     let c = Scenario::new("nome-criar").await;
     let response = c
-        .deliver(event_with_name("MSG-NOME-1", "oi", json!("Cliente Teste")))
+        .deliver(event_with_name("MSG-NOME-1", "oi", json!("Test Customer")))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     no_client_data(&response);
 
     let conversas = c.conversas();
     assert_eq!(conversas.len(), 1);
-    assert_eq!(conversas[0].customer_name.as_deref(), Some("Cliente Teste"));
+    assert_eq!(conversas[0].customer_name.as_deref(), Some("Test Customer"));
     assert_eq!(
         conversas[0].version, 1,
         "the name does not raise the version"
@@ -1013,7 +1013,7 @@ async fn push_name_creates_conversation_with_customer_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn last_push_name_wins_without_erasing_when_message_has_no_name() {
     let c = Scenario::new("nome-vence").await;
-    c.deliver(event_with_name("MSG-NV-1", "oi", json!("Cliente Teste")))
+    c.deliver(event_with_name("MSG-NV-1", "oi", json!("Test Customer")))
         .await;
     c.deliver(event_with_name(
         "MSG-NV-2",
@@ -1093,7 +1093,7 @@ async fn name_recording_failure_does_not_stop_message_from_entering() {
         .deliver(event_with_name(
             "MSG-FN-1",
             "hi with a failure on the name",
-            json!("Cliente Teste"),
+            json!("Test Customer"),
         ))
         .await;
     assert_eq!(failure.status, StatusCode::OK, "{}", failure.raw);
@@ -1115,12 +1115,12 @@ async fn name_recording_failure_does_not_stop_message_from_entering() {
     c.deliver(event_with_name(
         "MSG-FN-2",
         "here it goes",
-        json!("Cliente Teste"),
+        json!("Test Customer"),
     ))
     .await;
     assert_eq!(
         c.conversas()[0].customer_name.as_deref(),
-        Some("Cliente Teste")
+        Some("Test Customer")
     );
 }
 

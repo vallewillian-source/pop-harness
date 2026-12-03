@@ -1,7 +1,7 @@
 
 ## Scope
 
-**What you do:** Apenas agenda.
+**What you do:** Only schedules.
 
 
 ## Tone and Communication
@@ -13,4 +13,4 @@
 
 ## Additional Instructions
 
-  Texto extra com espaços nas pontas.  
+  Extra text with spaces at the edges.  

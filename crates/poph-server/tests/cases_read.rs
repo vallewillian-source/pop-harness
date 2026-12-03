@@ -664,7 +664,7 @@ async fn events_in_seq_order_with_pagination() {
     let org = c.create_org("eventos-a").await;
     let token = c.create_token(&org).await;
     let agente = c.create_agent(&org, &token, "agente-x").await;
-    let (fluxo, revision) = c.published_flow(&org, "agendar-visita");
+    let (fluxo, revision) = c.published_flow(&org, "schedule-visit");
     let ficha = c.standalone_case(&org, &agente, "whatsapp");
     let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
     c.answer_name(&org, &stored, "Ana Test");
@@ -732,7 +732,7 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
     let org = c.create_org("w6-a").await;
     let token = c.create_token(&org).await;
     let agente = c.create_agent(&org, &token, "agente-x").await;
-    let (fluxo, revision) = c.published_flow(&org, "agendar-visita");
+    let (fluxo, revision) = c.published_flow(&org, "schedule-visit");
     let ficha = c.standalone_case(&org, &agente, "whatsapp");
     let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
     c.answer_name(&org, &stored, "Ana Test");
@@ -770,7 +770,7 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
         .as_array()
         .expect("permissions");
     assert_eq!(released.len(), 1, "{body}");
-    assert_eq!(released[0]["slug"], "agendar-visita");
+    assert_eq!(released[0]["slug"], "schedule-visit");
     assert_eq!(released[0]["id"], fluxo.to_string());
 
     assert!(!body.to_string().contains("mensagem_ao_cliente"));
@@ -782,7 +782,7 @@ async fn closed_case_remains_readable() {
     let org = c.create_org("fechada-a").await;
     let token = c.create_token(&org).await;
     let agente = c.create_agent(&org, &token, "agente-x").await;
-    let (fluxo, revision) = c.published_flow(&org, "agendar-visita");
+    let (fluxo, revision) = c.published_flow(&org, "schedule-visit");
     let (conversa, ficha) = c.conversa(&org, &agente, "whatsapp");
     let stored = c.start_execution(&org, &agente, ficha, fluxo, revision);
     c.answer_name(&org, &stored, "Ana Test");

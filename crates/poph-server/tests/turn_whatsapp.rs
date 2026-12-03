@@ -479,10 +479,10 @@ fn text_event(id: &str, texto: &str) -> Value {
         "event": "messages.upsert",
         "instance": INSTANCIA,
         "apikey": EVO_KEY,
-        "destination": "http://harness.teste/webhook/evolution/x/loja",
+        "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {
             "key": {"id": id, "remoteJid": JID, "fromMe": false},
-            "pushName": "Cliente Teste",
+            "pushName": "Test Customer",
             "messageType": "conversation",
             "message": {"conversation": texto},
             "messageTimestamp": 1795177000

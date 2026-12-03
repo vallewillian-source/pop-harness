@@ -55,7 +55,7 @@ async fn image_client_not_goes_for_log() {
         "olha as fotos e o contrato",
         vec![
             Attachment::image("foto-boa.png", &secret),
-            Attachment::document("contrato.pdf", "cláusula primeira: prazo de 5 dias"),
+            Attachment::document("contrato.pdf", "first clause: deadline of 5 days"),
             missing,
             large,
         ],
@@ -80,24 +80,28 @@ async fn image_client_not_goes_for_log() {
             _ => None,
         })
         .collect();
-    assert_eq!(found, vec![&secret], "só a imagem boa vai ao modelo");
+    assert_eq!(
+        found,
+        vec![&secret],
+        "only the good image goes to the model"
+    );
 
     let log = capture.texto();
     assert!(
         log.contains("image omitted from the turn")
             && log.contains("could not read the attachment image"),
-        "os avisos de degradação têm de estar no log; veio: {log}"
+        "the degradation warnings must be in the log; got: {log}"
     );
     assert!(
         !log.contains("BYTES-SECRETOS-DA-IMAGEM"),
-        "os bytes da imagem não podem aparecer no log"
+        "the image bytes cannot appear in the log"
     );
     assert!(
         !log.contains(&secret_base64),
-        "o base64 da imagem não pode aparecer no log"
+        "the image base64 cannot appear in the log"
     );
     assert!(
         !log.contains("bytes-da-foto-sumida"),
-        "nem os bytes de uma imagem que não foi lida"
+        "nor the bytes of an image that was not read"
     );
 }

@@ -378,7 +378,7 @@ async fn run(
 #[tokio::test]
 async fn example_visit_with_jev_fields_and_http_history() {
     let c = Scenario::fresh("fx35-visita");
-    c.create_flow("agendar_visita", "Agendar visita", VISIT, true);
+    c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
     let conversa = c.conversa();
     let provider = run(
         &c,
@@ -474,7 +474,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
     };
     use poph_types::{IntegrationId, Secret};
     let c = Scenario::fresh("efeitos-fx35");
-    c.create_flow("confirmar_entrega", "Confirmar entrega", DELIVERY, true);
+    c.create_flow("confirmar_entrega", "Confirm delivery", DELIVERY, true);
     c.store
         .departments()
         .create(
@@ -627,7 +627,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
         "name = \"Confirmar visita\",",
         "name = \"Confirmar visita\",\n    actors = [\"agente\", \"atendente\"],",
     );
-    let fluxo = c.create_flow("agendar_visita", "Agendar visita", &human_visit, true);
+    let fluxo = c.create_flow("agendar_visita", "Schedule visit", &human_visit, true);
     c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, true);
     let conversa = c.conversa();
     run(
@@ -719,7 +719,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
 #[tokio::test]
 async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
     let c = Scenario::fresh("fx35-reserva");
-    let allowed = c.create_flow("agendar_visita", "Agendar visita", VISIT, true);
+    let allowed = c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
     c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, false);
     let conversa = c.conversa();
     let jev = Arc::new(FakeJev::failing(poph_jev::JevError::Network(
@@ -814,7 +814,7 @@ async fn turn_counters_count_one_open_and_one_completion() {
     c.store
         .publish_execution_metrics(metrics.execution_metrics());
 
-    c.create_flow("agendar_visita", "Agendar visita", VISIT, true);
+    c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
     let conversa = c.conversa();
     run(
         &c,

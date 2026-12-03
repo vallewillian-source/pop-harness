@@ -347,7 +347,7 @@ mod tests {
             0,
             Desfecho::Executed,
             Duration::from_millis(7),
-            &serde_json::json!({"consulta": "prazo"}),
+            &serde_json::json!({"consulta": "deadline"}),
             "Deadline of 5 business days.",
         );
         let calls = registration.calls();
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(calls[0].estado, "executada");
         assert_eq!(calls[0].motivo, None);
         assert_eq!(calls[0].duration_ms, 7);
-        assert!(calls[0].arguments.contains("prazo"));
+        assert!(calls[0].arguments.contains("deadline"));
         assert_eq!(calls[0].resultado, "Deadline of 5 business days.");
     }
 
@@ -382,16 +382,16 @@ mod tests {
     #[test]
     fn argument_with_name_of_secret_draft() {
         let summary = summary_of_arguments(&serde_json::json!({
-            "termo": "baratas",
+            "termo": "cockroaches",
             "token": "segredo-abc",
             "api_key": "chave-xyz",
             "password": "senha-123",
-            "aninhado": {"chave_de_acesso": "outro-segredo", "ok": "visivel"},
+            "aninhado": {"chave_de_acesso": "other-secret", "ok": "visivel"},
         }));
-        assert!(summary.contains("baratas"));
+        assert!(summary.contains("cockroaches"));
         assert!(summary.contains("visivel"));
         assert!(summary.contains("[redigido]"));
-        for forbidden in ["segredo-abc", "chave-xyz", "senha-123", "outro-segredo"] {
+        for forbidden in ["segredo-abc", "chave-xyz", "senha-123", "other-secret"] {
             assert!(
                 !summary.contains(forbidden),
                 "leaked `{forbidden}`: {summary}"

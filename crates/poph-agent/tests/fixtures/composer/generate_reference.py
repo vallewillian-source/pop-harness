@@ -1,11 +1,11 @@
-"""Gera a saída de referência do compositor do POP Atende para os fixtures de paridade da HR-09.
+"""Generates the POP Atende composer reference output for the HR-09 parity fixtures.
 
-Uso (a partir da raiz do monorepo):
-    cd apps/backend && .venv/bin/python ../pop-harness/crates/poph-core/tests/fixtures/composer/gerar_referencia.py
+Usage (from the monorepo root):
+    cd apps/backend && .venv/bin/python ../pop-harness/crates/poph-agent/tests/fixtures/composer/generate_reference.py
 
-Para cada `<nome>.json` na pasta, grava `<nome>.esperado.txt` exatamente com o texto que
-`core.agent.instructions_composer.compose_instructions` devolve hoje. Nenhum arquivo do backend
-é alterado; o compositor é apenas importado e chamado.
+For each `<name>.json` in the folder, writes `<name>.expected.txt` with exactly the text that
+`core.agent.instructions_composer.compose_instructions` returns today. No backend file is
+changed; the composer is only imported and called.
 """
 
 from __future__ import annotations
@@ -28,11 +28,11 @@ def main() -> int:
     for entry in sorted(FOLDER.glob("*.json")):
         payload = json.loads(entry.read_text(encoding="utf-8"))
         text = compose_instructions(StructuredInstructions.model_validate(payload))
-        output = entry.with_name(entry.stem + ".esperado.txt")
+        output = entry.with_name(entry.stem + ".expected.txt")
         output.write_text(text, encoding="utf-8")
-        print(f"{entry.name}: {len(text)} caracteres, {len(text.encode('utf-8'))} bytes")
+        print(f"{entry.name}: {len(text)} characters, {len(text.encode('utf-8'))} bytes")
         generated += 1
-    print(f"{generated} referência(s) gerada(s) em {FOLDER}")
+    print(f"{generated} reference(s) generated in {FOLDER}")
     return 0
 
 

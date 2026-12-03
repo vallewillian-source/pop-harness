@@ -80,7 +80,7 @@ fn texto(bytes: &[u8]) -> String {
 
 fn json(saida: &Output) -> Value {
     serde_json::from_str(&texto(&saida.stdout))
-        .unwrap_or_else(|error| panic!("saída não é JSON ({error}): {}", texto(&saida.stdout)))
+        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", texto(&saida.stdout)))
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn dry_run_json_has_stable_shape_and_deletes_nothing() {
     assert_eq!(orgs.len(), 1);
     assert_eq!(orgs[0]["slug"], "clinica-norte");
     assert_eq!(orgs[0]["situacao"], "varrida");
-    assert_eq!(orgs[0]["dias"], 30, "padrão da instância");
+    assert_eq!(orgs[0]["dias"], 30, "instance default");
     assert_eq!(orgs[0]["banco"]["mensagens"], 0);
     assert!(
         orgs[0]["banco"]["ids_conversas"]
@@ -110,7 +110,7 @@ fn dry_run_json_has_stable_shape_and_deletes_nothing() {
 
 #[test]
 fn run_without_orgs_exits_zero_and_warns() {
-    let scenario = Scenario::new("sem-orgs");
+    let scenario = Scenario::new("without-orgs");
 
     let saida = scenario.poph(&["retention", "run"]);
 
@@ -129,7 +129,7 @@ fn org_with_invalid_config_exits_one_and_says_nothing_was_deleted() {
     assert_eq!(
         exit_code(&saida),
         1,
-        "erro de configuração tem de sair com 1"
+        "a configuration error must exit with 1"
     );
     let output_text = texto(&saida.stdout);
     assert!(output_text.contains("Org ruim: erro"), "{output_text}");
@@ -154,16 +154,16 @@ fn missing_org_exits_one_with_clear_message() {
 #[test]
 fn show_reports_default_and_org_zero_retention() {
     let scenario = Scenario::new("show");
-    scenario.create_org("guarda-tudo");
+    scenario.create_org("keep-all");
     scenario.create_org("padrao");
-    scenario.configure("guarda-tudo", r#"{"retencao":{"dias":0}}"#);
+    scenario.configure("keep-all", r#"{"retencao":{"dias":0}}"#);
 
     let saida = scenario.poph(&["retention", "show"]);
 
     assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
     let output_text = texto(&saida.stdout);
     assert!(
-        output_text.contains("Org guarda-tudo: never delete (set in the org)"),
+        output_text.contains("Org keep-all: never delete (set in the org)"),
         "{output_text}"
     );
     assert!(
@@ -210,7 +210,7 @@ const DAY_MS: i64 = 86_400_000;
 fn now_ms() -> i64 {
     let since = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .expect("relógio depois de 1970");
+        .expect("clock after 1970");
     i64::try_from(since.as_millis()).expect("instante em ms")
 }
 
@@ -262,13 +262,17 @@ fn run_keeps_case_execution_step_event_and_effect() {
     {
         let store = Store::open_at(&dados.join("harness.db"), &dados.join("rag.db"))
             .expect("abre o banco do teste");
-        let org = store.orgs().by_slug(slug).expect("org criada pela CLI").id;
+        let org = store
+            .orgs()
+            .by_slug(slug)
+            .expect("org created by the CLI")
+            .id;
         let agente = store
             .agents()
             .create(
                 org,
                 poph_store::NewAgent {
-                    name: "Agente fictício".to_owned(),
+                    name: "Fictional agent".to_owned(),
                     slug: "agente-ficticio".to_owned(),
                     ..poph_store::NewAgent::default()
                 },
@@ -301,7 +305,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
                     actor_id: None,
                 },
             )
-            .expect("revisão");
+            .expect("revision");
         store
             .flows()
             .release(org, agente.id, fluxo.id)
@@ -318,7 +322,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
                     target_department: None,
                 },
             )
-            .expect("conversa com Ficha");
+            .expect("conversation with a Case");
         let ficha = store
             .cases()
             .by_conversation(org, conversa.id)
@@ -346,12 +350,12 @@ fn run_keeps_case_execution_step_event_and_effect() {
                     inbound_effects: vec![TransitionEffect {
                         key: "entrada/0".to_owned(),
                         tipo: "mensagem_ao_cliente".to_owned(),
-                        payload_json: "{\"texto\":\"olá\"}".to_owned(),
+                        payload_json: "{\"texto\":\"hello\"}".to_owned(),
                     }],
                     chave_idempotencia: None,
                 },
             )
-            .expect("abre a execução");
+            .expect("opens the execution");
         let connection = connection(&dados);
         connection
             .execute(
@@ -374,12 +378,15 @@ fn run_keeps_case_execution_step_event_and_effect() {
         assert_eq!(
             snapshot(&connection, MODULE_TABLES),
             before,
-            "a simulação não pode mexer no módulo de Fluxos e Fichas"
+            "the simulation cannot touch the Flows and Cases module"
         );
         let conversas: i64 = connection
             .query_row("SELECT COUNT(*) FROM conversations", [], |row| row.get(0))
             .expect("conta conversas");
-        assert_eq!(conversas, 1, "a simulação não apaga a conversa");
+        assert_eq!(
+            conversas, 1,
+            "the simulation does not delete the conversation"
+        );
     }
 
     let real = scenario.poph(&["--org", slug, "retention", "run", "--json"]);
@@ -397,7 +404,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
             })
             .expect("Ficha depois da varredura");
         assert_eq!(situacao, "open");
-        assert_eq!(conversa, None, "a Ficha sobrevive sem o vínculo");
+        assert_eq!(conversa, None, "the Case survives without the link");
         let without_link: Vec<(String, Vec<String>)> = snapshot(&connection, MODULE_TABLES)
             .into_iter()
             .filter(|(table, _)| table != "cases")
@@ -408,7 +415,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
                 .into_iter()
                 .filter(|(table, _)| table != "cases")
                 .collect::<Vec<_>>(),
-            "Ficha, execução, etapa, evento e efeito não podem perder linha"
+            "Case, execution, step, event and effect cannot lose a row"
         );
     }
 }
