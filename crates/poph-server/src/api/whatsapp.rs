@@ -24,13 +24,13 @@ pub struct PathParams {
     integration_id: String,
 }
 
-#[doc = " Corpo opcional do pareamento."]
+#[doc = " Optional pairing body."]
 #[derive(Deserialize, utoipa::ToSchema, Default)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PairingData)]
 pub struct PairingData {
-    #[doc = " Número do WhatsApp que vai parear, só dígitos com DDI (`5511999998888`). Sem ele, o"]
-    #[doc = " pareamento é pelo QR; com ele, a Evolution também devolve o código de 8 caracteres."]
+    #[doc = " WhatsApp number that will pair, digits only with country code (`5511999998888`). Without it, the"]
+    #[doc = " pairing is by QR; with it, Evolution also returns the 8-character code."]
     number: Option<String>,
 }
 
@@ -59,7 +59,7 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
             StatusCode::CONFLICT,
             "integration_not_whatsapp",
             format!(
-                "esta integração é do tipo `{}`; só a de tipo `whatsapp` tem pareamento, estado e desconexão",
+                "this integration is of type `{}`; only the `whatsapp` one has pairing, state and disconnection",
                 integration.kind
             ),
         )
@@ -73,9 +73,7 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
             ApiError::new(
                 StatusCode::CONFLICT,
                 "whatsapp_not_configured",
-                "esta integração não tem o nome da instância da Evolution: informe \
-                 `evolution_instance_name` na configuração da integração (ou declare-a em \
-                 `[evolution].instancias` no servidor)",
+                "this integration does not have the Evolution instance name: provide `evolution_instance_name` in the integration configuration (or declare it in `[evolution].instancias` on the server)",
             )
             .with_details(json!({ "integration_id": id.to_string() }))
         })?;
@@ -88,15 +86,13 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
             None => ApiError::new(
                 StatusCode::CONFLICT,
                 "whatsapp_not_configured",
-                "este servidor não tem ambiente da Evolution (`[evolution].url_base` e \
-                 `EVOLUTION_API_KEY`): a instância não pode ser provisionada nem pareada",
+                "this server has no Evolution environment (`[evolution].url_base` and `EVOLUTION_API_KEY`): the instance cannot be provisioned or paired",
             )
             .with_details(json!({ "integration_id": id.to_string() })),
             Some(_) => ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "evolution_unavailable",
-                "o servidor não conseguiu montar o cliente da Evolution para esta instância; \
-                 confira o nome da instância e a chave `EVOLUTION_API_KEY`",
+                "the server could not build the Evolution client for this instance; check the instance name and the `EVOLUTION_API_KEY` key",
             ),
         });
     };
@@ -110,10 +106,10 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
 }
 
 fn check_version(target: &Target, h: &HeaderMap) -> Result<(), ApiError> {
-    let version = if_match_version(h, "integração")?;
+    let version = if_match_version(h, "integration")?;
     if version != target.integration.version {
         return Err(ApiError::version_conflict(
-            "integração",
+            "integration",
             target.id(),
             version,
             target.integration.version,
@@ -133,7 +129,7 @@ pub(crate) fn evolution_error(error: EvolutionError, operation: &str) -> ApiErro
         EvolutionError::Network(_) => ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "evolution_unavailable",
-            format!("não consegui falar com a Evolution em `{operation}`; tente de novo"),
+            format!("could not talk to Evolution in `{operation}`; try again"),
         ),
         EvolutionError::Response { status, message } => ApiError::new(
             StatusCode::BAD_GATEWAY,
@@ -144,12 +140,12 @@ pub(crate) fn evolution_error(error: EvolutionError, operation: &str) -> ApiErro
         EvolutionError::InvalidResponse(reason) => ApiError::new(
             StatusCode::BAD_GATEWAY,
             "evolution_invalid_response",
-            format!("a resposta da Evolution não serve para `{operation}`: {reason}"),
+            format!("the Evolution response is not usable for `{operation}`: {reason}"),
         ),
         other => ApiError::new(
             StatusCode::BAD_GATEWAY,
             "evolution_failed",
-            format!("falha em `{operation}` com a Evolution: {other}"),
+            format!("failure in `{operation}` with Evolution: {other}"),
         ),
     }
 }
@@ -159,7 +155,7 @@ fn connection_state(raw: &str) -> &'static str {
         "open" => "connected",
         "connecting" => "awaiting_scan",
         "close" | "closed" => "disconnected",
-        _ => "desconhecido",
+        _ => "unknown",
     }
 }
 
@@ -171,7 +167,7 @@ async fn optional_state(client: &EvolutionClient) -> Option<String> {
         .map(|state| state.trim().to_ascii_lowercase())
 }
 
-#[utoipa::path(operation_id = "whatsapp_qrcode", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/qrcode",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=PairingData,responses((status=200,description="QR de pareamento",body=Value),(status=412,description="Conflito de versão",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "whatsapp_qrcode", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/qrcode",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=PairingData,responses((status=200,description="Pairing QR",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse)))]
 pub async fn qrcode(
     State(e): State<ServerState>,
     ident: Identity,
@@ -202,7 +198,7 @@ pub async fn qrcode(
     match target.client.create_instance().await {
         Ok(_) => {}
         Err(error) if error.instance_already_exists() => {}
-        Err(error) => return Err(evolution_error(error, "criar instância")),
+        Err(error) => return Err(evolution_error(error, "create instance")),
     }
     let pairing = target
         .client
@@ -214,7 +210,7 @@ pub async fn qrcode(
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "evolution_without_qr",
-            "a Evolution respondeu o pareamento sem QR e sem código; peça de novo em alguns segundos",
+            "Evolution answered the pairing without a QR and without a code; ask again in a few seconds",
         ));
     }
 
@@ -242,7 +238,7 @@ pub async fn qrcode(
     })))
 }
 
-#[utoipa::path(operation_id = "whatsapp_state", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Estado da conexão",body=Value)))]
+#[utoipa::path(operation_id = "whatsapp_state", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Connection state",body=Value)))]
 pub async fn status(
     State(e): State<ServerState>,
     ident: Identity,
@@ -266,7 +262,7 @@ pub async fn status(
     })))
 }
 
-#[utoipa::path(operation_id = "whatsapp_disconnect", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),responses((status=200,description="Instância desconectada",body=Value),(status=412,description="Conflito de versão",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "whatsapp_disconnect", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),responses((status=200,description="Instance disconnected",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse)))]
 pub async fn disconnect(
     State(e): State<ServerState>,
     ident: Identity,
@@ -279,7 +275,7 @@ pub async fn disconnect(
         .client
         .desconectar()
         .await
-        .map_err(|error| evolution_error(error, "desconectar"))?;
+        .map_err(|error| evolution_error(error, "disconnect"))?;
     write_state(&e, &target, "disconnected")?;
     super::audit::register(
         &e,

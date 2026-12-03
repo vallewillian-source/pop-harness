@@ -23,8 +23,8 @@ use poph_types::{
 };
 use serde_json::{Value, json};
 
-const AS_TOKEN: &str = "CANARIO-AS-mx20-nao-pode-vazar";
-const HS_TOKEN: &str = "CANARIO-HS-mx20-nao-pode-vazar";
+const AS_TOKEN: &str = "CANARY-AS-mx20-cannot-leak";
+const HS_TOKEN: &str = "CANARY-HS-mx20-cannot-leak";
 const SERVIDOR: &str = "matrix-dev.local";
 const PREFIX: &str = "ph";
 
@@ -51,7 +51,7 @@ struct FakeState {
 
 fn respond(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -92,7 +92,7 @@ async fn attend(
     body: String,
 ) -> Response {
     let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-    let mut guard = state.lock().expect("trava do Synapse falso");
+    let mut guard = state.lock().expect("fake Synapse lock");
 
     let authorization = headers
         .get(AUTHORIZATION)
@@ -102,7 +102,7 @@ async fn attend(
     if authorization != format!("Bearer {AS_TOKEN}") {
         return respond(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         );
     }
 
@@ -143,7 +143,7 @@ async fn attend(
             }
             None => respond(
                 404,
-                json!({ "errcode": "M_NOT_FOUND", "error": "Usuário não existe" }),
+                json!({ "errcode": "M_NOT_FOUND", "error": "User does not exist" }),
             ),
         },
         ("PUT", [profile, id, campo]) if profile == "profile" && campo == "displayname" => {
@@ -189,7 +189,7 @@ async fn attend(
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias não encontrado" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias not found" }),
                 ),
             }
         }
@@ -204,7 +204,7 @@ async fn attend(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -223,7 +223,7 @@ async fn attend(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -239,7 +239,7 @@ async fn attend(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -255,7 +255,7 @@ async fn attend(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -271,7 +271,7 @@ async fn attend(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -282,12 +282,12 @@ async fn attend(
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
-                        json!({ "errcode": "M_NOT_FOUND", "error": "Evento não existe" }),
+                        json!({ "errcode": "M_NOT_FOUND", "error": "Event does not exist" }),
                     ),
                 },
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -295,7 +295,7 @@ async fn attend(
             if guard.fail_send {
                 return respond(
                     503,
-                    json!({ "errcode": "M_UNKNOWN", "error": "indisponível" }),
+                    json!({ "errcode": "M_UNKNOWN", "error": "unavailable" }),
                 );
             }
             match guard.rooms.get_mut(room) {
@@ -307,13 +307,13 @@ async fn attend(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
         _ => respond(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     }
 }
@@ -332,8 +332,8 @@ impl Synapse {
             .with_state(Arc::clone(&state));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = format!("http://{}", listener.local_addr().expect("endereço"));
+            .expect("ephemeral port");
+        let address = format!("http://{}", listener.local_addr().expect("address"));
         let (disable, signal) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app)
@@ -352,7 +352,7 @@ impl Synapse {
     fn rooms(&self) -> Vec<(String, FakeRoom)> {
         self.state
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .iter()
             .map(|(id, room)| (id.clone(), room.clone()))
@@ -362,7 +362,7 @@ impl Synapse {
     fn room_state(&self, room: &str, tipo: &str, chave: &str) -> Option<Value> {
         self.state
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .get(room)
             .and_then(|room| {
@@ -375,7 +375,7 @@ impl Synapse {
     fn messages(&self, room: &str) -> Vec<String> {
         self.state
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .get(room)
             .map(|room| {
@@ -390,7 +390,7 @@ impl Synapse {
     fn message_bodies(&self) -> Vec<Value> {
         self.state
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .values()
             .flat_map(|room| room.messages.iter().map(|(_, _, body)| body.clone()))
@@ -400,7 +400,7 @@ impl Synapse {
     fn total_messages(&self) -> usize {
         self.state
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .values()
             .map(|room| room.messages.len())
@@ -408,15 +408,15 @@ impl Synapse {
     }
 
     fn versions(&self) -> u32 {
-        self.state.lock().expect("trava").versions
+        self.state.lock().expect("lock").versions
     }
 
     fn children_written(&self) -> u32 {
-        self.state.lock().expect("trava").children_written
+        self.state.lock().expect("lock").children_written
     }
 
     fn fail_send(&self, fail: bool) {
-        self.state.lock().expect("trava").fail_send = fail;
+        self.state.lock().expect("lock").fail_send = fail;
     }
 }
 
@@ -446,7 +446,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(dir.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
@@ -459,13 +459,13 @@ impl Scenario {
             interval_ms: 50,
             ..MatrixConfig::default()
         });
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
         let clock = Arc::new(AtomicI64::new(1_000_000));
         let own = Arc::clone(&clock);
         let store = Arc::new(
             Store::open(&config)
-                .expect("abre o banco")
+                .expect("opens the database")
                 .with_clock(Arc::new(move || own.fetch_add(10, Ordering::SeqCst))),
         );
         Self {
@@ -477,12 +477,12 @@ impl Scenario {
     }
 
     fn state(&self) -> ServerState {
-        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("estado do servidor")
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
     }
 
     fn module(&self) -> MatrixModule {
         MatrixModule {
-            config: self.config.matrix.clone().expect("seção [matrix]"),
+            config: self.config.matrix.clone().expect("[matrix] section"),
             secrets: MatrixSecrets {
                 as_token: Secret::new(AS_TOKEN.to_owned()),
                 hs_token: Secret::new(HS_TOKEN.to_owned()),
@@ -498,7 +498,7 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id
     }
 
@@ -513,7 +513,7 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id
     }
 
@@ -527,7 +527,7 @@ impl Scenario {
                     description: String::new(),
                 },
             )
-            .expect("cria o departamento")
+            .expect("creates the department")
             .id
     }
 
@@ -543,7 +543,7 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id
     }
 
@@ -560,7 +560,7 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id
     }
 
@@ -582,7 +582,7 @@ impl Scenario {
                     turn_id: None,
                 },
             )
-            .expect("grava a mensagem")
+            .expect("writes the message")
             .id
             .to_string()
     }
@@ -602,15 +602,15 @@ async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("tempo esgotado esperando: {descricao}");
+    panic!("timed out waiting: {descricao}");
 }
 
 async fn serve(state: ServerState) -> (String, tokio::sync::oneshot::Sender<()>) {
     let app = poph_server::router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = format!("http://{}", listener.local_addr().expect("endereço"));
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
     let (disable, signal) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
@@ -626,7 +626,7 @@ fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .expect("cliente HTTP")
+        .expect("HTTP client")
 }
 
 async fn search(url: &str, token: Option<&str>) -> (StatusCode, String) {
@@ -634,7 +634,7 @@ async fn search(url: &str, token: Option<&str>) -> (StatusCode, String) {
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
-    let reply = request.send().await.expect("pedido HTTP");
+    let reply = request.send().await.expect("HTTP request");
     let status = reply.status();
     (status, reply.text().await.unwrap_or_default())
 }
@@ -650,15 +650,15 @@ async fn module_off_starts_no_tasks_nor_metrics() {
         let running = matrix_beginning::start(&mut state);
         assert!(
             running.is_none(),
-            "módulo desligado não pode render tarefa do módulo"
+            "a disabled module may not render a module task"
         );
         assert!(
             state.matrix_as.is_none(),
-            "sem receptor injetado, as rotas do Synapse não existem"
+            "without an injected receiver, the Synapse routes do not exist"
         );
         assert!(
             state.matrix_connected().is_none(),
-            "módulo desligado não tem estado de conexão para a API ler"
+            "a disabled module has no connection state for the API to read"
         );
     }
 }
@@ -676,14 +676,14 @@ async fn module_off_answers_404_on_application_service() {
     assert_eq!(
         status,
         StatusCode::NOT_FOUND,
-        "módulo desligado: nenhuma rota do Application Service"
+        "module disabled: no Application Service route"
     );
 
     let (status, body) = search(&format!("{base}/metrics"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(
         !body.contains("poph_matrix_"),
-        "módulo desligado não pode publicar métrica do módulo"
+        "a disabled module may not publish a module metric"
     );
     let _ = disable.send(());
 }
@@ -693,7 +693,7 @@ async fn synapse_down_at_boot_does_not_block_serve() {
     let scenario = Scenario::new("fora", "http://127.0.0.1:9".to_owned());
     let mut state = scenario.state();
     let running = matrix_beginning::start_with(&mut state, scenario.module())
-        .expect("módulo ligado sobe mesmo com o Synapse fora");
+        .expect("the enabled module starts even with Synapse down");
     assert!(state.matrix_as.is_some(), "receptor injetado");
 
     let (base, disable) = serve(state.clone()).await;
@@ -701,7 +701,7 @@ async fn synapse_down_at_boot_does_not_block_serve() {
     assert_eq!(
         status,
         StatusCode::OK,
-        "o servidor atende com o Synapse fora"
+        "the server serves with Synapse down"
     );
 
     let target = format!("{base}/_matrix/app/v1/users/@ph_wa_5511999999999:{SERVIDOR}");
@@ -710,12 +710,12 @@ async fn synapse_down_at_boot_does_not_block_serve() {
 
     assert!(
         !running.connected(),
-        "sem Synapse do outro lado, o módulo está degradado"
+        "without Synapse on the other side, the module is degraded"
     );
     assert_eq!(
         state.matrix_connected(),
         Some(false),
-        "o estado do módulo diz 'degradado' para a API administrativa"
+        "the module state says 'degraded' for the admin API"
     );
     running
         .with_shutdown_timeout(Duration::from_secs(2))
@@ -735,10 +735,10 @@ async fn probe_marks_connected_and_back_to_degraded() {
         shutdown_timeout: Duration::from_secs(2),
     };
     let running = matrix_beginning::start_with_settings(&mut state, scenario.module(), settings)
-        .expect("módulo ligado");
+        .expect("module enabled");
 
     wait_until("a sonda marcar conectado", || running.connected()).await;
-    assert!(synapse.versions() >= 1, "a sonda fala com o Synapse");
+    assert!(synapse.versions() >= 1, "the probe talks to Synapse");
     assert_eq!(state.matrix_connected(), Some(true));
 
     drop(synapse);
@@ -769,9 +769,9 @@ fn scene(label: &str, address: String) -> Scene {
         .store
         .conversations()
         .set_customer_name(org, conversation, "Ana Souza")
-        .expect("grava o nome do cliente");
+        .expect("writes the customer name");
     scenario.store.matrix().enable(org).expect("liga a org");
-    let first = scenario.message(org, conversation, "primeira resposta do agente");
+    let first = scenario.message(org, conversation, "first agent reply");
     Scene {
         scenario,
         org,
@@ -786,9 +786,9 @@ async fn room_created_uses_customer_name_and_mirrors_message() {
     let scene = scene("nome", synapse.address.clone());
     let mut state = scene.scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("módulo ligado");
+        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("module enabled");
 
-    wait_until("o Synapse receber a mensagem", || {
+    wait_until("Synapse receives the message", || {
         synapse.total_messages() >= 1
     })
     .await;
@@ -797,18 +797,18 @@ async fn room_created_uses_customer_name_and_mirrors_message() {
     assert_eq!(
         fake.name.as_deref(),
         Some("Ana Souza"),
-        "a sala nasce com o nome do cliente, não com o telefone"
+        "the room is born with the customer name, not with the phone"
     );
     assert_eq!(
         fake.tipo.as_deref(),
         Some(poph_matrix::rooms::ROOM_KIND),
-        "a sala nasce com o tipo de atendimento que o Element reconhece"
+        "the room is born with the interaction type Element recognizes"
     );
     assert!(
         synapse
             .messages(&room)
             .contains(&format!("poph-msg-{}", scene.first)),
-        "a mensagem do Harness chegou à sala"
+        "the Harness message arrived in the room"
     );
     let metadata = synapse
         .room_state(&room, METADATA_KIND, "")
@@ -824,12 +824,12 @@ async fn room_created_uses_customer_name_and_mirrors_message() {
         .store
         .matrix()
         .room(scene.org, scene.conversation)
-        .expect("lê a sala")
-        .expect("linha da sala");
+        .expect("reads the room")
+        .expect("room row");
     assert_eq!(
         recorded.state,
         poph_store::StateRoom::Ready,
-        "a linha fica pronta depois da criação"
+        "the row becomes ready after the creation"
     );
     assert_eq!(recorded.room_id, room);
 
@@ -851,25 +851,28 @@ async fn room_created_after_state_pass_joins_department_space() {
 
     let mut state = scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scenario.module()).expect("módulo ligado");
+        matrix_beginning::start_with(&mut state, scenario.module()).expect("module enabled");
 
-    wait_until("o laço de estado passar pela conversa sem sala", || {
-        let cursors = scenario.store.matrix().read_cursors(org).expect("cursores");
-        cursors.conversations.id == conversation.to_string()
-    })
+    wait_until(
+        "the state loop goes through the conversation without a room",
+        || {
+            let cursors = scenario.store.matrix().read_cursors(org).expect("cursores");
+            cursors.conversations.id == conversation.to_string()
+        },
+    )
     .await;
     assert_eq!(
         scenario
             .store
             .matrix()
             .room(org, conversation)
-            .expect("lê a sala"),
+            .expect("reads the room"),
         None,
-        "o laço de estado não cria sala: quem cria é o espelho"
+        "the state loop does not create a room: the mirror is what creates it"
     );
 
-    let first = scenario.message(org, conversation, "primeira resposta do agente");
-    wait_until("o Synapse receber a mensagem", || {
+    let first = scenario.message(org, conversation, "first agent reply");
+    wait_until("Synapse receives the message", || {
         synapse.total_messages() >= 1
     })
     .await;
@@ -889,28 +892,28 @@ async fn room_created_after_state_pass_joins_department_space() {
         .store
         .matrix()
         .space(org, department)
-        .expect("lê o espaço")
-        .expect("o espaço do departamento foi criado");
+        .expect("reads the space")
+        .expect("the department space was created");
     let child = synapse
         .room_state(&space.room_id, "m.space.child", &room)
-        .expect("m.space.child no espaço do departamento");
+        .expect("m.space.child in the department space");
     assert!(
         child["via"].is_array(),
-        "o filho leva `via`, que é o que o Element usa para desenhar a sala sob o espaço: {child}"
+        "the child carries `via`, which is what Element uses to draw the room under the space: {child}"
     );
     let recorded = scenario
         .store
         .matrix()
         .room(org, conversation)
-        .expect("lê a sala")
-        .expect("linha da sala");
+        .expect("reads the room")
+        .expect("room row");
     assert_eq!(
         recorded.space.as_deref(),
         Some(space.room_id.as_str()),
-        "o vínculo da sala com o espaço fica gravado"
+        "the room link with the space is recorded"
     );
     let writes = synapse.children_written();
-    assert_eq!(writes, 1, "o `m.space.child` foi escrito uma vez");
+    assert_eq!(writes, 1, "the `m.space.child` was written once");
 
     let second = scenario.message(org, conversation, "segunda resposta do agente");
     wait_until("a segunda mensagem ser espelhada", || {
@@ -922,7 +925,7 @@ async fn room_created_after_state_pass_joins_department_space() {
     assert_eq!(
         synapse.children_written(),
         writes,
-        "sala já posicionada não escreve `m.space.child` de novo"
+        "a room already placed does not write `m.space.child` again"
     );
 
     running
@@ -937,7 +940,7 @@ async fn turning_org_off_stops_its_mirror_without_restart() {
     let scene = scene("org", synapse.address.clone());
     let mut state = scene.scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("módulo ligado");
+        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("module enabled");
 
     wait_until("a primeira mensagem ser espelhada", || {
         synapse.total_messages() >= 1
@@ -954,13 +957,13 @@ async fn turning_org_off_stops_its_mirror_without_restart() {
     scene.scenario.message(
         scene.org,
         scene.conversation,
-        "mensagem com a org desligada",
+        "message with the org disabled",
     );
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(
         synapse.total_messages(),
         before,
-        "org desligada não espelha mais nada"
+        "a disabled org mirrors nothing else"
     );
 
     scene
@@ -991,12 +994,12 @@ async fn ordered_shutdown_keeps_pending_message() {
 
     let mut state = scene.scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("módulo ligado");
+        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("module enabled");
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         synapse.total_messages(),
         0,
-        "nada entregue enquanto o envio falha"
+        "nothing delivered while the sending fails"
     );
     let cursor = scene
         .scenario
@@ -1005,7 +1008,7 @@ async fn ordered_shutdown_keeps_pending_message() {
         .read_cursors(scene.org)
         .expect("cursor")
         .messages;
-    assert_eq!(cursor, 0, "o cursor não anda sem sucesso");
+    assert_eq!(cursor, 0, "the cursor does not move without success");
 
     running
         .with_shutdown_timeout(Duration::from_secs(5))
@@ -1015,13 +1018,17 @@ async fn ordered_shutdown_keeps_pending_message() {
     synapse.fail_send(false);
     let mut state = scene.scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("módulo ligado");
+        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("module enabled");
     wait_until("a mensagem pendente sair na subida seguinte", || {
         synapse.total_messages() >= 1
     })
     .await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(synapse.total_messages(), 1, "uma entrega só, sem duplicar");
+    assert_eq!(
+        synapse.total_messages(),
+        1,
+        "a single delivery, without duplicating"
+    );
     running
         .with_shutdown_timeout(Duration::from_secs(2))
         .stop()
@@ -1034,9 +1041,12 @@ async fn attendant_reply_is_wired_in_server() {
     let scene = scene("resposta", synapse.address.clone());
     let mut state = scene.scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("módulo ligado");
-    wait_until("a sala da conversa existir", || !synapse.rooms().is_empty()).await;
-    let (room, _) = synapse.rooms().pop().expect("sala criada");
+        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("module enabled");
+    wait_until("the conversation room exists", || {
+        !synapse.rooms().is_empty()
+    })
+    .await;
+    let (room, _) = synapse.rooms().pop().expect("room created");
 
     let (base, disable) = serve(state).await;
     let body = json!({
@@ -1045,7 +1055,7 @@ async fn attendant_reply_is_wired_in_server() {
             "room_id": room,
             "sender": "@ana:matrix-dev.local",
             "event_id": "$humano-1",
-            "content": { "msgtype": "m.text", "body": "oi, aqui é a Ana do atendimento" }
+            "content": { "msgtype": "m.text", "body": "hi, this is Ana from the interaction" }
         }]
     })
     .to_string();
@@ -1056,10 +1066,10 @@ async fn attendant_reply_is_wired_in_server() {
         .body(body)
         .send()
         .await
-        .expect("pedido HTTP");
+        .expect("HTTP request");
     assert_eq!(reply.status(), StatusCode::OK);
 
-    wait_until("a resposta entrar na fila de saída", || {
+    wait_until("the reply enters the outbox", || {
         scene
             .scenario
             .store
@@ -1074,11 +1084,11 @@ async fn attendant_reply_is_wired_in_server() {
         .store
         .conversations()
         .get(scene.org, scene.conversation)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(
         conversation.status,
         ConversationStatus::Transferred,
-        "a resposta do atendente pausa o agente"
+        "the attendant reply pauses the agent"
     );
 
     let _ = disable.send(());
@@ -1091,12 +1101,15 @@ async fn attendant_reply_is_wired_in_server() {
 #[tokio::test]
 async fn attendant_file_is_wired_in_server() {
     let synapse = Synapse::boot().await;
-    let scene = scene("arquivo", synapse.address.clone());
+    let scene = scene("file", synapse.address.clone());
     let mut state = scene.scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("módulo ligado");
-    wait_until("a sala da conversa existir", || !synapse.rooms().is_empty()).await;
-    let (room, _) = synapse.rooms().pop().expect("sala criada");
+        matrix_beginning::start_with(&mut state, scene.scenario.module()).expect("module enabled");
+    wait_until("the conversation room exists", || {
+        !synapse.rooms().is_empty()
+    })
+    .await;
+    let (room, _) = synapse.rooms().pop().expect("room created");
 
     let (base, disable) = serve(state).await;
     let body = json!({
@@ -1116,10 +1129,10 @@ async fn attendant_file_is_wired_in_server() {
         .body(body)
         .send()
         .await
-        .expect("pedido HTTP");
+        .expect("HTTP request");
     assert_eq!(reply.status(), StatusCode::OK);
 
-    wait_until("o aviso da mídia aparecer na sala", || {
+    wait_until("the media notice appears in the room", || {
         synapse
             .message_bodies()
             .iter()
@@ -1130,11 +1143,11 @@ async fn attendant_file_is_wired_in_server() {
         .message_bodies()
         .into_iter()
         .find(|body| body["msgtype"] == json!("m.notice"))
-        .expect("o aviso está na sala");
+        .expect("the notice is in the room");
     assert_eq!(
         notice["body"],
         json!("Não consegui enviar o arquivo ao cliente: o evento não trouxe o arquivo"),
-        "a pasta de blobs do servidor está ligada no receptor"
+        "the server blob folder is enabled in the receiver"
     );
 
     let _ = disable.send(());
@@ -1158,21 +1171,21 @@ async fn metadata_carries_external_peer_without_spaces_on_create_and_close() {
     let agent = scenario.agent(org);
     let conversation = scenario.conversation(org, agent, "  5511999999999 ");
     scenario.store.matrix().enable(org).expect("liga a org");
-    scenario.message(org, conversation, "primeira resposta do agente");
+    scenario.message(org, conversation, "first agent reply");
 
     let mut state = scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scenario.module()).expect("módulo ligado");
+        matrix_beginning::start_with(&mut state, scenario.module()).expect("module enabled");
 
-    wait_until("a sala criada com metadata", || {
+    wait_until("the room created with metadata", || {
         created_room_metadata(&synapse).is_some()
     })
     .await;
-    let (room, created) = created_room_metadata(&synapse).expect("sala e metadata");
+    let (room, created) = created_room_metadata(&synapse).expect("room and metadata");
     assert_eq!(
         created["client_identifier"],
         json!("5511999999999"),
-        "na criação, o identificador sai sem espaços nas pontas"
+        "at creation, the identifier comes out without surrounding spaces"
     );
 
     let current = scenario
@@ -1184,7 +1197,7 @@ async fn metadata_carries_external_peer_without_spaces_on_create_and_close() {
         .store
         .conversations()
         .close_audited(org, conversation, current.version, "teste".to_owned())
-        .expect("fecha a conversa");
+        .expect("closes the conversation");
     wait_until("o metadata reescrito no fechamento", || {
         synapse
             .room_state(&room, METADATA_KIND, "")
@@ -1197,7 +1210,7 @@ async fn metadata_carries_external_peer_without_spaces_on_create_and_close() {
     assert_eq!(
         closed["client_identifier"],
         json!("5511999999999"),
-        "no fechamento, o identificador continua o mesmo"
+        "at closing, the identifier stays the same"
     );
 
     running
@@ -1209,7 +1222,7 @@ async fn metadata_carries_external_peer_without_spaces_on_create_and_close() {
 #[tokio::test]
 async fn conversation_without_peer_uses_conversation_id_in_metadata() {
     let synapse = Synapse::boot().await;
-    let scenario = Scenario::new("sem-peer", synapse.address.clone());
+    let scenario = Scenario::new("without-peer", synapse.address.clone());
     let org = scenario.org("a");
     let agent = scenario.agent(org);
     let conversation = scenario
@@ -1225,24 +1238,24 @@ async fn conversation_without_peer_uses_conversation_id_in_metadata() {
                 target_department: None,
             },
         )
-        .expect("cria a conversa sem cliente")
+        .expect("creates the conversation without a customer")
         .id;
     scenario.store.matrix().enable(org).expect("liga a org");
-    scenario.message(org, conversation, "primeira resposta do agente");
+    scenario.message(org, conversation, "first agent reply");
 
     let mut state = scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scenario.module()).expect("módulo ligado");
+        matrix_beginning::start_with(&mut state, scenario.module()).expect("module enabled");
 
-    wait_until("a sala criada com metadata", || {
+    wait_until("the room created with metadata", || {
         created_room_metadata(&synapse).is_some()
     })
     .await;
-    let (_, created) = created_room_metadata(&synapse).expect("sala e metadata");
+    let (_, created) = created_room_metadata(&synapse).expect("room and metadata");
     assert_eq!(
         created["client_identifier"],
         json!(conversation.to_string()),
-        "sem external_peer, o identificador é o id da conversa (a listagem usa o mesmo valor)"
+        "without external_peer, the identifier is the conversation id (the listing uses the same value)"
     );
 
     running
@@ -1262,17 +1275,17 @@ async fn listing_by_customer_finds_only_metadata_identifier_conversation() {
     let agent_b = scenario.agent(org_b);
     let conversation_b = scenario.conversation(org_b, agent_b, "5511888888888");
     scenario.store.matrix().enable(org_a).expect("liga a org");
-    scenario.message(org_a, conversation_a, "primeira resposta do agente");
+    scenario.message(org_a, conversation_a, "first agent reply");
 
     let mut state = scenario.state();
     let running =
-        matrix_beginning::start_with(&mut state, scenario.module()).expect("módulo ligado");
+        matrix_beginning::start_with(&mut state, scenario.module()).expect("module enabled");
 
-    wait_until("a sala criada com metadata", || {
+    wait_until("the room created with metadata", || {
         created_room_metadata(&synapse).is_some()
     })
     .await;
-    let (_, created) = created_room_metadata(&synapse).expect("sala e metadata");
+    let (_, created) = created_room_metadata(&synapse).expect("room and metadata");
     let identifier = created["client_identifier"]
         .as_str()
         .expect("identificador em texto")
@@ -1295,7 +1308,7 @@ async fn listing_by_customer_finds_only_metadata_identifier_conversation() {
     assert_eq!(
         of_a,
         vec![conversation_a.to_string()],
-        "a listagem da org A acha exatamente a conversa da sala"
+        "the org A listing finds exactly the room conversation"
     );
     let of_b: Vec<String> = scenario
         .store
@@ -1308,7 +1321,7 @@ async fn listing_by_customer_finds_only_metadata_identifier_conversation() {
     assert_eq!(
         of_b,
         vec![conversation_b.to_string()],
-        "a listagem da org B acha só a conversa dela, com o mesmo telefone"
+        "the org B listing finds only its conversation, with the same phone"
     );
 
     running

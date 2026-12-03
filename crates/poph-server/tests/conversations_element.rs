@@ -30,13 +30,13 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(dir.join("dados")).expect("data folder");
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
         let clock = Arc::new(AtomicI64::new(1_000_000));
         let store = Store::open(&config)
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || clock.fetch_add(10, Ordering::SeqCst)));
         Self {
             dir,
@@ -46,7 +46,7 @@ impl Scenario {
     }
 
     fn estado(&self) -> ServerState {
-        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("estado do servidor")
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
     }
 
     fn org(&self, slug: &str) -> Org {
@@ -57,7 +57,7 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
     }
 
     fn token(&self, org: OrgId, label: &str) -> String {
@@ -71,7 +71,7 @@ impl Scenario {
             .store
             .tokens()
             .create(Some(org), label, &hash)
-            .expect("cria o token");
+            .expect("creates the token");
         format!("poph_{}_{secret}", created.id)
     }
 
@@ -86,7 +86,7 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
     }
 
     fn conversa(&self, org: &Org, agente: AgentId) -> Conversa {
@@ -102,7 +102,7 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
     }
 
     fn room(&self, org: &Org, conversa: ConversationId, room: &str, ready: bool) {
@@ -114,7 +114,7 @@ impl Scenario {
             self.store
                 .matrix()
                 .mark_room_ready(org.id, conversa)
-                .expect("sala pronta");
+                .expect("room ready");
         }
     }
 }
@@ -129,8 +129,8 @@ async fn serve(estado: ServerState) -> (String, oneshot::Sender<()>) {
     let app = poph_server::router(estado);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = format!("http://{}", listener.local_addr().expect("endereço"));
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
     let (disable, signal) = oneshot::channel();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
@@ -158,14 +158,14 @@ async fn request(
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut call = client
         .request(method, format!("{base}{path}"))
         .bearer_auth(token);
     if let Some(etag) = if_match {
         call = call.header("If-Match", etag);
     }
-    let response = call.send().await.expect("pedido HTTP");
+    let response = call.send().await.expect("HTTP request");
     let status = response.status();
     let texto = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&texto).unwrap_or(Value::Null);
@@ -189,7 +189,7 @@ async fn list_page(base: &str, org: OrgId, token: &str, limit: u32) -> Vec<Value
     response.json["items"]
         .as_array()
         .cloned()
-        .expect("items da lista")
+        .expect("list items")
 }
 
 fn item(items: &[Value], id: ConversationId) -> &Value {
@@ -209,8 +209,8 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
     c.store
         .conversations()
         .set_customer_name(org.id, conversa.id, "Ana Souza")
-        .expect("nome do cliente");
-    c.store.matrix().enable(org.id).expect("liga o módulo");
+        .expect("customer name");
+    c.store.matrix().enable(org.id).expect("enables the module");
     c.room(&org, conversa.id, "!ana:matrix-dev.local", true);
     let (base, disable) = serve(c.estado()).await;
 
@@ -264,7 +264,7 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
             poph_store::ConversationStatus::Transferred,
             None,
         )
-        .expect("transfere para humano");
+        .expect("transfers to a human");
     let transferred_version = c
         .store
         .conversations()
@@ -308,7 +308,7 @@ async fn creating_room_empty_name_and_disabled_module_become_null() {
     c.store
         .conversations()
         .set_customer_name(b.id, never_enabled.id, "Bruno Lima")
-        .expect("nome do cliente");
+        .expect("customer name");
     c.room(&b, never_enabled.id, "!pronta-b:matrix-dev.local", true);
 
     c.store.matrix().enable(d.id).expect("liga C");
@@ -317,7 +317,7 @@ async fn creating_room_empty_name_and_disabled_module_become_null() {
     c.store
         .conversations()
         .set_customer_name(d.id, disabled.id, "Carla Dias")
-        .expect("nome do cliente");
+        .expect("customer name");
     c.room(&d, disabled.id, "!pronta-c:matrix-dev.local", true);
 
     let (base, disable) = serve(c.estado()).await;
@@ -325,11 +325,15 @@ async fn creating_room_empty_name_and_disabled_module_become_null() {
     let path = format!("/admin/v1/orgs/{}/conversations/{}", a.id, without_name.id);
     let detail = request(&base, Method::GET, &path, &token_a, None).await;
     assert_eq!(detail.status, StatusCode::OK, "{}", detail.texto);
-    assert_eq!(detail.json["client_name"], Value::Null, "nome vazio é null");
+    assert_eq!(
+        detail.json["client_name"],
+        Value::Null,
+        "empty name is null"
+    );
     assert_eq!(
         detail.json["matrix_room_id"],
         Value::Null,
-        "sala em creating não sai"
+        "room in creating does not come out"
     );
     assert_eq!(detail.json["agent_name"], "Bia");
     let items = list_page(&base, a.id, &token_a, 50).await;
@@ -343,7 +347,7 @@ async fn creating_room_empty_name_and_disabled_module_become_null() {
     assert_eq!(
         detail.json["matrix_room_id"],
         Value::Null,
-        "módulo nunca ligado na org: sala não sai"
+        "module never enabled in the org: room does not come out"
     );
     let items = list_page(&base, b.id, &token_b, 50).await;
     assert_eq!(
@@ -358,7 +362,7 @@ async fn creating_room_empty_name_and_disabled_module_become_null() {
     assert_eq!(
         detail.json["matrix_room_id"],
         Value::Null,
-        "módulo desligado depois de ligado: sala não sai"
+        "module disabled after being enabled: room does not come out"
     );
     let items = list_page(&base, d.id, &token_c, 50).await;
     assert_eq!(item(&items, disabled.id)["matrix_room_id"], Value::Null);
@@ -403,21 +407,20 @@ async fn list_reads_names_and_rooms_in_batch_without_query_per_row() {
     assert_eq!(large.len(), 30);
     assert_eq!(
         small_reads, large_reads,
-        "a página de 30 gastou {large_reads} leituras e a de 2 gastou {small_reads}: \
-         a lista não pode fazer uma consulta por linha"
+        "the page of 30 cost {large_reads} reads and the one of 2 cost {small_reads}: the list may not do a query per row"
     );
     assert!(
         large_reads <= 5,
-        "a página inteira devia gastar poucas leituras, gastou {large_reads}"
+        "the whole page should cost few reads, it cost {large_reads}"
     );
 
     for entry in &large {
-        assert!(entry["agent_name"].is_string(), "agent_name em todo item");
+        assert!(entry["agent_name"].is_string(), "agent_name in every item");
         let client_name = entry["client_name"].as_str().expect("client_name");
         let numero: usize = client_name
             .trim_start_matches("Cliente ")
             .parse()
-            .expect("número do cliente");
+            .expect("customer number");
         if numero.is_multiple_of(2) {
             assert_eq!(
                 entry["matrix_room_id"],
@@ -467,7 +470,7 @@ async fn conversation_from_other_org_stays_404_and_does_not_leak_name() {
     assert!(
         !through_a.texto.contains("Cliente Secreto B")
             && !through_a.texto.contains("matrix-dev.local"),
-        "o 404 não pode trazer dado da outra org"
+        "the 404 may not bring data from the other org"
     );
 
     let through_b_path = request(

@@ -19,13 +19,10 @@ pub enum ManifestFailure {
 impl ManifestFailure {
     pub fn message(&self) -> String {
         match self {
-            Self::Undeclared => "esta instalação não declara manifesto para este tipo de \
-                                   integração; declare o plugin em `[plugins].integrations` da \
-                                   configuração"
+            Self::Undeclared => "this installation does not declare a manifest for this kind of integration; declare the plugin in `[plugins].integrations` of the configuration"
                 .to_owned(),
             Self::Unavailable { .. } => {
-                "o plugin deste tipo não respondeu ao handshake; verifique \
-                                          o programa declarado em `[plugins].integrations`"
+                "the plugin of this type did not answer the handshake; check the program declared in `[plugins].integrations`"
                     .to_owned()
             }
         }
@@ -70,7 +67,7 @@ impl std::fmt::Debug for ManifestCatalog {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CatalogoManifestos")
             .field(
-                "declarados",
+                "declared",
                 &self.declared_plugins.keys().collect::<Vec<_>>(),
             )
             .finish_non_exhaustive()
@@ -137,7 +134,7 @@ impl ManifestCatalog {
         let result = resolve(&declared).await;
         let cached = result.clone().map_err(|failure| match failure {
             ManifestFailure::Unavailable { reason } => reason,
-            ManifestFailure::Undeclared => "não declarado".to_owned(),
+            ManifestFailure::Undeclared => "not declared".to_owned(),
         });
         cache.insert(
             kind.to_owned(),
@@ -167,10 +164,10 @@ async fn resolve(declared: &DeclaredPlugin) -> Result<Manifest, ManifestFailure>
                 None => {
                     tracing::warn!(
                         kind = %declared.kind,
-                        "o plugin declarou handshake sem manifesto"
+                        "the plugin declared a handshake without a manifest"
                     );
                     Err(ManifestFailure::Unavailable {
-                        reason: "handshake sem manifesto".to_owned(),
+                        reason: "handshake without a manifest".to_owned(),
                     })
                 }
             }
@@ -180,7 +177,7 @@ async fn resolve(declared: &DeclaredPlugin) -> Result<Manifest, ManifestFailure>
                 kind = %declared.kind,
                 "programa" = %declared.program.display(),
                 "erro" = %error,
-                "não consegui ler o manifesto do plugin"
+                "could not read the plugin manifest"
             );
             Err(ManifestFailure::Unavailable {
                 reason: error.to_string(),
@@ -198,7 +195,7 @@ pub struct InvalidField {
 pub fn validate_object(value: &Value, schema: &Value, prefix: &str) -> Result<(), InvalidField> {
     let object = value.as_object().ok_or_else(|| InvalidField {
         field: field(prefix, ""),
-        reason: "precisa ser um objeto".to_owned(),
+        reason: "must be an object".to_owned(),
     })?;
     let empty = serde_json::Map::new();
     let properties = schema
@@ -213,7 +210,7 @@ pub fn validate_object(value: &Value, schema: &Value, prefix: &str) -> Result<()
             if !present {
                 return Err(InvalidField {
                     field: field(prefix, name),
-                    reason: "obrigatório".to_owned(),
+                    reason: "required".to_owned(),
                 });
             }
         }
@@ -230,7 +227,7 @@ pub fn validate_object(value: &Value, schema: &Value, prefix: &str) -> Result<()
             }
             return Err(InvalidField {
                 field: field(prefix, name),
-                reason: "não está no esquema do plugin".to_owned(),
+                reason: "is not in the plugin schema".to_owned(),
             });
         };
         validate_field(name, field_value, field_schema, prefix)?;
@@ -259,12 +256,12 @@ fn validate_field(
             "null" => value.is_null(),
             other => {
                 return Err(error(format!(
-                    "o esquema do plugin usa o tipo `{other}`, que a API não valida"
+                    "the plugin schema uses the type `{other}`, which the API does not validate"
                 )));
             }
         };
         if !valid {
-            return Err(error(format!("precisa ser do tipo `{kind}`")));
+            return Err(error(format!("must be of type `{kind}`")));
         }
     }
     if let Some(allowed_values) = schema.get("enum").and_then(Value::as_array)
@@ -275,7 +272,7 @@ fn validate_field(
             .map(|allowed| allowed.to_string())
             .collect();
         return Err(error(format!(
-            "valor fora da lista aceita: {}",
+            "value outside the accepted list: {}",
             list.join(", ")
         )));
     }
@@ -284,27 +281,25 @@ fn validate_field(
         schema.get("minLength").and_then(Value::as_u64),
     ) && (text.chars().count() as u64) < minimum
     {
-        return Err(error(format!(
-            "precisa de pelo menos {minimum} caractere(s)"
-        )));
+        return Err(error(format!("needs at least {minimum} character(s)")));
     }
     if let (Some(text), Some(maximum)) = (
         value.as_str(),
         schema.get("maxLength").and_then(Value::as_u64),
     ) && (text.chars().count() as u64) > maximum
     {
-        return Err(error(format!("aceita no máximo {maximum} caractere(s)")));
+        return Err(error(format!("accepts at most {maximum} character(s)")));
     }
     if let Some(number) = value.as_f64() {
         if let Some(minimum) = schema.get("minimum").and_then(Value::as_f64)
             && number < minimum
         {
-            return Err(error(format!("precisa ser maior ou igual a {minimum}")));
+            return Err(error(format!("must be greater than or equal to {minimum}")));
         }
         if let Some(maximum) = schema.get("maximum").and_then(Value::as_f64)
             && number > maximum
         {
-            return Err(error(format!("precisa ser menor ou igual a {maximum}")));
+            return Err(error(format!("must be less than or equal to {maximum}")));
         }
     }
     if value.is_object() && schema.get("properties").is_some() {
@@ -343,23 +338,23 @@ mod tests {
     }
 
     fn error(value: Value) -> InvalidField {
-        validate_object(&value, &schema(), "config_json").expect_err("deveria recusar")
+        validate_object(&value, &schema(), "config_json").expect_err("should refuse")
     }
 
     #[test]
     fn accepts_object_matching_schema() {
         validate_object(
-            &json!({"modo": "inverter", "remetente": "Loja", "tentativas": 2, "avisar": false, "rotulos": []}),
+            &json!({"modo": "inverter", "remetente": "Store", "tentativas": 2, "avisar": false, "rotulos": []}),
             &schema(),
             "config_json",
         )
-        .expect("válido");
+        .expect("valid");
     }
 
     #[test]
     fn rejects_missing_or_empty_required_field() {
         assert_eq!(error(json!({})).field, "config_json.remetente");
-        assert_eq!(error(json!({})).reason, "obrigatório");
+        assert_eq!(error(json!({})).reason, "required");
         assert_eq!(
             error(json!({"remetente": "  "})).field,
             "config_json.remetente"
@@ -368,14 +363,14 @@ mod tests {
 
     #[test]
     fn rejects_incorrect_field_type() {
-        let failure = error(json!({"remetente": "Loja", "tentativas": "duas"}));
+        let failure = error(json!({"remetente": "Store", "tentativas": "duas"}));
         assert_eq!(failure.field, "config_json.tentativas");
         assert!(failure.reason.contains("integer"), "{}", failure.reason);
     }
 
     #[test]
     fn rejects_value_outside_enum() {
-        let failure = error(json!({"remetente": "Loja", "modo": "outro"}));
+        let failure = error(json!({"remetente": "Store", "modo": "other"}));
         assert_eq!(failure.field, "config_json.modo");
         assert!(failure.reason.contains("inverter"), "{}", failure.reason);
     }
@@ -383,7 +378,7 @@ mod tests {
     #[test]
     fn checks_numeric_and_length_bounds() {
         assert_eq!(
-            error(json!({"remetente": "Loja", "tentativas": 9})).field,
+            error(json!({"remetente": "Store", "tentativas": 9})).field,
             "config_json.tentativas"
         );
         assert_eq!(
@@ -395,13 +390,13 @@ mod tests {
     #[test]
     fn rejects_unknown_field_unless_allowed() {
         assert_eq!(
-            error(json!({"remetente": "Loja", "inventado": 1})).field,
+            error(json!({"remetente": "Store", "inventado": 1})).field,
             "config_json.inventado"
         );
         let mut allowed = schema();
         allowed["additionalProperties"] = json!(true);
         validate_object(
-            &json!({"remetente": "Loja", "extra": 1}),
+            &json!({"remetente": "Store", "extra": 1}),
             &allowed,
             "config_json",
         )
@@ -421,7 +416,7 @@ mod tests {
             }
         });
         let failure = validate_object(&json!({"canal": {}}), &schema, "config_json")
-            .expect_err("faltou nome");
+            .expect_err("name is missing");
         assert_eq!(failure.field, "config_json.canal.nome");
     }
 

@@ -71,7 +71,7 @@ pub(crate) fn launch(state: ServerState, key: SiteTurnKey) {
                 }
                 Ok(None) => return,
                 Err(error) => {
-                    tracing::error!(%error, turn_id = %key.turn, "falha ao iniciar turno do site");
+                    tracing::error!(%error, turn_id = %key.turn, "failed to start the site turn");
                     finish(&state, key, SiteOutcome::Failed("turn_failed"));
                     return;
                 }
@@ -118,7 +118,7 @@ fn finish(state: &ServerState, key: SiteTurnKey, outcome: SiteOutcome) {
     match state.store.site_chat().finish(key, outcome) {
         Ok(_) => state.site_workers.signal(key),
         Err(error) => {
-            tracing::error!(%error, turn_id = %key.turn, "falha ao finalizar turno do site")
+            tracing::error!(%error, turn_id = %key.turn, "failed to finish the site turn")
         }
     }
 }
@@ -139,7 +139,7 @@ impl TurnObserver for SiteObserver<'_> {
                 Err(error) => {
                     self.failed = true;
                     self.entry.cancellation.cancel();
-                    tracing::error!(%error, turn_id = %self.key.turn, "falha ao gravar trecho do site");
+                    tracing::error!(%error, turn_id = %self.key.turn, "failed to write the site snippet");
                 }
             }
         }

@@ -135,7 +135,7 @@ impl TurnObserver for AdapterObserver<'_> {
 impl AdapterObserver<'_> {
     fn log_persistence_error(&self, result: Result<(), poph_store::StoreError>) {
         if let Err(error) = result {
-            tracing::warn!(%error, turn_id = %self.key.turn, "não foi possível gravar o progresso do turno de adaptador");
+            tracing::warn!(%error, turn_id = %self.key.turn, "could not write the adapter turn progress");
         }
     }
 }

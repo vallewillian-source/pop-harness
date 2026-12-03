@@ -294,7 +294,7 @@ impl Scenario {
             .create(
                 org.id,
                 NewDepartment {
-                    name: "Suporte".to_owned(),
+                    name: "Support".to_owned(),
                     description: "Atendimento de primeiro nivel".to_owned(),
                 },
             )
@@ -371,7 +371,7 @@ impl Scenario {
                 NewKnowledgeItem {
                     group_id: group.id,
                     title: "Horario de atendimento".to_owned(),
-                    content: "De segunda a sexta, das 8h as 18h.".to_owned(),
+                    content: "Monday to Friday, from 8am to 6pm.".to_owned(),
                     tags: vec!["horario".to_owned()],
                     position: 0,
                 },
@@ -414,8 +414,8 @@ impl Scenario {
             )
             .expect("flow");
         let second_script = FLOW_SCRIPT.replace(
-            "Marca uma visita técnica no endereço do cliente.",
-            "Marca uma visita técnica no endereço do cliente, com confirmação.",
+            "Schedules a technical visit at the customer address.",
+            "Schedules a technical visit at the customer address, with confirmation.",
         );
         for (expected, script) in [(1u64, FLOW_SCRIPT.to_owned()), (2, second_script)] {
             store
@@ -466,7 +466,7 @@ impl Scenario {
                 Direction::Outbound,
                 Role::Assistant,
                 Origin::Agente,
-                "Ola, como posso ajudar?",
+                "Hello, how can I help?",
             ),
         ] {
             store
@@ -520,7 +520,7 @@ impl Scenario {
         let ficha = store
             .cases()
             .by_conversation(org.id, conversation.id)
-            .expect("ficha lookup")
+            .expect("case lookup")
             .unwrap_or_else(|| {
                 store
                     .cases()

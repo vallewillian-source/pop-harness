@@ -32,10 +32,10 @@ impl Scenario {
         let folder =
             std::env::temp_dir().join(format!("poph-espelho-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let clock = Arc::new(AtomicI64::new(1_000));
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || clock.fetch_add(1, Ordering::SeqCst)));
         Self {
             folder,
@@ -48,7 +48,7 @@ impl Scenario {
     }
 
     fn connection(&self) -> Connection {
-        Connection::open(self.store().harness_path()).expect("abre o banco para conferir")
+        Connection::open(self.store().harness_path()).expect("opens the database to check")
     }
 }
 
@@ -79,7 +79,7 @@ fn create_org(store: &Store, slug: &str) -> OrgId {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
@@ -94,7 +94,7 @@ fn create_agent(store: &Store, org: OrgId) -> AgentId {
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
         .id
 }
 
@@ -111,7 +111,7 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
         .id
 }
 
@@ -164,7 +164,7 @@ fn write_message(
                 turn_id: None,
             },
         )
-        .expect("grava a mensagem")
+        .expect("writes the message")
         .id
         .to_string()
 }
@@ -251,7 +251,7 @@ fn transient() -> CallError {
         operation: "send",
         status: 503,
         errcode: Some("M_UNKNOWN".to_owned()),
-        message: "indisponível".to_owned(),
+        message: "unavailable".to_owned(),
         retry_after_ms: None,
     }
 }
@@ -428,7 +428,7 @@ impl MatrixTarget for Signal {
 }
 
 fn mirror(store: Arc<Store>, destination: Arc<Fake>) -> MatrixMirror<Signal> {
-    MatrixMirror::new(store, Signal(destination), &config()).expect("monta o espelho")
+    MatrixMirror::new(store, Signal(destination), &config()).expect("builds the mirror")
 }
 
 fn room_for(conversation: ConversationId) -> String {
@@ -561,19 +561,25 @@ async fn mid_failure_skips_nothing_and_duplicates_nothing() {
     let mirror = mirror(Arc::clone(&store), Arc::clone(&destination));
 
     let first = mirror.cycle().await.expect("ciclo 1");
-    assert!(first.pending >= 1, "a falha no meio deixa pendência");
+    assert!(
+        first.pending >= 1,
+        "the failure in the middle leaves a pending one"
+    );
     let cursor = store.matrix().read_cursors(org).expect("cursor").messages;
-    assert!(cursor < 6, "cursor não pode andar além da falha: {cursor}");
+    assert!(
+        cursor < 6,
+        "the cursor may not move past the failure: {cursor}"
+    );
 
-    mirror.cycle().await.expect("ciclo 2");
-    mirror.cycle().await.expect("ciclo 3");
+    mirror.cycle().await.expect("cycle 2");
+    mirror.cycle().await.expect("cycle 3");
 
     let created_events: Vec<String> = destination
         .created_events()
         .into_iter()
         .map(|c| c.txn)
         .collect();
-    assert_eq!(created_events.len(), 6, "todas entregues uma vez");
+    assert_eq!(created_events.len(), 6, "all delivered once");
     for txn in &all_txns {
         assert!(created_events.contains(txn), "nenhuma linha pulada: {txn}");
     }
@@ -585,7 +591,7 @@ async fn mid_failure_skips_nothing_and_duplicates_nothing() {
         .count();
     assert!(
         repeated >= 1,
-        "a mensagem da queda foi reenviada com o mesmo txnId"
+        "the crash message was resent with the same txnId"
     );
 }
 
@@ -598,12 +604,12 @@ async fn poison_message_does_not_block_queue() {
     let conversation = create_conversation(&store, org, agent, "+5511111");
     store.matrix().enable(org).expect("liga");
 
-    let before = txn_for(&client_message(&store, org, conversation, "primeira"));
-    let poison = txn_for(&client_message(&store, org, conversation, "VENENO aqui"));
+    let before = txn_for(&client_message(&store, org, conversation, "first"));
+    let poison = txn_for(&client_message(&store, org, conversation, "POISON here"));
     let after = txn_for(&client_message(&store, org, conversation, "terceira"));
     let last = txn_for(&client_message(&store, org, conversation, "quarta"));
 
-    let destination = Fake::new(Mode::Venenoso("VENENO"));
+    let destination = Fake::new(Mode::Venenoso("POISON"));
     let mirror = mirror(Arc::clone(&store), Arc::clone(&destination));
 
     for _ in 0..(DEFINITIVE_ATTEMPTS - 1) {
@@ -625,7 +631,7 @@ async fn poison_message_does_not_block_queue() {
     assert!(!sent.contains(&poison));
 
     let failures = store.matrix().list_failures(org, 10).expect("falhas");
-    assert_eq!(failures.len(), 1, "a venenosa foi isolada uma vez");
+    assert_eq!(failures.len(), 1, "the poisoned one was isolated once");
     assert_eq!(failures[0].motivo, "M_FORBIDDEN");
     assert_eq!(failures[0].attempts, DEFINITIVE_ATTEMPTS);
 }
@@ -662,7 +668,7 @@ async fn offline_synapse_accumulates_without_advancing_then_drains() {
     );
     assert!(
         mirror.delay_after(3) > mirror.delay_after(1),
-        "o atraso cresce"
+        "the delay grows"
     );
 
     destination.set_mode(Mode::Normal);
@@ -672,7 +678,10 @@ async fn offline_synapse_accumulates_without_advancing_then_drains() {
         .into_iter()
         .map(|c| c.txn)
         .collect();
-    assert_eq!(created_events, all_txns, "tudo entregue, na ordem, uma vez");
+    assert_eq!(
+        created_events, all_txns,
+        "everything delivered, in order, once"
+    );
 }
 
 #[tokio::test]
@@ -760,7 +769,7 @@ async fn human_response_and_tool_become_no_event() {
         Direction::Outbound,
         Role::System,
         Origin::Agente,
-        "instrução",
+        "instruction",
     );
     client_message(&store, org, conversation, "   ");
     let normal = txn_for(&agent_message(
@@ -810,7 +819,7 @@ async fn reused_rowid_does_not_lose_new_message() {
         .connection()
         .execute("DELETE FROM messages WHERE id = ?1", [last.as_str()])
         .expect("apaga");
-    let fresh = client_message(&store, org, conversation, "quatro, com rowid antigo");
+    let fresh = client_message(&store, org, conversation, "four, with an old rowid");
     let new_rowid: i64 = scenario
         .connection()
         .query_row(
@@ -821,12 +830,12 @@ async fn reused_rowid_does_not_lose_new_message() {
         .expect("rowid novo");
     assert_eq!(new_rowid, old_rowid, "o rowid foi reaproveitado");
 
-    mirror.cycle().await.expect("ciclo 2");
+    mirror.cycle().await.expect("cycle 2");
     assert!(
         destination
             .room_txns(&room_for(conversation))
             .contains(&txn_for(&fresh)),
-        "a mensagem com rowid reaproveitado sai"
+        "the message with a reused rowid goes out"
     );
 }
 
@@ -853,7 +862,7 @@ async fn cursor_ahead_of_max_rowid_returns_to_safe_point() {
     assert!(store.matrix().read_cursors(org).expect("cursor").messages <= 2);
 
     let fresh = txn_for(&client_message(&store, org, conversation, "tres"));
-    mirror.cycle().await.expect("ciclo 2");
+    mirror.cycle().await.expect("cycle 2");
     assert!(
         destination
             .room_txns(&room_for(conversation))
@@ -882,7 +891,7 @@ async fn cycle_memory_is_limited_to_one_page() {
         .expect("ciclo");
     assert!(
         report.largest_page <= PAGE,
-        "nunca mais que uma página em memória"
+        "never more than one page in memory"
     );
     assert_eq!(
         report.sent as usize,
@@ -909,11 +918,11 @@ async fn stop_ends_loop() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     mirror.request_stop();
     let resultado = tokio::time::timeout(Duration::from_secs(5), task).await;
-    assert!(resultado.is_ok(), "o laço sai depois do pedido de parada");
+    assert!(resultado.is_ok(), "the loop exits after the stop request");
 }
 
 #[tokio::test]
-#[ignore = "grava 50 mil mensagens; rodar com --ignored"]
+#[ignore = "writes 50 thousand messages; run with --ignored"]
 async fn memory_with_50_thousand_pending() {
     let scenario = Scenario::new("cinquenta-mil");
     let store = scenario.store();
@@ -925,7 +934,7 @@ async fn memory_with_50_thousand_pending() {
     for i in 0..50_000 {
         client_message(&store, org, conversation, &format!("m{i}"));
     }
-    eprintln!("gravação de 50 mil: {:?}", started_at.elapsed());
+    eprintln!("writing 50 thousand: {:?}", started_at.elapsed());
 
     let destination = Fake::new(Mode::Down);
     let started_at = std::time::Instant::now();
@@ -934,12 +943,12 @@ async fn memory_with_50_thousand_pending() {
         .await
         .expect("ciclo");
     eprintln!(
-        "ciclo com 50 mil pendentes: {:?}, {report:?}",
+        "cycle with 50 thousand pending: {:?}, {report:?}",
         started_at.elapsed()
     );
     assert_eq!(report.sent, 0);
     assert!(report.largest_page <= PAGE);
-    assert_eq!(report.pages, 1, "para na primeira página com falha");
+    assert_eq!(report.pages, 1, "it stops on the first page with a failure");
     assert_eq!(
         store.matrix().read_cursors(org).expect("cursor").messages,
         0
@@ -953,10 +962,10 @@ fn org_with_device(store: &Store) -> (OrgId, AgentId, IntegrationId) {
     let agent = create_agent(store, org);
     let integracao: IntegrationId = store
         .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
-        .expect("cria a integração")
+        .expect("creates the integration")
         .id
         .parse()
-        .expect("id da integração");
+        .expect("integration id");
     store.matrix().enable(org).expect("liga");
     (org, agent, integracao)
 }
@@ -999,7 +1008,7 @@ fn count_outbox(scenario: &Scenario) -> i64 {
     scenario
         .connection()
         .query_row("SELECT COUNT(*) FROM outbox", [], |row| row.get(0))
-        .expect("conta a fila de saída")
+        .expect("counts the outbox")
 }
 
 #[tokio::test]
@@ -1013,13 +1022,13 @@ async fn device_message_enters_room_through_device_user() {
         agent,
         integracao,
         "AP-1",
-        "Já enviei, obrigado",
+        "I already sent it, thanks",
     );
     store
         .conversations()
         .set_customer_name(org, conversation, "Maria")
-        .expect("grava o nome do cliente");
-    client_message(&store, org, conversation, "oi, tudo bem?");
+        .expect("writes the customer name");
+    client_message(&store, org, conversation, "hi, how are you?");
 
     let destination = Fake::new(Mode::Normal);
     let outbox_before = count_outbox(&scenario);
@@ -1030,33 +1039,37 @@ async fn device_message_enters_room_through_device_user() {
 
     assert_eq!(report.sent, 2, "a do cliente e a do aparelho");
     let of_device = destination.created_by(&device_ghost(integracao));
-    assert_eq!(of_device.len(), 1, "o usuário do aparelho fala uma vez");
+    assert_eq!(of_device.len(), 1, "the device user speaks once");
     assert_eq!(of_device[0].txn, txn_for(&message.to_string()));
-    assert_eq!(of_device[0].body, "Já enviei, obrigado");
+    assert_eq!(of_device[0].body, "I already sent it, thanks");
     assert_eq!(of_device[0].room, room_for(conversation));
     assert_eq!(
         destination
             .created_by("@ph_wa_5511999990000:matrix-dev.local")
             .len(),
         1,
-        "a fala do cliente continua saindo pelo usuário do cliente"
+        "the customer speech keeps going out through the customer user"
     );
     assert_eq!(
         destination.device_calls.load(Ordering::SeqCst),
         1,
-        "o aparelho entrou na sala uma vez"
+        "the device entered the room once"
     );
     assert_eq!(
         count_outbox(&scenario),
         outbox_before,
-        "o espelho não cria linha na fila de saída: a mensagem já saiu pelo celular"
+        "the mirror does not create an outbox row: the message already went out by phone"
     );
     let name = store
         .conversations()
         .get(org, conversation)
-        .expect("lê a conversa")
+        .expect("reads the conversation")
         .customer_name;
-    assert_eq!(name.as_deref(), Some("Maria"), "o nome do cliente não muda");
+    assert_eq!(
+        name.as_deref(),
+        Some("Maria"),
+        "the customer name does not change"
+    );
 }
 
 #[tokio::test]
@@ -1065,9 +1078,9 @@ async fn device_enters_once_per_pass_and_repetition_does_not_duplicate() {
     let store = scenario.store();
     let (org, agent, integracao) = org_with_device(&store);
     let (conversation, first_message) =
-        receive_device_message(&store, org, agent, integracao, "AP-1", "primeira");
+        receive_device_message(&store, org, agent, integracao, "AP-1", "first");
     let (_, second_message) =
-        receive_device_message(&store, org, agent, integracao, "AP-2", "segunda");
+        receive_device_message(&store, org, agent, integracao, "AP-2", "second");
     assert_eq!(
         store
             .conversations()
@@ -1075,7 +1088,7 @@ async fn device_enters_once_per_pass_and_repetition_does_not_duplicate() {
             .expect("conversa")
             .id,
         conversation,
-        "as duas mensagens caem na mesma conversa"
+        "both messages fall in the same conversation"
     );
 
     let destination = Fake::new(Mode::Normal);
@@ -1085,21 +1098,21 @@ async fn device_enters_once_per_pass_and_repetition_does_not_duplicate() {
     assert_eq!(
         destination.device_calls.load(Ordering::SeqCst),
         1,
-        "um grupo da sala, um pedido de entrada"
+        "a room group, an input request"
     );
 
     store
         .matrix()
         .rewind_cursor_messages(org, 0, "")
         .expect("recua o cursor");
-    mirror.cycle().await.expect("ciclo 2");
+    mirror.cycle().await.expect("cycle 2");
 
     let of_device = destination.created_by(&device_ghost(integracao));
-    assert_eq!(of_device.len(), 2, "cada mensagem aparece uma vez");
+    assert_eq!(of_device.len(), 2, "each message appears once");
     for id in [first_message, second_message] {
         assert!(
             destination.attempts_for(&txn_for(&id.to_string())) >= 2,
-            "a mensagem foi reenviada com o mesmo txnId"
+            "the message was resent with the same txnId"
         );
     }
 }
@@ -1116,12 +1129,12 @@ async fn device_outside_room_defers_message_without_losing_it() {
     destination.set_device_failure(true);
     let mirror = mirror(Arc::clone(&store), Arc::clone(&destination));
     let first = mirror.cycle().await.expect("ciclo 1");
-    assert_eq!(first.sent, 0, "sem entrar na sala, nada é enviado");
+    assert_eq!(first.sent, 0, "without entering the room, nothing is sent");
     assert!(first.pending >= 1, "a mensagem fica pendente");
     assert!(destination.created_events().is_empty());
 
     destination.set_device_failure(false);
-    let second = mirror.cycle().await.expect("ciclo 2");
+    let second = mirror.cycle().await.expect("cycle 2");
     assert_eq!(second.sent, 1);
     let of_device = destination.created_by(&device_ghost(integracao));
     assert_eq!(of_device.len(), 1);

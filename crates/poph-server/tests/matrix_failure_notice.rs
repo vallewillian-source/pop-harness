@@ -36,11 +36,11 @@ const AS_TOKEN: &str = "CANARIO-AS-mx19-7d2e-TAO-SECRETO";
 const ROOM: &str = "!sala-mx19:matrix-dev.local";
 const EVENTO: &str = "$evento-atendente-mx19:matrix-dev.local";
 const ATTENDANT: &str = "@ana:matrix-dev.local";
-const ATTENDANT_NAME: &str = "Ana Atendente";
+const ATTENDANT_NAME: &str = "Ana Attendant";
 
 const NOTICE_REFUSED: &str =
-    "Não consegui entregar sua mensagem ao cliente: o WhatsApp recusou o envio";
-const NOTICE_EXHAUSTED: &str = "Não consegui entregar sua mensagem ao cliente: o WhatsApp não respondeu depois de várias tentativas";
+    "Could not deliver your message to the customer: WhatsApp refused the sending";
+const NOTICE_EXHAUSTED: &str = "Could not deliver your message to the customer: WhatsApp did not answer after several attempts";
 
 #[derive(Clone)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -134,8 +134,8 @@ async fn start_fake_synapse() -> (String, FakeSynapse) {
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera do Synapse falso");
-    let address = listener.local_addr().expect("endereço do Synapse falso");
+        .expect("ephemeral port of the fake Synapse");
+    let address = listener.local_addr().expect("address of the fake Synapse");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -159,7 +159,7 @@ async fn send_via_whatsapp(
         .pop_front()
         .unwrap_or((200, json!({ "key": { "id": "MSG-MX19" } })));
     (
-        StatusCode::from_u16(status).expect("status do roteiro"),
+        StatusCode::from_u16(status).expect("script status"),
         Json(response),
     )
 }
@@ -173,8 +173,10 @@ async fn start_fake_evolution() -> (String, FakeEvolution) {
         .with_state(fake_evolution.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da Evolution falsa");
-    let address = listener.local_addr().expect("endereço da Evolution falsa");
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the fake Evolution");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -209,10 +211,10 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("pasta do teste");
+        fs::create_dir_all(&folder).expect("test folder");
         let store = Arc::new(
             Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-                .expect("abre o banco"),
+                .expect("opens the database"),
         );
 
         let org = create_org(&store, "loja-falhas", "Loja Falhas");
@@ -226,33 +228,33 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let agent_id: AgentId = agent;
         let integracao: IntegrationId = store
             .create_integration(org, agent_id, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
-        store.matrix().enable(org).expect("liga o módulo");
+            .expect("integration id");
+        store.matrix().enable(org).expect("enables the module");
         let conversation = whatsapp_conversation(&store, org, agent_id, integracao, PHONE);
         store
             .matrix()
             .ensure_room(org, conversation, ROOM, None)
-            .expect("grava a sala");
+            .expect("writes the room");
         store
             .matrix()
             .mark_room_ready(org, conversation)
-            .expect("sala pronta");
+            .expect("room ready");
 
         let (url_synapse, synapse) = start_fake_synapse().await;
         let (url_evo, evo) = start_fake_evolution().await;
         let client = EvolutionClient::new(
             ConfigEvolution::new(url_evo, INSTANCIA, Secret::new(EVO_KEY.to_owned()))
-                .expect("config da Evolution falsa"),
+                .expect("fake Evolution configuration"),
         )
-        .expect("cliente da Evolution falsa");
+        .expect("fake Evolution client");
         let channels = vec![EvolutionChannel {
             org,
             instance: INSTANCIA.to_owned(),
@@ -298,12 +300,12 @@ impl Scenario {
         if with_room {
             self.store
                 .matrix()
-                .ensure_room(self.org, conversation, "!outra-mx19:matrix-dev.local", None)
-                .expect("grava a sala");
+                .ensure_room(self.org, conversation, "!other-mx19:matrix-dev.local", None)
+                .expect("writes the room");
             self.store
                 .matrix()
                 .mark_room_ready(self.org, conversation)
-                .expect("sala pronta");
+                .expect("room ready");
         }
         conversation
     }
@@ -341,16 +343,13 @@ impl Scenario {
                     content_json: json!({ "texto": "resposta do agente" }).to_string(),
                 },
             )
-            .expect("enfileira a saída do agente");
+            .expect("queues the agent output");
         item
     }
 
     async fn cycle(&self, script: Vec<(u16, Value)>) {
         *self.evo.script.lock().unwrap() = script.into_iter().collect();
-        self.saida
-            .cycle()
-            .await
-            .expect("ciclo da saída do WhatsApp");
+        self.saida.cycle().await.expect("WhatsApp outbox cycle");
     }
 
     fn notice(&self, store: Arc<Store>) -> FailureNotice {
@@ -360,10 +359,10 @@ impl Scenario {
                 SERVER_NAME.to_owned(),
                 Secret::new(AS_TOKEN.to_owned()),
             )
-            .expect("config do cliente do Matrix"),
+            .expect("Matrix client configuration"),
         )
-        .expect("cliente do Matrix");
-        let ids = GhostIds::new(PREFIX, SERVER_NAME).expect("ids dos fantasmas");
+        .expect("Matrix client");
+        let ids = GhostIds::new(PREFIX, SERVER_NAME).expect("ghost ids");
         FailureNotice::new(
             Arc::new(HarnessFailuresPort::fresh(store)),
             SynapseNotice::new(client, ids),
@@ -385,7 +384,7 @@ impl Scenario {
         GhostIds::new(PREFIX, SERVER_NAME)
             .expect("ids")
             .agent(&self.agent.to_string())
-            .expect("fantasma do agente")
+            .expect("agent ghost")
             .user_id()
             .to_owned()
     }
@@ -405,7 +404,7 @@ fn create_org(store: &Store, slug: &str, name: &str) -> OrgId {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
@@ -428,7 +427,7 @@ fn whatsapp_conversation(
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
         .id
 }
 
@@ -443,47 +442,46 @@ fn notice_text(written: &Write) -> String {
 
 #[tokio::test]
 async fn final_human_response_failure_notices_room_once() {
-    let scenario = Scenario::new("aviso-uma-vez").await;
+    let scenario = Scenario::new("notice-once").await;
     scenario.human_response(scenario.conversation);
 
     scenario
-        .cycle(vec![(400, json!({ "message": "número inválido" }))])
+        .cycle(vec![(400, json!({ "message": "invalid number" }))])
         .await;
     assert_eq!(
         scenario.state(OutboxState::Failed),
         1,
-        "a fila marcou a falha"
+        "the queue marked the failure"
     );
 
     let report = scenario.notice(Arc::clone(&scenario.store)).pass().await;
     assert_eq!(report.notified, 1, "um aviso escrito");
 
     let writes = scenario.writes();
-    assert_eq!(writes.len(), 1, "uma escrita na sala");
+    assert_eq!(writes.len(), 1, "one write in the room");
     let notice = &writes[0];
-    assert_eq!(notice.room, ROOM, "o aviso vai para a sala da conversa");
+    assert_eq!(
+        notice.room, ROOM,
+        "the notice goes to the conversation room"
+    );
     assert_eq!(notice.tipo, "m.room.message");
     assert_eq!(
         notice.body["msgtype"], "m.notice",
-        "aviso é m.notice, para não voltar como resposta"
+        "the notice is m.notice, so it does not come back as a reply"
     );
     assert_eq!(notice_text(notice), NOTICE_REFUSED);
     assert_eq!(
         notice.as_user.as_deref(),
         Some(scenario.agent_ghost().as_str()),
-        "escrito em nome do fantasma do agente, que está na sala"
+        "written in the name of the agent ghost, which is in the room"
     );
-    assert!(notice.txn.starts_with("ph_falha_"));
+    assert!(notice.txn.starts_with("ph_failure_"));
 
     let calls_before = scenario.synapse.calls.load(Ordering::SeqCst);
     let second = scenario.notice(Arc::clone(&scenario.store)).pass().await;
-    assert_eq!(
-        second,
-        Default::default(),
-        "a segunda passagem não faz nada"
-    );
+    assert_eq!(second, Default::default(), "the second pass does nothing");
     assert_eq!(scenario.synapse.calls.load(Ordering::SeqCst), calls_before);
-    assert_eq!(scenario.writes().len(), 1, "continua um aviso só");
+    assert_eq!(scenario.writes().len(), 1, "still a single notice");
 }
 
 #[tokio::test]
@@ -512,7 +510,7 @@ async fn process_restart_does_not_repeat_notice() {
     assert_eq!(
         scenario.writes().len(),
         1,
-        "nenhum segundo aviso depois do reinício"
+        "no second notice after the restart"
     );
 }
 
@@ -531,7 +529,7 @@ async fn background_loop_notices_alone_and_stops_on_request() {
     while scenario.writes().is_empty() {
         assert!(
             started_at.elapsed() < Duration::from_secs(10),
-            "o laço não avisou"
+            "the loop did not notify"
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -540,9 +538,9 @@ async fn background_loop_notices_alone_and_stops_on_request() {
     notice.ask_stop();
     tokio::time::timeout(Duration::from_secs(5), task)
         .await
-        .expect("o laço para no pedido")
-        .expect("tarefa do laço sem pânico");
-    assert_eq!(scenario.writes().len(), 1, "continua um aviso só");
+        .expect("the loop stops on the request")
+        .expect("loop task without a panic");
+    assert_eq!(scenario.writes().len(), 1, "still a single notice");
 }
 
 #[tokio::test]
@@ -556,7 +554,7 @@ async fn transient_failure_followed_by_success_does_not_notice() {
     assert_eq!(
         scenario.state(OutboxState::Sending),
         1,
-        "a falha ainda não é definitiva"
+        "the failure is not final yet"
     );
     assert_eq!(scenario.state(OutboxState::Failed), 0);
 
@@ -564,7 +562,7 @@ async fn transient_failure_followed_by_success_does_not_notice() {
     assert_eq!(
         in_between,
         Default::default(),
-        "falha transitória não avisa"
+        "a transient failure does not notify"
     );
     assert!(scenario.writes().is_empty());
 
@@ -578,7 +576,7 @@ async fn transient_failure_followed_by_success_does_not_notice() {
     assert_eq!(after, Default::default());
     assert!(
         scenario.writes().is_empty(),
-        "nenhum aviso quando a entrega deu certo"
+        "no notice when the delivery went well"
     );
 }
 
@@ -594,7 +592,7 @@ async fn exhausted_attempts_notice_with_own_reason() {
     assert_eq!(
         scenario.state(OutboxState::Failed),
         1,
-        "esgotou as tentativas"
+        "exhausted the attempts"
     );
 
     let report = scenario.notice(Arc::clone(&scenario.store)).pass().await;
@@ -615,7 +613,7 @@ async fn offline_synapse_defers_and_next_pass_notices() {
     let first = scenario.notice(Arc::clone(&scenario.store)).pass().await;
     assert_eq!(
         first.deferred, 1,
-        "erro transitório: fica para a próxima passagem"
+        "transient error: it stays for the next pass"
     );
     assert_eq!(first.notified, 0);
     assert!(scenario.writes().is_empty());
@@ -627,7 +625,7 @@ async fn offline_synapse_defers_and_next_pass_notices() {
 
 #[tokio::test]
 async fn conversation_without_room_is_marked_and_tries_nothing() {
-    let scenario = Scenario::new("sem-sala").await;
+    let scenario = Scenario::new("without-room").await;
     let conversation = scenario.other_conversation(false);
     scenario.human_response(conversation);
     scenario
@@ -639,14 +637,14 @@ async fn conversation_without_room_is_marked_and_tries_nothing() {
     assert_eq!(
         scenario.synapse.calls.load(Ordering::SeqCst),
         0,
-        "nada chegou ao Synapse"
+        "nothing arrived at Synapse"
     );
 
     let second = scenario.notice(Arc::clone(&scenario.store)).pass().await;
     assert_eq!(
         second,
         Default::default(),
-        "a marca impede de consultar de novo"
+        "the mark prevents querying again"
     );
 }
 
@@ -660,7 +658,7 @@ async fn output_that_is_not_human_response_does_not_notice() {
     assert_eq!(scenario.state(OutboxState::Failed), 1);
 
     let report = scenario.notice(Arc::clone(&scenario.store)).pass().await;
-    assert_eq!(report, Default::default(), "só resposta humana é avisada");
+    assert_eq!(report, Default::default(), "only a human reply is notified");
     assert!(scenario.writes().is_empty());
 }
 
@@ -676,13 +674,9 @@ async fn org_with_module_off_receives_no_notice() {
         .store
         .matrix()
         .disable(scenario.org)
-        .expect("desliga o módulo");
+        .expect("disables the module");
     let report = scenario.notice(Arc::clone(&scenario.store)).pass().await;
-    assert_eq!(
-        report,
-        Default::default(),
-        "módulo desligado: nenhuma passagem"
-    );
+    assert_eq!(report, Default::default(), "module disabled: no pass");
     assert!(scenario.writes().is_empty());
 }
 
@@ -693,7 +687,7 @@ async fn customer_text_phone_and_token_appear_in_neither_notice_nor_log() {
     scenario
         .cycle(vec![(
             400,
-            json!({ "message": "recusado para 5511999990000" }),
+            json!({ "message": "refused for 5511999990000" }),
         )])
         .await;
 
@@ -704,19 +698,19 @@ async fn customer_text_phone_and_token_appear_in_neither_notice_nor_log() {
     let writes = scenario.writes();
     assert_eq!(writes.len(), 1);
     let notice = notice_text(&writes[0]);
-    assert!(!notice.contains(PHONE), "telefone não vai à sala");
+    assert!(!notice.contains(PHONE), "the phone does not go to the room");
     assert!(
         !notice.contains(ATTENDANT_TEXT),
-        "texto do atendente não vai à sala"
+        "the attendant text does not go to the room"
     );
 
     let saida = String::from_utf8_lossy(&logs.lock().unwrap()).into_owned();
     assert!(
-        saida.contains("aviso de falha de resposta humana escrito na sala"),
-        "o log existe"
+        saida.contains("human reply failure notice written in the room"),
+        "the log exists"
     );
-    for canario in [PHONE, ATTENDANT_TEXT, AS_TOKEN, "recusado para"] {
-        assert!(!saida.contains(canario), "log não pode conter `{canario}`");
+    for canario in [PHONE, ATTENDANT_TEXT, AS_TOKEN, "refused for"] {
+        assert!(!saida.contains(canario), "log may not contain `{canario}`");
     }
 }
 
@@ -748,10 +742,10 @@ fn notice_outcome_is_idempotent_and_isolated_per_org() {
         .id;
     let integracao: IntegrationId = store
         .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
-        .expect("integração")
+        .expect("integration")
         .id
         .parse()
-        .expect("id da integração");
+        .expect("integration id");
     let conversation = whatsapp_conversation(&store, org, agent, integracao, PHONE);
     let (_, item) = store
         .outbox()
@@ -775,22 +769,22 @@ fn notice_outcome_is_idempotent_and_isolated_per_org() {
         .matrix()
         .record_notice_outcome(org, item.id, OutcomeNotice::Notify, "recusado_pelo_canal")
         .expect("grava de novo");
-    assert!(first, "a primeira gravação é nova");
-    assert!(!second_pass, "a segunda não muda nada");
+    assert!(first, "the first write is new");
+    assert!(!second_pass, "the second one changes nothing");
 
     let other_org = create_org(&store, "loja-desfecho-b", "Loja B");
     let from_other = store
         .matrix()
         .record_notice_outcome(other_org, item.id, OutcomeNotice::Refused, "nao_informado")
         .expect("grava");
-    assert!(!from_other, "item de outra org não ganha desfecho");
+    assert!(!from_other, "an item from another org gets no outcome");
     let other_org_failures = store
         .matrix()
         .human_response_failures(other_org, 10)
         .expect("lista");
     assert!(
         other_org_failures.is_empty(),
-        "a outra org não enxerga a falha"
+        "the other org does not see the failure"
     );
     let _ = fs::remove_dir_all(&folder);
 }

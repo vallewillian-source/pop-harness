@@ -112,7 +112,7 @@ async fn send_fake(
         .cloned()
         .unwrap_or((200, json!({"key": {"id": "MSG-FX21"}})));
     (
-        StatusCode::from_u16(status).expect("status do roteiro"),
+        StatusCode::from_u16(status).expect("script status"),
         Json(reply),
     )
 }
@@ -131,8 +131,10 @@ async fn start_fake_evolution(
         .with_state(evo.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da Evolution falsa");
-    let address = listener.local_addr().expect("endereço da Evolution falsa");
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the fake Evolution");
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -174,19 +176,19 @@ impl Scenario {
         let dir =
             std::env::temp_dir().join(format!("poph-fx21-{label}-{}-{stamp}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(dir.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
         config.server.port = 7481;
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
         let blobs = config.blobs();
 
         let clock = Arc::new(AtomicI64::new(1_700_000_000_000));
         let ponteiro = Arc::clone(&clock);
         let store = Arc::new(
             Store::open(&config)
-                .expect("abre o banco")
+                .expect("opens the database")
                 .with_clock(Arc::new(move || ponteiro.load(Ordering::SeqCst))),
         );
 
@@ -197,7 +199,7 @@ impl Scenario {
                 slug: "loja-fx21".to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agente = store
             .agents()
@@ -209,7 +211,7 @@ impl Scenario {
                     ..Default::default()
                 },
             )
-            .expect("cria o agente");
+            .expect("creates the agent");
 
         let integracao: Option<IntegrationId> = if mode == Instancia::NoChannel {
             None
@@ -217,10 +219,10 @@ impl Scenario {
             Some(
                 store
                     .create_integration(org, agente.id, "whatsapp".to_owned(), "active".to_owned())
-                    .expect("cria a integração")
+                    .expect("creates the integration")
                     .id
                     .parse()
-                    .expect("id da integração"),
+                    .expect("integration id"),
             )
         };
 
@@ -236,13 +238,13 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id;
         let ficha = store
             .cases()
             .by_conversation(org, conversa)
-            .expect("consulta a Ficha")
-            .expect("a conversa nasce com Ficha")
+            .expect("reads the Case")
+            .expect("the conversation is born with a Case")
             .id;
 
         let (fluxo, revision) = published_flow(&store, org);
@@ -254,9 +256,9 @@ impl Scenario {
             Some(
                 EvolutionClient::new(
                     ConfigEvolution::new(url, "loja", Secret::new(CHAVE.to_owned()))
-                        .expect("config da Evolution falsa"),
+                        .expect("fake Evolution configuration"),
                 )
-                .expect("cliente da Evolution falsa"),
+                .expect("fake Evolution client"),
             )
         };
         let channels = match (mode, integracao) {
@@ -272,8 +274,7 @@ impl Scenario {
         };
 
         let registry = MetricsRegistry::new();
-        let metrics =
-            Arc::new(FlowMetrics::register(&registry).expect("registra as métricas de fluxos"));
+        let metrics = Arc::new(FlowMetrics::register(&registry).expect("records the flow metrics"));
 
         Self {
             store,
@@ -340,7 +341,7 @@ impl Scenario {
         self.store
             .flows()
             .release(self.org, self.agente.id, self.fluxo)
-            .expect("libera o fluxo ao agente");
+            .expect("grants the flow to the agent");
         self.store
             .executions()
             .start_execution(
@@ -364,7 +365,7 @@ impl Scenario {
                     inbound_effects: effects,
                 },
             )
-            .expect("abre a execução")
+            .expect("opens the execution")
     }
 
     fn other_case(&self, integracao: Option<IntegrationId>) -> RecordId {
@@ -400,32 +401,32 @@ impl Scenario {
         self.store
             .executions()
             .effects(self.org, execution)
-            .expect("lê os efeitos")
+            .expect("reads the effects")
     }
 
     fn events(&self, ficha: RecordId) -> Vec<poph_store::RecordEvent> {
         self.store
             .cases()
             .events(self.org, ficha, None, 100)
-            .expect("lê os eventos")
+            .expect("reads the events")
     }
 
     fn conversa(&self) -> poph_store::Conversa {
         self.store
             .conversations()
             .get(self.org, self.conversa)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
     }
 
     fn outbox_items(&self) -> Vec<poph_store::OutboxItem> {
         self.store
             .outbox()
             .list_pending(self.org, 100)
-            .expect("lê a outbox")
+            .expect("reads the outbox")
     }
 
     fn total_items(&self) -> i64 {
-        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("abre para contar");
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens to count");
         conn.query_row(
             "SELECT COUNT(*) FROM outbox WHERE org_id = ?1",
             rusqlite::params![self.org.to_string()],
@@ -448,8 +449,8 @@ impl Drop for Scenario {
 
 fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
     let fluxo: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("fluxo");
-    let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revisão");
-    let conn = rusqlite::Connection::open(store.harness_path()).expect("abre para gravar");
+    let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revision");
+    let conn = rusqlite::Connection::open(store.harness_path()).expect("opens to write");
     conn.execute(
         "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
                              current_revision, version)
@@ -464,7 +465,7 @@ fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
          VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
         rusqlite::params![revision.to_string(), org.to_string(), fluxo.to_string()],
     )
-    .expect("revisão");
+    .expect("revision");
     (fluxo, revision)
 }
 
@@ -513,19 +514,19 @@ fn departamento(scenario: &Scenario, nome: &str) -> DepartmentId {
                 description: String::new(),
             },
         )
-        .expect("cria o departamento")
+        .expect("creates the department")
         .id
 }
 
 #[tokio::test]
 async fn customer_message_reaches_customer_once() {
-    let scenario = Scenario::fresh("ao-cliente", Instancia::Normal, Vec::new()).await;
-    let opened = scenario.open(vec![to_customer("Recebemos seu pedido!")]);
+    let scenario = Scenario::fresh("to-customer", Instancia::Normal, Vec::new()).await;
+    let opened = scenario.open(vec![to_customer("We received your order!")]);
     let execution = opened.execution.id;
     assert_eq!(
         opened.effects.len(),
         1,
-        "o efeito entrou na fila na abertura"
+        "the effect entered the queue at the opening"
     );
 
     let effects = scenario.effects();
@@ -541,24 +542,34 @@ async fn customer_message_reaches_customer_once() {
     assert_eq!(items[0].conversation_id, scenario.conversa);
     assert_eq!(
         serde_json::from_str::<Value>(&items[0].content_json).expect("payload")["texto"],
-        "Recebemos seu pedido!"
+        "We received your order!"
     );
 
     let saida = scenario.saida();
-    let sent_items = saida.cycle().await.expect("ciclo da saída");
+    let sent_items = saida.cycle().await.expect("outbox cycle");
     assert_eq!(sent_items.sent, 1);
     let records = scenario.records();
-    assert_eq!(records.len(), 1, "uma chamada à Evolution");
+    assert_eq!(records.len(), 1, "one call to Evolution");
     assert_eq!(records[0].body["number"], PHONE);
-    assert_eq!(records[0].body["text"], "Recebemos seu pedido!");
-    assert_eq!(records[0].path, "instancia=loja", "pela instância da org");
+    assert_eq!(records[0].body["text"], "We received your order!");
+    assert_eq!(
+        records[0].path, "instancia=loja",
+        "through the org instance"
+    );
 
     let report = effects
         .cycle_for_org(scenario.org)
         .await
-        .expect("segundo ciclo");
-    assert_eq!(report.sent, 0, "efeito entregue não volta para a fila");
-    assert_eq!(scenario.total_items(), 1, "sem segundo item na outbox");
+        .expect("second cycle");
+    assert_eq!(
+        report.sent, 0,
+        "a delivered effect does not go back to the queue"
+    );
+    assert_eq!(
+        scenario.total_items(),
+        1,
+        "without a second item in the outbox"
+    );
 
     assert_eq!(scenario.metrics.pending_effects.value(), 1);
     assert_eq!(scenario.metrics.sent_effects.value(), 1);
@@ -575,7 +586,7 @@ async fn customer_message_reaches_customer_once() {
 #[tokio::test]
 async fn notify_whatsapp_goes_to_team_not_customer() {
     let scenario = Scenario::fresh("notificar", Instancia::Normal, Vec::new()).await;
-    let opened = scenario.open(vec![notify("Visita marcada para amanhã")]);
+    let opened = scenario.open(vec![notify("Visit scheduled for tomorrow")]);
     let execution = opened.execution.id;
 
     let report = scenario
@@ -589,49 +600,49 @@ async fn notify_whatsapp_goes_to_team_not_customer() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].body["number"], TEAM_PHONE,
-        "vai para o número da equipe"
+        "goes to the team number"
     );
-    assert_ne!(records[0].body["number"], PHONE, "não vai para o cliente");
-    assert_eq!(records[0].body["text"], "Visita marcada para amanhã");
+    assert_ne!(
+        records[0].body["number"], PHONE,
+        "it does not go to the customer"
+    );
+    assert_eq!(records[0].body["text"], "Visit scheduled for tomorrow");
     assert_eq!(records[0].apikey.as_deref(), Some(CHAVE));
 
     let queue = scenario.case_effects(execution);
     assert_eq!(queue[0].state, EffectState::Sent);
     assert!(
         scenario.outbox_items().is_empty(),
-        "a notificação não usa a outbox da conversa"
+        "the notification does not use the conversation outbox"
     );
 }
 
 #[tokio::test]
 async fn without_integration_effect_stays_pending_and_does_not_block_loop() {
-    let scenario = Scenario::fresh("sem-chave", Instancia::NoKey, Vec::new()).await;
-    let opened = scenario.open(vec![notify("aviso para a equipe")]);
+    let scenario = Scenario::fresh("without-key", Instancia::NoKey, Vec::new()).await;
+    let opened = scenario.open(vec![notify("notice to the team")]);
     let execution = opened.execution.id;
 
     let effects = scenario.effects();
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
-    assert_eq!(report.deferred, 1, "espera, não falha");
+    assert_eq!(report.deferred, 1, "it waits, it does not fail");
     assert_eq!(report.permanent_failures, 0);
 
     let queue = scenario.case_effects(execution);
     assert_eq!(queue[0].state, EffectState::Pending, "continua na fila");
-    assert_eq!(queue[0].attempts, 0, "esperar não consome tentativa");
-    assert!(queue[0].ultimo_erro.is_none(), "esperar não é erro");
-    assert!(
-        queue[0].proxima_tentativa.is_some(),
-        "a espera fica marcada"
-    );
+    assert_eq!(queue[0].attempts, 0, "waiting does not consume an attempt");
+    assert!(queue[0].ultimo_erro.is_none(), "waiting is not an error");
+    assert!(queue[0].proxima_tentativa.is_some(), "the wait is marked");
 
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
     assert_eq!(report.deferred, 0, "a espera segura o efeito");
-    assert_eq!(scenario.records().len(), 0, "nenhuma chamada à Evolution");
+    assert_eq!(scenario.records().len(), 0, "no call to Evolution");
 
     let other = scenario.other_case(None);
-    scenario.open_in_case(other, vec![to_customer("Mensagem de outra Ficha")]);
+    scenario.open_in_case(other, vec![to_customer("Message from another Case")]);
     scenario.advance(60);
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
-    assert_eq!(report.sent, 1, "o outro efeito foi entregue");
+    assert_eq!(report.sent, 1, "the other effect was delivered");
     assert_eq!(report.deferred, 1, "o da equipe continua esperando");
 }
 
@@ -665,7 +676,7 @@ async fn crash_between_enqueue_and_confirm_resends_and_accepts_duplicate() {
     assert_eq!(
         scenario.case_effects(execution)[0].state,
         EffectState::Sending,
-        "a marca da tentativa ficou gravada"
+        "the attempt mark was recorded"
     );
 
     let report = scenario
@@ -677,9 +688,9 @@ async fn crash_between_enqueue_and_confirm_resends_and_accepts_duplicate() {
     assert_eq!(scenario.case_effects(execution)[0].state, EffectState::Sent);
 
     let items = scenario.outbox_items();
-    assert_eq!(items.len(), 2, "a duplicata rara é aceita, não escondida");
-    scenario.saida().cycle().await.expect("ciclo da saída");
-    assert_eq!(scenario.records().len(), 2, "as duas chegam ao cliente");
+    assert_eq!(items.len(), 2, "the rare duplicate is accepted, not hidden");
+    scenario.saida().cycle().await.expect("outbox cycle");
+    assert_eq!(scenario.records().len(), 2, "both reach the customer");
 }
 
 #[tokio::test]
@@ -687,7 +698,7 @@ async fn permanent_failure_becomes_failed_with_event_and_metric() {
     let scenario = Scenario::fresh(
         "definitiva",
         Instancia::Normal,
-        vec![(400, json!({"message": "número inválido"}))],
+        vec![(400, json!({"message": "invalid number"}))],
     )
     .await;
     let opened = scenario.open(vec![notify("aviso")]);
@@ -698,7 +709,7 @@ async fn permanent_failure_becomes_failed_with_event_and_metric() {
         .cycle_for_org(scenario.org)
         .await
         .expect("ciclo");
-    assert_eq!(report.permanent_failures, 1, "4xx não repete");
+    assert_eq!(report.permanent_failures, 1, "4xx is not retried");
 
     let queue = scenario.case_effects(execution);
     assert_eq!(queue[0].state, EffectState::Failed);
@@ -710,7 +721,7 @@ async fn permanent_failure_becomes_failed_with_event_and_metric() {
         .store
         .executions()
         .get(scenario.org, execution)
-        .expect("lê a execução");
+        .expect("reads the execution");
     assert_eq!(current.status, ExecutionStatus::Active);
     assert_eq!(scenario.conversa().status, ConversationStatus::Open);
 
@@ -726,7 +737,7 @@ async fn permanent_failure_becomes_failed_with_event_and_metric() {
         .cycle_for_org(scenario.org)
         .await
         .expect("ciclo");
-    assert_eq!(report, FlowEffectReport::default(), "nada mais a fazer");
+    assert_eq!(report, FlowEffectReport::default(), "nothing more to do");
 }
 
 #[tokio::test]
@@ -735,7 +746,7 @@ async fn transient_failure_retries_and_passes() {
         "transitoria",
         Instancia::Normal,
         vec![
-            (503, json!({"message": "indisponível"})),
+            (503, json!({"message": "unavailable"})),
             (200, json!({"key": {"id": "MSG-FX21-2"}})),
         ],
     )
@@ -747,13 +758,17 @@ async fn transient_failure_retries_and_passes() {
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
     assert_eq!(report.transient_failures, 1);
     let queue = scenario.case_effects(execution);
-    assert_eq!(queue[0].state, EffectState::Pending, "volta para a fila");
+    assert_eq!(
+        queue[0].state,
+        EffectState::Pending,
+        "goes back to the queue"
+    );
     assert_eq!(queue[0].attempts, 1);
     assert!(queue[0].proxima_tentativa.is_some(), "espera marcada");
 
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
     assert_eq!(report, FlowEffectReport::default());
-    assert_eq!(scenario.records().len(), 1, "uma tentativa até aqui");
+    assert_eq!(scenario.records().len(), 1, "one attempt so far");
 
     scenario.advance(50);
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
@@ -786,7 +801,7 @@ async fn forward_transfers_conversation_and_keeps_case_open() {
         .store
         .cases()
         .get(scenario.org, scenario.ficha)
-        .expect("lê a Ficha");
+        .expect("reads the Case");
     assert_eq!(ficha.status, RecordStatus::Open);
 
     let audit = scenario
@@ -799,11 +814,11 @@ async fn forward_transfers_conversation_and_keeps_case_open() {
                 limit: 50,
             },
         )
-        .expect("lê a auditoria");
+        .expect("reads the audit");
     let transfer = audit
         .iter()
         .find(|registration| registration.acao == "transfer")
-        .expect("auditoria da transferência");
+        .expect("transfer audit");
     assert_eq!(transfer.ator_tipo, "system");
 
     let types: Vec<RecordEventKind> = scenario
@@ -819,9 +834,9 @@ async fn forward_transfers_conversation_and_keeps_case_open() {
 
 #[tokio::test]
 async fn missing_department_becomes_failed_without_reverting_transition() {
-    let scenario = Scenario::fresh("sem-departamento", Instancia::Normal, Vec::new()).await;
+    let scenario = Scenario::fresh("without-department", Instancia::Normal, Vec::new()).await;
     departamento(&scenario, "Comercial");
-    departamento(&scenario, "Suporte");
+    departamento(&scenario, "Support");
     let opened = scenario.open(vec![encaminhar("Financeiro")]);
     let execution = opened.execution.id;
 
@@ -837,7 +852,7 @@ async fn missing_department_becomes_failed_without_reverting_transition() {
     let motivo = queue[0].ultimo_erro.clone().unwrap_or_default();
     assert!(
         motivo.contains("Financeiro"),
-        "o motivo diz qual departamento faltou: {motivo}"
+        "the reason says which department was missing: {motivo}"
     );
 
     assert_eq!(scenario.conversa().status, ConversationStatus::Open);
@@ -845,7 +860,7 @@ async fn missing_department_becomes_failed_without_reverting_transition() {
         .store
         .executions()
         .get(scenario.org, execution)
-        .expect("lê a execução");
+        .expect("reads the execution");
     assert_eq!(current.status, ExecutionStatus::Active);
 }
 
@@ -868,7 +883,7 @@ async fn whatsapp_4000_character_limit_is_respected() {
         .expect("texto enviado")
         .to_owned();
     assert_eq!(sent.chars().count(), 4_000, "corta no teto do canal");
-    assert!(sent.ends_with('…'), "e avisa que cortou: {sent:.10}");
+    assert!(sent.ends_with('…'), "and it warns that it cut: {sent:.10}");
 }
 
 #[tokio::test]
@@ -898,23 +913,23 @@ async fn phone_does_not_appear_in_log_or_stored_reason() {
     assert!(!motivo.is_empty(), "a falha tem motivo");
     assert!(
         !motivo.contains(TEAM_PHONE),
-        "motivo sem telefone: {motivo}"
+        "reason without the phone: {motivo}"
     );
-    assert!(!motivo.contains(CHAVE), "motivo sem chave: {motivo}");
+    assert!(!motivo.contains(CHAVE), "reason without the key: {motivo}");
 
     let texto = String::from_utf8_lossy(&logs.lock().unwrap()).to_string();
     assert!(!texto.is_empty(), "o coletor de log funcionou");
     assert!(
         !texto.contains(PHONE),
-        "o telefone do cliente não pode aparecer no log"
+        "the customer phone may not appear in the log"
     );
     assert!(
         !texto.contains(TEAM_PHONE),
-        "o telefone da equipe não pode aparecer no log"
+        "the team phone may not appear in the log"
     );
     assert!(
         !texto.contains(CHAVE),
-        "a chave da Evolution não pode aparecer no log"
+        "the Evolution key may not appear in the log"
     );
 }
 
@@ -928,17 +943,20 @@ async fn customer_message_waits_for_conversation_turn() {
         .store
         .turns()
         .start(scenario.org, scenario.conversa, Some(scenario.agente.id))
-        .expect("abre o turno");
+        .expect("opens the turn");
 
     let effects = scenario.effects();
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
     assert_eq!(report.deferred, 1);
-    assert!(scenario.outbox_items().is_empty(), "nada na outbox ainda");
+    assert!(
+        scenario.outbox_items().is_empty(),
+        "nothing in the outbox yet"
+    );
     let queue = scenario.case_effects(execution);
     assert_eq!(queue[0].state, EffectState::Pending);
     assert_eq!(
         queue[0].attempts, 0,
-        "esperar o turno não consome tentativa"
+        "waiting for the turn does not consume an attempt"
     );
 
     scenario
@@ -974,7 +992,7 @@ async fn customer_message_with_closed_conversation_becomes_failed() {
             scenario.conversa().version,
             "atendente-de-teste".to_owned(),
         )
-        .expect("fecha a conversa");
+        .expect("closes the conversation");
 
     let report = scenario
         .effects()
@@ -991,13 +1009,13 @@ async fn customer_message_with_closed_conversation_becomes_failed() {
             .as_deref()
             .unwrap_or_default()
             .contains("encerrada"),
-        "o motivo diz que a conversa está encerrada: {:?}",
+        "the reason says the conversation is closed: {:?}",
         queue[0].ultimo_erro
     );
     assert_eq!(
         scenario.total_items(),
         0,
-        "nada entra na outbox de conversa encerrada"
+        "nothing enters the outbox of a closed conversation"
     );
 }
 
@@ -1006,7 +1024,7 @@ async fn exhausted_attempts_become_failed_with_correct_reason() {
     let scenario = Scenario::fresh(
         "esgotado",
         Instancia::Normal,
-        vec![(503, json!({"message": "indisponível"}))],
+        vec![(503, json!({"message": "unavailable"}))],
     )
     .await;
     let opened = scenario.open(vec![notify("aviso")]);
@@ -1094,7 +1112,7 @@ async fn receive_calendar(
         .cloned()
         .unwrap_or((200, json!({})));
     (
-        StatusCode::from_u16(status).expect("status do roteiro"),
+        StatusCode::from_u16(status).expect("script status"),
         Json(reply),
     )
 }
@@ -1113,8 +1131,8 @@ async fn start_fake_calendar(
         .with_state(receiver.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da agenda falsa");
-    let address = listener.local_addr().expect("endereço da agenda falsa");
+        .expect("ephemeral port of the fake schedule");
+    let address = listener.local_addr().expect("address of the fake schedule");
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -1276,13 +1294,16 @@ async fn calendar_minimal_create_and_remove_omit_absent_members() {
     let create = calls
         .iter()
         .find(|call| call.body["operation"] == "create")
-        .expect("chamada de criação");
+        .expect("creation call");
     assert_eq!(create.body["event"], json!({"start": START}));
     let remove = calls
         .iter()
         .find(|call| call.body["operation"] == "remove")
-        .expect("chamada de remoção");
-    assert!(remove.body.get("event").is_none(), "remove não leva evento");
+        .expect("removal call");
+    assert!(
+        remove.body.get("event").is_none(),
+        "remove carries no event"
+    );
     assert_eq!(remove.body["context"]["case_id"], json!(other.to_string()));
     task.abort();
 }
@@ -1290,7 +1311,8 @@ async fn calendar_minimal_create_and_remove_omit_absent_members() {
 #[tokio::test]
 async fn calendar_without_configuration_waits_without_request() {
     let (_base, receiver, task) = start_fake_calendar(Vec::new(), Duration::ZERO).await;
-    let scenario = Scenario::fresh("agenda-sem-config", Instancia::NoChannel, Vec::new()).await;
+    let scenario =
+        Scenario::fresh("schedule-without-config", Instancia::NoChannel, Vec::new()).await;
     let opened = scenario.open(vec![calendar(
         "create",
         Some(START),
@@ -1306,7 +1328,10 @@ async fn calendar_without_configuration_waits_without_request() {
         .cycle_for_org(scenario.org)
         .await
         .expect("ciclo");
-    assert_eq!(report.deferred, 1, "sem configuração a espera é o desfecho");
+    assert_eq!(
+        report.deferred, 1,
+        "without configuration the wait is the outcome"
+    );
     assert_eq!(report.permanent_failures, 0);
     let queue = scenario.case_effects(execution);
     assert_eq!(queue[0].state, EffectState::Pending);
@@ -1318,7 +1343,12 @@ async fn calendar_without_configuration_waits_without_request() {
 #[tokio::test]
 async fn calendar_without_credential_in_environment_waits() {
     let (base, receiver, task) = start_fake_calendar(Vec::new(), Duration::ZERO).await;
-    let scenario = Scenario::fresh("agenda-sem-credencial", Instancia::NoChannel, Vec::new()).await;
+    let scenario = Scenario::fresh(
+        "schedule-without-credential",
+        Instancia::NoChannel,
+        Vec::new(),
+    )
+    .await;
     let opened = scenario.open(vec![calendar(
         "create",
         Some(START),
@@ -1349,7 +1379,7 @@ async fn calendar_transient_status_retries_with_the_same_key() {
         vec![
             (
                 503,
-                json!({"error": {"code": "INTERNAL", "message": "indisponível"}}),
+                json!({"error": {"code": "INTERNAL", "message": "unavailable"}}),
             ),
             (200, json!({})),
         ],
@@ -1376,19 +1406,26 @@ async fn calendar_transient_status_retries_with_the_same_key() {
     let report = effects.cycle_for_org(scenario.org).await.expect("1º ciclo");
     assert_eq!(report.transient_failures, 1);
     let queue = scenario.case_effects(execution);
-    assert_eq!(queue[0].state, EffectState::Pending, "volta para a fila");
+    assert_eq!(
+        queue[0].state,
+        EffectState::Pending,
+        "goes back to the queue"
+    );
     assert_eq!(queue[0].attempts, 1);
     let reason = queue[0].ultimo_erro.clone().unwrap_or_default();
     assert!(
         reason.contains("HTTP 503") && reason.contains("INTERNAL"),
-        "motivo: {reason}"
+        "reason: {reason}"
     );
 
     scenario.advance(50);
-    let report = effects.cycle_for_org(scenario.org).await.expect("2º ciclo");
+    let report = effects
+        .cycle_for_org(scenario.org)
+        .await
+        .expect("2nd cycle");
     assert_eq!(report.sent, 1);
     let calls = calendar_calls(&receiver);
-    assert_eq!(calls.len(), 2, "uma nova tentativa");
+    assert_eq!(calls.len(), 2, "a new attempt");
     assert!(calls[0].idempotency.is_some());
     assert_eq!(calls[0].idempotency, calls[1].idempotency, "mesma chave");
     assert_eq!(scenario.case_effects(execution)[0].state, EffectState::Sent);
@@ -1428,18 +1465,21 @@ async fn calendar_permanent_4xx_fails_once_and_keeps_only_the_code() {
     ));
 
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
-    assert_eq!(report.permanent_failures, 1, "4xx não repete");
+    assert_eq!(report.permanent_failures, 1, "4xx is not retried");
     let queue = scenario.case_effects(execution);
     assert_eq!(queue[0].state, EffectState::Failed);
     let reason = queue[0].ultimo_erro.clone().unwrap_or_default();
-    assert!(reason.contains("EXECUTOR_NOT_FOUND"), "motivo: {reason}");
-    assert!(!reason.contains("sumiu"), "o corpo cru não é gravado");
+    assert!(reason.contains("EXECUTOR_NOT_FOUND"), "reason: {reason}");
+    assert!(!reason.contains("sumiu"), "the raw body is not written");
     assert_eq!(scenario.metrics.failed_effects.value(), 1);
     assert_eq!(calendar_calls(&receiver).len(), 1);
 
     scenario.advance(50);
-    let report = effects.cycle_for_org(scenario.org).await.expect("2º ciclo");
-    assert_eq!(report, FlowEffectReport::default(), "não volta a tentar");
+    let report = effects
+        .cycle_for_org(scenario.org)
+        .await
+        .expect("2nd cycle");
+    assert_eq!(report, FlowEffectReport::default(), "it does not try again");
     assert_eq!(calendar_calls(&receiver).len(), 1);
     task.abort();
 }
@@ -1477,7 +1517,7 @@ async fn calendar_timeout_is_transient() {
         queue[0]
             .ultimo_erro
             .as_deref()
-            .is_some_and(|reason| reason.contains("tempo esgotado")),
+            .is_some_and(|reason| reason.contains("timed out")),
         "motivo: {:?}",
         queue[0].ultimo_erro
     );
@@ -1522,13 +1562,16 @@ async fn calendar_secret_stays_out_of_logs_and_stored_reason() {
     assert_eq!(report.permanent_failures, 1);
     let token = "segredo-agenda-fx-teste";
     let logs = String::from_utf8_lossy(&captured_logs().lock().unwrap()).to_string();
-    assert!(!logs.contains(token), "a credencial não pode ir para o log");
+    assert!(
+        !logs.contains(token),
+        "the credential may not go to the log"
+    );
     let queue = scenario.case_effects(execution);
     let reason = queue[0].ultimo_erro.clone().unwrap_or_default();
     assert!(reason.contains("UNAUTHORIZED"));
-    assert!(!reason.contains(token), "nem no motivo gravado");
+    assert!(!reason.contains(token), "not even in the recorded reason");
     let events = format!("{:?}", scenario.events(scenario.ficha));
-    assert!(!events.contains(token), "nem nos eventos da Ficha");
+    assert!(!events.contains(token), "not even in the Case events");
     task.abort();
 }
 
@@ -1569,7 +1612,10 @@ async fn calendar_body_over_16_kib_fails_without_request() {
         "motivo: {:?}",
         queue[0].ultimo_erro
     );
-    assert!(calendar_calls(&receiver).is_empty(), "nada sai da máquina");
+    assert!(
+        calendar_calls(&receiver).is_empty(),
+        "nothing leaves the machine"
+    );
     task.abort();
 }
 
@@ -1594,9 +1640,13 @@ async fn calendar_and_whatsapp_effects_share_one_cycle() {
         .cycle_for_org(scenario.org)
         .await
         .expect("ciclo");
-    assert_eq!(report.sent, 2, "WhatsApp e agenda no mesmo ciclo");
-    assert_eq!(scenario.records().len(), 1, "um envio ao WhatsApp");
-    assert_eq!(calendar_calls(&receiver).len(), 1, "um envio à agenda");
+    assert_eq!(report.sent, 2, "WhatsApp and schedule in the same cycle");
+    assert_eq!(scenario.records().len(), 1, "one sending to WhatsApp");
+    assert_eq!(
+        calendar_calls(&receiver).len(),
+        1,
+        "one sending to the schedule"
+    );
     assert!(
         scenario
             .case_effects(execution)

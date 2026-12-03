@@ -379,12 +379,12 @@ async fn active_flow_runs_are_counted_per_node() {
 #[tokio::test]
 async fn two_orgs_do_not_leak_into_each_other() {
     let scenario = Scenario::new("orgs").await;
-    let first = scenario.create_org("primeira").await;
+    let first = scenario.create_org("first").await;
     let first_token = scenario.create_token(&first).await;
     let first_agent = scenario
         .create_agent(&first, &first_token, "agente-um")
         .await;
-    let second = scenario.create_org("segunda").await;
+    let second = scenario.create_org("second").await;
     let second_token = scenario.create_token(&second).await;
     let second_agent = scenario
         .create_agent(&second, &second_token, "agente-dois")
@@ -464,7 +464,7 @@ async fn isolation_and_authentication() {
     let scenario = Scenario::new("isolation").await;
     let org = scenario.create_org("isolamento").await;
     let token = scenario.create_token(&org).await;
-    let other = scenario.create_org("outra").await;
+    let other = scenario.create_org("other").await;
     let other_token = scenario.create_token(&other).await;
 
     let path = format!("{}?from=0&to=1000", summary_path(&org));

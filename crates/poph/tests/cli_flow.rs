@@ -265,7 +265,7 @@ fn publish_new_revision_requires_version_and_leaves_revision_1_untouched() {
     ]);
     assert_eq!(exit_code(&stale), 1);
     assert!(
-        texto(&stale.stderr).contains("não confere"),
+        texto(&stale.stderr).contains("does not match"),
         "{}",
         texto(&stale.stderr)
     );

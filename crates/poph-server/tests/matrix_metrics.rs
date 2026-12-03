@@ -30,10 +30,10 @@ impl Scenario {
         let dir =
             std::env::temp_dir().join(format!("poph-metricas-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("cria a pasta do teste");
+        fs::create_dir_all(&dir).expect("creates the test folder");
         let clock = Arc::new(AtomicI64::new(1_000));
         let store = Store::open_at(&dir.join("harness.db"), &dir.join("rag.db"))
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || clock.fetch_add(1, Ordering::SeqCst)));
         Self {
             dir,
@@ -73,7 +73,7 @@ fn create_org(store: &Store, slug: &str) -> OrgId {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
@@ -88,7 +88,7 @@ fn create_agent(store: &Store, org: OrgId) -> AgentId {
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
         .id
 }
 
@@ -105,7 +105,7 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
         .id
 }
 
@@ -126,13 +126,13 @@ fn customer_msg(store: &Store, org: OrgId, conversation: ConversationId, text: &
                 turn_id: None,
             },
         )
-        .expect("grava a mensagem")
+        .expect("writes the message")
         .id
         .to_string()
 }
 
 fn new_metrics() -> Arc<MetricsMatrix> {
-    Arc::new(MetricsMatrix::register(&Registry::new()).expect("registra as métricas"))
+    Arc::new(MetricsMatrix::register(&Registry::new()).expect("records the metrics"))
 }
 
 #[derive(Clone, Copy)]
@@ -217,7 +217,7 @@ impl MatrixTarget for Signal {
         _send: &poph_server::matrix_mirror::AssetSend,
     ) -> Result<PublishedAsset, CallError> {
         Err(CallError::Configuration(
-            "sem mídia neste destino".to_owned(),
+            "no media at this destination".to_owned(),
         ))
     }
 
@@ -270,43 +270,40 @@ async fn cursor_lag_rises_with_synapse_down_and_returns_to_zero() {
     let org = create_org(&store, "atraso");
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, "5521977770001");
-    store.matrix().enable(org).expect("liga o módulo");
-    customer_msg(&store, org, conversation, "primeira");
-    customer_msg(&store, org, conversation, "segunda");
+    store.matrix().enable(org).expect("enables the module");
+    customer_msg(&store, org, conversation, "first");
+    customer_msg(&store, org, conversation, "second");
 
-    let fake = Fake::new(Mode::Outside, "indisponível");
+    let fake = Fake::new(Mode::Outside, "unavailable");
     let metrics = new_metrics();
     let now = Arc::new(AtomicI64::new(31_000));
     let clock = Arc::clone(&now);
     let mirror = MatrixMirror::new(Arc::clone(&store), Signal(Arc::clone(&fake)), &config())
-        .expect("monta o espelho")
+        .expect("builds the mirror")
         .with_metrics(Arc::clone(&metrics))
         .with_clock(Arc::new(move || clock.load(Ordering::SeqCst)));
 
-    mirror.cycle().await.expect("ciclo com o Synapse fora");
+    mirror.cycle().await.expect("cycle with Synapse down");
     let initial = metrics.cursor_age_seconds.value();
     assert!(
         (29..=31).contains(&initial),
-        "com o Synapse fora, a primeira mensagem tem ~30 s de atraso; veio {initial}"
+        "with Synapse down, the first message has ~30 s of delay; got {initial}"
     );
 
     now.store(91_000, Ordering::SeqCst);
-    mirror
-        .cycle()
-        .await
-        .expect("ciclo com o Synapse ainda fora");
+    mirror.cycle().await.expect("cycle with Synapse still down");
     let after = metrics.cursor_age_seconds.value();
     assert!(
         after > initial && (89..=91).contains(&after),
-        "o atraso tem de subir enquanto o Synapse está fora; veio {after} (antes {initial})"
+        "the delay must rise while Synapse is down; got {after} (before {initial})"
     );
 
     fake.set_mode(Mode::Normal);
-    mirror.cycle().await.expect("ciclo com o Synapse de volta");
+    mirror.cycle().await.expect("cycle with Synapse back");
     assert_eq!(
         metrics.cursor_age_seconds.value(),
         0,
-        "com o Synapse de volta e tudo espelhado, o atraso volta a zero"
+        "with Synapse back and everything mirrored, the delay goes back to zero"
     );
     assert_eq!(metrics.mirrored_messages.value(), 2);
 }
@@ -318,35 +315,35 @@ async fn mirror_counters_count_attempts_errors_and_429() {
     let org = create_org(&store, "contadores");
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, "5521977770002");
-    store.matrix().enable(org).expect("liga o módulo");
+    store.matrix().enable(org).expect("enables the module");
     customer_msg(&store, org, conversation, "um");
     customer_msg(&store, org, conversation, "dois");
 
     let fake = Fake::new(Mode::Limit, "limite");
     let metrics = new_metrics();
     let mirror = MatrixMirror::new(Arc::clone(&store), Signal(Arc::clone(&fake)), &config())
-        .expect("monta o espelho")
+        .expect("builds the mirror")
         .with_metrics(Arc::clone(&metrics));
 
-    mirror.cycle().await.expect("ciclo com limite de taxa");
+    mirror.cycle().await.expect("cycle with rate limit");
     assert_eq!(metrics.attempts.value(), 2);
-    assert_eq!(metrics.responses_429.value(), 1, "o 429 conta uma vez");
+    assert_eq!(metrics.responses_429.value(), 1, "the 429 counts once");
     assert_eq!(
         metrics.transient_errors.value(),
         1,
-        "o 429 é transitório: conta como erro transitório"
+        "the 429 is transient: it counts as a transient error"
     );
     assert_eq!(metrics.definitive_errors.value(), 0);
     assert_eq!(metrics.mirrored_messages.value(), 0);
 
     fake.set_mode(Mode::Normal);
-    mirror.cycle().await.expect("ciclo sem limite");
+    mirror.cycle().await.expect("cycle without limit");
     assert_eq!(metrics.attempts.value(), 5);
     assert_eq!(metrics.mirrored_messages.value(), 2);
     assert_eq!(
         metrics.responses_429.value(),
         1,
-        "sem novo 429, o contador fica"
+        "without a new 429, the counter stays"
     );
 }
 
@@ -357,14 +354,14 @@ async fn poison_message_isolated_counts_and_logs_org_and_conversation() {
     let org = create_org(&store, "isolada");
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, "5521977770003");
-    store.matrix().enable(org).expect("liga o módulo");
-    customer_msg(&store, org, conversation, "VENENO aqui");
+    store.matrix().enable(org).expect("enables the module");
+    customer_msg(&store, org, conversation, "POISON here");
     customer_msg(&store, org, conversation, "depois");
 
-    let fake = Fake::new(Mode::Venenoso("VENENO"), "recusado");
+    let fake = Fake::new(Mode::Venenoso("POISON"), "recusado");
     let metrics = new_metrics();
     let mirror = MatrixMirror::new(Arc::clone(&store), Signal(Arc::clone(&fake)), &config())
-        .expect("monta o espelho")
+        .expect("builds the mirror")
         .with_metrics(Arc::clone(&metrics));
     let (capture, _guard) = capture_logs();
 
@@ -377,16 +374,16 @@ async fn poison_message_isolated_counts_and_logs_org_and_conversation() {
     assert_eq!(
         metrics.mirrored_messages.value(),
         1,
-        "a mensagem seguinte sai"
+        "the next message goes out"
     );
     let log = capture.text();
     let line = log
         .lines()
-        .find(|line| line.contains("mensagem isolada"))
-        .unwrap_or_else(|| panic!("falta o aviso de isolamento no log:\n{log}"));
+        .find(|line| line.contains("message isolated"))
+        .unwrap_or_else(|| panic!("missing the isolation notice in the log:\n{log}"));
     assert!(
         line.contains(&conversation.to_string()) && line.contains(&org.to_string()),
-        "o aviso de isolamento leva org e conversa; linha: {line}"
+        "the isolation notice carries org and conversation; line: {line}"
     );
 }
 
@@ -401,16 +398,16 @@ async fn canary_value_never_appears_in_module_log() {
     let org = create_org(&store, "canario");
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, CANARY_PHONE);
-    store.matrix().enable(org).expect("liga o módulo");
+    store.matrix().enable(org).expect("enables the module");
     customer_msg(&store, org, conversation, CANARY_TEXT);
     let fake = Fake::new(Mode::Venenoso(CANARY_TEXT), CANARIO_TOKEN);
     let mirror = MatrixMirror::new(Arc::clone(&store), Signal(Arc::clone(&fake)), &config())
-        .expect("monta o espelho")
+        .expect("builds the mirror")
         .with_metrics(new_metrics());
 
     let (capture, guard) = capture_logs();
     fake.set_mode(Mode::Outside);
-    mirror.cycle().await.expect("ciclo transitório");
+    mirror.cycle().await.expect("transient cycle");
     fake.set_mode(Mode::Venenoso(CANARY_TEXT));
     for _ in 0..3 {
         mirror.cycle().await.expect("ciclo definitivo");
@@ -420,11 +417,11 @@ async fn canary_value_never_appears_in_module_log() {
     store
         .matrix()
         .ensure_room(org, conversation, room, None)
-        .expect("grava a sala");
+        .expect("writes the room");
     store
         .matrix()
         .mark_room_ready(org, conversation)
-        .expect("sala pronta");
+        .expect("room ready");
     let ids = GhostIds::of_config(&config()).expect("ids");
     let delivery = AttendantResponse::with_caps(
         Arc::new(HarnessResponsePort::fresh(Arc::clone(&store))),
@@ -450,13 +447,13 @@ async fn canary_value_never_appears_in_module_log() {
 
     let log = capture.text();
     assert!(
-        log.contains("isolada") || log.contains("resposta do atendente enfileirada"),
-        "o teste precisa ter logs de verdade para valer; log:\n{log}"
+        log.contains("isolated") || log.contains("attendant reply queued"),
+        "the test needs real logs to count; log:\n{log}"
     );
     for canario in [CANARY_PHONE, CANARY_TEXT, CANARIO_TOKEN] {
         assert!(
             !log.contains(canario),
-            "o valor-canário `{canario}` vazou para o log:\n{log}"
+            "the canary value `{canario}` leaked into the log:\n{log}"
         );
     }
 }
@@ -468,16 +465,16 @@ async fn attendant_reply_counters_become_metrics() {
     let org = create_org(&store, "contadores-resposta");
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, "5521977770004");
-    store.matrix().enable(org).expect("liga o módulo");
+    store.matrix().enable(org).expect("enables the module");
     let room = "!contadores-sala:matrix-dev.local";
     store
         .matrix()
         .ensure_room(org, conversation, room, None)
-        .expect("grava a sala");
+        .expect("writes the room");
     store
         .matrix()
         .mark_room_ready(org, conversation)
-        .expect("sala pronta");
+        .expect("room ready");
 
     let metrics = new_metrics();
     let ids = GhostIds::of_config(&config()).expect("ids");
@@ -500,7 +497,7 @@ async fn attendant_reply_counters_become_metrics() {
             "content": body,
         })
     };
-    let human = || json!({ "msgtype": "m.text", "body": "olá" });
+    let human = || json!({ "msgtype": "m.text", "body": "hello" });
 
     delivery
         .deliver("txn-1", vec![text("$c-1:matrix-dev.local", room, human())])
@@ -543,18 +540,18 @@ async fn attendant_reply_counters_become_metrics() {
     assert_eq!(
         metrics.responses_queued.value(),
         1,
-        "mídia não vira resposta ao cliente"
+        "media does not become a customer reply"
     );
 
     let versao = store
         .conversations()
         .get(org, conversation)
-        .expect("lê a conversa")
+        .expect("reads the conversation")
         .version;
     store
         .conversations()
         .close_audited(org, conversation, versao, "teste".to_owned())
-        .expect("encerra a conversa");
+        .expect("ends the conversation");
     delivery
         .deliver("txn-5", vec![text("$c-4:matrix-dev.local", room, human())])
         .await
@@ -563,15 +560,15 @@ async fn attendant_reply_counters_become_metrics() {
     assert_eq!(
         metrics.responses_queued.value(),
         1,
-        "conversa encerrada não enfileira para o cliente"
+        "a closed conversation does not queue for the customer"
     );
 }
 
 async fn http_metrics(state: ServerState) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("address");
     let (disable, signal) = tokio::sync::oneshot::channel::<()>();
     let servidor = tokio::spawn(async move {
         let _ = poph_server::serve_at(listener, state, async {
@@ -582,11 +579,11 @@ async fn http_metrics(state: ServerState) -> String {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut body = None;
     for _ in 0..100 {
         if let Ok(reply) = client.get(format!("http://{address}/metrics")).send().await {
-            body = Some(reply.text().await.expect("corpo do /metrics"));
+            body = Some(reply.text().await.expect("/metrics body"));
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -600,15 +597,15 @@ fn state_with_module(label: &str, enabled: bool) -> (ServerState, PathBuf) {
     let dir =
         std::env::temp_dir().join(format!("poph-metricas-http-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+    fs::create_dir_all(dir.join("dados")).expect("data folder");
     let mut cfg = HarnessConfig::default();
     cfg.data.directory = dir.join("dados");
     cfg.matrix = Some(MatrixConfig {
         enabled,
         ..config()
     });
-    let store = Arc::new(Store::open(&cfg).expect("abre o banco"));
-    let state = ServerState::new(store, cfg).expect("estado do servidor");
+    let store = Arc::new(Store::open(&cfg).expect("opens the database"));
+    let state = ServerState::new(store, cfg).expect("server state");
     (state, dir)
 }
 
@@ -634,18 +631,18 @@ const MATRIX_NAMES: [&str; 15] = [
 async fn module_metrics_absent_when_module_off() {
     let (state, dir) = state_with_module("desligado", false);
     assert!(
-        state.matrix_metrics().expect("sem erro").is_none(),
-        "com [matrix] desligado, as métricas do módulo não são declaradas"
+        state.matrix_metrics().expect("without error").is_none(),
+        "with [matrix] disabled, the module metrics are not declared"
     );
     let text = http_metrics(state).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
         text.contains("poph_process_memory_bytes"),
-        "sanidade: o /metrics responde"
+        "sanity: /metrics answers"
     );
     assert!(
         !text.contains("poph_matrix_"),
-        "com o módulo desligado nenhuma poph_matrix_* pode aparecer:\n{text}"
+        "with the module disabled no poph_matrix_* may appear:\n{text}"
     );
 }
 
@@ -654,16 +651,13 @@ async fn module_metrics_appear_once_when_prepared() {
     let (state, dir) = state_with_module("ligado", true);
     let first = state
         .matrix_metrics()
-        .expect("prepara as métricas")
-        .expect("módulo ligado");
+        .expect("prepares the metrics")
+        .expect("module enabled");
     let second = state
         .matrix_metrics()
         .expect("segunda chamada")
-        .expect("módulo ligado");
-    assert!(
-        Arc::ptr_eq(&first, &second),
-        "mesmo handle nas duas chamadas"
-    );
+        .expect("module enabled");
+    assert!(Arc::ptr_eq(&first, &second), "same handle in both calls");
     first.mirrored_messages.increment(3);
     let text = http_metrics(state).await;
     let _ = fs::remove_dir_all(&dir);
@@ -671,12 +665,12 @@ async fn module_metrics_appear_once_when_prepared() {
         assert_eq!(
             text.matches(&format!("# HELP {name} ")).count(),
             1,
-            "{name} deve aparecer exatamente uma vez no /metrics"
+            "{name} must appear exactly once in /metrics"
         );
     }
     assert!(
         text.contains("poph_matrix_mirrored_messages_total 3\n"),
-        "o valor incrementado aparece no /metrics"
+        "the incremented value appears in /metrics"
     );
 }
 

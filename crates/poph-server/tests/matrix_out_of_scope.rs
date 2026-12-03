@@ -27,10 +27,10 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let clock = Arc::new(AtomicI64::new(1_000));
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || clock.fetch_add(1, Ordering::SeqCst)));
         Self {
             folder,
@@ -70,7 +70,7 @@ fn create_org(store: &Store, slug: &str) -> OrgId {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
@@ -85,7 +85,7 @@ fn create_agent(store: &Store, org: OrgId) -> AgentId {
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
         .id
 }
 
@@ -102,7 +102,7 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
         .id
 }
 
@@ -124,7 +124,7 @@ fn client_message(store: &Store, org: OrgId, conversation: ConversationId, text:
             },
             &[],
         )
-        .expect("grava a mensagem");
+        .expect("writes the message");
 }
 
 fn agent_message(store: &Store, org: OrgId, conversation: ConversationId, text: &str) {
@@ -149,7 +149,7 @@ fn agent_message(store: &Store, org: OrgId, conversation: ConversationId, text: 
 }
 
 fn cursor(store: &Store, org: OrgId) -> (u64, String) {
-    let cursors = store.matrix().read_cursors(org).expect("lê os cursores");
+    let cursors = store.matrix().read_cursors(org).expect("reads the cursors");
     (cursors.messages, cursors.message_ids)
 }
 
@@ -157,8 +157,8 @@ fn last_rowid_and_id(store: &Store) -> (u64, String) {
     let (rowid, id) = store
         .messages()
         .last_rowid()
-        .expect("lê a última rowid")
-        .expect("tem mensagem");
+        .expect("reads the last rowid")
+        .expect("has a message");
     (rowid, id.to_string())
 }
 
@@ -201,7 +201,7 @@ fn transient_error() -> CallError {
         operation: "send",
         status: 503,
         errcode: Some("M_UNKNOWN".to_owned()),
-        message: "indisponível".to_owned(),
+        message: "unavailable".to_owned(),
         retry_after_ms: None,
     }
 }
@@ -263,7 +263,7 @@ impl MatrixTarget for Signal {
         _asset: &AssetSend,
     ) -> Result<PublishedAsset, CallError> {
         Err(CallError::Configuration(
-            "sem mídia neste destino".to_owned(),
+            "no media at this destination".to_owned(),
         ))
     }
 
@@ -273,7 +273,7 @@ impl MatrixTarget for Signal {
 }
 
 fn mirror(scenario: &Scenario, fake: Arc<Fake>) -> MatrixMirror<Signal> {
-    MatrixMirror::new(scenario.store(), Signal(fake), &config()).expect("monta o espelho")
+    MatrixMirror::new(scenario.store(), Signal(fake), &config()).expect("builds the mirror")
 }
 
 #[tokio::test]
@@ -283,7 +283,7 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
     let org = create_org(&store, "a");
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, "5511977770001");
-    store.matrix().enable(org).expect("liga o módulo");
+    store.matrix().enable(org).expect("enables the module");
 
     for tipo in UnsupportedContent::ALL_VALUES {
         client_message(&store, org, conversation, tipo.history_text());
@@ -292,7 +292,7 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
         &store,
         org,
         conversation,
-        "tudo bem, pode me responder por texto?",
+        "all good, can you answer me by text?",
     );
 
     let fake = Fake::new();
@@ -305,7 +305,7 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
     assert_eq!(
         texts.len(),
         7,
-        "seis avisos e a legenda de texto: {texts:?}"
+        "six notices and the text caption: {texts:?}"
     );
     for (delivered, tipo) in texts.iter().zip(UnsupportedContent::ALL_VALUES) {
         assert_eq!(delivered.msgtype, "m.notice", "{tipo:?}");
@@ -313,18 +313,15 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
         assert_eq!(
             delivered.sender,
             format!("@ph_ag_{agent}:matrix-dev.local"),
-            "o aviso é do fantasma do agente, dono da sala"
+            "the notice comes from the agent ghost, the room owner"
         );
     }
     let last = &texts[6];
-    assert_eq!(
-        last.msgtype, "m.text",
-        "a mensagem seguinte entra como texto"
-    );
-    assert_eq!(last.body, "tudo bem, pode me responder por texto?");
+    assert_eq!(last.msgtype, "m.text", "the next message enters as text");
+    assert_eq!(last.body, "all good, can you answer me by text?");
     assert_eq!(
         last.sender, "@ph_wa_5511977770001:matrix-dev.local",
-        "a legenda de texto sai pelo fantasma do cliente, como antes"
+        "the text caption goes out through the customer ghost, as before"
     );
     assert_eq!(report.sent, 7);
     assert_eq!(cursor(&store, org), last_rowid_and_id(&store));
@@ -337,7 +334,7 @@ async fn reprocessing_notice_does_not_duplicate_in_room() {
     let org = create_org(&store, "b");
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, "5511977770002");
-    store.matrix().enable(org).expect("liga o módulo");
+    store.matrix().enable(org).expect("enables the module");
     client_message(
         &store,
         org,
@@ -348,12 +345,12 @@ async fn reprocessing_notice_does_not_duplicate_in_room() {
     let fake = Fake::new();
     *fake.transient_failures.lock().unwrap() = 1;
     let service = mirror(&scenario, Arc::clone(&fake));
-    service.cycle().await.expect("primeiro ciclo");
+    service.cycle().await.expect("first cycle");
     assert!(fake.texts().is_empty(), "a primeira tentativa falhou");
-    service.cycle().await.expect("segundo ciclo");
+    service.cycle().await.expect("second cycle");
 
     let texts = fake.texts();
-    assert_eq!(texts.len(), 1, "um aviso só na sala: {texts:?}");
+    assert_eq!(texts.len(), 1, "a single notice in the room: {texts:?}");
     assert_eq!(texts[0].msgtype, "m.notice");
     let txn = texts[0].txn.clone();
     assert_eq!(fake.attempts_for(&txn), 2, "a mesma entrega foi repetida");
@@ -367,7 +364,7 @@ async fn history_written_by_attendant_stays_as_text() {
     let org = create_org(&store, "c");
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, "5511977770003");
-    store.matrix().enable(org).expect("liga o módulo");
+    store.matrix().enable(org).expect("enables the module");
     agent_message(
         &store,
         org,
@@ -383,6 +380,9 @@ async fn history_written_by_attendant_stays_as_text() {
 
     let texts = fake.texts();
     assert_eq!(texts.len(), 1, "{texts:?}");
-    assert_eq!(texts[0].msgtype, "m.text", "só o cliente vira aviso");
+    assert_eq!(
+        texts[0].msgtype, "m.text",
+        "only the customer becomes a notice"
+    );
     assert_eq!(texts[0].sender, format!("@ph_ag_{agent}:matrix-dev.local"));
 }

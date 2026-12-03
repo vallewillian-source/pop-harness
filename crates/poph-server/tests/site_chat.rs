@@ -69,7 +69,7 @@ impl Fixture {
         config.data.directory = root.clone();
         config.site_chat.max_text_bytes = 256;
         let store = Arc::new(Store::open(&config).expect("open"));
-        let account = add_account(&store, "primeira");
+        let account = add_account(&store, "first");
         Self {
             root,
             config,
@@ -135,7 +135,7 @@ fn add_account(store: &Store, slug: &str) -> Account {
     let org = store
         .orgs()
         .create(NewOrg {
-            name: "Organização de teste".to_owned(),
+            name: "Test organization".to_owned(),
             slug: slug.to_owned(),
             config_json: "{}".to_owned(),
         })
@@ -301,8 +301,8 @@ fn prompt_text(request: &Request) -> String {
 #[tokio::test]
 async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
     let fixture = Fixture::new();
-    let other = add_account(&fixture.store, "segunda");
-    let another_agent = add_agent(&fixture.store, fixture.account.org, "outro-agente");
+    let other = add_account(&fixture.store, "second");
+    let another_agent = add_agent(&fixture.store, fixture.account.org, "other-agent");
     let fake = Arc::new(FakeProvider::with_scripts(
         (0..4).map(|_| answer("Resposta de teste.")).collect(),
     ));
@@ -366,7 +366,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
     for (index, (id, key, text)) in [
         (one, "a", "Pergunta exclusiva da Aurora"),
         (two, "a", "Pergunta exclusiva da Lua"),
-        (one, "b", "Segunda pergunta da Aurora"),
+        (one, "b", "Second question from Aurora"),
         (two, "b", "Segunda pergunta da Lua"),
     ]
     .into_iter()
@@ -408,7 +408,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
         let replay = server.send(account, id, key, text, StatusCode::OK).await;
         assert_eq!(accepted, replay);
         let conflict = server
-            .send(account, id, key, "Outro texto", StatusCode::CONFLICT)
+            .send(account, id, key, "Other text", StatusCode::CONFLICT)
             .await;
         assert_eq!(conflict["code"], "idempotency_conflict");
         latest_turn = accepted["turn_id"].clone();
@@ -472,7 +472,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
         older["messages"].as_array().expect("older messages").len(),
         3
     );
-    assert_eq!(older["messages"][0]["text"], "Segunda pergunta da Aurora");
+    assert_eq!(older["messages"][0]["text"], "Second question from Aurora");
 
     read(
         server
@@ -673,7 +673,7 @@ async fn overlapping_turns_cancel_and_resume_without_owning_the_subscription() {
             account,
             id,
             "different",
-            "Outra mensagem",
+            "Another message",
             StatusCode::ACCEPTED,
         )
         .await;
@@ -701,7 +701,7 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
         .create(
             account.org,
             account.agent,
-            "visitante em execução".to_owned(),
+            "visitor in execution".to_owned(),
         )
         .expect("conversation");
     let (queued, _) = fixture
@@ -716,8 +716,8 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
             .submit(
                 account.org,
                 conversation,
-                "primeira".to_owned(),
-                "Mensagem antes da interrupção".to_owned(),
+                "first".to_owned(),
+                "Message before the interruption".to_owned(),
             )
             .expect("accepted turn")
         else {
@@ -740,9 +740,7 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
             .is_some()
     );
     fixture.store = Arc::new(Store::open(&fixture.config).expect("reopen database"));
-    let fake = Arc::new(FakeProvider::with_scripts(vec![answer(
-        "Resposta recuperada.",
-    )]));
+    let fake = Arc::new(FakeProvider::with_scripts(vec![answer("Recovered reply.")]));
     let server = fixture.start(fake.clone()).await;
     let path = format!("/site-conversations/{running}/turns/{}", running_key.turn);
     let result = read(
@@ -757,8 +755,8 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
         .send(
             account,
             &running.to_string(),
-            "primeira",
-            "Mensagem antes da interrupção",
+            "first",
+            "Message before the interruption",
             StatusCode::OK,
         )
         .await;
@@ -800,12 +798,7 @@ async fn tool_policy_and_request_limits_are_enforced() {
         .await;
     assert_eq!(invalid["details"]["field"], "external_ref");
     let data = server
-        .create(
-            account,
-            account.agent,
-            "visitante de teste",
-            StatusCode::CREATED,
-        )
+        .create(account, account.agent, "test visitor", StatusCode::CREATED)
         .await;
     let id = data["conversation_id"].as_str().expect("conversation");
     let invalid = server
@@ -813,13 +806,13 @@ async fn tool_policy_and_request_limits_are_enforced() {
             account,
             id,
             "x",
-            &"á".repeat(129),
+            &"\u{5b57}".repeat(129),
             StatusCode::UNPROCESSABLE_ENTITY,
         )
         .await;
     assert_eq!(invalid["details"]["field"], "text");
     let invalid = server
-        .send(account, id, "", "Texto", StatusCode::UNPROCESSABLE_ENTITY)
+        .send(account, id, "", "Text", StatusCode::UNPROCESSABLE_ENTITY)
         .await;
     assert_eq!(invalid["details"]["field"], "idempotency_key");
     let invalid = read(
@@ -847,7 +840,7 @@ async fn tool_policy_and_request_limits_are_enforced() {
             account.agent,
             0,
             &serde_json::to_string(&instructions).expect("instructions"),
-            "Orientações.",
+            "Guidelines.",
             true,
         )
         .expect("save");
@@ -861,7 +854,7 @@ async fn tool_policy_and_request_limits_are_enforced() {
         .await;
     assert_eq!(blocked["code"], "agent_not_public");
     let blocked = server
-        .send(account, id, "x", "Texto", StatusCode::UNPROCESSABLE_ENTITY)
+        .send(account, id, "x", "Text", StatusCode::UNPROCESSABLE_ENTITY)
         .await;
     assert_eq!(blocked["code"], "agent_not_public");
     assert!(fake.received().is_empty());
@@ -894,7 +887,7 @@ async fn measure(provider: Arc<dyn LlmProvider>, label: &str, samples: usize) {
         .create(
             account,
             account.agent,
-            "visitante de medição",
+            "measurement visitor",
             StatusCode::CREATED,
         )
         .await;
@@ -910,7 +903,7 @@ async fn measure(provider: Arc<dyn LlmProvider>, label: &str, samples: usize) {
                 account,
                 conversation,
                 &sample.to_string(),
-                "Responda apenas 'Olá.'",
+                "Answer only 'Hello.'",
                 StatusCode::ACCEPTED,
             )
             .await;
@@ -941,7 +934,7 @@ fn percentiles(samples: &mut [f64]) -> (f64, f64) {
 async fn measure_site_fake_model() {
     measure(
         Arc::new(FakeProvider::with_scripts(
-            (0..20).map(|_| answer("Olá.")).collect(),
+            (0..20).map(|_| answer("Hello.")).collect(),
         )),
         "simulated",
         20,
@@ -1073,12 +1066,12 @@ response_fields = {{ status = "/lead/status" }}
             account.agent,
             0,
             &instructions.to_json(),
-            "Orientações.",
+            "Guidelines.",
             true,
         )
         .expect("save");
 
-    let other = add_account(&fixture.store, "outra-org");
+    let other = add_account(&fixture.store, "other-org");
     fixture
         .store
         .instructions()
@@ -1087,7 +1080,7 @@ response_fields = {{ status = "/lead/status" }}
             other.agent,
             0,
             &instructions.to_json(),
-            "Orientações.",
+            "Guidelines.",
             true,
         )
         .expect("other organization instructions");
@@ -1097,11 +1090,11 @@ response_fields = {{ status = "/lead/status" }}
         register_lead_call("original-call", Some(true)),
         answer("O aviso foi enviado."),
         register_lead_call("original-call", Some(false)),
-        answer("O serviço de registro está indisponível."),
+        answer("The registration service is unavailable."),
         register_lead_call("slow-call", None),
-        answer("O serviço demorou para responder."),
+        answer("The service took too long to answer."),
         register_lead_call("foreign-call", Some(true)),
-        answer("O registro não está disponível."),
+        answer("The registration is not available."),
     ]));
     let server = fixture.start(fake.clone()).await;
     let conversation = server
@@ -1155,7 +1148,7 @@ response_fields = {{ status = "/lead/status" }}
     }
 
     let other_conversation = server
-        .create(&other, other.agent, "outro visitante", StatusCode::CREATED)
+        .create(&other, other.agent, "another visitor", StatusCode::CREATED)
         .await;
     let other_id = other_conversation["conversation_id"]
         .as_str()

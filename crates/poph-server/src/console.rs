@@ -73,7 +73,7 @@ pub fn serve(uri: &Uri, method: &Method) -> Response {
         return ApiError::new(
             StatusCode::NOT_FOUND,
             "not_found",
-            format!("a rota `{path}` não existe"),
+            format!("the route `{path}` does not exist"),
         )
         .with_details(serde_json::json!({ "path": path }))
         .into_response();
@@ -90,7 +90,7 @@ pub fn serve(uri: &Uri, method: &Method) -> Response {
         return ApiError::new(
             StatusCode::NOT_FOUND,
             "not_found",
-            format!("o arquivo `{path}` não existe no Console"),
+            format!("the file `{path}` does not exist in the Console"),
         )
         .into_response();
     } else {
@@ -100,7 +100,7 @@ pub fn serve(uri: &Uri, method: &Method) -> Response {
                 return ApiError::new(
                     StatusCode::NOT_FOUND,
                     "not_found",
-                    "este binário não tem o Console compilado",
+                    "this binary does not have the Console compiled in",
                 )
                 .into_response();
             }

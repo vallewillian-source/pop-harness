@@ -41,20 +41,20 @@ fn estado(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, Pa
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+    fs::create_dir_all(dir.join("dados")).expect("data folder");
     let mut config = HarnessConfig::default();
     config.data.directory = dir.join("dados");
     cfg(&mut config);
-    let store = Arc::new(Store::open(&config).expect("abre o banco"));
-    let estado = ServerState::new(store, config).expect("estado do servidor");
+    let store = Arc::new(Store::open(&config).expect("opens the database"));
+    let estado = ServerState::new(store, config).expect("server state");
     (estado, dir)
 }
 
 async fn metrics_http(estado: ServerState) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("address");
     let (disable, signal) = tokio::sync::oneshot::channel::<()>();
     let servidor = tokio::spawn(async move {
         let _ = poph_server::serve_at(listener, estado, async {
@@ -65,7 +65,7 @@ async fn metrics_http(estado: ServerState) -> String {
     let customer = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut body = None;
     for _ in 0..100 {
         if let Ok(reply) = customer
@@ -73,7 +73,7 @@ async fn metrics_http(estado: ServerState) -> String {
             .send()
             .await
         {
-            body = Some(reply.text().await.expect("corpo do /metrics"));
+            body = Some(reply.text().await.expect("/metrics body"));
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -88,7 +88,7 @@ fn load(estado: &ServerState, fluxo: &str, numero: u32) {
     let compiled = compile(FLUXO, &limites);
     let ir = compiled
         .ir()
-        .unwrap_or_else(|diagnostics| panic!("exemplo não compila: {diagnostics:?}"))
+        .unwrap_or_else(|diagnostics| panic!("example does not compile: {diagnostics:?}"))
         .clone();
     let chave = RevisionKey::new(fluxo, numero, FLUXO);
     estado
@@ -102,7 +102,7 @@ async fn flow_series_appear_once_with_engine_on() {
     let (estado, dir) = estado("ligado", |_| {});
     assert!(
         estado.flow_metrics().is_some(),
-        "motor ligado declara as métricas"
+        "the enabled engine declares the metrics"
     );
     let texto = metrics_http(estado).await;
     let _ = fs::remove_dir_all(&dir);
@@ -110,11 +110,11 @@ async fn flow_series_appear_once_with_engine_on() {
         assert_eq!(
             texto.matches(&format!("# HELP {nome} ")).count(),
             1,
-            "{nome} deve aparecer exatamente uma vez no /metrics"
+            "{nome} must appear exactly once in /metrics"
         );
     }
     for line in texto.lines().filter(|l| l.starts_with("poph_flows_")) {
-        assert!(!line.contains('{'), "série com rótulo: {line}");
+        assert!(!line.contains('{'), "series with a label: {line}");
     }
 }
 
@@ -136,7 +136,7 @@ async fn revision_loaded_by_engine_appears_in_cache_series() {
     );
     assert!(
         !texto.contains("poph_flows_cache_bytes 0\n"),
-        "o peso da revisão aparece"
+        "the revision weight appears"
     );
 }
 
@@ -172,16 +172,16 @@ async fn engine_off_declares_no_flow_series() {
     let (estado, dir) = estado("desligado", |cfg| cfg.flows.enabled = false);
     assert!(
         estado.flow_metrics().is_none(),
-        "motor desligado não declara as métricas"
+        "the disabled engine does not declare the metrics"
     );
     let texto = metrics_http(estado).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
         texto.contains("poph_process_memory_bytes"),
-        "sanidade: o /metrics responde"
+        "sanity: /metrics answers"
     );
     assert!(
         !texto.contains("poph_flows_"),
-        "com o motor desligado, nenhuma série de fluxos:\n{texto}"
+        "with the engine disabled, no flow series:\n{texto}"
     );
 }

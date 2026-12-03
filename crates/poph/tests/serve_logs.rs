@@ -245,16 +245,16 @@ fn server_logs_webhook_operation_without_sensitive_data() {
     let _ = fs::remove_dir_all(&setup.dir);
 
     assert!(
-        registration.contains("servidor no ar"),
+        registration.contains("server is up"),
         "a linha de subida não apareceu: o log não está sendo capturado\n{registration}"
     );
     assert!(
-        registration.contains("mensagem do WhatsApp registrada"),
+        registration.contains("WhatsApp message recorded"),
         "a entrada do webhook não deixou rastro\n{registration}"
     );
     let row = registration
         .lines()
-        .find(|row| row.contains("mensagem do WhatsApp registrada"))
+        .find(|row| row.contains("WhatsApp message recorded"))
         .unwrap_or_default();
     assert!(
         row.contains("new"),
@@ -317,12 +317,12 @@ fn server_logs_connection_state_without_sensitive_data() {
     let _ = fs::remove_dir_all(&setup.dir);
 
     assert!(
-        registration.contains("servidor no ar"),
+        registration.contains("server is up"),
         "a linha de subida não apareceu: o log não está sendo capturado\n{registration}"
     );
     let row = registration
         .lines()
-        .find(|row| row.contains("estado de conexão do WhatsApp atualizado"))
+        .find(|row| row.contains("WhatsApp connection state updated"))
         .unwrap_or_default();
     assert!(
         !row.is_empty(),

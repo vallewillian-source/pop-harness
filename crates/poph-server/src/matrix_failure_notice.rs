@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::matrix_metrics::MetricsMatrix;
 use crate::{WHATSAPP_ATTEMPTS_EXHAUSTED, last_response_error};
 
-pub const PREFIX_NOTICE: &str = "Não consegui entregar sua mensagem ao cliente: ";
+pub const PREFIX_NOTICE: &str = "Could not deliver your message to the customer: ";
 
 pub const DEFAULT_BATCH: u32 = 50;
 
@@ -43,9 +43,9 @@ impl FailureReason {
 
     pub fn text(self) -> &'static str {
         match self {
-            Self::AttemptsExhausted => "o WhatsApp não respondeu depois de várias tentativas",
-            Self::RefusedByChannel => "o WhatsApp recusou o envio",
-            Self::NotInformed => "motivo não informado",
+            Self::AttemptsExhausted => "WhatsApp did not answer after several attempts",
+            Self::RefusedByChannel => "WhatsApp refused the sending",
+            Self::NotInformed => "reason not provided",
         }
     }
 }
@@ -60,7 +60,7 @@ pub fn notice_txn(item: OutboxId) -> String {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    format!("ph_falha_{hash:016x}")
+    format!("ph_failure_{hash:016x}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,7 +161,7 @@ impl SynapseNotice {
         body: &str,
     ) -> Result<(), CallError> {
         let ghost = self.ids.agent(&context.agent).map_err(|_| {
-            CallError::Configuration("id de agente fora do padrão do módulo Matrix".to_owned())
+            CallError::Configuration("agent id outside the Matrix module pattern".to_owned())
         })?;
         self.client
             .send_event(
@@ -223,7 +223,7 @@ impl FailureNotice {
                 tracing::warn!(
                     target: "poph_server::matrix_falhas_aviso",
                     reason = "banco_indisponivel",
-                    "não consegui listar as falhas de resposta humana; tenta na próxima passagem"
+                    "could not list the human reply failures; it tries on the next pass"
                 );
                 report.errors_of_database += 1;
                 return report;
@@ -275,7 +275,7 @@ impl FailureNotice {
                 conversation = %failure.conversation,
                 outbox = %failure.outbox_id,
                 reason = reason.code(),
-                "falha de resposta humana sem sala: nada a avisar"
+                "human reply failure without a room: nothing to notify"
             );
             return Ok(());
         };
@@ -300,7 +300,7 @@ impl FailureNotice {
                     conversation = %failure.conversation,
                     outbox = %failure.outbox_id,
                     reason = reason.code(),
-                    "aviso de falha de resposta humana escrito na sala"
+                    "human reply failure notice written in the room"
                 );
             }
             Err(error) if error.classification() == Classification::Transient => {
@@ -312,7 +312,7 @@ impl FailureNotice {
                     outbox = %failure.outbox_id,
                     reason = reason.code(),
                     class = "transitoria",
-                    "aviso de falha não escrito agora; tenta na próxima passagem"
+                    "failure notice not written now; it tries on the next pass"
                 );
             }
             Err(error) => {
@@ -330,7 +330,7 @@ impl FailureNotice {
                     outbox = %failure.outbox_id,
                     reason = reason.code(),
                     class = "definitiva",
-                    "o Synapse recusou o aviso de falha de resposta humana: não será repetido"
+                    "Synapse refused the human reply failure notice: it will not be repeated"
                 );
             }
         }
@@ -359,9 +359,9 @@ mod tests {
             FailureReason::AttemptsExhausted
         );
         assert_eq!(
-            FailureReason::classify(Some("a Evolution recusou o número 5511999990000")),
+            FailureReason::classify(Some("Evolution refused the number 5511999990000")),
             FailureReason::RefusedByChannel,
-            "qualquer outro erro definitivo vira o motivo genérico, sem o texto"
+            "any other final error becomes the generic reason, without the text"
         );
         assert_eq!(FailureReason::classify(None), FailureReason::NotInformed);
     }
@@ -370,7 +370,7 @@ mod tests {
     fn notice_carries_only_short_reason() {
         assert_eq!(
             text_of_notice(FailureReason::RefusedByChannel),
-            "Não consegui entregar sua mensagem ao cliente: o WhatsApp recusou o envio"
+            "Could not deliver your message to the customer: WhatsApp refused the sending"
         );
         for reason in [
             FailureReason::AttemptsExhausted,
@@ -379,7 +379,7 @@ mod tests {
         ] {
             let text = text_of_notice(reason);
             assert!(text.starts_with(PREFIX_NOTICE));
-            assert!(!text.contains('@'), "nada de id de usuário no aviso");
+            assert!(!text.contains('@'), "no user id in the notice");
             assert!(!text.contains("5511"), "nada de telefone no aviso");
         }
     }
@@ -392,7 +392,7 @@ mod tests {
             FailureReason::NotInformed.code(),
         ];
         for code in codes {
-            assert!(code.len() <= 64, "cabe na coluna `motivo`");
+            assert!(code.len() <= 64, "fits the `motivo` column");
             assert!(code.chars().all(|c| c.is_ascii_lowercase() || c == '_'));
         }
         assert_ne!(codes[0], codes[1]);
@@ -405,6 +405,6 @@ mod tests {
         let other = OutboxId::generate();
         assert_eq!(notice_txn(um), notice_txn(um));
         assert_ne!(notice_txn(um), notice_txn(other));
-        assert!(notice_txn(um).starts_with("ph_falha_"));
+        assert!(notice_txn(um).starts_with("ph_failure_"));
     }
 }

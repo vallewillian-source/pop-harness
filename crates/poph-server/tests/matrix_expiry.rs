@@ -92,7 +92,7 @@ struct Fake {
 
 fn respond(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -156,10 +156,10 @@ async fn handle(
             return respond(403, json!({ "error": "You are not a server admin" }));
         }
         if let Some(status) = fake.deletion_failure.lock().unwrap().take() {
-            return respond(status, json!({ "error": "indisponível" }));
+            return respond(status, json!({ "error": "unavailable" }));
         }
         if parts.len() != 2 {
-            return respond(400, json!({ "error": "caminho de mídia inválido" }));
+            return respond(400, json!({ "error": "invalid media path" }));
         }
         fake.deleted
             .lock()
@@ -175,7 +175,7 @@ async fn handle(
         if let Some(status) = fake.redaction_failure.lock().unwrap().take() {
             return respond(
                 status,
-                json!({ "errcode": "M_UNKNOWN", "error": "indisponível" }),
+                json!({ "errcode": "M_UNKNOWN", "error": "unavailable" }),
             );
         }
         let parts: Vec<&str> = uri
@@ -208,7 +208,7 @@ async fn handle(
 
     respond(
         404,
-        json!({ "errcode": "M_UNRECOGNIZED", "error": "rota não existe no Synapse falso" }),
+        json!({ "errcode": "M_UNRECOGNIZED", "error": "route does not exist in the fake Synapse" }),
     )
 }
 
@@ -224,8 +224,8 @@ impl Synapse {
         let app = Router::new().fallback(handle).with_state(fake.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let url = format!("http://{}", listener.local_addr().expect("endereço"));
+            .expect("ephemeral port");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
         let (disable, signal) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app)
@@ -248,9 +248,9 @@ impl Synapse {
                 SERVIDOR.to_owned(),
                 Secret::new(AS_TOKEN.to_owned()),
             )
-            .expect("config do cliente"),
+            .expect("client configuration"),
         )
-        .expect("cliente do Matrix")
+        .expect("Matrix client")
     }
 
     fn redactions(&self) -> Vec<Redaction> {
@@ -302,11 +302,11 @@ impl Scenario {
         let folder =
             std::env::temp_dir().join(format!("poph-expiracao-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("pasta do teste");
+        fs::create_dir_all(&folder).expect("test folder");
         let clock = Arc::new(AtomicI64::new(now));
         let store_now = Arc::clone(&clock);
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || store_now.load(Ordering::SeqCst)));
         let store = Arc::new(store);
 
@@ -317,18 +317,18 @@ impl Scenario {
                 slug: "loja-mx46".to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org");
+            .expect("creates the org");
         let agent = store
             .agents()
             .create(
                 org.id,
                 NewAgent {
-                    name: "Atendente".to_owned(),
+                    name: "Attendant".to_owned(),
                     slug: "atendente".to_owned(),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente");
+            .expect("creates the agent");
         let conversation = store
             .conversations()
             .create(
@@ -341,16 +341,16 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa");
-        store.matrix().enable(org.id).expect("liga o módulo");
+            .expect("creates the conversation");
+        store.matrix().enable(org.id).expect("enables the module");
         store
             .matrix()
             .ensure_room(org.id, conversation.id, ROOM, None)
-            .expect("grava a sala");
+            .expect("writes the room");
         store
             .matrix()
             .mark_room_ready(org.id, conversation.id)
-            .expect("sala pronta");
+            .expect("room ready");
 
         captured_logs();
         Self {
@@ -404,8 +404,8 @@ impl Scenario {
             self.store()
                 .matrix_asset()
                 .register(self.org.id, &registration)
-                .expect("grava a mídia"),
-            "a primeira gravação é nova"
+                .expect("writes the media"),
+            "the first write is new"
         );
         id
     }
@@ -429,7 +429,7 @@ impl Scenario {
             Secret::new(ADMIN_TOKEN.to_owned()),
             &self.config(),
         )
-        .expect("monta a expiração")
+        .expect("builds the expiry")
         .with_clock(Arc::new(move || clock.load(Ordering::SeqCst)))
     }
 
@@ -458,7 +458,7 @@ async fn nothing_happens_before_deadline() {
     assert_eq!(
         scenario.synapse.calls(),
         0,
-        "antes do prazo não há chamada nenhuma"
+        "before the deadline there is no call at all"
     );
     assert!(scenario.synapse.redactions().is_empty());
     assert!(scenario.synapse.deleted().is_empty());
@@ -467,7 +467,7 @@ async fn nothing_happens_before_deadline() {
         .store()
         .matrix_asset()
         .pending(scenario.org.id, scenario.now(), scenario.now(), 10)
-        .expect("lê a fila");
+        .expect("reads the queue");
     assert_eq!(rows[0].id, id);
     assert!(rows[0].still_to_draft() && rows[0].still_to_delete());
 }
@@ -492,7 +492,7 @@ async fn after_deadline_redacts_and_deletes_once() {
     assert_eq!(
         redactions[0].as_user.as_deref(),
         Some("@ph_ag_agt_1:matrix-dev.local"),
-        "quem redige é o fantasma do agente (moderador da sala)"
+        "the one who redacts is the agent ghost (room moderator)"
     );
     let block = &redactions[0].body[EXPIRED_BLOCK];
     assert_eq!(block[NAME_FIELD], json!("laudo.pdf"));
@@ -513,7 +513,7 @@ async fn after_deadline_redacts_and_deletes_once() {
     assert_eq!(
         scenario.synapse.calls(),
         calls,
-        "mídia completa não volta ao Synapse"
+        "complete media does not go back to Synapse"
     );
     assert_eq!(scenario.pending_count(), 0);
 }
@@ -527,11 +527,14 @@ async fn failed_redaction_does_not_block_deletion_and_item_returns_later() {
 
     let report = service.pass().await;
     assert_eq!(report.redacted, 0, "{report:?}");
-    assert_eq!(report.deleted, 1, "a retenção vale mais do que a redação");
+    assert_eq!(
+        report.deleted, 1,
+        "the retention is worth more than the redaction"
+    );
     assert_eq!(report.deferred, 1);
     assert!(scenario.synapse.redactions().is_empty());
     assert_eq!(scenario.synapse.deleted().len(), 1);
-    assert_eq!(scenario.pending_count(), 1, "falta só redigir");
+    assert_eq!(scenario.pending_count(), 1, "only the redaction is missing");
 
     let calls = scenario.synapse.calls();
     let second_pass = service.pass().await;
@@ -541,7 +544,7 @@ async fn failed_redaction_does_not_block_deletion_and_item_returns_later() {
     scenario.advance(61_000);
     let third_pass = service.pass().await;
     assert_eq!(third_pass.redacted, 1, "{third_pass:?}");
-    assert_eq!(third_pass.deleted, 0, "o arquivo já tinha sido apagado");
+    assert_eq!(third_pass.deleted, 0, "the file had already been deleted");
     assert_eq!(scenario.synapse.redactions().len(), 1);
     assert_eq!(scenario.pending_count(), 0);
 }
@@ -567,7 +570,7 @@ async fn deletion_failure_does_not_spin_and_wait_grows() {
     assert_eq!(
         scenario.synapse.calls(),
         after_first,
-        "o item adiado não é chamado de novo antes da hora"
+        "the deferred item is not called again before its time"
     );
 
     scenario.advance(61_000);
@@ -583,7 +586,7 @@ async fn deletion_failure_does_not_spin_and_wait_grows() {
     let on_time = service.pass().await;
     assert_eq!(
         on_time.expired, 1,
-        "na hora marcada o item volta: {on_time:?}"
+        "at the marked time the item comes back: {on_time:?}"
     );
 }
 
@@ -595,12 +598,12 @@ async fn org_with_module_off_is_untouched() {
         .store()
         .matrix()
         .disable(scenario.org.id)
-        .expect("desliga o módulo na org");
+        .expect("disables the module in the org");
 
     let report = scenario.service().pass().await;
     assert_eq!(report, ExpiryReport::default(), "{report:?}");
     assert_eq!(scenario.synapse.calls(), 0);
-    assert_eq!(scenario.pending_count(), 1, "a linha fica como estava");
+    assert_eq!(scenario.pending_count(), 1, "the row stays as it was");
 }
 
 #[tokio::test]
@@ -619,21 +622,21 @@ async fn admin_token_does_not_appear_in_log() {
     let logs = log_text();
     assert!(
         logs.contains("matrix_expiracao"),
-        "o log da rotina saiu: {logs}"
+        "the routine log went out: {logs}"
     );
     assert!(
         !logs.contains(ADMIN_TOKEN),
-        "o token de administração vazou no log"
+        "the admin token leaked in the log"
     );
     assert!(
         !logs.contains("Bearer"),
-        "nenhum cabeçalho de autorização no log"
+        "no authorization header in the log"
     );
 }
 
 #[tokio::test]
 async fn without_token_routine_is_off_with_notice_and_no_call() {
-    let scenario = Scenario::new("sem-token", 1_000 * DAY).await;
+    let scenario = Scenario::new("without-token", 1_000 * DAY).await;
     scenario.publish("laudo.pdf", scenario.now() - 5 * DAY);
 
     let without_token = module_expiry(
@@ -643,21 +646,24 @@ async fn without_token_routine_is_off_with_notice_and_no_call() {
         None,
         None,
     );
-    assert!(without_token.is_none(), "sem token a rotina não existe");
+    assert!(
+        without_token.is_none(),
+        "without a token the routine does not exist"
+    );
 
     let logs = log_text();
     assert!(
-        logs.contains("expiração da mídia desligada"),
-        "o log avisa que a rotina está desligada: {logs}"
+        logs.contains("media expiry disabled"),
+        "the log warns that the routine is disabled: {logs}"
     );
     assert!(
         logs.contains(VAR_ADMIN_TOKEN),
-        "o aviso diz qual variável falta: {logs}"
+        "the notice says which variable is missing: {logs}"
     );
     assert_eq!(
         scenario.synapse.calls(),
         0,
-        "sem token não há chamada ao Synapse"
+        "without a token there is no call to Synapse"
     );
 
     let with_token = module_expiry(
@@ -667,7 +673,7 @@ async fn without_token_routine_is_off_with_notice_and_no_call() {
         None,
         Some(Secret::new(ADMIN_TOKEN.to_owned())),
     )
-    .expect("com token a rotina é montada");
+    .expect("with a token the routine is built");
     let clock = Arc::clone(&scenario.clock);
     let with_token = with_token.with_clock(Arc::new(move || clock.load(Ordering::SeqCst)));
     let report = with_token.pass().await;
@@ -751,7 +757,7 @@ async fn configured_deadline_drives_cutoff() {
         .store()
         .matrix_asset()
         .pending(other.org.id, other.now(), other.now(), 10)
-        .expect("lê a fila");
+        .expect("reads the queue");
     assert_eq!(pending_row[0].id, id);
 }
 
@@ -764,6 +770,6 @@ async fn background_loop_stops_on_request() {
     service.ask_stop();
     tokio::time::timeout(Duration::from_secs(2), task)
         .await
-        .expect("o laço termina no desligamento")
-        .expect("a tarefa não estoura");
+        .expect("the loop ends on shutdown")
+        .expect("the task does not blow up");
 }

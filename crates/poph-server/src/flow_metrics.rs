@@ -35,91 +35,91 @@ impl FlowMetrics {
         Ok(Self {
             cache_hits: registry.counter(
                 "poph_flows_cache_hits_total",
-                "Consultas de revisão de fluxo servidas pelo cache.",
+                "Flow revision lookups served from the cache.",
             )?,
             cache_errors: registry.counter(
                 "poph_flows_cache_errors_total",
-                "Consultas de revisão de fluxo que não acharam a revisão pronta no cache.",
+                "Flow revision lookups that did not find the revision ready in the cache.",
             )?,
             cache_loads: registry.counter(
                 "poph_flows_cache_loads_total",
-                "Revisões de fluxo compiladas do script (uma compilação cada).",
+                "Flow revisions compiled from the script (one compilation each).",
             )?,
             cache_waits: registry.counter(
                 "poph_flows_cache_waits_total",
-                "Consultas que esperaram a compilação de outra consulta da mesma revisão.",
+                "Lookups that waited for the compilation of another lookup of the same revision.",
             )?,
             evictions: registry.counter(
                 "poph_flows_evictions_total",
-                "Revisões de fluxo expulsas do cache por falta de espaço.",
+                "Flow revisions evicted from the cache for lack of space.",
             )?,
             protected_in_use: registry.counter(
                 "poph_flows_cache_in_use_saved_total",
-                "Revisões em uso que não foram expulsas porque alguém ainda as segura.",
+                "Revisions in use that were not evicted because someone still holds them.",
             )?,
             uncached_revisions: registry.counter(
                 "poph_flows_cache_not_cached_total",
-                "Revisões compiladas que não couberam no teto e não foram guardadas.",
+                "Compiled revisions that did not fit the cap and were not kept.",
             )?,
             cached_revisions: registry.gauge(
                 "poph_flows_revisions_in_cache",
-                "Revisões de fluxo guardadas no cache agora.",
+                "Flow revisions stored in the cache now.",
             )?,
             revisions_in_use: registry.gauge(
                 "poph_flows_revisions_in_use",
-                "Revisões de fluxo guardadas que alguém está usando agora.",
+                "Stored flow revisions that someone is using now.",
             )?,
             cache_bytes: registry.gauge(
                 "poph_flows_cache_bytes",
-                "Peso estimado, em bytes, das revisões de fluxo guardadas no cache.",
+                "Estimated weight, in bytes, of the flow revisions stored in the cache.",
             )?,
             started_executions: registry.counter(
                 "poph_flows_executions_started_total",
-                "Execuções de fluxo iniciadas.",
+                "Flow executions started.",
             )?,
             completed_executions: registry.counter(
                 "poph_flows_executions_completed_total",
-                "Execuções de fluxo que chegaram a um fim.",
+                "Flow executions that reached an end.",
             )?,
             abandoned_executions: registry.counter(
                 "poph_flows_executions_abandoned_total",
-                "Execuções de fluxo abandonadas.",
+                "Flow executions abandoned.",
             )?,
             failed_executions: registry.counter(
                 "poph_flows_executions_failures_total",
-                "Execuções de fluxo que pararam em falha (decisão em ciclo, teto de saltos ou regra que não avalia).",
+                "Flow executions that stopped in failure (decision in a cycle, jump cap or a rule that does not evaluate).",
             )?,
             g9_started: registry.counter(
                 "poph_flows_g9_started_total",
-                "Decisões do G9 que iniciaram um fluxo.",
+                "G9 decisions that started a flow.",
             )?,
             g9_none: registry.counter(
                 "poph_flows_g9_none_total",
-                "Decisões do G9 em que o Jev respondeu que nenhum fluxo serve.",
+                "G9 decisions in which Jev answered that no flow fits.",
             )?,
             g9_below_threshold: registry.counter(
                 "poph_flows_g9_below_threshold_total",
-                "Decisões do G9 com confiança ou margem abaixo do limiar: nada inicia.",
+                "G9 decisions with confidence or margin below the threshold: nothing starts.",
             )?,
             g9_fallback: registry.counter(
                 "poph_flows_g9_fallback_total",
-                "Decisões do G9 que caíram no fallback do LLM porque o Jev falhou.",
+                "G9 decisions that fell back to the LLM because Jev failed.",
             )?,
             pending_effects: registry.counter(
                 "poph_flows_effects_pending_total",
-                "Efeitos de fluxo que entraram no estado pendente.",
+                "Flow effects that entered the pending state.",
             )?,
             sent_effects: registry.counter(
                 "poph_flows_effects_sent_total",
-                "Efeitos de fluxo que entraram no estado enviado.",
+                "Flow effects that entered the sent state.",
             )?,
             failed_effects: registry.counter(
                 "poph_flows_effects_failures_total",
-                "Efeitos de fluxo que entraram no estado falhou, depois do limite de tentativas.",
+                "Flow effects that entered the failed state, after the attempt limit.",
             )?,
             rule_errors: registry.counter(
                 "poph_flows_rule_errors_total",
-                "Avaliações de regra de fluxo que falharam.",
+                "Flow rule evaluations that failed.",
             )?,
             last_cache: Arc::new(Mutex::new(CacheMetrics::default())),
         })
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn rejects_duplicate_registration() {
         let registry = Registry::new();
-        FlowMetrics::register(&registry).expect("primeiro registro");
+        FlowMetrics::register(&registry).expect("first record");
         assert!(FlowMetrics::register(&registry).is_err());
     }
 
@@ -194,15 +194,15 @@ mod tests {
         for name in &names {
             assert!(
                 name.starts_with("poph_flows_"),
-                "{name} sem o prefixo do módulo"
+                "{name} without the module prefix"
             );
             assert_eq!(
                 text.matches(&format!("# HELP {name} ")).count(),
                 1,
-                "{name} deve aparecer uma vez"
+                "{name} must appear once"
             );
         }
-        assert!(!text.contains('{'), "séries sem rótulos: {text}");
+        assert!(!text.contains('{'), "series without labels: {text}");
     }
 
     #[test]

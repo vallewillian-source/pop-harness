@@ -102,7 +102,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
         let cluster_path = folder.join("cluster.toml");
         fs::write(&cluster_path, MAP_ORIGINAL).expect("cluster.toml");
 
@@ -112,13 +112,13 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
         let secret = Secret::new(SECRET.to_owned());
-        let map = load(&cluster_path, Some(&secret)).expect("mapa inicial válido");
+        let map = load(&cluster_path, Some(&secret)).expect("valid initial map");
         let estado = ServerState::new(Arc::clone(&store), config)
-            .expect("estado do servidor")
+            .expect("server state")
             .with_cluster(LiveCluster {
                 path: cluster_path.clone(),
                 config: map,
@@ -126,8 +126,8 @@ impl Scenario {
             });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -140,7 +140,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(30))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             cluster_path,
             disable: Some(disable),
@@ -162,7 +162,7 @@ impl Scenario {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("servidor não subiu");
+        panic!("server did not start");
     }
 
     fn write_map(&self, texto: &str) {
@@ -182,7 +182,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let raw = response.text().await.unwrap_or_default();
         let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
@@ -211,7 +211,7 @@ impl Scenario {
         assert_eq!(token.status, StatusCode::CREATED, "{}", token.raw);
         token.body["value"]
             .as_str()
-            .expect("valor do token")
+            .expect("token value")
             .to_owned()
     }
 }
@@ -251,14 +251,14 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     assert_eq!(
         second.body["fingerprint_before"],
         json!(fingerprint_original),
-        "a impressão anterior é a do mapa que estava em uso"
+        "the previous fingerprint is the one of the map that was in use"
     );
     assert_ne!(
         second.body["fingerprint_after"],
         json!(fingerprint_original)
     );
     let trocas = second.body["orgs_that_swapped"].as_array().expect("trocas");
-    assert_eq!(trocas.len(), 1, "só org_01 trocou: {trocas:?}");
+    assert_eq!(trocas.len(), 1, "only org_01 switched: {trocas:?}");
     assert_eq!(trocas[0]["org"], json!("org_01"));
     assert_eq!(trocas[0]["from"], json!("a"));
     assert_eq!(trocas[0]["to"], json!("b"));
@@ -278,7 +278,7 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
         problems
             .iter()
             .any(|p| p.as_str().is_some_and(|p| p.contains("orgs.org_01"))),
-        "o problema aponta a chave: {problems:?}"
+        "the problem points to the key: {problems:?}"
     );
 
     c.write_map(MAP_SWAPPED);
@@ -287,7 +287,7 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     assert_eq!(
         restore.body["fingerprint_before"],
         json!(fingerprint_changed),
-        "o arquivo inválido não trocou o mapa em uso"
+        "the invalid file did not switch the map in use"
     );
     assert_eq!(restore.body["changed"], json!(false));
 
@@ -300,7 +300,7 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     for body in [first.raw, second.raw, invalid.raw, restore.raw, no_file.raw] {
         assert!(
             !body.contains(SECRET),
-            "segredo do cluster vazou na resposta: {body}"
+            "the cluster secret leaked in the response: {body}"
         );
     }
 }

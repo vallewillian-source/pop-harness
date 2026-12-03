@@ -13,84 +13,84 @@ use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
 use crate::state::ServerState;
 
-#[doc = " Como o módulo está numa org."]
+#[doc = " How the module is in an org."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = MatrixStateJson, description = "Como o módulo está numa org.")]
+#[schema(as = MatrixStateJson, description = "How the module is in an org.")]
 pub struct MatrixStateJson {
-    #[doc = " Org dona."]
+    #[doc = " Owning org."]
     pub org_id: String,
-    #[doc = " Módulo ligado nesta org (`matrix_orgs.enabled`)."]
+    #[doc = " Module enabled in this org (`matrix_orgs.enabled`)."]
     pub enabled: bool,
-    #[doc = " Corte do backfill (ms): só o que foi gravado depois disto é espelhado. `null` quando a org"]
-    #[doc = " nunca ligou o módulo."]
+    #[doc = " Backfill cutoff (ms): only what was written after it is mirrored. `null` when the org"]
+    #[doc = " never enabled the module."]
     pub enabled_at: Option<i64>,
-    #[doc = " Última alteração da linha (ms) — é o valor que vai no `If-Match` do `PUT`."]
+    #[doc = " Last change of the row (ms) — it is the value that goes in the `PUT` `If-Match`."]
     pub updated_at: i64,
-    #[doc = " O módulo desta instância está falando com o Synapse? `null` = módulo não configurado aqui."]
+    #[doc = " Is this instance module talking to Synapse? `null` = module not configured here."]
     pub connected: Option<bool>,
-    #[doc = " O que ainda falta espelhar nesta org."]
+    #[doc = " What is still missing from the mirror in this org."]
     pub backlog: DelayJson,
-    #[doc = " Quantas mensagens estão isoladas em `matrix_falhas`."]
+    #[doc = " How many messages are isolated in `matrix_falhas`."]
     pub pending_failures: u64,
-    #[doc = " Motivo curto da falha mais recente (nunca texto de cliente), ou `null`."]
+    #[doc = " Short reason of the most recent failure (never customer text), or `null`."]
     pub last_failure: Option<String>,
 }
 
-#[doc = " Atraso do cursor de mensagens da org."]
+#[doc = " Message cursor delay of the org."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = DelayJson, description = "Atraso do cursor de mensagens da org.")]
+#[schema(as = DelayJson, description = "Message cursor delay of the org.")]
 pub struct DelayJson {
-    #[doc = " Mensagens gravadas depois do cursor e ainda não espelhadas."]
+    #[doc = " Messages written after the cursor and not mirrored yet."]
     pub messages: u64,
-    #[doc = " Idade, em segundos, da mais antiga delas (`0` quando não há nenhuma pendente)."]
+    #[doc = " Age, in seconds, of the oldest of them (`0` when there is none pending)."]
     pub oldest_seconds: u64,
 }
 
-#[doc = " Espaço de um departamento."]
+#[doc = " Space of a department."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = SpaceJson, description = "Espaço de um departamento.")]
+#[schema(as = SpaceJson, description = "Space of a department.")]
 pub struct SpaceJson {
-    #[doc = " Departamento dono do espaço."]
+    #[doc = " Department that owns the space."]
     pub department_id: String,
-    #[doc = " Nome do departamento (o mesmo que o espaço mostra), quando ele ainda existe."]
+    #[doc = " Department name (the same the space shows), when it still exists."]
     pub department_name: Option<String>,
-    #[doc = " Id do espaço no Synapse (`!…:servidor`)."]
+    #[doc = " Space id in Synapse (`!…:servidor`)."]
     pub space_room_id: String,
-    #[doc = " Alias do departamento no módulo (`#dep_<id>:<servidor>`). Num espaço ligado a um que já"]
-    #[doc = " existia, é o nome do departamento para o módulo — quem deu alias no Element foi o operador."]
+    #[doc = " Department alias in the module (`#dep_<id>:<servidor>`). In a space linked to one that already"]
+    #[doc = " existed, it is the department name for the module — the one who set the alias in Element was the operator."]
     pub alias: String,
-    #[doc = " `auto` (o módulo criou) ou `linked` (já existia no Element)."]
+    #[doc = " `auto` (the module created it) or `linked` (it already existed in Element)."]
     pub origin: String,
-    #[doc = " Criação da linha (ms)."]
+    #[doc = " Creation of the row (ms)."]
     pub created_at: i64,
-    #[doc = " Última alteração da linha (ms)."]
+    #[doc = " Last change of the row (ms)."]
     pub updated_at: i64,
 }
 
-#[doc = " Lista de espaços da org."]
+#[doc = " List of spaces of the org."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = SpacesJson, description = "Lista de espaços da org.")]
+#[schema(as = SpacesJson, description = "List of spaces of the org.")]
 pub struct SpacesJson {
-    #[doc = " Espaços, na ordem de criação."]
+    #[doc = " Spaces, in creation order."]
     pub items: Vec<SpaceJson>,
 }
 
-#[doc = " Corpo do `PUT …/matrix`."]
+#[doc = " `PUT …/matrix` body."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = EnableDisable, description = "Corpo do `PUT …/matrix`.")]
+#[schema(as = EnableDisable, description = "`PUT …/matrix` body.")]
 pub struct EnableDisable {
-    #[doc = " `true` liga o módulo na org (grava o corte do backfill); `false` desliga."]
+    #[doc = " `true` enables the module in the org (writes the backfill cutoff); `false` disables it."]
     pub enabled: bool,
 }
 
-#[doc = " Corpo do `PUT …/matrix/spaces`."]
+#[doc = " `PUT …/matrix/spaces` body."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = EnableSpace, description = "Corpo do `PUT …/matrix/spaces`.")]
+#[schema(as = EnableSpace, description = "`PUT …/matrix/spaces` body.")]
 pub struct EnableSpace {
-    #[doc = " Departamento dono do espaço (id UUID v7 da própria org)."]
+    #[doc = " Department that owns the space (UUID v7 id of the org itself)."]
     pub department_id: String,
-    #[doc = " Espaço que já existe no Element: id `!…` ou alias `#…`. Ausente = o módulo cria o espaço"]
-    #[doc = " pelo alias do departamento."]
+    #[doc = " Space that already exists in Element: `!…` id or `#…` alias. Absent = the module creates the space"]
+    #[doc = " from the department alias."]
     pub space: Option<String>,
 }
 
@@ -100,15 +100,15 @@ pub struct SpacePath {
     department_id: String,
 }
 
-#[doc = " Resposta do `DELETE …/matrix/spaces/{department}`."]
+#[doc = " `DELETE …/matrix/spaces/{department}` response."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = DisabledSpaceJson, description = "Resposta do `DELETE …/matrix/spaces/{department}`.")]
+#[schema(as = DisabledSpaceJson, description = "`DELETE …/matrix/spaces/{department}` response.")]
 pub struct SpaceDisabledJson {
-    #[doc = " Departamento do espaço desligado."]
+    #[doc = " Department of the disabled space."]
     pub department_id: String,
-    #[doc = " Havia espaço gravado e a linha saiu."]
+    #[doc = " There was a stored space and the row went out."]
     pub removed: bool,
-    #[doc = " Salas que deixaram de estar registradas naquele espaço."]
+    #[doc = " Rooms that stopped being registered in that space."]
     pub rooms_forgotten: u64,
 }
 
@@ -119,12 +119,12 @@ pub struct SpaceDisabledJson {
     tag = "matrix",
     operation_id = "matrix_status",
     security(("bearer" = [])),
-    params(("org_id" = String, Path, description = "Id da org")),
+    params(("org_id" = String, Path, description = "Org id")),
     responses(
-        (status = 200, description = "Estado do módulo Matrix na org", body = MatrixStateJson),
-        (status = 401, description = "Sem token", body = crate::error::ErrorResponse),
-        (status = 403, description = "Token de outra org", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org inexistente", body = crate::error::ErrorResponse)
+        (status = 200, description = "Matrix module state in the org", body = MatrixStateJson),
+        (status = 401, description = "No token", body = crate::error::ErrorResponse),
+        (status = 403, description = "Token of another org", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org does not exist", body = crate::error::ErrorResponse)
     )
 ,
     summary = "`GET /admin/v1/orgs/{org_id}/matrix`.",
@@ -139,7 +139,7 @@ pub async fn show(
     org_state(&state, org)
 }
 
-#[doc = " `PUT /admin/v1/orgs/{org_id}/matrix` (exige `If-Match` com o `updated_at` lido antes)."]
+#[doc = " `PUT /admin/v1/orgs/{org_id}/matrix` (requires `If-Match` with the `updated_at` read before)."]
 #[utoipa::path(
     put,
     path = "/admin/v1/orgs/{org_id}/matrix",
@@ -147,20 +147,20 @@ pub async fn show(
     operation_id = "matrix_update",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("If-Match" = String, Header, description = "`updated_at` lido antes no GET")
+        ("org_id" = String, Path, description = "Org id"),
+        ("If-Match" = String, Header, description = "`updated_at` read before in the GET")
     ),
     request_body = EnableDisable,
     responses(
-        (status = 200, description = "Estado do módulo depois da alteração", body = MatrixStateJson),
-        (status = 401, description = "Sem token", body = crate::error::ErrorResponse),
-        (status = 403, description = "Token de outra org", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org inexistente", body = crate::error::ErrorResponse),
+        (status = 200, description = "Module state after the change", body = MatrixStateJson),
+        (status = 401, description = "No token", body = crate::error::ErrorResponse),
+        (status = 403, description = "Token of another org", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org does not exist", body = crate::error::ErrorResponse),
         (status = 412, description = "`If-Match` desatualizado", body = crate::error::ErrorResponse),
-        (status = 428, description = "Sem o cabeçalho `If-Match`", body = crate::error::ErrorResponse)
+        (status = 428, description = "Without the `If-Match` header", body = crate::error::ErrorResponse)
     )
 ,
-    summary = "`PUT /admin/v1/orgs/{org_id}/matrix` (exige `If-Match` com o `updated_at` lido antes).",
+    summary = "`PUT /admin/v1/orgs/{org_id}/matrix` (requires `If-Match` with the `updated_at` read before).",
 )]
 pub async fn update(
     State(state): State<ServerState>,
@@ -172,12 +172,12 @@ pub async fn update(
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     identity.require_org(org)?;
     state.store.orgs().get(org)?;
-    let expected = if_match_version(&headers, "módulo Matrix da org")?;
+    let expected = if_match_version(&headers, "Matrix module of the org")?;
     let current = state.store.matrix().state(org)?;
     let current_etag = u64::try_from(current.updated_at).unwrap_or(0);
     if expected != current_etag {
         return Err(ApiError::version_conflict(
-            "módulo Matrix da org",
+            "Matrix module of the org",
             &org.to_string(),
             expected,
             current_etag,
@@ -249,12 +249,12 @@ fn with_etag(body: MatrixStateJson, etag: i64) -> Result<Response, ApiError> {
     tag = "matrix",
     operation_id = "matrix_spaces_list",
     security(("bearer" = [])),
-    params(("org_id" = String, Path, description = "Id da org")),
+    params(("org_id" = String, Path, description = "Org id")),
     responses(
-        (status = 200, description = "Espaços por departamento", body = SpacesJson),
-        (status = 401, description = "Sem token", body = crate::error::ErrorResponse),
-        (status = 403, description = "Token de outra org", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org inexistente", body = crate::error::ErrorResponse)
+        (status = 200, description = "Spaces per department", body = SpacesJson),
+        (status = 401, description = "No token", body = crate::error::ErrorResponse),
+        (status = 403, description = "Token of another org", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org does not exist", body = crate::error::ErrorResponse)
     )
 ,
     summary = "`GET /admin/v1/orgs/{org_id}/matrix/spaces`.",
@@ -290,26 +290,26 @@ pub async fn list_space(
     Ok(Json(SpacesJson { items }))
 }
 
-#[doc = " `PUT /admin/v1/orgs/{org_id}/matrix/spaces` — cria o espaço do departamento ou liga um existente."]
+#[doc = " `PUT /admin/v1/orgs/{org_id}/matrix/spaces` — creates the department space or links an existing one."]
 #[utoipa::path(
     put,
     path = "/admin/v1/orgs/{org_id}/matrix/spaces",
     tag = "matrix",
     operation_id = "matrix_spaces_enable",
     security(("bearer" = [])),
-    params(("org_id" = String, Path, description = "Id da org")),
+    params(("org_id" = String, Path, description = "Org id")),
     request_body = EnableSpace,
     responses(
-        (status = 200, description = "Espaço do departamento", body = SpaceJson),
-        (status = 400, description = "Departamento ou espaço inválido", body = crate::error::ErrorResponse),
-        (status = 401, description = "Sem token", body = crate::error::ErrorResponse),
-        (status = 403, description = "Token de outra org", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org ou departamento inexistente", body = crate::error::ErrorResponse),
-        (status = 409, description = "Sem permissão no espaço, ou módulo desligado nesta instância", body = crate::error::ErrorResponse),
-        (status = 503, description = "Synapse ou armazenamento não respondeu; tente de novo", body = crate::error::ErrorResponse)
+        (status = 200, description = "Department space", body = SpaceJson),
+        (status = 400, description = "Invalid department or space", body = crate::error::ErrorResponse),
+        (status = 401, description = "No token", body = crate::error::ErrorResponse),
+        (status = 403, description = "Token of another org", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org or department does not exist", body = crate::error::ErrorResponse),
+        (status = 409, description = "No permission in the space, or module disabled in this instance", body = crate::error::ErrorResponse),
+        (status = 503, description = "Synapse or storage did not answer; try again", body = crate::error::ErrorResponse)
     )
 ,
-    summary = "`PUT /admin/v1/orgs/{org_id}/matrix/spaces` — cria o espaço do departamento ou liga um existente.",
+    summary = "`PUT /admin/v1/orgs/{org_id}/matrix/spaces` — creates the department space or links an existing one.",
 )]
 pub async fn enable_space(
     State(state): State<ServerState>,
@@ -366,14 +366,14 @@ pub async fn enable_space(
     operation_id = "matrix_spaces_disable",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("department_id" = String, Path, description = "Id do departamento")
+        ("org_id" = String, Path, description = "Org id"),
+        ("department_id" = String, Path, description = "Department id")
     ),
     responses(
-        (status = 200, description = "Espaço desligado", body = SpaceDisabledJson),
-        (status = 401, description = "Sem token", body = crate::error::ErrorResponse),
-        (status = 403, description = "Token de outra org", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org ou departamento inexistente", body = crate::error::ErrorResponse)
+        (status = 200, description = "Space disabled", body = SpaceDisabledJson),
+        (status = 401, description = "No token", body = crate::error::ErrorResponse),
+        (status = 403, description = "Token of another org", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org or department does not exist", body = crate::error::ErrorResponse)
     )
 ,
     summary = "`DELETE /admin/v1/orgs/{org_id}/matrix/spaces/{department_id}`.",
@@ -408,7 +408,7 @@ fn module_disabled() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         "matrix_disabled",
-        "o módulo Matrix não está ligado nesta instância: suba o `poph serve` com `[matrix] enabled = true`",
+        "the Matrix module is not enabled in this instance: start `poph serve` with `[matrix] enabled = true`",
     )
 }
 
@@ -420,25 +420,25 @@ fn space_error(error: SpaceError) -> ApiError {
             tracing::error!(
                 target: "poph_server::api::matrix",
                 reason = "espaco_interno",
-                "falha interna ao garantir o espaço do departamento"
+                "internal failure while ensuring the department space"
             );
             ApiError::internal()
         }
         SpaceError::Armazenamento(_) => ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "matrix_unavailable",
-            "o armazenamento do módulo Matrix não respondeu: tente de novo",
+            "the Matrix module storage did not answer: try again",
         ),
         SpaceError::Call(call) => match call.classification() {
             poph_matrix::Classification::Transient => ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "synapse_unavailable",
-                "o Synapse não respondeu: tente de novo em instantes",
+                "Synapse did not answer: try again in a moment",
             ),
             poph_matrix::Classification::Definitive => ApiError::new(
                 StatusCode::CONFLICT,
                 "synapse_refused",
-                "o Synapse recusou a operação do espaço: confira o espaço informado no Element",
+                "Synapse refused the space operation: check the space given in Element",
             ),
         },
     }

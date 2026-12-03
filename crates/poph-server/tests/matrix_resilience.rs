@@ -41,8 +41,8 @@ use poph_types::{
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-const AS_TOKEN: &str = "CANARIO-AS-mx29-nao-pode-vazar";
-const HS_TOKEN: &str = "CANARIO-HS-mx29-nao-pode-vazar";
+const AS_TOKEN: &str = "CANARY-AS-mx29-cannot-leak";
+const HS_TOKEN: &str = "CANARY-HS-mx29-cannot-leak";
 const SERVIDOR: &str = "matrix-dev.local";
 const PREFIX: &str = "ph";
 const WEBHOOK_SECRET: &str = "segredo-webhook-mx29";
@@ -57,7 +57,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn free_port() -> SocketAddr {
     let listener = StdListener::bind("127.0.0.1:0").expect("porta livre");
-    listener.local_addr().expect("endereço")
+    listener.local_addr().expect("address")
 }
 
 fn bind_port(address: SocketAddr) -> StdListener {
@@ -67,7 +67,7 @@ fn bind_port(address: SocketAddr) -> StdListener {
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    panic!("não consegui religar a porta {address}");
+    panic!("could not rebind the port {address}");
 }
 
 async fn wait_until(label: &str, mut condition: impl FnMut() -> bool) {
@@ -107,13 +107,13 @@ fn check_order(texts: &[String], expected: &[String]) -> Result<(), String> {
     if positions.windows(2).all(|pair| pair[0] < pair[1]) {
         Ok(())
     } else {
-        Err("as mensagens da sala não estão na ordem do banco".to_owned())
+        Err("the room messages are not in the database order".to_owned())
     }
 }
 
 fn statistics(values: &[f64]) -> (f64, f64, f64, f64) {
     let mut ordenados = values.to_vec();
-    ordenados.sort_by(|a, b| a.partial_cmp(b).expect("números comparáveis"));
+    ordenados.sort_by(|a, b| a.partial_cmp(b).expect("comparable numbers"));
     let n = ordenados.len();
     let median = if n % 2 == 1 {
         ordenados[n / 2]
@@ -250,7 +250,7 @@ impl FakeState {
 
 fn respond(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -303,7 +303,7 @@ fn execute(
     if authorization != format!("Bearer {AS_TOKEN}") {
         return Decision::Responds(respond(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         ));
     }
     if uri.path() == "/_matrix/client/versions" {
@@ -320,7 +320,7 @@ fn execute(
     let missing = || {
         respond(
             404,
-            json!({ "errcode": "M_NOT_FOUND", "error": "Não existe no Synapse falso" }),
+            json!({ "errcode": "M_NOT_FOUND", "error": "Does not exist in the fake Synapse" }),
         )
     };
 
@@ -404,7 +404,7 @@ fn execute(
                 g.fail_invite = None;
                 return Decision::Responds(respond(
                     503,
-                    json!({ "errcode": "M_UNKNOWN", "error": "indisponível" }),
+                    json!({ "errcode": "M_UNKNOWN", "error": "unavailable" }),
                 ));
             }
             match g.rooms.get_mut(room) {
@@ -515,7 +515,7 @@ fn execute(
         }
         _ => respond(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     };
     Decision::Responds(reply)
@@ -563,7 +563,7 @@ async fn principal_synapse(
     state: Arc<Mutex<FakeState>>,
     recebe: oneshot::Receiver<()>,
 ) {
-    listener.set_nonblocking(true).expect("modo não bloqueante");
+    listener.set_nonblocking(true).expect("non-blocking mode");
     let listener = tokio::net::TcpListener::from_std(listener).expect("ouvinte do Synapse falso");
     let app = Router::new().fallback(attend).with_state(state);
     tokio::spawn(async move {
@@ -683,7 +683,7 @@ impl Base {
         let dir =
             std::env::temp_dir().join(format!("poph-mx29-{label}-{}-{stamp}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("pasta do teste");
+        fs::create_dir_all(&dir).expect("test folder");
         let store =
             Arc::new(Store::open_at(&dir.join("harness.db"), &dir.join("rag.db")).expect("banco"));
         let org = store
@@ -693,7 +693,7 @@ impl Base {
                 slug: format!("org-{label}"),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agent = store
             .agents()
@@ -706,7 +706,7 @@ impl Base {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let conversation = store
             .conversations()
@@ -720,7 +720,7 @@ impl Base {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id;
         Self {
             dir,
@@ -740,7 +740,10 @@ impl Base {
     }
 
     fn enable(&self) {
-        self.store.matrix().enable(self.org).expect("liga o módulo");
+        self.store
+            .matrix()
+            .enable(self.org)
+            .expect("enables the module");
     }
 
     fn record(&self, direction: Direction, role: Role, text: &str) -> String {
@@ -760,7 +763,7 @@ impl Base {
                     turn_id: None,
                 },
             )
-            .expect("grava a mensagem")
+            .expect("writes the message")
             .id
             .to_string()
     }
@@ -813,7 +816,7 @@ fn test_settings() -> StartupSettings {
 fn matrix_customer(url: &str) -> MatrixClient {
     MatrixClient::new(
         ClientConfig::new(url, SERVIDOR, Secret::new(AS_TOKEN.to_owned()))
-            .expect("config do cliente"),
+            .expect("client configuration"),
     )
     .expect("cliente Matrix")
 }
@@ -822,12 +825,12 @@ fn module_process(base: &Base, config: MatrixConfig) -> Hospedeiro {
     let db = base.db();
     let rag = base.rag();
     Hospedeiro::boot("harness-modulo", move |recebe| async move {
-        let store = Arc::new(Store::open_at(&db, &rag).expect("abre o banco no processo"));
+        let store = Arc::new(Store::open_at(&db, &rag).expect("opens the database in the process"));
         let harness = HarnessConfig {
             matrix: Some(config.clone()),
             ..HarnessConfig::default()
         };
-        let mut state = ServerState::new(store, harness).expect("estado do servidor");
+        let mut state = ServerState::new(store, harness).expect("server state");
         let _running =
             matrix_beginning::start_with_settings(&mut state, module_of(&config), test_settings());
         let _ = recebe.await;
@@ -838,14 +841,14 @@ fn receiver_process(base: &Base, config: MatrixConfig, listener: StdListener) ->
     let db = base.db();
     let rag = base.rag();
     Hospedeiro::boot("harness-receptor", move |recebe| async move {
-        listener.set_nonblocking(true).expect("modo não bloqueante");
+        listener.set_nonblocking(true).expect("non-blocking mode");
         let listener = tokio::net::TcpListener::from_std(listener).expect("ouvinte do Harness");
-        let store = Arc::new(Store::open_at(&db, &rag).expect("abre o banco no processo"));
+        let store = Arc::new(Store::open_at(&db, &rag).expect("opens the database in the process"));
         let harness = HarnessConfig {
             matrix: Some(config.clone()),
             ..HarnessConfig::default()
         };
-        let mut state = ServerState::new(store, harness).expect("estado do servidor");
+        let mut state = ServerState::new(store, harness).expect("server state");
         let _running =
             matrix_beginning::start_with_settings(&mut state, module_of(&config), test_settings());
         let app = poph_server::router(state);
@@ -881,7 +884,7 @@ async fn boot_evolution(evo: FakeEvolution) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta da Evolution falsa");
-    let address = listener.local_addr().expect("endereço");
+    let address = listener.local_addr().expect("address");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -935,7 +938,7 @@ impl Servidor {
             .json(&body)
             .send()
             .await
-            .expect("entrega o webhook")
+            .expect("delivers the webhook")
             .status()
     }
 
@@ -976,15 +979,15 @@ async fn boot_server(
             "whatsapp".to_owned(),
             "active".to_owned(),
         )
-        .expect("cria a integração")
+        .expect("creates the integration")
         .id
         .parse()
-        .expect("id da integração");
+        .expect("integration id");
     let evo_customer = EvolutionClient::new(
         ConfigEvolution::new(url_evo, INSTANCIA, Secret::new(EVO_KEY.to_owned()))
-            .expect("config da Evolution falsa"),
+            .expect("fake Evolution configuration"),
     )
-    .expect("cliente da Evolution falsa");
+    .expect("fake Evolution client");
     let channel = EvolutionChannel {
         org: base.org,
         instance: INSTANCIA.to_owned(),
@@ -1000,17 +1003,17 @@ async fn boot_server(
             base.agent,
             0,
             "{}",
-            "# Atendente\n\nVocê atende a loja.",
+            "# Attendant\n\nYou serve the store.",
             true,
         )
-        .expect("grava as instruções");
+        .expect("writes the instructions");
 
     let harness = HarnessConfig {
         matrix: config.clone(),
         ..HarnessConfig::default()
     };
     let state = ServerState::new(Arc::clone(&store), harness)
-        .expect("estado do servidor")
+        .expect("server state")
         .with_evolution_channels(vec![channel]);
 
     let scripts: Vec<Script> = (0..replies).map(agent_reply).collect();
@@ -1032,7 +1035,7 @@ async fn boot_server(
             default_window: Duration::from_millis(1),
             ..TurnOptions::default()
         },
-        MetricsTurn::register(registration).expect("métricas do turno"),
+        MetricsTurn::register(registration).expect("turn metrics"),
     );
     let processor = Arc::new(TurnProcessor::new(Arc::new(engine)));
     let actors = Actors::new(
@@ -1044,7 +1047,7 @@ async fn boot_server(
         Arc::clone(&store),
         actors,
         FlowOptions::default(),
-        MetricsFlow::register(registration).expect("métricas da fila"),
+        MetricsFlow::register(registration).expect("queue metrics"),
     );
     processor.attach_io(fluxo.clone());
     let mut state = state.with_turn(fluxo, Duration::from_millis(20));
@@ -1066,7 +1069,7 @@ async fn boot_server(
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta do servidor");
-    let address = listener.local_addr().expect("endereço");
+    let address = listener.local_addr().expect("address");
     let (disable, signal) = oneshot::channel::<()>();
     let app = poph_server::router(state);
     tasks.push(tokio::spawn(async move {
@@ -1083,7 +1086,7 @@ async fn boot_server(
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .build()
-            .expect("cliente HTTP"),
+            .expect("HTTP client"),
         org: base.org,
         evo,
         disable: Some(disable),
@@ -1099,7 +1102,7 @@ async fn wait_send(servidor: &Servidor, i: usize) -> Instant {
             return *arrival;
         }
         if start.elapsed() > Duration::from_secs(30) {
-            panic!("o envio {} não chegou à Evolution falsa", i + 1);
+            panic!("the sending {} did not arrive at the fake Evolution", i + 1);
         }
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
@@ -1123,7 +1126,7 @@ async fn customer_gets_reply_with_synapse_down_and_module_on() {
     assert_eq!(
         servidor.arrivals().len(),
         8,
-        "com o Synapse fora, as 8 respostas saem para o cliente"
+        "with Synapse down, the 8 replies go out to the customer"
     );
     servidor.shutdown().await;
 }
@@ -1138,24 +1141,24 @@ async fn reply_leaves_before_slow_synapse_answers() {
     let servidor = boot_server(&base, Some(config), test_settings(), 2).await;
 
     assert_eq!(
-        servidor.webhook("MSG-LENTO-1", "primeira").await,
+        servidor.webhook("MSG-LENTO-1", "first").await,
         StatusCode::OK
     );
     let _ = wait_send(&servidor, 0).await;
-    wait_until("o módulo chamar o Synapse lento", || {
+    wait_until("the module calls the slow Synapse", || {
         synapse.look(|g| g.requests >= 1)
     })
     .await;
 
     assert_eq!(
-        servidor.webhook("MSG-LENTO-2", "segunda").await,
+        servidor.webhook("MSG-LENTO-2", "second").await,
         StatusCode::OK
     );
     let _ = wait_send(&servidor, 1).await;
     let respondidos = synapse.look(|g| g.respondidos);
     assert_eq!(
         respondidos, 0,
-        "a segunda resposta saiu antes de qualquer chamada lenta ao Synapse terminar"
+        "the second reply went out before any slow Synapse call finished"
     );
     servidor.shutdown().await;
 }
@@ -1183,7 +1186,7 @@ async fn synapse_return_drains_queue_in_order_without_duplicates() {
             .expect("cursores")
             .messages,
         0,
-        "com o Synapse fora, o cursor não anda"
+        "with Synapse down, the cursor does not move"
     );
 
     synapse.boot();
@@ -1193,13 +1196,13 @@ async fn synapse_return_drains_queue_in_order_without_duplicates() {
     })
     .await;
 
-    let room = single_room(&synapse).expect("uma sala só");
+    let room = single_room(&synapse).expect("a single room");
     let texts = room_texts(&synapse, &room);
-    check_order(&texts, &expected).expect("ordem e uma vez só");
+    check_order(&texts, &expected).expect("order and only once");
     let raw = synapse.look(|g| g.raw_sends.len());
     assert!(
         raw >= expected.len(),
-        "cada mensagem foi tentada pelo menos uma vez"
+        "each message was attempted at least once"
     );
     process.crash();
     drop(synapse);
@@ -1223,7 +1226,7 @@ async fn poison_message_is_isolated_and_queue_continues() {
 
     let process = module_process(&base, config_matrix(&synapse.address, 50));
     wait_until(
-        "as mensagens boas chegarem e a venenosa for isolada",
+        "the good messages arrive and the poisoned one is isolated",
         || {
             let failures = base.store.matrix().count_failures(base.org).unwrap_or(0);
             if failures != 1 {
@@ -1235,11 +1238,11 @@ async fn poison_message_is_isolated_and_queue_continues() {
     )
     .await;
 
-    let room = single_room(&synapse).expect("uma sala");
+    let room = single_room(&synapse).expect("one room");
     let texts = room_texts(&synapse, &room);
     assert!(
         texts.iter().all(|text| !text.contains("VENENO")),
-        "a mensagem venenosa não entrou na sala"
+        "the poisoned message did not enter the room"
     );
     check_order(&texts, &expected).expect("as boas saem na ordem");
 
@@ -1248,11 +1251,11 @@ async fn poison_message_is_isolated_and_queue_continues() {
         .matrix()
         .list_failures(base.org, 10)
         .expect("falhas");
-    assert_eq!(failures.len(), 1, "uma mensagem isolada");
+    assert_eq!(failures.len(), 1, "one isolated message");
     let reason = failures[0].motivo.clone();
     assert!(
         !reason.contains("VENENO") && !reason.contains("depois"),
-        "o motivo isolado é código curto, sem texto de cliente"
+        "the isolated reason is a short code, without customer text"
     );
     process.crash();
     drop(synapse);
@@ -1271,17 +1274,13 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
 
     synapse.configure(|g| g.hold = Some(Hold::new(Target::CreateRoom, 1, None)));
     let first = module_process(&base, config.clone());
-    wait_until("o módulo pedir a criação da sala", || {
+    wait_until("the module requests the room creation", || {
         synapse.look(|g| g.chegou)
     })
     .await;
     first.crash();
 
-    assert_eq!(
-        synapse.look(|g| g.rooms.len()),
-        1,
-        "o Synapse criou uma sala"
-    );
+    assert_eq!(synapse.look(|g| g.rooms.len()), 1, "Synapse created a room");
     let line = base
         .store
         .matrix()
@@ -1289,12 +1288,12 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
         .expect("linha");
     assert!(
         line.is_none_or(|room| !matches!(room.state, StateRoom::Ready)),
-        "a linha ainda não estava pronta na queda"
+        "the row was not ready yet on the crash"
     );
 
     synapse.configure(|g| g.hold = None);
     let second = module_process(&base, config);
-    wait_until("as três mensagens na sala", || {
+    wait_until("the three messages in the room", || {
         single_room(&synapse)
             .is_some_and(|room| check_order(&room_texts(&synapse, &room), &expected).is_ok())
     })
@@ -1302,9 +1301,9 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
     second.crash();
 
     let rooms = synapse.look(|g| g.rooms.len());
-    assert_eq!(rooms, 1, "uma sala só depois da retomada");
+    assert_eq!(rooms, 1, "a single room after the resume");
     let aliases = synapse.look(|g| g.aliases.len());
-    assert_eq!(aliases, 1, "um alias só");
+    assert_eq!(aliases, 1, "a single alias");
     let room = single_room(&synapse).expect("sala");
     let recorded = base
         .store
@@ -1312,13 +1311,10 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
         .room(base.org, base.conversation)
         .expect("linha")
         .expect("a conversa tem sala");
-    assert_eq!(
-        recorded.room_id, room,
-        "a linha aponta para a sala do Synapse"
-    );
+    assert_eq!(recorded.room_id, room, "the row points to the Synapse room");
     assert!(
         matches!(recorded.state, StateRoom::Ready),
-        "a linha termina pronta"
+        "the row ends ready"
     );
     drop(synapse);
 }
@@ -1342,7 +1338,7 @@ async fn crash_during_mirror_send_does_not_duplicate() {
     base.client(&format!("nova {}", marker(2)));
     synapse.configure(|g| g.hold = Some(Hold::new(Target::Send, 1, Some("[m02]"))));
     let second = module_process(&base, config.clone());
-    wait_until("o envio da mensagem nova chegar ao Synapse", || {
+    wait_until("the sending of the new message arrives at Synapse", || {
         synapse.look(|g| g.chegou)
     })
     .await;
@@ -1373,11 +1369,11 @@ async fn crash_during_mirror_send_does_not_duplicate() {
     });
     assert!(
         tentativas >= 2,
-        "a mensagem foi reenviada depois da queda ({tentativas} tentativas)"
+        "the message was resent after the crash ({tentativas} attempts)"
     );
     let room = single_room(&synapse).expect("sala");
     let texts = room_texts(&synapse, &room);
-    check_order(&texts, &expected).expect("uma vez só, na ordem");
+    check_order(&texts, &expected).expect("only once, in order");
     drop(synapse);
 }
 
@@ -1400,7 +1396,7 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
             _ = recebe => {}
         }
     });
-    wait_until("o terceiro convite chegar ao Synapse", || {
+    wait_until("the third invitation arrives at Synapse", || {
         synapse.look(|g| g.chegou)
     })
     .await;
@@ -1409,22 +1405,22 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
     synapse.configure(|g| g.hold = None);
     let resultado = position_with(&dados, Arc::clone(&base.store), batch_limits())
         .await
-        .expect("passagem seguinte");
+        .expect("next pass");
     assert!(
         matches!(resultado, Position::Positioned { .. }),
-        "a passagem seguinte põe a sala no espaço: {resultado:?}"
+        "the next pass puts the room in the space: {resultado:?}"
     );
     let guests = room_invitees(&synapse, &dados.room);
     for human in &dados.humans {
         assert!(
             guests.contains(human),
-            "{human} ficou sem convite depois da queda"
+            "{human} was left without an invitation after the crash"
         );
     }
     assert_eq!(
         guests.len(),
         dados.humans.len(),
-        "nenhum convite fora do espaço"
+        "no invitation outside the space"
     );
     drop(synapse);
 }
@@ -1438,12 +1434,12 @@ async fn crash_before_reply_record_writes_once() {
     let (_conversation, room) = room_ready_for_reply(&base);
     let port = free_port();
     let listener = bind_port(port);
-    let body = reply_transaction(&room, "$evento-c4a", "olá, o pedido saiu hoje");
+    let body = reply_transaction(&room, "$evento-c4a", "hello, the order went out today");
 
     synapse.configure(|g| g.hold = Some(Hold::new(Target::Profile, 1, None)));
     let first = receiver_process(&base, config.clone(), listener);
     let send = tokio::spawn(send_transaction(port, "TXN-C4A".to_owned(), body.clone()));
-    wait_until("o módulo ler o perfil do atendente", || {
+    wait_until("the module reads the attendant profile", || {
         synapse.look(|g| g.chegou)
     })
     .await;
@@ -1453,17 +1449,17 @@ async fn crash_before_reply_record_writes_once() {
     assert_eq!(
         pending_queue(&base),
         0,
-        "antes do registro, nada entrou na fila"
+        "before the record, nothing entered the queue"
     );
 
     synapse.configure(|g| g.hold = None);
     let second = receiver_process(&base, config, bind_port(port));
     let (status, _) = send_transaction(port, "TXN-C4A".to_owned(), body).await;
-    assert_eq!(status, StatusCode::OK, "a retransmissão é aceita");
+    assert_eq!(status, StatusCode::OK, "the retransmission is accepted");
     second.crash();
 
-    assert_eq!(pending_queue(&base), 1, "uma resposta na fila");
-    assert_eq!(human_replies(&base), 1, "uma mensagem do atendente gravada");
+    assert_eq!(pending_queue(&base), 1, "one reply in the queue");
+    assert_eq!(human_replies(&base), 1, "one attendant message written");
     drop(synapse);
 }
 
@@ -1487,16 +1483,16 @@ async fn retransmission_after_crash_does_not_make_second_reply() {
     assert_eq!(
         status,
         StatusCode::OK,
-        "a retransmissão é aceita depois da queda"
+        "the retransmission is accepted after the crash"
     );
     second.crash();
 
     assert_eq!(
         pending_queue(&base),
         1,
-        "a retransmissão não cria segunda entrada na fila"
+        "the retransmission does not create a second queue entry"
     );
-    assert_eq!(human_replies(&base), 1, "uma mensagem do atendente gravada");
+    assert_eq!(human_replies(&base), 1, "one attendant message written");
     drop(synapse);
 }
 
@@ -1511,7 +1507,7 @@ async fn failed_invite_in_batch_is_redone_next_pass() {
 
     let first = position_with(&dados, Arc::clone(&base.store), batch_limits())
         .await
-        .expect("primeira passagem");
+        .expect("first pass");
     assert!(
         matches!(
             first,
@@ -1520,17 +1516,17 @@ async fn failed_invite_in_batch_is_redone_next_pass() {
                 ..
             }
         ),
-        "a primeira passagem registra um convite falho"
+        "the first pass records a failed invitation"
     );
     let _ = position_with(&dados, Arc::clone(&base.store), batch_limits())
         .await
-        .expect("segunda passagem");
+        .expect("second pass");
 
     let guests = room_invitees(&synapse, &dados.room);
     for human in &dados.humans {
         assert!(
             guests.contains(human),
-            "{human} não foi convidado: a passagem seguinte não refez o convite falho"
+            "{human} was not invited: the next pass did not redo the failed invitation"
         );
     }
     drop(synapse);
@@ -1621,7 +1617,7 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
         while recorded_replies(&base.store, base.org) < i + 1 {
             assert!(
                 wait_start.elapsed() < Duration::from_secs(30),
-                "a resposta {} não foi gravada",
+                "the reply {} was not written",
                 i + 1
             );
             tokio::time::sleep(Duration::from_millis(1)).await;
@@ -1635,7 +1631,7 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
     }
     let calls = servidor.llm_calls();
     println!(
-        "{} rodada {round}: {calls} chamadas ao modelo falso para {samples} mensagens",
+        "{} round {round}: {calls} calls to the fake model for {samples} messages",
         mode.label()
     );
     servidor.shutdown().await;
@@ -1644,7 +1640,7 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
 }
 
 #[tokio::test]
-#[ignore = "medição: rodar por scripts/measure-resilience.sh"]
+#[ignore = "measurement: run by scripts/measure-resilience.sh"]
 async fn measure_customer_first() {
     let rounds: usize = std::env::var("MX29_ROUNDS")
         .ok()
@@ -1692,7 +1688,7 @@ async fn measure_customer_first() {
             recorded.len()
         ));
     }
-    fs::write(&saida, csv).expect("grava o CSV da medição");
+    fs::write(&saida, csv).expect("writes the measurement CSV");
     println!("--- resumo ---");
     for line in &summary {
         println!("{line}");
@@ -1731,7 +1727,7 @@ fn build_space(base: &Base, synapse: &Synapse, config: &MatrixConfig) -> SpaceDa
                 description: String::new(),
             },
         )
-        .expect("cria o departamento")
+        .expect("creates the department")
         .id;
     let humans: Vec<String> = (0..5).map(|i| format!("@humano{i}:{SERVIDOR}")).collect();
     let space = format!("!espaco-mx29:{SERVIDOR}");
@@ -1750,11 +1746,11 @@ fn build_space(base: &Base, synapse: &Synapse, config: &MatrixConfig) -> SpaceDa
     base.store
         .matrix()
         .ensure_room(base.org, base.conversation, &room, None)
-        .expect("linha da sala");
+        .expect("room row");
     base.store
         .matrix()
         .mark_room_ready(base.org, base.conversation)
-        .expect("sala pronta");
+        .expect("room ready");
     SpaceData {
         org: base.org,
         conversation: base.conversation,
@@ -1775,9 +1771,7 @@ async fn position_with(
     limites: InviteLimits,
 ) -> Result<Position, poph_matrix::spaces::SpaceError> {
     let ids = GhostIds::of_config(&dados.config).expect("ids");
-    let agent: Ghost = ids
-        .agent(&dados.agent.to_string())
-        .expect("fantasma do agente");
+    let agent: Ghost = ids.agent(&dados.agent.to_string()).expect("agent ghost");
     let spaces =
         Spaces::with(matrix_customer(&dados.url), ids, SpaceStorePort(store)).with_limits(limites);
     let room = RoomForSpace {
@@ -1808,11 +1802,11 @@ fn room_ready_for_reply(base: &Base) -> (ConversationId, String) {
     base.store
         .matrix()
         .ensure_room(base.org, base.conversation, &room, None)
-        .expect("linha da sala");
+        .expect("room row");
     base.store
         .matrix()
         .mark_room_ready(base.org, base.conversation)
-        .expect("sala pronta");
+        .expect("room ready");
     (base.conversation, room)
 }
 
@@ -1833,7 +1827,7 @@ async fn send_transaction(address: SocketAddr, txn: String, body: Value) -> (Sta
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     match http
         .put(url)
         .header(AUTHORIZATION, format!("Bearer {HS_TOKEN}"))

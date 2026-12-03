@@ -96,7 +96,7 @@ fn dep(s: Option<String>) -> Result<Option<DepartmentId>, ApiError> {
     s.map(|v| parse_path_id::<DepartmentId>(&v)).transpose()
 }
 
-#[utoipa::path(operation_id = "agents_list", get,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Agentes",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "agents_list", get,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Agents",body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -118,7 +118,7 @@ pub async fn list(
     });
     Ok(Json(ListJson { items, next_cursor }))
 }
-#[utoipa::path(operation_id = "agents_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agente",body=Value)))]
+#[utoipa::path(operation_id = "agents_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agent",body=Value)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -147,7 +147,7 @@ pub async fn show(
     };
     Ok(Json(value))
 }
-#[utoipa::path(operation_id = "agents_create", post,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=AgentData,responses((status=201,description="Agente criado",body=Value)))]
+#[utoipa::path(operation_id = "agents_create", post,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=AgentData,responses((status=201,description="Agent created",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
@@ -156,21 +156,21 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de agente inválido"))?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid agent JSON body"))?;
     if d.handoff.is_some()
         || d.jev_json.is_some()
         || d.status.is_some()
         || d.product_category_ids.is_some()
     {
         return Err(ApiError::invalid(
-            "campos de alteração não são aceitos na criação",
+            "change fields are not accepted at creation",
         ));
     }
     let name = d
         .name
-        .ok_or_else(|| ApiError::validation("name", "obrigatório"))?;
+        .ok_or_else(|| ApiError::validation("name", "required"))?;
     if name.trim().len() < 3 {
-        return Err(ApiError::validation("name", "mínimo de 3 caracteres"));
+        return Err(ApiError::validation("name", "at least 3 characters"));
     }
     let s = d.slug.unwrap_or_else(|| slug(&name));
     if !(3..=64).contains(&s.len())
@@ -180,12 +180,12 @@ pub async fn create(
     {
         return Err(ApiError::validation(
             "slug",
-            "use 3 a 64 caracteres de a-z, 0-9 e hífen",
+            "use 3 to 64 characters of a-z, 0-9 and hyphen",
         ));
     }
     let agent_type = d.agent_type.unwrap_or_else(|| "custom".into());
     if agent_type != "custom" && agent_type != "standard" {
-        return Err(ApiError::validation("type", "use custom ou standard"));
+        return Err(ApiError::validation("type", "use custom or standard"));
     }
     let mut n = NewAgent {
         name,
@@ -249,7 +249,7 @@ pub async fn create(
     }
     Ok((StatusCode::CREATED, Json(agent_json(&a))))
 }
-#[utoipa::path(operation_id = "agents_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=AgentData,responses((status=200,description="Agente alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "agents_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=AgentData,responses((status=200,description="Agent changed",body=Value),(status=412,description="Conflict",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
@@ -260,16 +260,16 @@ pub async fn update(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<AgentId>(&c.agent_id)?;
-    let version = if_match_version(&h, "agente")?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de agente inválido"))?;
+    let version = if_match_version(&h, "agent")?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid agent JSON body"))?;
     if d.slug.is_some() || d.agent_type.is_some() || d.category.is_some() {
         return Err(ApiError::invalid(
-            "slug, type e category não podem ser alterados",
+            "slug, type and category cannot be changed",
         ));
     }
     if let Some(ref j) = d.jev_json {
         serde_json::from_str::<Value>(j)
-            .map_err(|_| ApiError::validation("jev_json", "JSON inválido"))?;
+            .map_err(|_| ApiError::validation("jev_json", "Invalid JSON"))?;
     }
     if let Some(ref choice) = d.provider
         && let Err(error) = e.config.validate_provider_choice(choice)
@@ -321,7 +321,7 @@ pub async fn update(
         || m.rag_cutoff.is_some()
         || m.jev_json.is_some();
     if !has && categories.is_none() {
-        return Err(ApiError::invalid("nada a alterar"));
+        return Err(ApiError::invalid("nothing to change"));
     }
     let mut a = if has {
         e.store.agents().update(org, id, version, m)?
@@ -329,7 +329,7 @@ pub async fn update(
         let a = e.store.agents().get(org, id)?;
         if a.version != version {
             return Err(ApiError::version_conflict(
-                "agente",
+                "agent",
                 &id.to_string(),
                 version,
                 a.version,
@@ -349,7 +349,7 @@ pub async fn update(
     }
     Ok(Json(agent_json(&a)))
 }
-#[utoipa::path(operation_id = "agents_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agente excluído",body=Value)))]
+#[utoipa::path(operation_id = "agents_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}",tag="agents",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agent deleted",body=Value)))]
 pub async fn delete(
     State(e): State<ServerState>,
     ident: Identity,

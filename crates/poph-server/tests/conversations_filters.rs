@@ -32,13 +32,13 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(dir.join("dados")).expect("data folder");
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
         let clock = Arc::new(AtomicI64::new(1_000_000));
         let store = Store::open(&config)
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || clock.fetch_add(10, Ordering::SeqCst)));
         Self {
             dir,
@@ -48,7 +48,7 @@ impl Scenario {
     }
 
     fn estado(&self) -> ServerState {
-        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("estado do servidor")
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
     }
 
     fn org(&self, slug: &str) -> Org {
@@ -59,7 +59,7 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
     }
 
     fn token(&self, org: OrgId, label: &str) -> String {
@@ -73,7 +73,7 @@ impl Scenario {
             .store
             .tokens()
             .create(Some(org), label, &hash)
-            .expect("cria o token");
+            .expect("creates the token");
         format!("poph_{}_{secret}", created.id)
     }
 
@@ -88,7 +88,7 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
     }
 }
 
@@ -102,8 +102,8 @@ async fn serve(estado: ServerState) -> (String, oneshot::Sender<()>) {
     let app = poph_server::router(estado);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = format!("http://{}", listener.local_addr().expect("endereço"));
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
     let (disable, signal) = oneshot::channel();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
@@ -131,14 +131,14 @@ async fn request(
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut call = client
         .request(method, format!("{base}{path}"))
         .bearer_auth(token);
     if let Some(etag) = if_match {
         call = call.header("If-Match", etag);
     }
-    let response = call.send().await.expect("pedido HTTP");
+    let response = call.send().await.expect("HTTP request");
     let status = response.status();
     let texto = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&texto).unwrap_or(Value::Null);
@@ -162,7 +162,7 @@ fn conversation_for_client(c: &Scenario, org: &Org, agente: AgentId, peer: &str)
                 target_department: None,
             },
         )
-        .expect("cria a conversa")
+        .expect("creates the conversation")
 }
 
 fn items_of(response: &Response) -> Vec<Value> {
@@ -170,7 +170,7 @@ fn items_of(response: &Response) -> Vec<Value> {
     response.json["items"]
         .as_array()
         .cloned()
-        .expect("items da lista")
+        .expect("list items")
 }
 
 fn ids_of(items: &[Value]) -> Vec<String> {
@@ -219,11 +219,11 @@ async fn client_and_status_filters_stay_inside_org() {
     assert_eq!(
         ids_of(&items),
         vec![c1.id.to_string(), c2.id.to_string()],
-        "só as duas conversas do cliente, na org A"
+        "only the two conversations of the customer, in org A"
     );
     assert!(
         !ids_of(&items).contains(&d1.id.to_string()),
-        "a conversa do mesmo cliente na org B não aparece"
+        "the conversation of the same customer in org B does not appear"
     );
 
     let transferred = request(
@@ -247,7 +247,7 @@ async fn client_and_status_filters_stay_inside_org() {
     assert_eq!(
         ids_of(&items_of(&both)),
         vec![c1.id.to_string()],
-        "cliente e situação juntos"
+        "customer and status together"
     );
 
     let closed = request(
@@ -308,7 +308,7 @@ async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
     );
     assert!(
         ordered.json["next_cursor"].is_null(),
-        "sort=recent não usa cursor: next_cursor vem nulo"
+        "sort=recent does not use a cursor: next_cursor comes null"
     );
 
     let two = request(
@@ -374,7 +374,7 @@ async fn sort_recent_rejects_cursor_and_out_of_range_limit_with_400() {
     assert_eq!(
         with_cursor.status,
         StatusCode::BAD_REQUEST,
-        "cursor com sort=recent é recusado, não ignorado: {}",
+        "a cursor with sort=recent is refused, not ignored: {}",
         with_cursor.texto
     );
 
@@ -390,7 +390,7 @@ async fn sort_recent_rejects_cursor_and_out_of_range_limit_with_400() {
         assert_eq!(
             outside.status,
             StatusCode::BAD_REQUEST,
-            "limit={limit} com sort=recent: {}",
+            "limit={limit} with sort=recent: {}",
             outside.texto
         );
     }
@@ -423,7 +423,7 @@ async fn invalid_filter_value_returns_400_without_echoing_value() {
         );
         assert!(
             !response.texto.contains(ODD_VALUE),
-            "o valor recebido não volta na mensagem de erro: {}",
+            "the received value does not come back in the error message: {}",
             response.texto
         );
     }
@@ -433,7 +433,7 @@ async fn invalid_filter_value_returns_400_without_echoing_value() {
 
 #[tokio::test]
 async fn without_sort_list_follows_id_with_cursor_and_adjusted_limit() {
-    let c = Scenario::new("sem-sort");
+    let c = Scenario::new("without-sort");
     let org = c.org("a");
     let token = c.token(org.id, "a");
     let agente = c.agente(&org, "bia", "Bia");
@@ -458,9 +458,9 @@ async fn without_sort_list_follows_id_with_cursor_and_adjusted_limit() {
     assert_eq!(ids_of(&items_of(&first)), ids[..2]);
     let cursor = first.json["next_cursor"]
         .as_str()
-        .expect("página cheia traz next_cursor")
+        .expect("a full page brings next_cursor")
         .to_owned();
-    assert_eq!(cursor, ids[1], "o cursor é o último id da página");
+    assert_eq!(cursor, ids[1], "the cursor is the last id of the page");
 
     let second = request(
         &base,

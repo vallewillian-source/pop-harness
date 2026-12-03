@@ -34,8 +34,8 @@ const SECRET: &str = "segredo-webhook-turno-26h";
 const EVO_KEY: &str = "chave-evo-turno-26h-teste";
 const PHONE: &str = "5511999990001";
 const JID: &str = "5511999990001@s.whatsapp.net";
-const QUESTION: &str = "qual o prazo de entrega do pedido quatro quatro sete um";
-const REPLY: &str = "o prazo é de cinco dias úteis após a confirmação";
+const QUESTION: &str = "what is the delivery deadline of order four four seven one";
+const REPLY: &str = "the deadline is five business days after the confirmation";
 const INSTANCIA: &str = "loja";
 
 #[derive(Clone)]
@@ -127,7 +127,7 @@ async fn send_fake(
         .pop_front()
         .unwrap_or(200);
     (
-        StatusCode::from_u16(status).expect("status do roteiro"),
+        StatusCode::from_u16(status).expect("script status"),
         Json(json!({"key": {"id": format!("MSG-SAIDA-{n}")}})),
     )
 }
@@ -139,8 +139,10 @@ async fn start_fake_evolution(evo: FakeEvolution) -> String {
         .with_state(evo);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da Evolution falsa");
-    let address = listener.local_addr().expect("endereço da Evolution falsa");
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the fake Evolution");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -169,10 +171,10 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("pasta do teste");
+        fs::create_dir_all(&folder).expect("test folder");
         let store = Arc::new(
             Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-                .expect("abre o banco"),
+                .expect("opens the database"),
         );
         let org = store
             .orgs()
@@ -181,7 +183,7 @@ impl Scenario {
                 slug: format!("loja-turno-{label}"),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agente = store
             .agents()
@@ -195,7 +197,7 @@ impl Scenario {
                     ..Default::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         store
             .instructions()
@@ -204,16 +206,16 @@ impl Scenario {
                 agente,
                 0,
                 "{}",
-                "# Atendente\n\nVocê atende a loja.",
+                "# Attendant\n\nYou serve the store.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         let integracao: IntegrationId = store
             .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
 
         let evo = FakeEvolution::default();
         let url_evo = start_fake_evolution(evo.clone()).await;
@@ -235,9 +237,9 @@ impl Scenario {
                 INSTANCIA,
                 Secret::new(EVO_KEY.to_owned()),
             )
-            .expect("config da Evolution falsa"),
+            .expect("fake Evolution configuration"),
         )
-        .expect("cliente da Evolution falsa");
+        .expect("fake Evolution client");
         EvolutionChannel {
             org: self.org,
             instance: INSTANCIA.to_owned(),
@@ -268,7 +270,7 @@ impl Scenario {
             limiter,
             provider,
             TurnOptions::default(),
-            MetricsTurn::register(registration).expect("métricas do turno"),
+            MetricsTurn::register(registration).expect("turn metrics"),
         );
         let processor = Arc::new(TurnProcessor::new(Arc::new(engine)));
         let actors = Actors::new(
@@ -280,7 +282,7 @@ impl Scenario {
             Arc::clone(&self.store),
             actors,
             options,
-            MetricsFlow::register(registration).expect("métricas da fila"),
+            MetricsFlow::register(registration).expect("queue metrics"),
         );
         processor.attach_io(fluxo.clone());
         (fluxo, fake)
@@ -298,7 +300,7 @@ impl Scenario {
         options: FlowOptions,
     ) -> Servidor {
         let estado = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
-            .expect("estado do servidor")
+            .expect("server state")
             .with_evolution_channels(vec![self.canal()]);
         let (estado, llm) = if enable_turn {
             let (fluxo, llm) = self.fluxo(&estado.registry, scripts, options);
@@ -311,8 +313,8 @@ impl Scenario {
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -349,7 +351,7 @@ impl Scenario {
         self.store
             .outbox()
             .count_by_state(self.org, estado)
-            .expect("conta a fila de saída")
+            .expect("counts the outbox")
     }
 
     fn turns(&self) -> Vec<poph_store::Turno> {
@@ -370,7 +372,7 @@ impl Scenario {
         self.store
             .messages()
             .list(self.org, conversa, Page::with_limit(100))
-            .expect("lista as mensagens")
+            .expect("lists the messages")
             .into_iter()
             .filter(|mensagem| mensagem.direction == Direction::Outbound)
             .map(|mensagem| mensagem.texto)
@@ -402,7 +404,7 @@ impl Servidor {
             .json(&body)
             .send()
             .await
-            .expect("entrega o webhook");
+            .expect("delivers the webhook");
         let status = response.status();
         let value = response.json::<Value>().await.unwrap_or(Value::Null);
         (status, value)
@@ -413,10 +415,10 @@ impl Servidor {
             .get(format!("{}/metrics", self.base))
             .send()
             .await
-            .expect("lê as métricas")
+            .expect("reads the metrics")
             .text()
             .await
-            .expect("texto das métricas")
+            .expect("metrics text")
     }
 
     fn llm_received(&self) -> usize {
@@ -469,7 +471,7 @@ async fn wait(label: &str, mut condition: impl FnMut() -> bool) {
         .into_iter()
         .rev()
         .collect();
-    panic!("não aconteceu a tempo: {label}\n--- cauda dos logs ---\n{cauda}");
+    panic!("did not happen in time: {label}\n--- log tail ---\n{cauda}");
 }
 
 fn text_event(id: &str, texto: &str) -> Value {
@@ -513,7 +515,7 @@ async fn client_message_becomes_reply_via_evolution_once() {
     let (status, _) = servidor.webhook(text_event("MSG-FELIZ-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
 
-    wait("a resposta sair pela Evolution", || {
+    wait("the reply goes out through Evolution", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
@@ -521,18 +523,18 @@ async fn client_message_becomes_reply_via_evolution_once() {
     assert_eq!(
         servidor.llm_received(),
         1,
-        "um turno, uma chamada ao modelo"
+        "one turn, one call to the model"
     );
     let sends = scenario.evo.sends();
-    assert_eq!(sends.len(), 1, "a resposta sai uma vez");
+    assert_eq!(sends.len(), 1, "the answer goes out once");
     assert_eq!(sends[0].apikey.as_deref(), Some(EVO_KEY));
     assert!(
         sends[0].body.to_string().contains(REPLY),
-        "o envio leva a resposta do agente"
+        "the sending carries the agent reply"
     );
     assert!(
         !sends[0].body.to_string().contains(EVO_KEY),
-        "a chave não vai no corpo do envio"
+        "the key does not go in the sending body"
     );
 
     assert_eq!(scenario.pending_inputs(), 0);
@@ -544,12 +546,12 @@ async fn client_message_becomes_reply_via_evolution_once() {
     let logs = logs_so_far();
     assert!(
         info_line(&logs, "turn completed"),
-        "o turno deixou uma linha de info"
+        "the turn left an info line"
     );
     for forbidden in [QUESTION, REPLY, PHONE, JID, EVO_KEY, SECRET] {
         assert!(
             !logs.contains(forbidden),
-            "log não pode conter `{forbidden}`"
+            "log may not contain `{forbidden}`"
         );
     }
 
@@ -563,7 +565,7 @@ async fn redelivery_of_same_event_does_not_open_second_turn() {
 
     let (_, first_one) = servidor.webhook(text_event("MSG-REENT-1", QUESTION)).await;
     assert_eq!(first_one["situation"], "new");
-    wait("a primeira resposta sair", || {
+    wait("the first reply goes out", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
@@ -573,11 +575,15 @@ async fn redelivery_of_same_event_does_not_open_second_turn() {
     assert_eq!(second_one["situation"], "duplicate");
     tokio::time::sleep(Duration::from_millis(300)).await;
 
-    assert_eq!(servidor.llm_received(), 1, "a reentrega não abre turno");
+    assert_eq!(
+        servidor.llm_received(),
+        1,
+        "the redelivery does not open a turn"
+    );
     assert_eq!(
         scenario.evo.sends().len(),
         1,
-        "a reentrega não gera segundo envio"
+        "the redelivery does not generate a second sending"
     );
     assert_eq!(scenario.stored_replies().len(), 1);
 
@@ -589,13 +595,13 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
     let scenario = Scenario::new("transferida").await;
     let servidor = scenario
         .start(
-            vec![response(REPLY), response("isto não deveria sair")],
+            vec![response(REPLY), response("this must not go out")],
             true,
         )
         .await;
 
     servidor.webhook(text_event("MSG-TRANS-1", QUESTION)).await;
-    wait("a primeira resposta sair", || {
+    wait("the first reply goes out", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
@@ -605,7 +611,7 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
         .store
         .conversations()
         .get(scenario.org, conversa)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     scenario
         .store
         .conversations()
@@ -619,9 +625,9 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
         .expect("transfere a conversa");
 
     servidor
-        .webhook(text_event("MSG-TRANS-2", "estou esperando alguém"))
+        .webhook(text_event("MSG-TRANS-2", "I am waiting for someone"))
         .await;
-    wait("a entrada ser concluída", || {
+    wait("the entry to be completed", || {
         scenario.pending_inputs() == 0
     })
     .await;
@@ -630,23 +636,23 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
     assert_eq!(
         servidor.llm_received(),
         1,
-        "transferida não chama o modelo de novo"
+        "a transferred one does not call the model again"
     );
     assert_eq!(
         scenario.evo.sends().len(),
         1,
-        "nada sai depois da transferência"
+        "nothing goes out after the transfer"
     );
     assert_eq!(scenario.outputs(OutboxState::Pending), 0);
     let turns = scenario.turns();
-    let last = turns.last().expect("há turno");
+    let last = turns.last().expect("there is a turn");
     assert_eq!(last.state, TurnState::Skipped);
     assert!(
         last.error
             .as_deref()
             .unwrap_or_default()
             .contains("does not answer"),
-        "o motivo fica registrado no turno"
+        "the reason is recorded in the turn"
     );
     assert_eq!(scenario.stored_replies().len(), 1);
 
@@ -655,37 +661,36 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
 
 #[tokio::test]
 async fn device_message_is_not_answered_by_agent() {
-    let scenario = Scenario::new("aparelho").await;
+    let scenario = Scenario::new("device").await;
     scenario
         .store
         .matrix()
         .enable(scenario.org)
-        .expect("liga o módulo Matrix da org");
+        .expect("enables the Matrix module of the org");
     let servidor = scenario
         .start(
-            vec![response(REPLY), response("isto não deveria sair")],
+            vec![response(REPLY), response("this must not go out")],
             true,
         )
         .await;
 
     let (status, body) = servidor.webhook(device_event("MSG-AP-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["effect"], "aparelho");
+    assert_eq!(body["effect"], "device");
     assert_eq!(body["situation"], "new");
 
     tokio::time::sleep(Duration::from_millis(250)).await;
-    assert_eq!(servidor.llm_received(), 0, "o modelo não é chamado");
-    assert!(scenario.evo.sends().is_empty(), "nada sai para o cliente");
+    assert_eq!(servidor.llm_received(), 0, "the model is not called");
+    assert!(
+        scenario.evo.sends().is_empty(),
+        "nothing goes out to the customer"
+    );
     assert_eq!(
         scenario.pending_inputs(),
         0,
-        "a mensagem do aparelho não entra na fila do turno"
+        "the device message does not enter the turn queue"
     );
-    assert_eq!(
-        scenario.outputs(OutboxState::Pending),
-        0,
-        "fila de saída vazia"
-    );
+    assert_eq!(scenario.outputs(OutboxState::Pending), 0, "empty outbox");
     assert!(scenario.turns().is_empty(), "nenhum turno aberto");
 
     let conversa = scenario.conversa().expect("a conversa existe no banco");
@@ -693,14 +698,14 @@ async fn device_message_is_not_answered_by_agent() {
         .store
         .messages()
         .list(scenario.org, conversa, Page::with_limit(20))
-        .expect("lista as mensagens");
+        .expect("lists the messages");
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].direction, Direction::Outbound);
     assert_eq!(stored[0].origin, Origin::Device);
     assert!(stored[0].turn_id.is_none());
 
     servidor.webhook(text_event("MSG-AP-2", QUESTION)).await;
-    wait("a entrada ser concluída", || {
+    wait("the entry to be completed", || {
         scenario.pending_inputs() == 0
     })
     .await;
@@ -708,11 +713,11 @@ async fn device_message_is_not_answered_by_agent() {
     assert_eq!(
         servidor.llm_received(),
         0,
-        "conversa transferida pelo aparelho não chama o modelo"
+        "a conversation transferred by the device does not call the model"
     );
     assert_eq!(scenario.evo.sends().len(), 0, "nada sai depois da pausa");
     let turns = scenario.turns();
-    let last = turns.last().expect("há turno");
+    let last = turns.last().expect("there is a turn");
     assert_eq!(last.state, TurnState::Skipped);
 
     servidor.disable().await;
@@ -726,7 +731,7 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
     let current = scenario
         .store
         .get_integration(scenario.org, scenario.agente, scenario.integracao)
-        .expect("lê a integração");
+        .expect("reads the integration");
     scenario
         .store
         .update_integration(
@@ -739,11 +744,11 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
                 ..Default::default()
             },
         )
-        .expect("desativa a integração");
+        .expect("disables the integration");
 
     let (status, _) = servidor.webhook(text_event("MSG-INAT-1", QUESTION)).await;
-    assert_eq!(status, StatusCode::OK, "a entrega é aceita");
-    wait("a entrada ser concluída", || {
+    assert_eq!(status, StatusCode::OK, "the delivery is accepted");
+    wait("the entry to be completed", || {
         scenario.pending_inputs() == 0
     })
     .await;
@@ -752,9 +757,12 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
     assert_eq!(
         servidor.llm_received(),
         0,
-        "integração inativa não chama o modelo"
+        "an inactive integration does not call the model"
     );
-    assert!(scenario.evo.sends().is_empty(), "nada sai pela Evolution");
+    assert!(
+        scenario.evo.sends().is_empty(),
+        "nothing goes out through Evolution"
+    );
     assert_eq!(scenario.outputs(OutboxState::Pending), 0);
     let turns = scenario.turns();
     assert_eq!(turns.len(), 1);
@@ -765,21 +773,21 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
             .as_deref()
             .unwrap_or_default()
             .contains("not answered"),
-        "o motivo fica registrado no turno"
+        "the reason is recorded in the turn"
     );
     assert_eq!(
         scenario.stored_replies().len(),
         0,
-        "a mensagem do cliente não gera resposta"
+        "the customer message does not generate a reply"
     );
     let logs = logs_so_far();
     assert!(
         info_line(&logs, "turn without a reply"),
-        "o motivo de não responder sai no log, em info"
+        "the reason for not answering goes out in the log, at info"
     );
     assert!(
         !logs.contains(QUESTION),
-        "o texto do cliente não vai para o log"
+        "the customer text does not go to the log"
     );
 
     servidor.disable().await;
@@ -787,7 +795,7 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
 
 #[tokio::test]
 async fn without_turn_message_stays_queued_and_is_answered_on_start() {
-    let scenario = Scenario::new("sem-turno").await;
+    let scenario = Scenario::new("without-turn").await;
 
     let stopped = scenario.start(Vec::new(), false).await;
     let (status, _) = stopped.webhook(text_event("MSG-FILA-1", QUESTION)).await;
@@ -800,7 +808,7 @@ async fn without_turn_message_stays_queued_and_is_answered_on_start() {
     assert_eq!(
         scenario.pending_inputs(),
         1,
-        "a mensagem segue na fila, sem ser perdida"
+        "the message goes on in the queue, without being lost"
     );
     assert!(scenario.evo.sends().is_empty());
     stopped.disable().await;
@@ -834,13 +842,13 @@ async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
                 target_department: None,
             },
         )
-        .expect("abre a conversa")
+        .expect("opens the conversation")
         .id;
     let turno = scenario
         .store
         .turns()
         .start(scenario.org, conversa, Some(scenario.agente))
-        .expect("abre o turno");
+        .expect("opens the turn");
     let (_, item) = scenario
         .store
         .outbox()
@@ -854,21 +862,21 @@ async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
                 content_json: json!({"texto": REPLY}).to_string(),
             },
         )
-        .expect("enfileira a resposta");
+        .expect("queues the reply");
     scenario
         .store
         .outbox()
         .start_send(scenario.org, item.id)
-        .expect("marca como em envio");
+        .expect("marks as sending");
     assert_eq!(scenario.outputs(OutboxState::Sending), 1);
 
     let servidor = scenario.start(Vec::new(), false).await;
-    wait("a resposta retomada sair", || {
+    wait("the resumed reply goes out", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
     let sends = scenario.evo.sends();
-    assert_eq!(sends.len(), 1, "sai uma vez, na retomada");
+    assert_eq!(sends.len(), 1, "goes out once, on the resume");
     assert!(sends[0].body.to_string().contains(REPLY));
 
     servidor.disable().await;
@@ -901,12 +909,12 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
         .store
         .turns()
         .start(scenario.org, conversa, Some(scenario.agente))
-        .expect("turno do processo anterior");
+        .expect("turn of the previous process");
 
     let servidor = scenario
         .start(vec![response(REPLY), response(REPLY)], true)
         .await;
-    wait("a resposta retomada sair", || {
+    wait("the resumed reply goes out", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
@@ -924,12 +932,16 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
 
     assert_eq!(servidor.llm_received(), 1);
     assert_eq!(scenario.stored_replies(), vec![REPLY.to_owned()]);
-    assert_eq!(scenario.evo.sends().len(), 1, "sai uma vez, na retomada");
+    assert_eq!(
+        scenario.evo.sends().len(),
+        1,
+        "goes out once, on the resume"
+    );
     assert_eq!(scenario.pending_inputs(), 0);
     assert_eq!(
         scenario.outputs(OutboxState::Sending),
         0,
-        "nada preso em envio"
+        "nothing stuck in sending"
     );
 
     let (status, _) = servidor.webhook(text_event("MSG-QUEDA-2", QUESTION)).await;
@@ -965,7 +977,7 @@ async fn turn_metrics_appear_in_metrics() {
 fn provider_failure() -> Script {
     Script::Failure(poph_core::llm::LlmError::Unavailable {
         tentativas: 3,
-        last_error: "503 indisponível".to_owned(),
+        last_error: "503 unavailable".to_owned(),
     })
 }
 
@@ -984,14 +996,14 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
     let (status, _) = servidor.webhook(text_event("MSG-FALHA-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
 
-    wait("a resposta sair depois das repetições", || {
+    wait("the reply goes out after the retries", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
 
-    assert_eq!(servidor.llm_received(), 3, "uma chamada por tentativa");
+    assert_eq!(servidor.llm_received(), 3, "one call per attempt");
     let sends = scenario.evo.sends();
-    assert_eq!(sends.len(), 1, "a resposta sai uma vez");
+    assert_eq!(sends.len(), 1, "the answer goes out once");
     assert!(sends[0].body.to_string().contains(REPLY));
     assert_eq!(scenario.pending_inputs(), 0);
     let turns = scenario.turns();
@@ -1016,12 +1028,12 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
     let logs = logs_so_far();
     assert!(
         logs.contains("model failure: message deferred for a new attempt"),
-        "o adiamento deixou uma linha"
+        "the deferral left a line"
     );
     for forbidden in [QUESTION, REPLY, PHONE, JID, EVO_KEY, SECRET] {
         assert!(
             !logs.contains(forbidden),
-            "log não pode conter `{forbidden}`"
+            "log may not contain `{forbidden}`"
         );
     }
 
@@ -1042,13 +1054,13 @@ async fn model_failure_exhausted_sends_nothing_and_logs_reason() {
 
     servidor.webhook(text_event("MSG-ESGOTA-1", QUESTION)).await;
 
-    wait("a entrada sair da fila depois da última tentativa", || {
+    wait("the entry leaves the queue after the last attempt", || {
         scenario.pending_inputs() == 0
     })
     .await;
 
     assert_eq!(servidor.llm_received(), 3);
-    assert!(scenario.evo.sends().is_empty(), "nada foi enviado");
+    assert!(scenario.evo.sends().is_empty(), "nothing was sent");
     assert!(scenario.stored_replies().is_empty());
     assert_eq!(scenario.outputs(OutboxState::Sent), 0);
 
@@ -1060,12 +1072,12 @@ async fn model_failure_exhausted_sends_nothing_and_logs_reason() {
     let logs = logs_so_far();
     assert!(
         logs.contains("attempts exhausted; message completed without a reply"),
-        "a falha definitiva deixou uma linha"
+        "the final failure left a line"
     );
     for forbidden in [QUESTION, PHONE, JID, EVO_KEY, SECRET] {
         assert!(
             !logs.contains(forbidden),
-            "log não pode conter `{forbidden}`"
+            "log may not contain `{forbidden}`"
         );
     }
 
@@ -1093,8 +1105,8 @@ async fn provider_refusal_401_does_not_retry_warns_operation_and_sends_nothing()
     })
     .await;
 
-    assert_eq!(servidor.llm_received(), 1, "a recusa não é repetida");
-    assert!(scenario.evo.sends().is_empty(), "nada foi enviado");
+    assert_eq!(servidor.llm_received(), 1, "the refusal is not retried");
+    assert!(scenario.evo.sends().is_empty(), "nothing was sent");
     assert!(scenario.stored_replies().is_empty());
 
     let metrics = servidor.metrics().await;
@@ -1109,12 +1121,12 @@ async fn provider_refusal_401_does_not_retry_warns_operation_and_sends_nothing()
     let logs = logs_so_far();
     assert!(
         logs.contains("provider refused the request"),
-        "o aviso da recusa apareceu no log"
+        "the refusal notice appeared in the log"
     );
     for forbidden in [QUESTION, REPLY, PHONE, JID, EVO_KEY, SECRET] {
         assert!(
             !logs.contains(forbidden),
-            "log não pode conter `{forbidden}`"
+            "log may not contain `{forbidden}`"
         );
     }
 

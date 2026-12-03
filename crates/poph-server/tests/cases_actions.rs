@@ -70,7 +70,7 @@ fn parse_org(id: &str) -> OrgId {
 }
 
 fn parse_agent(id: &str) -> AgentId {
-    id.parse().expect("id de agente")
+    id.parse().expect("agent id")
 }
 
 struct Scenario {
@@ -90,7 +90,7 @@ impl Scenario {
         let directory =
             std::env::temp_dir().join(format!("poph-acoes-{label}-{}-{stamp}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(directory.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(directory.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
@@ -99,15 +99,15 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let state = ServerState::new(Arc::clone(&store), config).expect("estado do servidor");
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, state, async {
@@ -121,7 +121,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             directory,
             store,
             disable: Some(disable),
@@ -143,7 +143,7 @@ impl Scenario {
                 _ if start.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -166,7 +166,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let texto = response.text().await.unwrap_or_default();
         let json = if texto.trim().is_empty() {
@@ -187,7 +187,7 @@ impl Scenario {
                 Some(json!({ "name": format!("Org {slug}"), "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body["id"].as_str().expect("id da org").to_owned()
     }
 
@@ -201,8 +201,8 @@ impl Scenario {
                 Some(json!({ "label": "token de teste" })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
-        body["value"].as_str().expect("valor do token").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token value").to_owned()
     }
 
     async fn create_agent(&self, org: &str, token: &str, slug: &str) -> String {
@@ -215,8 +215,8 @@ impl Scenario {
                 Some(json!({ "name": format!("Agente {slug}"), "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar agente: {body}");
-        body["id"].as_str().expect("id do agente").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
+        body["id"].as_str().expect("agent id").to_owned()
     }
 
     fn released_flow(&self, org: &str, agente: &str, slug: &str) -> (FlowId, RevisionId) {
@@ -224,7 +224,7 @@ impl Scenario {
         self.store
             .flows()
             .release(parse_org(org), parse_agent(agente), fluxo)
-            .expect("libera o fluxo ao agente");
+            .expect("grants the flow to the agent");
         (fluxo, revision)
     }
 
@@ -242,11 +242,11 @@ impl Scenario {
                     rascunho_fonte: SCRIPT.to_owned(),
                 },
             )
-            .expect("cria o fluxo");
+            .expect("creates the flow");
         let compiled = compile(SCRIPT, &Limites::default());
         let ir = match compiled.ir() {
             Ok(ir) => ir,
-            Err(errors) => panic!("script de teste inválido: {errors:?}"),
+            Err(errors) => panic!("invalid test script: {errors:?}"),
         };
         let revision = self
             .store
@@ -264,7 +264,7 @@ impl Scenario {
                     actor_id: None,
                 },
             )
-            .expect("publica a revisão");
+            .expect("publishes the revision");
         (fluxo.id, revision.id)
     }
 
@@ -280,7 +280,7 @@ impl Scenario {
                     peer_externo: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
                 },
             )
-            .expect("cria a Ficha")
+            .expect("creates the Case")
             .id
     }
 
@@ -298,13 +298,13 @@ impl Scenario {
                     target_department: None,
                 },
             )
-            .expect("cria a conversa");
+            .expect("creates the conversation");
         let ficha = self
             .store
             .cases()
             .by_conversation(parse_org(org), conversa.id)
-            .expect("consulta a Ficha")
-            .expect("a conversa tem Ficha")
+            .expect("reads the Case")
+            .expect("the conversation has a Case")
             .id;
         (conversa, ficha)
     }
@@ -313,22 +313,22 @@ impl Scenario {
         self.store
             .cases()
             .get(parse_org(org), ficha)
-            .expect("lê a Ficha")
+            .expect("reads the Case")
             .version
     }
 
     fn execution(&self, org: &str, run: &str) -> Execution {
         self.store
             .executions()
-            .get(parse_org(org), run.parse().expect("id da execução"))
-            .expect("lê a execução")
+            .get(parse_org(org), run.parse().expect("execution id"))
+            .expect("reads the execution")
     }
 
     fn count_executions(&self, org: &str, ficha: RecordId) -> usize {
         self.store
             .executions()
             .from_case(parse_org(org), ficha, 100)
-            .expect("lista as execuções")
+            .expect("lists the executions")
             .len()
     }
 
@@ -342,19 +342,19 @@ impl Scenario {
 
     fn agent_acts(&self, org: &str, run: &str, acao: &str, campos: Value, chave: &str) {
         let org_id = parse_org(org);
-        let run_id: ExecutionId = run.parse().expect("id da execução");
+        let run_id: ExecutionId = run.parse().expect("execution id");
         let execution = self.execution(org, run);
         let revision = self
             .store
             .revisions()
             .get_by_id(org_id, execution.revisao_id)
-            .expect("lê a revisão");
-        let ir = Ir::from_json(&revision.definicao_json).expect("IR da revisão");
+            .expect("reads the revision");
+        let ir = Ir::from_json(&revision.definicao_json).expect("revision IR");
         let acting_actors = self
             .store
             .executions()
             .stages(org_id, run_id)
-            .expect("lê as etapas")
+            .expect("reads the steps")
             .iter()
             .rev()
             .find(|etapa| etapa.no_id == execution.no_atual)
@@ -366,7 +366,7 @@ impl Scenario {
             no_atual: Destination::Step {
                 id: execution.no_atual.clone(),
             },
-            data: serde_json::from_str(&execution.dados_json).expect("dados da execução"),
+            data: serde_json::from_str(&execution.dados_json).expect("execution data"),
             actors_who_acted: acting_actors,
             result: None,
             motivo: None,
@@ -402,7 +402,7 @@ impl Scenario {
                     close_reason: None,
                 },
             )
-            .expect("grava a ação do agente");
+            .expect("writes the agent action");
     }
 
     async fn start_flow(
@@ -611,7 +611,7 @@ async fn repeating_start_key_does_not_duplicate_even_after_finishing() {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{first}");
-    let run = first["id"].as_str().expect("id da execução").to_owned();
+    let run = first["id"].as_str().expect("execution id").to_owned();
     let events = c.count_events(&b.org, ficha);
 
     let (status, repeated) = c
@@ -628,7 +628,7 @@ async fn repeating_start_key_does_not_duplicate_even_after_finishing() {
     assert_eq!(repeated["id"], first["id"]);
     assert_eq!(repeated["repeated"], json!(true));
     assert_eq!(c.count_executions(&b.org, ficha), 1);
-    assert_eq!(c.count_events(&b.org, ficha), events, "sem evento novo");
+    assert_eq!(c.count_events(&b.org, ficha), events, "no new event");
 
     let (status, _) = c
         .abandon(
@@ -654,11 +654,7 @@ async fn repeating_start_key_does_not_duplicate_even_after_finishing() {
         .await;
     assert_eq!(status, StatusCode::OK, "{after}");
     assert_eq!(after["id"], first["id"]);
-    assert_eq!(
-        c.count_executions(&b.org, ficha),
-        1,
-        "nenhuma execução nova"
-    );
+    assert_eq!(c.count_executions(&b.org, ficha), 1, "no new execution");
 }
 
 #[tokio::test]
@@ -692,7 +688,7 @@ async fn attendant_confirms_agent_completes_and_attendant_concludes() {
         &b.org,
         &run,
         "registrar",
-        json!({ "nome": "Ana Teste" }),
+        json!({ "nome": "Ana Test" }),
         "agente-registra",
     );
     assert_eq!(c.execution(&b.org, &run).no_atual, "revisao");
@@ -752,7 +748,7 @@ async fn attendant_agent_race_returns_412_and_writes_nothing() {
     assert_eq!(
         c.count_events(&b.org, ficha),
         events,
-        "a recusa não gravou evento"
+        "the refusal did not write an event"
     );
     assert_eq!(c.execution(&b.org, &run).no_atual, "coleta");
 }
@@ -778,7 +774,7 @@ async fn repeating_action_key_returns_same_without_new_event() {
             Some(read_version),
             "confirmar",
             json!({}),
-            "confirma-uma-vez",
+            "confirms-once",
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{first}");
@@ -794,16 +790,16 @@ async fn repeating_action_key_returns_same_without_new_event() {
             Some(read_version),
             "confirmar",
             json!({}),
-            "confirma-uma-vez",
+            "confirms-once",
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{repeated}");
     assert_eq!(repeated["repeated"], json!(true));
-    assert_eq!(c.count_events(&b.org, ficha), events, "sem evento novo");
+    assert_eq!(c.count_events(&b.org, ficha), events, "no new event");
     assert_eq!(
         c.execution(&b.org, &run).version,
         version_after,
-        "versão não andou"
+        "version did not move"
     );
 }
 
@@ -844,7 +840,7 @@ async fn repeating_open_after_closing_case_returns_same() {
     assert_eq!(repeated["id"], first["id"]);
     assert_eq!(repeated["repeated"], json!(true));
     assert_eq!(c.count_executions(&b.org, ficha), 1);
-    assert_eq!(c.count_events(&b.org, ficha), events, "sem evento novo");
+    assert_eq!(c.count_events(&b.org, ficha), events, "no new event");
 
     let (status, body) = c
         .start_flow(
@@ -853,7 +849,7 @@ async fn repeating_open_after_closing_case_returns_same() {
             ficha,
             Some(versao),
             b.fluxo,
-            "outra-abertura",
+            "other-opening",
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
@@ -888,7 +884,7 @@ async fn agent_only_action_called_by_attendant_returns_409() {
     assert_eq!(
         c.execution(&b.org, &run).version,
         read_version,
-        "nada mudou"
+        "nothing changed"
     );
 }
 
@@ -912,7 +908,7 @@ async fn abandon_stores_reason_and_repeating_key_does_not_repeat_event() {
             &run,
             Some(read_version),
             "",
-            "sem-motivo",
+            "without-reason",
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -925,7 +921,7 @@ async fn abandon_stores_reason_and_repeating_key_does_not_repeat_event() {
             &run,
             Some(read_version),
             "cliente desistiu",
-            "parar",
+            "stop",
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -941,12 +937,12 @@ async fn abandon_stores_reason_and_repeating_key_does_not_repeat_event() {
             &run,
             Some(read_version),
             "cliente desistiu",
-            "parar",
+            "stop",
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{repeated}");
     assert_eq!(repeated["repeated"], json!(true));
-    assert_eq!(c.count_events(&b.org, ficha), events, "sem evento novo");
+    assert_eq!(c.count_events(&b.org, ficha), events, "no new event");
 }
 
 #[tokio::test]
@@ -976,7 +972,7 @@ async fn close_closes_conversation_case_and_abandons_execution() {
         .store
         .conversations()
         .get(parse_org(&org), conversa.id)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(conversation_after.status.as_text(), "closed");
     let execution = c.execution(&org, &run);
     assert_eq!(execution.status.as_text(), "abandonada");
@@ -1004,7 +1000,7 @@ async fn close_without_conversation_closes_only_case() {
     let (status, body) = c.close(&b.org, &b.token, ficha, Some(versao)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["status"], json!("closed"));
-    assert_eq!(body["closed_reason"], json!("encerrada pelo administrador"));
+    assert_eq!(body["closed_reason"], json!("closed by the administrator"));
 
     let (status, body) = c.close(&b.org, &b.token, ficha, Some(versao)).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
@@ -1031,7 +1027,7 @@ async fn action_routes_isolated_by_org_and_case() {
             case_a,
             Some(version_a),
             a.fluxo,
-            "outra-org",
+            "other-org",
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
@@ -1046,7 +1042,7 @@ async fn action_routes_isolated_by_org_and_case() {
             Some(run_version),
             "confirmar",
             json!({}),
-            "outra-org-acao",
+            "other-org-action",
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
@@ -1058,7 +1054,7 @@ async fn action_routes_isolated_by_org_and_case() {
             &run_a,
             Some(run_version),
             "x",
-            "outra-org-ab",
+            "other-org-ab",
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
@@ -1085,7 +1081,7 @@ async fn action_routes_isolated_by_org_and_case() {
             Some(run_version),
             "confirmar",
             json!({}),
-            "outra-ficha",
+            "other-case",
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");

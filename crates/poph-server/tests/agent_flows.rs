@@ -43,7 +43,7 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
@@ -52,15 +52,15 @@ impl Scenario {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validate().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("estado do servidor");
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = listener.local_addr().expect("endereço local");
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, estado, async {
@@ -74,7 +74,7 @@ impl Scenario {
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             store,
             disable: Some(disable),
@@ -96,7 +96,7 @@ impl Scenario {
                 _ if started.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -123,7 +123,7 @@ impl Scenario {
         if let Some(value) = body {
             http_request = http_request.json(&value);
         }
-        let response = http_request.send().await.expect("pedido HTTP");
+        let response = http_request.send().await.expect("HTTP request");
         let status = response.status();
         let texto = response.text().await.unwrap_or_default();
         let json = if texto.trim().is_empty() {
@@ -144,7 +144,7 @@ impl Scenario {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body["id"].as_str().expect("id da org").to_owned()
     }
 
@@ -158,8 +158,8 @@ impl Scenario {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
-        body["value"].as_str().expect("valor do token").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token value").to_owned()
     }
 
     async fn create_agent(&self, org_id: &str, token: &str, slug: &str) -> String {
@@ -172,12 +172,12 @@ impl Scenario {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar agente: {body}");
-        body["id"].as_str().expect("id do agente").to_owned()
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
+        body["id"].as_str().expect("agent id").to_owned()
     }
 
     fn create_flow(&self, org_id: &str, slug: &str) -> String {
-        let org: OrgId = org_id.parse().expect("org válida");
+        let org: OrgId = org_id.parse().expect("valid org");
         self.store()
             .flows()
             .create(
@@ -189,18 +189,18 @@ impl Scenario {
                     rascunho_fonte: String::new(),
                 },
             )
-            .expect("cria o fluxo")
+            .expect("creates the flow")
             .id
             .to_string()
     }
 
     fn agent_version(&self, org_id: &str, agent_id: &str) -> u64 {
-        let org: OrgId = org_id.parse().expect("org válida");
-        let agente: AgentId = agent_id.parse().expect("agente válido");
+        let org: OrgId = org_id.parse().expect("valid org");
+        let agente: AgentId = agent_id.parse().expect("valid agent");
         self.store()
             .agents()
             .version(org, agente)
-            .expect("versão do agente")
+            .expect("agent version")
     }
 }
 
@@ -350,7 +350,7 @@ async fn agent_flows_list_replace_version_cap_isolation_and_audit() {
     assert_eq!(
         c.agent_version(&oa, &ag),
         5,
-        "versão não pode subir num 404"
+        "version cannot go up on a 404"
     );
     let (_, read_back) = c.request(Method::GET, &route, &ta, None, None).await;
     assert_eq!(read_back["items"], json!([]));
@@ -428,7 +428,7 @@ async fn agent_flows_list_replace_version_cap_isolation_and_audit() {
     let route_b = format!("/admin/v1/orgs/{oa}/agents/{agb}/flows");
     let (s, body) = c.request(Method::GET, &route_b, &ta, None, None).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "{body}");
-    assert_eq!(c.agent_version(&ob, &agb), 1, "agente de B não foi mexido");
+    assert_eq!(c.agent_version(&ob, &agb), 1, "agent of B was not touched");
 
     let (s, body) = c
         .request(

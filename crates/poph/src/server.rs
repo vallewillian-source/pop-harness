@@ -66,7 +66,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         }
     };
     tracing::info!(
-        target: "poph::servidor",
+        target: "poph::server",
         mode = cluster.mode(),
         file = %cluster.path.display(),
         instances = cluster.config.instances.len(),
@@ -164,7 +164,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
             println!("  Metrics:  /metrics");
             println!("\nCtrl-C stops it.");
         }
-        tracing::info!(target: "poph::servidor", %address, "servidor no ar");
+        tracing::info!(target: "poph::server", %address, "server is up");
 
         let desligamento = async {
             let _ = tokio::signal::ctrl_c().await;

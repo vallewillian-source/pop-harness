@@ -41,7 +41,7 @@ parameters = {{ type = "object", properties = {{ pedido = {{ type = "string" }} 
 response_fields = {{ estado = "/pedido/estado", token = "/pedido/token" }}
 "#
     ))
-    .expect("declaração TOML")
+    .expect("TOML declaration")
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn add_agent(store: &Store, slug: &str) -> (OrgId, AgentId) {
             slug: slug.to_owned(),
             config_json: "{}".to_owned(),
         })
-        .expect("organização")
+        .expect("organization")
         .id;
     let agent = store
         .agents()
@@ -144,7 +144,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
         std::env::temp_dir().join(format!("poph-http-tools-{}", OrgId::generate()));
     let store = Arc::new(Store::open(&config).expect("banco local"));
     let (org, agent) = add_agent(&store, "loja-principal");
-    let (other_org, other_agent) = add_agent(&store, "outra-loja");
+    let (other_org, other_agent) = add_agent(&store, "other-store");
     config.http_tools = configured_tool(org, TOOL, &backend_url).http_tools;
     config.admin.tokens_globais.push(GlobalTokenConfig {
         label: "teste".to_owned(),
@@ -153,7 +153,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .expect("hash")
             .to_string(),
     });
-    config.validate().expect("configuração válida");
+    config.validate().expect("valid configuration");
 
     let arguments = json!({"pedido": "123"});
     let fake = Arc::new(FakeProvider::with_scripts(vec![
@@ -163,14 +163,14 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             arguments: arguments.clone(),
         })]),
         Script::Events(vec![
-            LlmEvent::Texto("Seu pedido foi enviado.".to_owned()),
+            LlmEvent::Texto("Your order has been sent.".to_owned()),
             LlmEvent::Fim(FinishReason::Completed),
         ]),
     ]));
     let registry = HttpToolRegistry::from_config(&config.http_tools, |name| {
         (name == "POPH_HTTP_TOOL_TEST").then(|| Secret::new(AUTHORIZATION.to_owned()))
     })
-    .expect("ferramentas HTTP");
+    .expect("HTTP tools");
     let memory = MetricsMemory::own();
     let engine = Arc::new(
         TurnEngine::new(
@@ -189,7 +189,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     processor.attach_io(flow.clone());
     let directory = config.data.directory.clone();
     let state = ServerState::new(store.clone(), config)
-        .expect("estado do servidor")
+        .expect("server state")
         .with_engine(engine)
         .with_turn(flow, Duration::from_millis(20));
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -205,7 +205,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let client = Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
-        .expect("cliente");
+        .expect("client");
     let agent_url = format!("{base}/orgs/{org}/agents/{agent}");
     let instructions = json!({"structured": {"tools": [{"name": TOOL}]}});
     let write_instructions = |url: &str| {
@@ -218,7 +218,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .json(&instructions)
             .send()
             .await
-            .expect("escrita em outra organização"),
+            .expect("write in another organization"),
         StatusCode::BAD_REQUEST,
     )
     .await;
@@ -228,7 +228,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .json(&json!({"structured": {"tools": [{"name": "nao_declarada"}]}}))
             .send()
             .await
-            .expect("escrita com ferramenta desconhecida"),
+            .expect("write with an unknown tool"),
         StatusCode::BAD_REQUEST,
     )
     .await;
@@ -238,7 +238,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .json(&instructions)
             .send()
             .await
-            .expect("escrita das instruções"),
+            .expect("write of the instructions"),
         StatusCode::CREATED,
     )
     .await;
@@ -250,7 +250,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .json(&json!({"external_ref": "visitante"}))
             .send()
             .await
-            .expect("abertura de conversa pública"),
+            .expect("opening of a public conversation"),
         StatusCode::UNPROCESSABLE_ENTITY,
     )
     .await;
@@ -272,8 +272,8 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let response = client
         .post(format!("{chat}/{conversation_id}/messages"))
         .bearer_auth(GLOBAL_TOKEN)
-        .header("content-type", "multipart/form-data; boundary=pedido")
-        .body("--pedido\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nComo está meu pedido?\r\n--pedido--\r\n")
+        .header("content-type", "multipart/form-data; boundary=request")
+        .body("--request\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nHow is my order?\r\n--request--\r\n")
         .send()
         .await
         .expect("mensagem");
@@ -283,16 +283,16 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .text()
             .await
             .expect("eventos do turno")
-            .contains("Seu pedido foi enviado.")
+            .contains("Your order has been sent.")
     );
 
     let turns = store
         .turns()
         .list(org, conversation_id.parse().unwrap(), Page::with_limit(2))
-        .expect("turno gravado");
+        .expect("turn recorded");
     assert_eq!(turns.len(), 1);
     let turn = &turns[0];
-    let record: Value = serde_json::from_str(&turn.tools_json).expect("JSON das chamadas");
+    let record: Value = serde_json::from_str(&turn.tools_json).expect("calls JSON");
     assert_eq!(record["chamadas"].as_array().unwrap().len(), 1);
     assert_eq!(record["chamadas"][0]["nome"], TOOL);
     assert_eq!(record["chamadas"][0]["estado"], "executada");
@@ -302,7 +302,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
         r#"{"estado":"enviado","token":"[redigido]"}"#
     );
 
-    let (headers, body) = received.try_recv().expect("chamada da ferramenta");
+    let (headers, body) = received.try_recv().expect("tool call");
     assert_eq!(headers["authorization"], AUTHORIZATION);
     assert_eq!(headers["idempotency-key"], format!("{}:{CALL_ID}", turn.id));
     assert_eq!(body["call_id"], CALL_ID);

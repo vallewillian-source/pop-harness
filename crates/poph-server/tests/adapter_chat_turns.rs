@@ -98,7 +98,7 @@ impl InternalTool for RecordingTool {
 
     fn run(&self, _context: ToolContext, _arguments: Value) -> ToolFuture {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async { Ok("O prazo é de cinco dias úteis.".to_owned()) })
+        Box::pin(async { Ok("The deadline is five business days.".to_owned()) })
     }
 }
 
@@ -117,7 +117,7 @@ impl Fixture {
         config.data.directory = root.clone();
         config.adapter_chat.max_text_bytes = 256;
         let store = Arc::new(Store::open(&config).expect("open"));
-        let account = add_account(&store, "primeira");
+        let account = add_account(&store, "first");
         let mut tools = vec!["consultar_base".to_owned()];
         if let Some(url) = http_tool_url {
             config.http_tools = http_tool_config(account.org, url);
@@ -137,7 +137,7 @@ impl Fixture {
                 account.agent,
                 0,
                 &instructions.to_json(),
-                "Você atende pelo adaptador.",
+                "You answer through the adapter.",
                 true,
             )
             .expect("instructions");
@@ -172,7 +172,7 @@ impl Fixture {
             let http = HttpToolRegistry::from_config(&self.config.http_tools, |name| {
                 (name == HTTP_ENV).then(|| Secret::new(HTTP_AUTHORIZATION.to_owned()))
             })
-            .expect("ferramentas HTTP");
+            .expect("HTTP tools");
             engine.with_http_tools(http)
         };
         let state = ServerState::new(self.store.clone(), self.config.clone())
@@ -205,7 +205,7 @@ parameters = {{ type = "object", properties = {{ pedido = {{ type = "string" }} 
 response_fields = {{ estado = "/pedido/estado" }}
 "#
     ))
-    .expect("declaração TOML da ferramenta HTTP");
+    .expect("TOML declaration of the HTTP tool");
     config.http_tools
 }
 
@@ -228,7 +228,7 @@ fn add_account(store: &Store, slug: &str) -> Account {
     let org = store
         .orgs()
         .create(NewOrg {
-            name: "Organização de teste".to_owned(),
+            name: "Test organization".to_owned(),
             slug: slug.to_owned(),
             config_json: "{}".to_owned(),
         })
@@ -453,7 +453,7 @@ fn assert_outbox_empty(fixture: &Fixture) {
 #[tokio::test]
 async fn turns_exchange_replies_and_store_history_without_outbox() {
     let fixture = Fixture::new();
-    let other = add_account(&fixture.store, "segunda");
+    let other = add_account(&fixture.store, "second");
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         answer("Primeira resposta."),
         answer("Segunda resposta."),
@@ -469,7 +469,13 @@ async fn turns_exchange_replies_and_store_history_without_outbox() {
         .to_owned();
 
     let first = server
-        .send_turn(account, &conversation_id, "k1", "Olá", StatusCode::ACCEPTED)
+        .send_turn(
+            account,
+            &conversation_id,
+            "k1",
+            "Hello",
+            StatusCode::ACCEPTED,
+        )
         .await;
     assert_eq!(first["status"], "queued");
     let first_turn = first["turn_id"].as_str().expect("turn").to_owned();
@@ -483,7 +489,7 @@ async fn turns_exchange_replies_and_store_history_without_outbox() {
     let history = server.history(account, &conversation_id).await;
     assert_eq!(
         texts(&history),
-        ["Primeira resposta.", "Olá"],
+        ["Primeira resposta.", "Hello"],
         "the reply is stored as an agent message"
     );
     let stored = history["messages"].as_array().expect("messages");
@@ -497,7 +503,7 @@ async fn turns_exchange_replies_and_store_history_without_outbox() {
             account,
             &conversation_id,
             "k2",
-            "Mais uma pergunta",
+            "One more question",
             StatusCode::ACCEPTED,
         )
         .await;
@@ -508,13 +514,13 @@ async fn turns_exchange_replies_and_store_history_without_outbox() {
         texts(&server.history(account, &conversation_id).await),
         [
             "Segunda resposta.",
-            "Mais uma pergunta",
+            "One more question",
             "Primeira resposta.",
-            "Olá"
+            "Hello"
         ]
     );
     let replay = server
-        .send_turn(account, &conversation_id, "k1", "Olá", StatusCode::OK)
+        .send_turn(account, &conversation_id, "k1", "Hello", StatusCode::OK)
         .await;
     assert_eq!(replay["turn_id"], first_turn);
     assert_eq!(replay["status"], "succeeded");
@@ -555,7 +561,7 @@ async fn knowledge_tool_runs_and_is_recorded_in_the_reply_path() {
     let fixture = Fixture::new();
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         tool_call("call-1", "consultar_base", json!({"consulta": "prazo"})),
-        answer("O prazo é de cinco dias úteis, conforme a base."),
+        answer("The deadline is five business days, according to the knowledge base."),
     ]));
     let server = fixture.start(fake.clone()).await;
     let account = &fixture.account;
@@ -571,7 +577,7 @@ async fn knowledge_tool_runs_and_is_recorded_in_the_reply_path() {
             account,
             &conversation_id,
             "tool-1",
-            "Qual o prazo?",
+            "What is the deadline?",
             StatusCode::ACCEPTED,
         )
         .await;
@@ -580,7 +586,7 @@ async fn knowledge_tool_runs_and_is_recorded_in_the_reply_path() {
     assert_eq!(turn["status"], "succeeded", "{turn}");
     assert_eq!(
         turn["reply_text"],
-        "O prazo é de cinco dias úteis, conforme a base."
+        "The deadline is five business days, according to the knowledge base."
     );
     assert_eq!(fixture.tool.calls(), 1, "the tool ran once");
     assert_eq!(fake.received().len(), 2, "tool round plus final reply");
@@ -594,7 +600,7 @@ async fn adapter_events_page_in_order_and_survive_a_server_restart() {
         tool_call("call-1", "consultar_base", json!({"consulta": "prazo"})),
         Script::Events(vec![
             LlmEvent::Texto("Cinco ".to_owned()),
-            LlmEvent::Texto("dias úteis.".to_owned()),
+            LlmEvent::Texto("business days.".to_owned()),
             LlmEvent::Fim(FinishReason::Completed),
         ]),
     ];
@@ -618,7 +624,7 @@ async fn adapter_events_page_in_order_and_survive_a_server_restart() {
             account,
             id,
             "eventos-1",
-            "Qual o prazo?",
+            "What is the deadline?",
             StatusCode::ACCEPTED,
         )
         .await;
@@ -632,7 +638,7 @@ async fn adapter_events_page_in_order_and_survive_a_server_restart() {
         json!({"seq": 2, "type": "tool_call", "turn_id": turn, "tool_name": "consultar_base"}),
         json!({"seq": 3, "type": "tool_result", "turn_id": turn, "tool_name": "consultar_base", "result": "executed"}),
         json!({"seq": 4, "type": "text_delta", "turn_id": turn, "text": "Cinco "}),
-        json!({"seq": 5, "type": "text_delta", "turn_id": turn, "text": "dias úteis."}),
+        json!({"seq": 5, "type": "text_delta", "turn_id": turn, "text": "business days."}),
         json!({"seq": 6, "type": "turn_end", "turn_id": turn}),
     ];
     assert_eq!(
@@ -670,8 +676,8 @@ async fn adapter_events_page_in_order_and_survive_a_server_restart() {
             field
         );
     }
-    let other = add_account(&fixture.store, "outra-org");
-    let different_agent = add_agent(&fixture.store, account.org, "outro-agente");
+    let other = add_account(&fixture.store, "other-org");
+    let different_agent = add_agent(&fixture.store, account.org, "other-agent");
     let missing = ConversationId::generate();
     for (caller, forbidden_path) in [
         (
@@ -730,7 +736,7 @@ async fn adapter_events_page_in_order_and_survive_a_server_restart() {
 async fn replay_is_idempotent_and_a_second_turn_gets_409_until_cancelled() {
     let fixture = Fixture::new();
     let fake = Arc::new(FakeProvider::with_scripts(vec![Script::Pending {
-        events: vec![LlmEvent::Texto("Resposta provisória.".to_owned())],
+        events: vec![LlmEvent::Texto("Provisional answer.".to_owned())],
         after: Duration::from_secs(60),
         error: LlmError::Cancelled,
     }]));
@@ -765,7 +771,7 @@ async fn replay_is_idempotent_and_a_second_turn_gets_409_until_cancelled() {
             account,
             &conversation_id,
             "k1",
-            "Outro texto",
+            "Other text",
             StatusCode::CONFLICT,
         )
         .await;
@@ -809,7 +815,7 @@ async fn replay_is_idempotent_and_a_second_turn_gets_409_until_cancelled() {
         live_events,
         vec![
             json!({"seq": 1, "type": "turn_start", "turn_id": turn}),
-            json!({"seq": 2, "type": "text_delta", "turn_id": turn, "text": "Resposta provisória."}),
+            json!({"seq": 2, "type": "text_delta", "turn_id": turn, "text": "Provisional answer."}),
         ]
     );
     let cancelled = server
@@ -882,7 +888,7 @@ async fn restart_marks_running_turns_failed_and_processes_queued_turns_once() {
                 conversation,
                 NewAdapterTurn {
                     idempotency_key: key.to_owned(),
-                    text: "Mensagem antes da interrupção".to_owned(),
+                    text: "Message before the interruption".to_owned(),
                     author_name: None,
                     external_message_id: None,
                 },
@@ -908,9 +914,7 @@ async fn restart_marks_running_turns_failed_and_processes_queued_turns_once() {
             .is_some()
     );
     fixture.store = Arc::new(Store::open(&fixture.config).expect("reopen database"));
-    let fake = Arc::new(FakeProvider::with_scripts(vec![answer(
-        "Resposta recuperada.",
-    )]));
+    let fake = Arc::new(FakeProvider::with_scripts(vec![answer("Recovered reply.")]));
     let server = fixture.start(fake.clone()).await;
     let account = &fixture.account;
 
@@ -939,7 +943,7 @@ async fn restart_marks_running_turns_failed_and_processes_queued_turns_once() {
             account,
             &running.to_string(),
             "r1",
-            "Mensagem antes da interrupção",
+            "Message before the interruption",
             StatusCode::OK,
         )
         .await;
@@ -953,11 +957,11 @@ async fn restart_marks_running_turns_failed_and_processes_queued_turns_once() {
     )
     .await;
     assert_eq!(recovered["status"], "succeeded", "{recovered}");
-    assert_eq!(recovered["reply_text"], "Resposta recuperada.");
+    assert_eq!(recovered["reply_text"], "Recovered reply.");
     let history = server.history(account, &queued.to_string()).await;
     assert_eq!(
         texts(&history),
-        ["Resposta recuperada.", "Mensagem antes da interrupção"]
+        ["Recovered reply.", "Message before the interruption"]
     );
     assert_eq!(fake.received().len(), 1);
     assert_outbox_empty(&fixture);
@@ -1163,7 +1167,10 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
                     result: None,
                     reason: None,
                 },
-                inbound_effects: vec![to_customer("Mensagem do fluxo ao cliente."), notify],
+                inbound_effects: vec![
+                    to_customer("Message from the flow to the customer."),
+                    notify,
+                ],
             },
         )
         .expect("start execution")
@@ -1240,7 +1247,7 @@ async fn declared_http_tool_receives_the_adapter_turn_id() {
     let fixture = Fixture::with_http_tool(&backend_url);
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         tool_call(HTTP_CALL_ID, HTTP_TOOL, json!({"pedido": "123"})),
-        answer("Seu pedido foi enviado."),
+        answer("Your order has been sent."),
     ]));
     let server = fixture.start(fake.clone()).await;
     let account = &fixture.account;
@@ -1256,16 +1263,16 @@ async fn declared_http_tool_receives_the_adapter_turn_id() {
             account,
             &conversation_id,
             "chave-http",
-            "Como está meu pedido?",
+            "How is my order?",
             StatusCode::ACCEPTED,
         )
         .await;
     let turn_id = accepted["turn_id"].as_str().expect("turn_id").to_owned();
     let finished = wait_terminal(&server, account, &conversation_id, &turn_id).await;
     assert_eq!(finished["status"], "succeeded", "{finished}");
-    assert_eq!(finished["reply_text"], "Seu pedido foi enviado.");
+    assert_eq!(finished["reply_text"], "Your order has been sent.");
 
-    let (headers, body) = received.try_recv().expect("chamada da ferramenta");
+    let (headers, body) = received.try_recv().expect("tool call");
     assert_eq!(headers["authorization"], HTTP_AUTHORIZATION);
     assert_eq!(
         headers["idempotency-key"],
