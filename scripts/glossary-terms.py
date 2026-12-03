@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Measures the identifier terms of the tree, extracts the published names and validates the glossary.
 
-This script is the reproducible source of `docs/GLOSSARY.md`: the translation table of the document
-is generated here from two versioned inputs — the terms measured in the code and the Portuguese to
-English map of `scripts/glossary-map.txt`.
+The measurement and the published inventory are the inputs of the name gate
+(`scripts/check-names.sh`) and of the rename tools. `docs/GLOSSARY.md` is an English domain
+glossary written by hand: it has no translation table, and this script only checks that the
+document defines the terms the domain uses.
 
 Commands:
 
 - `--medir [--top N]`: counts the identifier terms of the code and configuration files, ordered by
-  frequency. It is the measurement the table rests on.
+  frequency. It is the measurement the term dictionary of `scripts/glossary-map.txt` rests on.
 - `--publicados`: extracts the published names (contract) by kind: binary, environment variable,
   metric, table, column, index, trigger, route, `operationId`, JSON field, CLI command and flag,
   `poph.toml` key, plugin protocol term and backup format key.
-- `--gerar`: rewrites the table region of `docs/GLOSSARY.md`.
-- `--validar`: checks the table on disk against the measurement, the published inventory and the 42
-  flow language names. It exits non zero on the first problem.
+- `--validar`: checks that `docs/GLOSSARY.md` states every domain term, with a definition, and that
+  it carries no Portuguese translation table. It exits non zero on the first problem.
 
 The string and comment reader is the one of `scripts/strip-comments.py` (imported, not copied): it
 knows where a Rust raw string, a TypeScript template, a shell heredoc and a Python docstring starts
@@ -56,10 +56,19 @@ MAPPING = ROOT / "scripts" / "glossary-map.txt"
 GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
 READER = ROOT / "scripts" / "strip-comments.py"
 
-TABLE_START = "<!-- glossario:tabela:inicio -->"
-TABLE_END = "<!-- glossario:tabela:fim -->"
-HEADER = "| termo_pt | termo_en | decisão | onde | ocorrências |"
-SEPARATOR = "| --- | --- | --- | --- | --- |"
+GLOSSARY_SECTION = "## Terms"
+GLOSSARY_TERMS = (
+    "Case",
+    "Flow",
+    "Flow revision",
+    "Flow execution",
+    "Turn",
+    "Org",
+    "Handoff",
+    "Knowledge base",
+)
+GLOSSARY_LEGACY_HEADER = "termo_pt"
+GLOSSARY_LEGACY_MARKER = "glossario:tabela"
 
 MIGRATIONS = ROOT / "crates" / "poph-store" / "migrations" / "harness"
 CONTRACTS_BASE = ROOT / "tests" / "contratos" / "base"
@@ -889,10 +898,10 @@ def published_inventory():
 def frozen_terms(inventory, mapping):
     """Portuguese term to the scopes where it is a published name.
 
-    The 42 flow language names are frozen whole (the word `mensagem_ao_cliente` is not split: it is
-    the one stored in the database). The other published names come in through the terms that
-    compose them, and only when the term is Portuguese: a published name in English needs no row in
-    the glossary.
+    The flow language names are kept whole (the word `message_to_customer` is not split: it is the
+    one stored in the database). The other published names come in through the terms that compose
+    them, and only when the term is Portuguese: a published name in English needs no entry in the
+    dictionary.
     """
     frozen = defaultdict(set)
     for name in inventory["linguagem_fluxos"]:
@@ -908,143 +917,52 @@ def frozen_terms(inventory, mapping):
     return {term: sorted(scopes) for term, scopes in frozen.items()}
 
 
-def cell_where(scopes, limit=3):
-    shown = scopes[:limit]
-    text = "; ".join(shown)
-    if len(scopes) > limit:
-        text += f"; e mais {len(scopes) - limit}"
-    return text.replace("|", "/")
-
-
-def table_rows(measurement, mapping, frozen):
-    lines = []
-    for term, english in mapping.items():
-        count = measurement.count.get(term, 0)
-        if count == 0:
+def term_table(document):
+    """Yields the lines of the table under `## Terms`, with their line numbers."""
+    inside = False
+    for number, line in enumerate(document.splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            if inside:
+                return
+            inside = stripped == GLOSSARY_SECTION
             continue
-        lines.append(
-            (term, english, "traduz", measurement.areas_of(term), str(count), -count)
-        )
-    lines.sort(key=lambda line: (line[5], line[0]))
-    translated = [[line[0], line[1], line[2], line[3], line[4]] for line in lines]
-    frozen_rows = []
-    for term in sorted(frozen):
-        frozen_rows.append([term, "—", "congelado", cell_where(frozen[term]), "-"])
-    return translated + frozen_rows
+        if inside and stripped.startswith("|"):
+            yield number, stripped
 
 
-def markdown_table(lines):
-    parts = [TABLE_START, HEADER, SEPARATOR]
-    for line in lines:
-        parts.append("| " + " | ".join(line) + " |")
-    parts.append(TABLE_END)
-    return "\n".join(parts)
-
-
-def generated_document(measurement, mapping, frozen):
-    return markdown_table(table_rows(measurement, mapping, frozen))
-
-
-def replace_region(document, table):
-    region_start = document.find(TABLE_START)
-    region_end = document.find(TABLE_END)
-    if region_start < 0 or region_end < 0:
-        raise SystemExit(
-            "docs/GLOSSARY.md: the markers are missing: "
-            f"{TABLE_START} and {TABLE_END}"
-        )
-    return document[:region_start] + table + document[region_end + len(TABLE_END) :]
-
-
-def read_table(document):
-    region_start = document.find(TABLE_START)
-    region_end = document.find(TABLE_END)
-    if region_start < 0 or region_end < 0:
-        return None, [f"the markers are missing: {TABLE_START} and {TABLE_END}"]
-    block = document[region_start + len(TABLE_START) : region_end].strip("\n").splitlines()
-    problems = []
-    if len(block) < 2:
-        return None, ["the table region is empty"]
-    if block[0].strip() != HEADER:
-        problems.append(f"header differs from the expected one: {block[0].strip()!r}")
-    if block[1].strip() != SEPARATOR:
-        problems.append("separator line differs from the expected one")
-    lines = []
-    for number, line in enumerate(block[2:], start=3):
-        if not line.startswith("|"):
-            problems.append(f"line {number}: not a table line: {line!r}")
+def validate(document):
+    failures = []
+    if GLOSSARY_LEGACY_HEADER in document or GLOSSARY_LEGACY_MARKER in document:
+        failures.append("the document still carries the Portuguese term table")
+    terms = {}
+    header = False
+    for number, line in term_table(document):
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) != 2:
+            failures.append(f"line {number}: expected two columns, term and definition: {line!r}")
             continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) != 5:
-            problems.append(f"line {number}: expected 5 columns, found {len(cells)}: {line!r}")
+        term = cells[0].strip("*").strip()
+        definition = cells[1]
+        if term.lower() == "term" or all(char in "-: " for char in term):
+            header = True
             continue
-        lines.append((number, cells))
-    return lines, problems
-
-
-def validate(measurement, mapping, mapping_errors, inventory, frozen):
-    failures = list(mapping_errors)
-    document = GLOSSARY.read_text(encoding="utf-8")
-    lines, problems = read_table(document)
-    failures.extend(problems)
-    if lines is None:
-        return failures, {"traduz": 0, "congelado": 0}
-
-    seen = set()
-    by_decision = Counter()
-    occurrences = {}
-    for number, cells in lines:
-        term, english, decision, where, count = cells
-        if decision not in ("traduz", "congelado"):
-            failures.append(f"line {number}: invalid decision: {decision!r}")
+        if not definition:
+            failures.append(f"line {number}: the term {term} has no definition")
             continue
-        if (term, decision) in seen:
-            failures.append(f"line {number}: repeated term for {decision}: {term}")
+        if term in terms:
+            failures.append(f"line {number}: repeated term: {term}")
             continue
-        seen.add((term, decision))
-        by_decision[decision] += 1
-        if not where or where == "-":
-            failures.append(f"line {number}: empty where column in {term}")
-        if decision == "traduz":
-            if not english or english == "—":
-                failures.append(f"line {number}: empty translation in {term}")
-            if not count.isdigit():
-                failures.append(f"line {number}: occurrences of {term} should be a number: {count!r}")
-                continue
-            occurrences[term] = int(count)
-
-    for term in mapping:
-        measured = measurement.count.get(term, 0)
-        if measured == 0:
-            continue
-        if (term, "traduz") not in seen:
-            failures.append(f"{term}: it is in the map and has no 'traduz' row in the table")
-            continue
-        if occurrences.get(term) != measured:
-            failures.append(
-                f"{term}: the table says {occurrences.get(term)}, the measurement says {measured} (stale table)"
-            )
-
-    for term in frozen:
-        if (term, "congelado") not in seen:
-            failures.append(f"{term}: published name without a 'congelado' row in the table")
-
-    for term in sorted(set(mapping) & set(frozen)):
-        if measurement.count.get(term, 0) > 0 and (term, "traduz") not in seen:
-            failures.append(f"{term}: it has both roles and needs both rows")
-
-    language_names = flow_language_names()
-    if len(language_names) != 42:
-        failures.append(f"linguagem.rs: expected 42 names, found {len(language_names)}")
-    for name in language_names:
-        if (name, "congelado") not in seen:
-            failures.append(f"{name}: flow language word without a 'congelado' row")
-
-    expected = generated_document(measurement, mapping, frozen)
-    if expected not in document:
-        failures.append("the table on disk differs from the generated one: run --gerar")
-
-    return failures, {"traduz": by_decision["traduz"], "congelado": by_decision["congelado"]}
+        terms[term] = number
+    if not header:
+        failures.append(f"the '{GLOSSARY_SECTION}' section is missing its table")
+    for term in GLOSSARY_TERMS:
+        if term not in terms:
+            failures.append(f"missing term: {term}")
+    for term in terms:
+        if term not in GLOSSARY_TERMS:
+            failures.append(f"{term}: not a term of the glossary")
+    return failures, terms
 
 
 def print_measurement(measurement, mapping, top, candidates, minimum):
@@ -1100,10 +1018,7 @@ def main(argv):
         "--publicados", dest="published", action="store_true", help="lists the published names by kind"
     )
     group.add_argument(
-        "--gerar", dest="generate", action="store_true", help="rewrites the table of docs/GLOSSARY.md"
-    )
-    group.add_argument(
-        "--validar", dest="validate", action="store_true", help="checks the table against the measurement"
+        "--validar", dest="validate", action="store_true", help="checks the domain terms of docs/GLOSSARY.md"
     )
     parser.add_argument("--top", type=int, default=40, help="how many rows to show with --medir (default: 40)")
     parser.add_argument(
@@ -1121,7 +1036,21 @@ def main(argv):
     )
     arguments = parser.parse_args(argv)
 
+    if arguments.validate:
+        failures, terms = validate(GLOSSARY.read_text(encoding="utf-8"))
+        if failures:
+            for failure in failures:
+                print(f"glossary: {failure}", file=sys.stderr)
+            print(f"glossary: {len(failures)} problem(s)", file=sys.stderr)
+            return 1
+        print(f"glossary: OK ({len(terms)} domain terms)")
+        return 0
+
     mapping, mapping_errors = read_mapping()
+    if mapping_errors and arguments.measure:
+        for failure in mapping_errors:
+            print(f"glossary: {failure}", file=sys.stderr)
+        return 1
     if arguments.measure:
         measurement = measure()
         print_measurement(measurement, mapping, arguments.top, arguments.candidates, arguments.minimum)
@@ -1129,35 +1058,7 @@ def main(argv):
 
     inventory = published_inventory()
     frozen = frozen_terms(inventory, mapping)
-
-    if arguments.published:
-        print_published(inventory, mapping, frozen)
-        return 0
-
-    measurement = measure()
-
-    if arguments.generate:
-        document = GLOSSARY.read_text(encoding="utf-8")
-        new = replace_region(document, generated_document(measurement, mapping, frozen))
-        GLOSSARY.write_text(new, encoding="utf-8")
-        lines = table_rows(measurement, mapping, frozen)
-        print(f"glossary: {len(lines)} row(s) written to docs/GLOSSARY.md")
-        return 0
-
-    failures, count = validate(measurement, mapping, mapping_errors, inventory, frozen)
-    if failures:
-        for failure in failures[:80]:
-            print(f"glossary: {failure}", file=sys.stderr)
-        if len(failures) > 80:
-            print(f"glossary: and {len(failures) - 80} more problem(s)", file=sys.stderr)
-        print(f"glossary: {len(failures)} problem(s)", file=sys.stderr)
-        return 1
-    flow_names = len(flow_language_names())
-    print(
-        "glossary: OK "
-        f"({count['traduz']} translated terms, {count['congelado']} frozen, "
-        f"{flow_names} flow language words, {measurement.files} files measured)"
-    )
+    print_published(inventory, mapping, frozen)
     return 0
 
 

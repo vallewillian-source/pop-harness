@@ -256,9 +256,9 @@ is per agent — and the cap of 20 flows per agent is implemented.
 The maintainer decided on 23/11/2026 that the repository moves to code in English with no comments. The English-only
 mission of 2026-12-02 extended the decision to product text and to the published names: tables, routes, JSON fields,
 CLI, environment variables, metrics, plugin protocol terms and the flow language are English too, and the only
-Portuguese left is the Console translation catalogue. The rule lives in `AGENTS.md` ("Rules that apply here") and
-revokes the previous one, which kept identifiers, comments and product text in Portuguese. Each part has its own CI
-gate.
+Portuguese left is the Console translation catalogue. The rule is the "Language policy" section of `AGENTS.md`, and
+the other documents reference it; it revokes the previous one, which kept identifiers, comments and product text in
+Portuguese. Each part has its own CI gate.
 
 - **Comment.** None in code or configuration. The only exceptions are the shebang in the first line of a script and
   a directive that breaks the tool if it goes (`# noqa`, `# type: ignore`, coverage ignore markers and the like),
@@ -278,6 +278,6 @@ gate.
 Why: the code has to be readable by any developer, and the repository is public.
 
 The two gates that enforce it are part of the same refactor. The comment check (`scripts/check-comments.sh`, with
-the allowlist and a by-module pending list) enters after the comment remover and before the first module is cleaned,
-so a comment cannot come back. The identifier check (`scripts/check-names.sh`, with the glossary as its dictionary
-and its own allowlist) enters before the first module is renamed.
+the allowlist) entered after the comment remover, so a comment cannot come back; the tree has no comment left. The
+identifier check (`scripts/check-names.sh`, with `scripts/glossary-map.txt` as its dictionary and its own allowlist)
+entered before the first module was renamed.

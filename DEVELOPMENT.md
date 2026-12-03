@@ -97,8 +97,9 @@ cargo test --workspace                    # all Rust tests
 ```
 
 `scripts/ci.sh` runs: cache pruning, the Console bundle, the API client check, Console tests, the comment
-remover test, the comment gate, the glossary check, the identifier gate, `cargo fmt --check`, `cargo clippy -D warnings`, build, Rust tests, the model RAM
-test, `cargo check` for ARM64, `cargo deny` and `cargo audit`. The Console steps declare themselves skipped when
+remover test, the comment gate, the domain glossary check, the identifier gate, `cargo fmt --check`,
+`cargo clippy -D warnings`, build, Rust tests, the model RAM test, `cargo check` for ARM64, `cargo deny` and
+`cargo audit`. The Console steps declare themselves skipped when
 `console/node_modules` does not exist. It ends with `CI LOCATION: OK` or the number of checks that failed.
 
 Tests that talk to external services (model, Jev, EvolutionAPI, Synapse) use in-process fake servers: the
@@ -108,25 +109,18 @@ outside the repository, and say in the attribute what they need.
 ### Comment gate
 
 Code and configuration carry no comment (`AGENTS.md`); the only exceptions are the shebang and a directive that
-breaks the tool, one line each in `scripts/allow-comments.txt`. `bash scripts/check-comments.sh` is the gate and
-reads the scan of `scripts/strip-comments.py`:
+breaks the tool, one line each in `scripts/allow-comments.txt`, with the reason. `bash scripts/check-comments.sh`
+is the gate and reads the scan of `scripts/strip-comments.py`:
 
 ```bash
-bash scripts/check-comments.sh                              # whole repository against the pending list
+bash scripts/check-comments.sh                              # whole repository
 bash scripts/check-comments.sh crates/poph-jev              # one module: prints nothing when it is clean
-bash scripts/check-comments.sh --atualizar-pendentes        # regenerate scripts/pending-comment.txt
 ```
 
-The `--atualizar-pendentes` runs belong to the commit that closes a wave of cleaned modules, not to a
-module pull request: an author leaves both pending lists alone.
-
-`scripts/pending-comment.txt` is the whitelist of modules not cleaned yet: one line per file, with the module
-and the number of comments. It is generated, never edited by hand, and it shrinks to nothing as the modules are
-cleaned. The gate fails in four cases: a comment outside the allowlist in a file that is not listed, a listed file
-that no longer has comments, a count that no longer matches the tree, and a malformed list. It also fails when an
-exception in `scripts/allow-comments.txt` stops matching any comment, so a stale exception is not forgotten. Only
-files the repository publishes are scanned: what `.git/info/exclude` keeps on this machine is out, because it does
-not exist in a clone. It runs on Python and `git` (no toolchain) and takes about 5 s on the whole tree.
+The gate fails on a comment outside the allowlist and on an exception in `scripts/allow-comments.txt` that stops
+matching any comment, so a stale exception is not forgotten. Only files the repository publishes are scanned:
+what `.git/info/exclude` keeps on this machine is out, because it does not exist in a clone. It runs on Python and
+`git` (no toolchain) and takes about 5 s on the whole tree.
 
 ### Identifier gate
 
@@ -145,13 +139,24 @@ bash scripts/check-names.sh --measure                    # most frequent Portugu
 `scripts/allow-names.txt` is the closed list of section 7.2 of the refactor: the words of the flow language, every
 published name (table, column, index, trigger, route, `operationId`, JSON field, `poph.toml` key, CLI command and
 flag, environment variable, metric, plugin protocol term, backup key), the words spelled the same in both languages
-and the example flow scripts, which are frozen byte by byte. The file is written by `--atualizar-allowlist` from the
-published inventory, so a hand edit fails the gate; a whole file is excepted with the `path` kind, never a
-directory. `scripts/pending-names.txt` is the same ceiling per file as the comment list: an extra identifier in a
-listed file fails, a listed file that became clean fails, and only the commit that closes a wave regenerates the
-list. Identifier extraction and term splitting come from `scripts/glossary-terms.py`, which already skips string
-and comment by the syntax of `scripts/strip-comments.py`, so product text never trips the gate. Only files the
-repository publishes are scanned. It runs on Python and `git` (no toolchain) and takes about 5 s on the whole tree.
+and the example flow scripts, which the contract keeps whole. The file is written by `--atualizar-allowlist` from
+the published inventory, so a hand edit fails the gate; a whole file is excepted with the `path` kind, never a
+directory. `scripts/pending-names.txt` is a ceiling per file: an extra identifier in a listed file fails, a listed
+file that became clean fails, and only the commit that closes a wave regenerates the list. Identifier extraction and
+term splitting come from `scripts/glossary-terms.py`, which skips strings by the syntax of
+`scripts/strip-comments.py`, so product text never trips the gate. Only files the repository publishes are scanned.
+It runs on Python and `git` (no toolchain) and takes about 5 s on the whole tree.
+
+### Domain glossary
+
+`docs/GLOSSARY.md` defines the domain terms in English, one row per term with its definition. The gate is:
+
+```bash
+python3 scripts/glossary-terms.py --validar
+```
+
+It fails when a term is missing, when a row has no definition, and when the document brings back the old
+Portuguese translation table.
 
 ### Renaming tool
 
@@ -171,8 +176,7 @@ command or flag, environment variable, metric, plugin protocol term, backup key,
 that still carries a Portuguese term, and an identifier no language tool can rename safely; the edit of a pair
 that fails is undone, so a refused rename leaves the tree as it was. Exit code 4 means a leftover of the old
 name, 5 means a language tool is missing. After the renames of a module, `bash scripts/check-names.sh <paths>` has
-to print nothing; `--atualizar-pendentes` and `python3 scripts/glossary-terms.py --generate` run in the commit that
-closes the wave, not in the module pull request.
+to print nothing; `--atualizar-pendentes` runs in the commit that closes the wave, not in the module pull request.
 
 The language tools are not part of the CI: `scripts/tests/test-rename.py` (about a second, `python3` only)
 stubs the tool and proves the map parsing, the refusals, the edit applier and the leftover decision.

@@ -8,6 +8,16 @@ change; it is always marked **Breaking** in the notes.
 
 ## [Unreleased]
 
+### Breaking
+
+- **The repository is English only.** Every published name changed to its English form — tables, columns,
+  indexes, triggers, routes, `operationId`s, JSON fields, `poph.toml` keys, CLI commands and flags, environment
+  variables, metric names, plugin protocol terms and the words of the flow language — with no alias and no
+  compatibility shim. A database created before the rename is not migrated: create a new one and let the server
+  or `poph migrate` build it. A flow script (`.star`) written before the rename is not migrated: rewrite it
+  against [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md). The only Portuguese kept is the Console translation
+  catalogue, `console/src/i18n/pt-BR/`.
+
 ### Added
 
 - Per-organization HTTP tools declared in the server configuration and enabled in structured agent instructions.

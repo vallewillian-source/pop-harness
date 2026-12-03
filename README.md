@@ -19,10 +19,11 @@ One Rust binary, backed by SQLite. No Redis, no Postgres, no agent framework.
 
 </div>
 
-> **Language.** Everything here is in English: the code, the documentation, the error messages and log text, the
-> agent prompts and the examples. The Console keeps a Brazilian Portuguese translation catalogue
-> (`console/src/i18n/pt-BR/`); it is the only Portuguese in the repository. Issues and pull requests are welcome
-> in English or Portuguese.
+> **Language.** Everything here is in English: the code and its identifiers, the documentation, the error
+> messages and log text, the agent prompts, the names the outside sees and the examples. The only Portuguese is
+> the Console translation catalogue (`console/src/i18n/pt-BR/`). The policy is stated in [`AGENTS.md`](AGENTS.md),
+> and [`docs/GLOSSARY.md`](docs/GLOSSARY.md) defines the domain terms. Issues and pull requests are welcome in
+> English.
 
 ---
 
@@ -339,7 +340,7 @@ conversation, and it closes only when the conversation closes: by whoever is ser
 (`atendimento_encerrar`), through the API, or by a flow that ends the conversation. After that, a new
 customer message opens **another conversation and another Case**. A closed Case never changes.
 
-> **Naming:** the record is a **Case** in prose and the tables and the CLI spell it `cases`, `case_events` and
+> **Naming:** the record is a **Case** in prose, the tables are `cases` and `case_events` and the command is
 > `poph case`. See the [glossary](docs/GLOSSARY.md).
 
 ### Flow: a plain-text script
@@ -549,7 +550,7 @@ Full map, working rules and where each business rule lives: [`AGENTS.md`](AGENTS
 | Jev | [`docs/JEV.md`](docs/JEV.md) |
 | Channels and plugins | [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTRACT.md), [`docs/PLUGIN_PROTOCOL.md`](docs/PLUGIN_PROTOCOL.md), [`docs/PLUGIN_EXAMPLE.md`](docs/PLUGIN_EXAMPLE.md), [`docs/EVOLUTION.md`](docs/EVOLUTION.md) |
 | Flows and Cases | [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md) |
-| Terms in English (Case = Case, Flow = Fluxo, ...) | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
+| Domain terms (Case, Flow, Turn, Org, ...) | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
 | Matrix and Element | [`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md), [`docs/DATA.md`](docs/DATA.md) §11 |
 | Data and schema | [`docs/DATA.md`](docs/DATA.md) |
 | Console | [`docs/CONSOLE.md`](docs/CONSOLE.md), [`console/UX_SPEC.md`](console/UX_SPEC.md) |
