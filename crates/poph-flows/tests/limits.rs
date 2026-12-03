@@ -13,11 +13,11 @@ fn nodes_of_example() -> usize {
     let ir = compile(EXAMPLE, &Limites::default())
         .ir
         .expect("o exemplo compila com o padrão");
-    ir.stages.len() + ir.decisions.len() + ir.ends.len()
+    ir.steps.len() + ir.decisions.len() + ir.ends.len()
 }
 
-fn errors_with_code(fonte: &str, limites: &Limites, code: Code) -> bool {
-    compile(fonte, limites)
+fn errors_with_code(source: &str, limites: &Limites, code: Code) -> bool {
+    compile(source, limites)
         .diagnostics
         .iter()
         .any(|d| d.code == code && d.severity == Severity::Error)
@@ -33,7 +33,7 @@ fn compiler_defaults_follow_default_configuration() {
     );
     assert_eq!(
         limites.max_nodes as u32, default.max_nodes,
-        "nós por fluxo: padrão do compilador e da configuração"
+        "nós por flow: padrão do compilador e da configuração"
     );
     let rule = RuleLimits::default();
     assert_eq!(rule.max_ticks, default.max_rule_ticks);
@@ -74,39 +74,39 @@ fn from_config_maps_rule_limits() {
 
 #[test]
 fn script_of_40_kib_passes_when_configuration_raises_cap_to_64_kib() {
-    let fonte = script_size(40 * 1024);
-    assert!(fonte.len() > 32 * 1024 && fonte.len() < 64 * 1024);
+    let source = script_size(40 * 1024);
+    assert!(source.len() > 32 * 1024 && source.len() < 64 * 1024);
     let cfg = FlowsConfig {
         max_source_bytes: 65_536,
         ..FlowsConfig::default()
     };
     let limites = Limites::from_config(&cfg);
     assert!(
-        compile(&fonte, &limites).ir.is_some(),
+        compile(&source, &limites).ir.is_some(),
         "40 KiB com o teto de 64 KiB tem de compilar"
     );
 }
 
 #[test]
 fn script_of_40_kib_refused_with_default() {
-    let fonte = script_size(40 * 1024);
+    let source = script_size(40 * 1024);
     let limites = Limites::from_config(&FlowsConfig::default());
-    assert!(errors_with_code(&fonte, &limites, Code::SourceTooLarge));
+    assert!(errors_with_code(&source, &limites, Code::SourceTooLarge));
 }
 
 #[test]
 fn script_of_40_kib_refused_with_cap_of_32_kib() {
-    let fonte = script_size(40 * 1024);
+    let source = script_size(40 * 1024);
     let cfg = FlowsConfig {
         max_source_bytes: 32_768,
         ..FlowsConfig::default()
     };
     let limites = Limites::from_config(&cfg);
     assert!(
-        errors_with_code(&fonte, &limites, Code::SourceTooLarge),
+        errors_with_code(&source, &limites, Code::SourceTooLarge),
         "40 KiB com teto de 32 KiB tem de cair em FLX02"
     );
-    assert!(compile(&fonte, &limites).ir.is_none());
+    assert!(compile(&source, &limites).ir.is_none());
 }
 
 #[test]
@@ -126,21 +126,21 @@ fn node_cap_from_configuration_refuses_what_exceeds_it() {
     });
     assert!(
         compile(EXAMPLE, &limit).ir.is_some(),
-        "no limite exato o fluxo compila"
+        "no limite exato o flow compila"
     );
 }
 
 #[test]
 fn format_with_uses_same_cap_as_compiler() {
-    let fonte = script_size(40 * 1024);
+    let source = script_size(40 * 1024);
     let cfg = FlowsConfig {
         max_source_bytes: 32_768,
         ..FlowsConfig::default()
     };
-    assert!(format_with(&fonte, &Limites::from_config(&cfg)).is_err());
+    assert!(format_with(&source, &Limites::from_config(&cfg)).is_err());
     let raised = FlowsConfig {
         max_source_bytes: 65_536,
         ..FlowsConfig::default()
     };
-    assert!(format_with(&fonte, &Limites::from_config(&raised)).is_ok());
+    assert!(format_with(&source, &Limites::from_config(&raised)).is_ok());
 }

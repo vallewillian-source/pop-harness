@@ -7,27 +7,27 @@ use starlark::values::Value;
 use starlark::values::none::NoneType;
 use starlark::values::tuple::UnpackTuple;
 
-pub const DECLARATIONS: &[&str] = &["fluxo", "etapa", "decisao"];
+pub const DECLARATIONS: &[&str] = &["flow", "step", "decision"];
 
-pub const VALUES: &[&str] = &["gatilho", "campo", "acao", "fim", "funcao"];
+pub const VALUES: &[&str] = &["trigger", "field", "action", "end", "function"];
 
 pub const EFFECTS: &[&str] = &[
-    "mensagem_ao_cliente",
-    "notificar_whatsapp",
-    "encaminhar",
-    "sincronizar_agenda",
+    "message_to_customer",
+    "notify_whatsapp",
+    "forward",
+    "sync_calendar",
 ];
 
 pub const COMBINATORS: &[&str] = &[
-    "igual",
-    "diferente",
-    "maior",
-    "menor",
-    "contem",
-    "vazio",
-    "e",
-    "ou",
-    "nao",
+    "equal",
+    "different",
+    "greater",
+    "less",
+    "contains",
+    "empty",
+    "all_of",
+    "any_of",
+    "not_",
 ];
 
 pub const CONSTANTS: &[&str] = &["True", "False", "None"];
@@ -64,13 +64,13 @@ pub fn allowed_names() -> Vec<&'static str> {
     names
 }
 
-pub fn is_allowed_name(nome: &str) -> bool {
-    DECLARATIONS.contains(&nome)
-        || VALUES.contains(&nome)
-        || EFFECTS.contains(&nome)
-        || COMBINATORS.contains(&nome)
-        || CONSTANTS.contains(&nome)
-        || PURE_FUNCTIONS.contains(&nome)
+pub fn is_allowed_name(name: &str) -> bool {
+    DECLARATIONS.contains(&name)
+        || VALUES.contains(&name)
+        || EFFECTS.contains(&name)
+        || COMBINATORS.contains(&name)
+        || CONSTANTS.contains(&name)
+        || PURE_FUNCTIONS.contains(&name)
 }
 
 pub fn dialect() -> Dialect {
@@ -90,23 +90,23 @@ pub fn dialect() -> Dialect {
 
 #[starlark::starlark_module]
 fn declarations(builder: &mut GlobalsBuilder) {
-    fn fluxo<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
+    fn flow<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn etapa<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
+    fn step<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn decisao<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
+    fn decision<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn gatilho<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
+    fn trigger<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn campo<'v>(
+    fn field<'v>(
         _id: &str,
         _label: &str,
         #[starlark(kwargs)] _kwargs: Value<'v>,
@@ -114,7 +114,7 @@ fn declarations(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    fn acao<'v>(
+    fn action<'v>(
         _id: &str,
         _label: &str,
         #[starlark(kwargs)] _kwargs: Value<'v>,
@@ -122,68 +122,66 @@ fn declarations(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    fn fim<'v>(_id: &str, #[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
+    fn end<'v>(_id: &str, #[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn funcao(_name: &str) -> starlark::Result<NoneType> {
+    fn function(_name: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn mensagem_ao_cliente(_text: &str) -> starlark::Result<NoneType> {
+    fn message_to_customer(_text: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn notificar_whatsapp<'v>(
-        #[starlark(kwargs)] _kwargs: Value<'v>,
-    ) -> starlark::Result<NoneType> {
+    fn notify_whatsapp<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn encaminhar(_department: &str) -> starlark::Result<NoneType> {
+    fn forward(_department: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn sincronizar_agenda<'v>(
+    fn sync_calendar<'v>(
         _operation: &str,
         #[starlark(kwargs)] _kwargs: Value<'v>,
     ) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn igual(_field: &str, _value: &str) -> starlark::Result<NoneType> {
+    fn equal(_field: &str, _value: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn diferente(_field: &str, _value: &str) -> starlark::Result<NoneType> {
+    fn different(_field: &str, _value: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn maior(_field: &str, _value: &str) -> starlark::Result<NoneType> {
+    fn greater(_field: &str, _value: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn menor(_field: &str, _value: &str) -> starlark::Result<NoneType> {
+    fn less(_field: &str, _value: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn contem(_field: &str, _value: &str) -> starlark::Result<NoneType> {
+    fn contains(_field: &str, _value: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn vazio(_field: &str) -> starlark::Result<NoneType> {
+    fn empty(_field: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn e<'v>(#[starlark(args)] _args: UnpackTuple<Value<'v>>) -> starlark::Result<NoneType> {
+    fn all_of<'v>(#[starlark(args)] _args: UnpackTuple<Value<'v>>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn ou<'v>(#[starlark(args)] _args: UnpackTuple<Value<'v>>) -> starlark::Result<NoneType> {
+    fn any_of<'v>(#[starlark(args)] _args: UnpackTuple<Value<'v>>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
-    fn nao<'v>(_a: Value<'v>) -> starlark::Result<NoneType> {
+    fn not_<'v>(_a: Value<'v>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 }
@@ -198,8 +196,8 @@ pub struct Deadlines {
     pub until: Instant,
 }
 
-pub fn parse_ast(fonte: &str, nome: &str) -> Result<AstModule, starlark::Error> {
-    AstModule::parse(nome, fonte.to_owned(), &dialect())
+pub fn parse_ast(source: &str, name: &str) -> Result<AstModule, starlark::Error> {
+    AstModule::parse(name, source.to_owned(), &dialect())
 }
 
 pub struct StarlarkLimits {
@@ -210,11 +208,11 @@ pub struct StarlarkLimits {
 }
 
 pub fn load_module(
-    fonte: &str,
-    nome: &str,
+    source: &str,
+    name: &str,
     limites: &StarlarkLimits,
 ) -> Result<FrozenModule, starlark::Error> {
-    let ast = parse_ast(fonte, nome)?;
+    let ast = parse_ast(source, name)?;
     let environment = environment();
     let deadline = Instant::now() + limites.deadline;
     let (max_ticks, max_heap, max_callstack) = (
@@ -244,27 +242,27 @@ mod tests {
     #[test]
     fn closed_list_is_exactly_the_document_one() {
         let expected = [
-            "fluxo",
-            "etapa",
-            "decisao",
-            "gatilho",
-            "campo",
-            "acao",
-            "fim",
-            "funcao",
-            "mensagem_ao_cliente",
-            "notificar_whatsapp",
-            "encaminhar",
-            "sincronizar_agenda",
-            "igual",
-            "diferente",
-            "maior",
-            "menor",
-            "contem",
-            "vazio",
-            "e",
-            "ou",
-            "nao",
+            "flow",
+            "step",
+            "decision",
+            "trigger",
+            "field",
+            "action",
+            "end",
+            "function",
+            "message_to_customer",
+            "notify_whatsapp",
+            "forward",
+            "sync_calendar",
+            "equal",
+            "different",
+            "greater",
+            "less",
+            "contains",
+            "empty",
+            "all_of",
+            "any_of",
+            "not_",
             "True",
             "False",
             "None",
@@ -289,16 +287,16 @@ mod tests {
         ];
         assert_eq!(allowed_names(), expected.to_vec());
         assert_eq!(allowed_names().len(), 42);
-        for nome in [
+        for name in [
             "time", "open", "random", "os", "socket", "print", "load", "eval", "fail",
         ] {
-            assert!(!is_allowed_name(nome), "{nome} não pode existir no dialeto");
+            assert!(!is_allowed_name(name), "{name} cannot exist in the dialect");
         }
     }
 
     #[test]
     fn dialect_refuses_what_the_parser_already_refuses() {
-        for fonte in [
+        for source in [
             "load(\"x.star\", \"y\")\n",
             "for x in [1]:\n    pass\n",
             "if x == 1:\n    pass\n",
@@ -307,8 +305,8 @@ mod tests {
             "def gira(dados):\n    while True: pass\n",
         ] {
             assert!(
-                parse_ast(fonte, "t.star").is_err(),
-                "o dialeto tinha de recusar: {fonte:?}"
+                parse_ast(source, "t.star").is_err(),
+                "o dialeto tinha de recusar: {source:?}"
             );
         }
         assert!(parse_ast("x = 1\n", "t.star").is_ok());

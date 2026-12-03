@@ -123,7 +123,7 @@ fn cache_loads_40_kib_with_default_cap_and_refuses_32_kib() {
 fn config_node_cap_applies_on_server() {
     let nodes = {
         let ir = compile(FLUXO, &Limites::default()).ir.expect("compila");
-        ir.stages.len() + ir.decisions.len() + ir.ends.len()
+        ir.steps.len() + ir.decisions.len() + ir.ends.len()
     };
     let (tight, dir) = estado("nos", |config| {
         config.flows.max_nodes = u32::try_from(nodes - 1).unwrap();

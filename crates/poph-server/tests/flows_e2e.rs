@@ -139,7 +139,7 @@ impl Scenario {
                     expected: fluxo.version,
                     fonte: script.to_owned(),
                     definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_versao),
+                    schema_versao: Some(ir.schema_version),
                     resolucoes_json: "{}".to_owned(),
                     ator_tipo: "system".to_owned(),
                     actor_id: None,
@@ -623,8 +623,8 @@ async fn example_single_notification_and_transfer_with_open_case() {
 async fn old_revision_human_action_and_two_flows_in_same_case() {
     let c = Scenario::fresh("fx35-sequencia");
     let human_visit = VISIT.replace(
-        "nome = \"Confirmar visita\",",
-        "nome = \"Confirmar visita\",\n    atores = [\"agente\", \"atendente\"],",
+        "name = \"Confirmar visita\",",
+        "name = \"Confirmar visita\",\n    actors = [\"agente\", \"atendente\"],",
     );
     let fluxo = c.create_flow("agendar_visita", "Agendar visita", &human_visit, true);
     c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, true);
@@ -657,7 +657,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
                 expected: versao,
                 fonte: fresh_source,
                 definicao_json: ir.to_json(),
-                schema_versao: Some(ir.schema_versao),
+                schema_versao: Some(ir.schema_version),
                 resolucoes_json: "{}".into(),
                 ator_tipo: "system".into(),
                 actor_id: None,

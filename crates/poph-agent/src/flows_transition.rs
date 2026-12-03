@@ -6,9 +6,9 @@ pub fn state_for_database(estado: &StateEngine) -> ExecutionState {
     ExecutionState {
         status: estado.status,
         no_atual: estado.no_atual.id().to_owned(),
-        dados_json: serde_json::Value::Object(estado.dados.clone()).to_string(),
+        dados_json: serde_json::Value::Object(estado.data.clone()).to_string(),
         acting_actors: estado.actors_who_acted.clone(),
-        result: estado.resultado.clone(),
+        result: estado.result.clone(),
         reason: estado.motivo.clone(),
     }
 }
@@ -26,22 +26,32 @@ pub fn transition_engine(resultado: &ResultEngine) -> FlowTransition {
 
 fn event_for_database(evento: &poph_flows::engine::Evento) -> TransitionEvent {
     TransitionEvent {
-        tipo: evento.tipo,
+        tipo: evento.kind,
         ator_tipo: evento.actor,
         payload_json: evento.payload.to_string(),
     }
 }
 
+fn database_kind(kind: &str) -> &'static str {
+    match kind {
+        "message_to_customer" => "mensagem_ao_cliente",
+        "notify_whatsapp" => "notificar_whatsapp",
+        "forward" => "encaminhar",
+        "sync_calendar" => "sincronizar_agenda",
+        _ => "mensagem_ao_cliente",
+    }
+}
+
 pub fn effect_of_transition(produced: &ProducedEffect) -> TransitionEffect {
     let payload = match &produced.effect {
-        poph_flows::ir::Effect::MessageToCustomer { texto } => {
-            serde_json::json!({ "texto": texto })
+        poph_flows::ir::Effect::MessageToCustomer { text } => {
+            serde_json::json!({ "texto": text })
         }
-        poph_flows::ir::Effect::NotifyWhatsApp { para, mensagem } => {
-            serde_json::json!({ "para": para, "mensagem": mensagem })
+        poph_flows::ir::Effect::NotifyWhatsApp { to, message } => {
+            serde_json::json!({ "para": to, "mensagem": message })
         }
-        poph_flows::ir::Effect::Encaminhar { departamento } => {
-            serde_json::json!({ "departamento": departamento })
+        poph_flows::ir::Effect::Forward { department } => {
+            serde_json::json!({ "departamento": department })
         }
         poph_flows::ir::Effect::SyncCalendar {
             operation,
@@ -60,8 +70,8 @@ pub fn effect_of_transition(produced: &ProducedEffect) -> TransitionEffect {
         }),
     };
     TransitionEffect {
-        key: produced.chave.clone(),
-        tipo: produced.tipo().to_owned(),
+        key: produced.key.clone(),
+        tipo: database_kind(produced.kind()).to_owned(),
         payload_json: payload.to_string(),
     }
 }
@@ -73,14 +83,14 @@ mod tests {
     #[test]
     fn payload_of_each_kind_of_effect() {
         let produced = |effect: poph_flows::ir::Effect| ProducedEffect {
-            chave: "etapa:coleta/0".to_owned(),
+            key: "etapa:coleta/0".to_owned(),
             no: "etapa:coleta".to_owned(),
             index: 0,
             effect,
         };
         let message_effect =
             effect_of_transition(&produced(poph_flows::ir::Effect::MessageToCustomer {
-                texto: "Já vou verificar.".to_owned(),
+                text: "Já vou verificar.".to_owned(),
             }));
         assert_eq!(message_effect.tipo, "mensagem_ao_cliente");
         assert_eq!(message_effect.key, "etapa:coleta/0");
@@ -91,8 +101,8 @@ mod tests {
 
         let notification =
             effect_of_transition(&produced(poph_flows::ir::Effect::NotifyWhatsApp {
-                para: "5511999990000".to_owned(),
-                mensagem: "Cliente pediu visita.".to_owned(),
+                to: "5511999990000".to_owned(),
+                message: "Cliente pediu visita.".to_owned(),
             }));
         assert_eq!(notification.tipo, "notificar_whatsapp");
         assert_eq!(
@@ -100,8 +110,8 @@ mod tests {
             serde_json::json!({ "para": "5511999990000", "mensagem": "Cliente pediu visita." })
         );
 
-        let forward = effect_of_transition(&produced(poph_flows::ir::Effect::Encaminhar {
-            departamento: "Comercial".to_owned(),
+        let forward = effect_of_transition(&produced(poph_flows::ir::Effect::Forward {
+            department: "Comercial".to_owned(),
         }));
         assert_eq!(forward.tipo, "encaminhar");
         assert_eq!(

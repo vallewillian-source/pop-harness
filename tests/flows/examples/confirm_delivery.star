@@ -1,67 +1,67 @@
 # Exemplo 3 — efeitos: mensagem ao cliente, notificação para a equipe e
 # encaminhamento para outro departamento. O primeiro fim encerra o atendimento;
 # o segundo só conclui o fluxo e deixa a conversa com o departamento de destino.
-fluxo(
+flow(
     id = "confirmar_entrega",
-    nome = "Confirmar entrega",
-    descricao = "Confirma a entrega de um pedido e encerra o atendimento.",
-    inicio = "identificacao",
-    gatilho = gatilho(
-        quando = "O cliente pergunta onde está o pedido ou quer confirmar a entrega.",
-        nao_quando = "O cliente quer trocar, devolver ou comprar outro produto.",
-        exemplos = ["meu pedido chegou?", "quando chega a entrega do pedido 1234?"],
+    name = "Confirmar entrega",
+    description = "Confirma a entrega de um pedido e encerra o atendimento.",
+    start = "identificacao",
+    trigger = trigger(
+        when = "O cliente pergunta onde está o pedido ou quer confirmar a entrega.",
+        not_when = "O cliente quer trocar, devolver ou comprar outro produto.",
+        examples = ["meu pedido chegou?", "quando chega a entrega do pedido 1234?"],
     ),
 )
 
-etapa(
+step(
     id = "identificacao",
-    nome = "Identificar o pedido",
-    instrucao = "Peça o número do pedido e confirme que é esse o atendimento.",
-    campos = [
-        campo("pedido", "Número do pedido", tipo = "texto", obrigatorio = True),
+    name = "Identificar o pedido",
+    instruction = "Peça o número do pedido e confirme que é esse o atendimento.",
+    fields = [
+        field("pedido", "Número do pedido", kind = "texto", required = True),
     ],
-    acoes = [
-        acao("localizado", "Pedido localizado", exige = ["pedido"], vai_para = "confirmacao"),
+    actions = [
+        action("localizado", "Pedido localizado", requires = ["pedido"], goes_to = "confirmacao"),
     ],
 )
 
-etapa(
+step(
     id = "confirmacao",
-    nome = "Confirmar a entrega",
-    instrucao = "Pergunte se a entrega foi recebida. Não prometa prazo novo.",
-    campos = [
-        campo("recebido", "Entrega recebida", tipo = "opcao", opcoes = ["sim", "nao"], obrigatorio = True),
+    name = "Confirmar a entrega",
+    instruction = "Pergunte se a entrega foi recebida. Não prometa prazo novo.",
+    fields = [
+        field("recebido", "Entrega recebida", kind = "opcao", options = ["sim", "nao"], required = True),
     ],
-    ao_entrar = [
-        mensagem_ao_cliente("Vou confirmar a entrega do pedido {identificacao.pedido} com você."),
+    on_enter = [
+        message_to_customer("Vou confirmar a entrega do pedido {identificacao.pedido} com você."),
     ],
-    acoes = [
-        acao(
+    actions = [
+        action(
             "confirmada",
             "Entrega confirmada",
-            exige = ["recebido"],
-            vai_para = fim("concluido", resultado = "Entrega confirmada", encerra_atendimento = True),
-            efeitos = [
-                notificar_whatsapp(
-                    para = "5521999990000",
-                    mensagem = "Pedido {identificacao.pedido} entregue (ficha {ficha.id}).",
+            requires = ["recebido"],
+            goes_to = end("concluido", result = "Entrega confirmada", ends_service = True),
+            effects = [
+                notify_whatsapp(
+                    to = "5521999990000",
+                    message = "Pedido {identificacao.pedido} entregue (ficha {case.id}).",
                 ),
             ],
         ),
-        acao("nao_recebida", "Cliente não recebeu", exige = ["recebido"], vai_para = "extravio"),
+        action("nao_recebida", "Cliente não recebeu", requires = ["recebido"], goes_to = "extravio"),
     ],
 )
 
-etapa(
+step(
     id = "extravio",
-    nome = "Registrar extravio",
-    instrucao = "Anote o que o cliente disse e avise que a logística vai investigar.",
-    acoes = [
-        acao(
+    name = "Registrar extravio",
+    instruction = "Anote o que o cliente disse e avise que a logística vai investigar.",
+    actions = [
+        action(
             "registrado",
             "Extravio registrado",
-            vai_para = fim("extravio_registrado", resultado = "Extravio registrado"),
-            efeitos = [encaminhar("Logística")],
+            goes_to = end("extravio_registrado", result = "Extravio registrado"),
+            effects = [forward("Logística")],
         ),
     ],
 )

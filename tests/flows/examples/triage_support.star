@@ -1,57 +1,57 @@
 # Exemplo 2 — decisão nas duas formas: combinador declarativo e função `def`.
 # A etapa "classificar" não é uma etapa: é uma decisão. Ela lê os dados já
 # registrados e segue para uma etapa ou para um fim.
-fluxo(
+flow(
     id = "triagem_suporte",
-    nome = "Triagem de suporte",
-    descricao = "Descobre o problema, classifica a urgência e encaminha o atendimento.",
-    inicio = "relato",
-    gatilho = gatilho(
-        quando = "O cliente relata um problema técnico e precisa de ajuda para resolver.",
-        nao_quando = "O cliente quer comprar, agendar visita ou falar de cobrança.",
-        exemplos = ["meu sistema não abre", "deu erro ao emitir a nota"],
+    name = "Triagem de suporte",
+    description = "Descobre o problema, classifica a urgência e encaminha o atendimento.",
+    start = "relato",
+    trigger = trigger(
+        when = "O cliente relata um problema técnico e precisa de ajuda para resolver.",
+        not_when = "O cliente quer comprar, agendar visita ou falar de cobrança.",
+        examples = ["meu sistema não abre", "deu erro ao emitir a nota"],
     ),
 )
 
-etapa(
+step(
     id = "relato",
-    nome = "Ouvir o relato",
-    instrucao = "Peça o que aconteceu e se o trabalho está parado agora. Uma pergunta por vez.",
-    campos = [
-        campo("resumo", "O que aconteceu", tipo = "texto", obrigatorio = True),
-        campo("afeta_agora", "Está parado agora?", tipo = "opcao", opcoes = ["sim", "nao"], obrigatorio = True),
+    name = "Ouvir o relato",
+    instruction = "Peça o que aconteceu e se o trabalho está parado agora. Uma pergunta por vez.",
+    fields = [
+        field("resumo", "O que aconteceu", kind = "texto", required = True),
+        field("afeta_agora", "Está parado agora?", kind = "opcao", options = ["sim", "nao"], required = True),
     ],
-    acoes = [
-        acao("registrado", "Relato registrado", exige = ["resumo", "afeta_agora"], vai_para = "classificar"),
-        acao("nao_e_suporte", "Não é suporte", vai_para = fim("fora_de_escopo", resultado = "Fora do suporte")),
+    actions = [
+        action("registrado", "Relato registrado", requires = ["resumo", "afeta_agora"], goes_to = "classificar"),
+        action("nao_e_suporte", "Não é suporte", goes_to = end("fora_de_escopo", result = "Fora do suporte")),
     ],
 )
 
-decisao(
+decision(
     id = "classificar",
-    se = e(
-        igual("relato.afeta_agora", "sim"),
-        funcao("problema_grave"),
+    condition = all_of(
+        equal("relato.afeta_agora", "sim"),
+        function("problema_grave"),
     ),
-    entao = "urgente",
-    senao = "normal",
+    then = "urgente",
+    otherwise = "normal",
 )
 
-etapa(
+step(
     id = "urgente",
-    nome = "Atendimento urgente",
-    instrucao = "Avise que o time foi acionado e que respondemos em até 30 minutos.",
-    acoes = [
-        acao("encaminhado", "Encaminhado ao time", vai_para = fim("concluido_urgente", resultado = "Urgente")),
+    name = "Atendimento urgente",
+    instruction = "Avise que o time foi acionado e que respondemos em até 30 minutos.",
+    actions = [
+        action("encaminhado", "Encaminhado ao time", goes_to = end("concluido_urgente", result = "Urgente")),
     ],
 )
 
-etapa(
+step(
     id = "normal",
-    nome = "Fila normal",
-    instrucao = "Informe o prazo de um dia útil e registre o contato do cliente.",
-    acoes = [
-        acao("encaminhado", "Encaminhado ao time", vai_para = fim("concluido_normal", resultado = "Normal")),
+    name = "Fila normal",
+    instruction = "Informe o prazo de um dia útil e registre o contato do cliente.",
+    actions = [
+        action("encaminhado", "Encaminhado ao time", goes_to = end("concluido_normal", result = "Normal")),
     ],
 )
 

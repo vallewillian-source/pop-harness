@@ -9,18 +9,18 @@ use poph_flows::rules::{
 use poph_types::DomainError;
 
 const SCRIPT: &str = r#"
-fluxo(
+flow(
     id = "teste_de_regras",
-    nome = "Teste das regras",
-    inicio = "relato",
-    gatilho = gatilho(quando = "o cliente relata um problema", exemplos = ["deu erro"]),
+    name = "Teste das regras",
+    start = "relato",
+    trigger = trigger(when = "o client relata um problema", examples = ["deu erro"]),
 )
 
-etapa(
+step(
     id = "relato",
-    nome = "Relato",
-    campos = [campo("resumo", "O que aconteceu", tipo = "texto")],
-    acoes = [acao("ok", "Registrado", vai_para = fim("concluido"))],
+    name = "Relato",
+    fields = [field("resumo", "O que aconteceu", kind = "texto")],
+    actions = [action("ok", "Registrado", goes_to = end("concluido"))],
 )
 
 def grave(dados):
@@ -30,7 +30,7 @@ def grave(dados):
 def viu_anexo(dados):
     return dados.get("relato", {}).get("anexo") != None
 
-def devolve_texto(dados):
+def devolve_text(dados):
     return "sim"
 
 def devolve_nada(dados):
@@ -50,7 +50,7 @@ def recursiva(dados):
 
 def aloca_gigante(dados):
     # O tamanho vem dos dados, não do script: multiplicação de **constantes** é feita na carga do
-    # script (e o prazo do Starlark só a percebe depois); com o valor vindo dos dados, o custo cai
+    # script (e o prazo do Starlark só a percebe depois); com o value vindo dos dados, o custo cai
     # na avaliação da regra, que é o que o prazo de 200 ms protege.
     return len("x" * int(dados["relato"]["n"])) > 0
 
@@ -58,7 +58,7 @@ def ecoa(dados):
     return dados["relato"]["resumo"] == "__import__('os').system('ls')"
 "#;
 
-fn dados(json: &str) -> Data {
+fn data(json: &str) -> Data {
     snapshot_from_json(json).expect("dados de teste válidos")
 }
 
@@ -72,105 +72,105 @@ fn code(error: &RuleError) -> &'static str {
 
 #[test]
 fn equal_compares_text_number_boolean_and_attachment() {
-    let base = dados(
-        r#"{"relato": {"nome": "  Maria  ", "idade": 42, "aceitou": true, "outro": false,
-                        "periodo": "tarde", "anexo": {"nome": "foto.jpg", "tipo": "image/jpeg"}}}"#,
+    let base = data(
+        r#"{"relato": {"name": "  Maria  ", "idade": 42, "aceitou": true, "outro": false,
+                        "periodo": "tarde", "anexo": {"name": "foto.jpg", "kind": "image/jpeg"}}}"#,
     );
     let cases = [
         (
-            Rule::Igual {
-                campo: "relato.nome".into(),
+            Rule::Equal {
+                field: "relato.name".into(),
                 value: "Maria".into(),
             },
             true,
         ),
         (
-            Rule::Igual {
-                campo: "relato.nome".into(),
+            Rule::Equal {
+                field: "relato.name".into(),
                 value: " maria ".into(),
             },
             false,
         ),
         (
-            Rule::Igual {
-                campo: "relato.idade".into(),
+            Rule::Equal {
+                field: "relato.idade".into(),
                 value: "42".into(),
             },
             true,
         ),
         (
-            Rule::Igual {
-                campo: "relato.idade".into(),
+            Rule::Equal {
+                field: "relato.idade".into(),
                 value: "42.0".into(),
             },
             false,
         ),
         (
-            Rule::Igual {
-                campo: "relato.aceitou".into(),
+            Rule::Equal {
+                field: "relato.aceitou".into(),
                 value: "sim".into(),
             },
             true,
         ),
         (
-            Rule::Igual {
-                campo: "relato.aceitou".into(),
+            Rule::Equal {
+                field: "relato.aceitou".into(),
                 value: "true".into(),
             },
             true,
         ),
         (
-            Rule::Igual {
-                campo: "relato.aceitou".into(),
+            Rule::Equal {
+                field: "relato.aceitou".into(),
                 value: "1".into(),
             },
             true,
         ),
         (
-            Rule::Igual {
-                campo: "relato.outro".into(),
+            Rule::Equal {
+                field: "relato.outro".into(),
                 value: "nao".into(),
             },
             true,
         ),
         (
-            Rule::Igual {
-                campo: "relato.outro".into(),
+            Rule::Equal {
+                field: "relato.outro".into(),
                 value: "0".into(),
             },
             true,
         ),
         (
-            Rule::Igual {
-                campo: "relato.aceitou".into(),
+            Rule::Equal {
+                field: "relato.aceitou".into(),
                 value: "nao".into(),
             },
             false,
         ),
         (
-            Rule::Igual {
-                campo: "relato.aceitou".into(),
+            Rule::Equal {
+                field: "relato.aceitou".into(),
                 value: "talvez".into(),
             },
             false,
         ),
         (
-            Rule::Igual {
-                campo: "relato.periodo".into(),
+            Rule::Equal {
+                field: "relato.periodo".into(),
                 value: "tarde".into(),
             },
             true,
         ),
         (
-            Rule::Igual {
-                campo: "relato.periodo".into(),
+            Rule::Equal {
+                field: "relato.periodo".into(),
                 value: "Tarde".into(),
             },
             false,
         ),
         (
-            Rule::Igual {
-                campo: "relato.anexo".into(),
+            Rule::Equal {
+                field: "relato.anexo".into(),
                 value: "foto.jpg".into(),
             },
             true,
@@ -187,11 +187,11 @@ fn equal_compares_text_number_boolean_and_attachment() {
 
 #[test]
 fn different_is_inverse_of_equal() {
-    let base = dados(r#"{"relato": {"periodo": "manha"}}"#);
+    let base = data(r#"{"relato": {"periodo": "manha"}}"#);
     assert!(
         evaluate(
-            &Rule::Diferente {
-                campo: "relato.periodo".into(),
+            &Rule::Different {
+                field: "relato.periodo".into(),
                 value: "tarde".into()
             },
             &base
@@ -200,8 +200,8 @@ fn different_is_inverse_of_equal() {
     );
     assert!(
         !evaluate(
-            &Rule::Diferente {
-                campo: "relato.periodo".into(),
+            &Rule::Different {
+                field: "relato.periodo".into(),
                 value: "manha".into()
             },
             &base
@@ -212,12 +212,11 @@ fn different_is_inverse_of_equal() {
 
 #[test]
 fn greater_and_less_compare_number_and_numeric_text() {
-    let base =
-        dados(r#"{"coleta": {"dias": 12, "dias_texto": "12", "nome": "doze", "nulo": null}}"#);
+    let base = data(r#"{"coleta": {"dias": 12, "dias_text": "12", "name": "doze", "nulo": null}}"#);
     assert!(
         evaluate(
-            &Rule::Maior {
-                campo: "coleta.dias".into(),
+            &Rule::Greater {
+                field: "coleta.dias".into(),
                 value: "10".into()
             },
             &base
@@ -226,8 +225,8 @@ fn greater_and_less_compare_number_and_numeric_text() {
     );
     assert!(
         !evaluate(
-            &Rule::Menor {
-                campo: "coleta.dias".into(),
+            &Rule::Less {
+                field: "coleta.dias".into(),
                 value: "10".into()
             },
             &base
@@ -236,8 +235,8 @@ fn greater_and_less_compare_number_and_numeric_text() {
     );
     assert!(
         evaluate(
-            &Rule::Maior {
-                campo: "coleta.dias_texto".into(),
+            &Rule::Greater {
+                field: "coleta.dias_text".into(),
                 value: "9".into()
             },
             &base
@@ -246,8 +245,8 @@ fn greater_and_less_compare_number_and_numeric_text() {
     );
     assert!(
         !evaluate(
-            &Rule::Maior {
-                campo: "coleta.nome".into(),
+            &Rule::Greater {
+                field: "coleta.name".into(),
                 value: "9".into()
             },
             &base
@@ -256,19 +255,19 @@ fn greater_and_less_compare_number_and_numeric_text() {
     );
     assert!(
         !evaluate(
-            &Rule::Maior {
-                campo: "coleta.nulo".into(),
+            &Rule::Greater {
+                field: "coleta.nulo".into(),
                 value: "9".into()
             },
             &base
         )
         .unwrap()
     );
-    let decimal = dados(r#"{"coleta": {"dias": 10.5}}"#);
+    let decimal = data(r#"{"coleta": {"dias": 10.5}}"#);
     assert!(
         evaluate(
-            &Rule::Maior {
-                campo: "coleta.dias".into(),
+            &Rule::Greater {
+                field: "coleta.dias".into(),
                 value: "10.25".into()
             },
             &decimal
@@ -279,10 +278,10 @@ fn greater_and_less_compare_number_and_numeric_text() {
 
 #[test]
 fn compare_with_non_numeric_literal_is_invalid_rule() {
-    let base = dados(r#"{"coleta": {"dias": 12}}"#);
+    let base = data(r#"{"coleta": {"dias": 12}}"#);
     let error = evaluate(
-        &Rule::Maior {
-            campo: "coleta.dias".into(),
+        &Rule::Greater {
+            field: "coleta.dias".into(),
             value: "dez".into(),
         },
         &base,
@@ -294,13 +293,13 @@ fn compare_with_non_numeric_literal_is_invalid_rule() {
 
 #[test]
 fn contains_ignores_case_and_accent_in_text_and_in_list() {
-    let base = dados(
+    let base = data(
         r#"{"relato": {"resumo": "O sistema NÃO ABRE desde ontem", "tags": ["urgente", "Fatura"]}}"#,
     );
     assert!(
         evaluate(
-            &Rule::Contem {
-                campo: "relato.resumo".into(),
+            &Rule::Contains {
+                field: "relato.resumo".into(),
                 value: "nao abre".into()
             },
             &base
@@ -309,8 +308,8 @@ fn contains_ignores_case_and_accent_in_text_and_in_list() {
     );
     assert!(
         evaluate(
-            &Rule::Contem {
-                campo: "relato.resumo".into(),
+            &Rule::Contains {
+                field: "relato.resumo".into(),
                 value: "NÃO".into()
             },
             &base
@@ -319,8 +318,8 @@ fn contains_ignores_case_and_accent_in_text_and_in_list() {
     );
     assert!(
         !evaluate(
-            &Rule::Contem {
-                campo: "relato.resumo".into(),
+            &Rule::Contains {
+                field: "relato.resumo".into(),
                 value: "fechou".into()
             },
             &base
@@ -329,8 +328,8 @@ fn contains_ignores_case_and_accent_in_text_and_in_list() {
     );
     assert!(
         evaluate(
-            &Rule::Contem {
-                campo: "relato.tags".into(),
+            &Rule::Contains {
+                field: "relato.tags".into(),
                 value: "urgen".into()
             },
             &base
@@ -339,8 +338,8 @@ fn contains_ignores_case_and_accent_in_text_and_in_list() {
     );
     assert!(
         evaluate(
-            &Rule::Contem {
-                campo: "relato.tags".into(),
+            &Rule::Contains {
+                field: "relato.tags".into(),
                 value: "fatura".into()
             },
             &base
@@ -349,8 +348,8 @@ fn contains_ignores_case_and_accent_in_text_and_in_list() {
     );
     assert!(
         !evaluate(
-            &Rule::Contem {
-                campo: "relato.tags".into(),
+            &Rule::Contains {
+                field: "relato.tags".into(),
                 value: "cobranca".into()
             },
             &base
@@ -361,29 +360,29 @@ fn contains_ignores_case_and_accent_in_text_and_in_list() {
 
 #[test]
 fn empty_covers_missing_null_spaces_and_list() {
-    let base = dados(
-        r#"{"relato": {"vazio": "", "espacos": "   ", "nulo": null, "lista": [], "numero": 0, "texto": "x"}}"#,
+    let base = data(
+        r#"{"relato": {"empty": "", "espacos": "   ", "nulo": null, "lista": [], "numero": 0, "text": "x"}}"#,
     );
     let cases = [
-        ("relato.vazio", true),
+        ("relato.empty", true),
         ("relato.espacos", true),
         ("relato.nulo", true),
         ("relato.lista", true),
         ("relato.numero", false),
-        ("relato.texto", false),
+        ("relato.text", false),
         ("relato.nao_existe", true),
     ];
-    for (campo, expected_json) in cases {
+    for (field, expected_json) in cases {
         assert_eq!(
             evaluate(
-                &Rule::Vazio {
-                    campo: campo.into()
+                &Rule::Empty {
+                    field: field.into()
                 },
                 &base
             )
             .unwrap(),
             expected_json,
-            "campo {campo}"
+            "field {field}"
         );
     }
 }
@@ -391,67 +390,67 @@ fn empty_covers_missing_null_spaces_and_list() {
 #[test]
 fn and_or_not_nested() {
     let base =
-        dados(r#"{"relato": {"afeta_agora": "sim", "resumo": "está parado", "aceitou": true}}"#);
-    let afeta = Rule::Igual {
-        campo: "relato.afeta_agora".into(),
+        data(r#"{"relato": {"afeta_agora": "sim", "resumo": "está parado", "aceitou": true}}"#);
+    let afeta = Rule::Equal {
+        field: "relato.afeta_agora".into(),
         value: "sim".into(),
     };
-    let vazio = Rule::Vazio {
-        campo: "relato.resumo".into(),
+    let empty = Rule::Empty {
+        field: "relato.resumo".into(),
     };
-    let stopped = Rule::Contem {
-        campo: "relato.resumo".into(),
+    let stopped = Rule::Contains {
+        field: "relato.resumo".into(),
         value: "parado".into(),
     };
-    let aceitou = Rule::Igual {
-        campo: "relato.aceitou".into(),
+    let aceitou = Rule::Equal {
+        field: "relato.aceitou".into(),
         value: "sim".into(),
     };
 
-    let rule = Rule::E {
+    let rule = Rule::AllOf {
         args: vec![
             afeta,
-            Rule::Nao { args: vec![vazio] },
-            Rule::Ou {
+            Rule::Not { args: vec![empty] },
+            Rule::AnyOf {
                 args: vec![stopped, aceitou],
             },
         ],
     };
     assert!(evaluate(&rule, &base).unwrap());
 
-    let r#false = Rule::E {
+    let r#false = Rule::AllOf {
         args: vec![
-            Rule::Igual {
-                campo: "relato.resumo".into(),
+            Rule::Equal {
+                field: "relato.resumo".into(),
                 value: "outro".into(),
             },
-            Rule::Vazio {
-                campo: "relato.resumo".into(),
+            Rule::Empty {
+                field: "relato.resumo".into(),
             },
         ],
     };
     assert!(!evaluate(&r#false, &base).unwrap());
 
-    let none = Rule::Ou {
+    let none = Rule::AnyOf {
         args: vec![
-            Rule::Vazio {
-                campo: "relato.resumo".into(),
+            Rule::Empty {
+                field: "relato.resumo".into(),
             },
-            Rule::Igual {
-                campo: "relato.aceitou".into(),
+            Rule::Equal {
+                field: "relato.aceitou".into(),
                 value: "nao".into(),
             },
         ],
     };
     assert!(!evaluate(&none, &base).unwrap());
 
-    let malformed = Rule::Nao {
+    let malformed = Rule::Not {
         args: vec![
-            Rule::Vazio {
-                campo: "relato.resumo".into(),
+            Rule::Empty {
+                field: "relato.resumo".into(),
             },
-            Rule::Vazio {
-                campo: "relato.aceitou".into(),
+            Rule::Empty {
+                field: "relato.aceitou".into(),
             },
         ],
     };
@@ -463,60 +462,60 @@ fn and_or_not_nested() {
 
 #[test]
 fn field_missing_follows_table_document() {
-    let base = dados(r#"{"relato": {}}"#);
+    let base = data(r#"{"relato": {}}"#);
     let cases = [
         (
-            Rule::Igual {
-                campo: "relato.x".into(),
+            Rule::Equal {
+                field: "relato.x".into(),
                 value: "y".into(),
             },
             false,
         ),
         (
-            Rule::Igual {
-                campo: "relato.x".into(),
+            Rule::Equal {
+                field: "relato.x".into(),
                 value: "".into(),
             },
             false,
         ),
         (
-            Rule::Diferente {
-                campo: "relato.x".into(),
+            Rule::Different {
+                field: "relato.x".into(),
                 value: "y".into(),
             },
             true,
         ),
         (
-            Rule::Diferente {
-                campo: "relato.x".into(),
+            Rule::Different {
+                field: "relato.x".into(),
                 value: "".into(),
             },
             true,
         ),
         (
-            Rule::Maior {
-                campo: "relato.x".into(),
+            Rule::Greater {
+                field: "relato.x".into(),
                 value: "1".into(),
             },
             false,
         ),
         (
-            Rule::Menor {
-                campo: "relato.x".into(),
+            Rule::Less {
+                field: "relato.x".into(),
                 value: "1".into(),
             },
             false,
         ),
         (
-            Rule::Contem {
-                campo: "relato.x".into(),
+            Rule::Contains {
+                field: "relato.x".into(),
                 value: "".into(),
             },
             false,
         ),
         (
-            Rule::Vazio {
-                campo: "relato.x".into(),
+            Rule::Empty {
+                field: "relato.x".into(),
             },
             true,
         ),
@@ -532,25 +531,25 @@ fn field_missing_follows_table_document() {
 
 #[test]
 fn nested_rule_beyond_cap_refused_without_crashing_stack() {
-    let mut rule = Rule::Vazio {
-        campo: "relato.x".into(),
+    let mut rule = Rule::Empty {
+        field: "relato.x".into(),
     };
     for _ in 0..(MAX_NESTING + 5) {
-        rule = Rule::Nao { args: vec![rule] };
+        rule = Rule::Not { args: vec![rule] };
     }
-    let error = evaluate(&rule, &dados(r#"{"relato": {"x": "1"}}"#))
+    let error = evaluate(&rule, &data(r#"{"relato": {"x": "1"}}"#))
         .expect_err("aninhamento acima do teto tem de ser recusado");
     assert_eq!(code(&error), "regra_invalida");
-    assert!(error.to_string().contains("aninhamento"), "{error}");
+    assert!(error.to_string().contains("nesting"), "{error}");
 }
 
 #[test]
 fn function_reads_data_and_decides() {
     let evaluator = evaluator();
-    let urgente = dados(r#"{"relato": {"resumo": "o sistema está PARADO"}}"#);
-    let normal = dados(r#"{"relato": {"resumo": "gostaria de um orçamento"}}"#);
-    let rule = Rule::Funcao {
-        nome: "grave".into(),
+    let urgente = data(r#"{"relato": {"resumo": "o sistema está PARADO"}}"#);
+    let normal = data(r#"{"relato": {"resumo": "gostaria de um orçamento"}}"#);
+    let rule = Rule::Function {
+        name: "grave".into(),
     };
     assert!(evaluator.evaluate(&rule, &urgente).unwrap());
     assert!(!evaluator.evaluate(&rule, &normal).unwrap());
@@ -559,23 +558,23 @@ fn function_reads_data_and_decides() {
 #[test]
 fn function_receives_whole_dictionary_including_null_attachment() {
     let evaluator = evaluator();
-    let rule = Rule::Funcao {
-        nome: "viu_anexo".into(),
+    let rule = Rule::Function {
+        name: "viu_anexo".into(),
     };
     assert!(
         evaluator
             .evaluate(
                 &rule,
-                &dados(r#"{"relato": {"anexo": {"nome": "nota.pdf"}}}"#)
+                &data(r#"{"relato": {"anexo": {"name": "nota.pdf"}}}"#)
             )
             .unwrap()
     );
     assert!(
         !evaluator
-            .evaluate(&rule, &dados(r#"{"relato": {"anexo": null}}"#))
+            .evaluate(&rule, &data(r#"{"relato": {"anexo": null}}"#))
             .unwrap()
     );
-    assert!(!evaluator.evaluate(&rule, &dados("{}")).unwrap());
+    assert!(!evaluator.evaluate(&rule, &data("{}")).unwrap());
 }
 
 #[test]
@@ -583,12 +582,12 @@ fn function_that_returns_text_and_rule_invalid() {
     let evaluator = evaluator();
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "devolve_texto".into(),
+            &Rule::Function {
+                name: "devolve_text".into(),
             },
-            &dados("{}"),
+            &data("{}"),
         )
-        .expect_err("devolver texto tem de ser erro");
+        .expect_err("devolver text tem de ser erro");
     assert_eq!(code(&error), "regra_invalida");
     assert!(error.to_string().contains("True"), "{error}");
 }
@@ -598,10 +597,10 @@ fn function_returning_none_is_invalid_rule() {
     let evaluator = evaluator();
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "devolve_nada".into(),
+            &Rule::Function {
+                name: "devolve_nada".into(),
             },
-            &dados("{}"),
+            &data("{}"),
         )
         .expect_err("devolver None tem de ser erro");
     assert_eq!(code(&error), "regra_invalida");
@@ -612,10 +611,10 @@ fn function_reading_missing_value_fails_without_panic() {
     let evaluator = evaluator();
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "le_ausente".into(),
+            &Rule::Function {
+                name: "le_ausente".into(),
             },
-            &dados(r#"{"relato": {}}"#),
+            &data(r#"{"relato": {}}"#),
         )
         .expect_err("chave ausente tem de virar erro tipado");
     assert_eq!(code(&error), "regra_invalida");
@@ -627,10 +626,10 @@ fn function_exceeding_ticks_is_rule_limit() {
     let beginning = Instant::now();
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "estoura_ticks".into(),
+            &Rule::Function {
+                name: "estoura_ticks".into(),
             },
-            &dados("{}"),
+            &data("{}"),
         )
         .expect_err("laço longo tem de ser cortado");
     let gasto = beginning.elapsed();
@@ -644,10 +643,10 @@ fn function_recursive_and_rule_limit() {
     let beginning = Instant::now();
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "recursiva".into(),
+            &Rule::Function {
+                name: "recursiva".into(),
             },
-            &dados("{}"),
+            &data("{}"),
         )
         .expect_err("recursão tem de ser cortada");
     let gasto = beginning.elapsed();
@@ -659,12 +658,12 @@ fn function_recursive_and_rule_limit() {
 fn function_allocating_huge_answers_within_deadline() {
     let evaluator = evaluator();
     for n in [100_000_000_u64, 1_000_000_000_u64] {
-        let base = dados(&format!(r#"{{"relato": {{"n": {n}}}}}"#));
+        let base = data(&format!(r#"{{"relato": {{"n": {n}}}}}"#));
         let beginning = Instant::now();
         let error = evaluator
             .evaluate(
-                &Rule::Funcao {
-                    nome: "aloca_gigante".into(),
+                &Rule::Function {
+                    name: "aloca_gigante".into(),
                 },
                 &base,
             )
@@ -680,19 +679,19 @@ fn function_allocating_huge_answers_within_deadline() {
 
 #[test]
 fn script_load_with_huge_constant_answers_within_deadline() {
-    let fonte = r#"
-fluxo(
+    let source = r#"
+flow(
     id = "constante_gigante",
-    nome = "Constante gigante",
-    inicio = "relato",
-    gatilho = gatilho(quando = "o cliente relata", nao_quando = "o cliente agradece", exemplos = ["deu erro"]),
+    name = "Constante gigante",
+    start = "relato",
+    trigger = trigger(when = "o client relata", not_when = "o client agradece", examples = ["deu erro"]),
 )
 
-etapa(
+step(
     id = "relato",
-    nome = "Relato",
-    campos = [campo("resumo", "O que aconteceu", tipo = "texto")],
-    acoes = [acao("ok", "Registrado", vai_para = fim("concluido"))],
+    name = "Relato",
+    fields = [field("resumo", "O que aconteceu", kind = "texto")],
+    actions = [action("ok", "Registrado", goes_to = end("concluido"))],
 )
 
 def aloca_gigante(dados):
@@ -700,7 +699,7 @@ def aloca_gigante(dados):
 "#;
     let beginning = Instant::now();
     let error =
-        RuleEvaluator::new(fonte).expect_err("carga com constante gigante tem de ser cortada");
+        RuleEvaluator::new(source).expect_err("carga com constante gigante tem de ser cortada");
     let gasto = beginning.elapsed();
     assert_eq!(code(&error), "regra_limite", "{error}");
     assert!(
@@ -725,10 +724,10 @@ fn function_without_def_and_rule_invalid() {
     let evaluator = evaluator();
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "nao_existe".into(),
+            &Rule::Function {
+                name: "nao_existe".into(),
             },
-            &dados("{}"),
+            &data("{}"),
         )
         .expect_err("def ausente tem de ser erro");
     assert_eq!(code(&error), "regra_invalida");
@@ -738,10 +737,10 @@ fn function_without_def_and_rule_invalid() {
 #[test]
 fn function_without_loaded_module_is_invalid_rule() {
     let error = evaluate(
-        &Rule::Funcao {
-            nome: "grave".into(),
+        &Rule::Function {
+            name: "grave".into(),
         },
-        &dados("{}"),
+        &data("{}"),
     )
     .expect_err("sem módulo não há como rodar def");
     assert_eq!(code(&error), "regra_invalida");
@@ -758,10 +757,10 @@ fn rule_limits_are_really_enabled() {
         .expect("o script carrega com os limites de carga");
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "estoura_ticks".into(),
+            &Rule::Function {
+                name: "estoura_ticks".into(),
             },
-            &dados("{}"),
+            &data("{}"),
         )
         .expect_err("o laço não cabe em 100 ticks");
     assert_eq!(code(&error), "regra_limite", "{error}");
@@ -774,12 +773,12 @@ fn rule_limits_are_really_enabled() {
         RuleEvaluator::new_with(SCRIPT, &Limites::default(), without_heap).expect("carrega");
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "grave".into(),
+            &Rule::Function {
+                name: "grave".into(),
             },
-            &dados("{}"),
+            &data("{}"),
         )
-        .expect_err("heap de 1 byte não dá para nada");
+        .expect_err("heap de 1 byte não dá to nada");
     assert_eq!(code(&error), "regra_limite", "{error}");
 
     let without_stack = RuleLimits {
@@ -790,10 +789,10 @@ fn rule_limits_are_really_enabled() {
         RuleEvaluator::new_with(SCRIPT, &Limites::default(), without_stack).expect("carrega");
     let error = evaluator
         .evaluate(
-            &Rule::Funcao {
-                nome: "recursiva".into(),
+            &Rule::Function {
+                name: "recursiva".into(),
             },
-            &dados("{}"),
+            &data("{}"),
         )
         .expect_err("recursão com pilha de 2 tem de ser cortada");
     assert_eq!(code(&error), "regra_limite", "{error}");
@@ -801,19 +800,19 @@ fn rule_limits_are_really_enabled() {
 
 #[test]
 fn script_that_does_not_load_is_invalid_rule() {
-    let error = RuleEvaluator::new("fluxo(\n  id = \n").expect_err("sintaxe quebrada não carrega");
+    let error = RuleEvaluator::new("flow(\n  id = \n").expect_err("sintaxe quebrada não carrega");
     assert_eq!(code(&error), "regra_invalida");
 }
 
 #[test]
 fn customer_data_enters_as_value_never_as_code() {
     let evaluator = evaluator();
-    let base = dados(r#"{"relato": {"resumo": "__import__('os').system('ls')"}}"#);
+    let base = data(r#"{"relato": {"resumo": "__import__('os').system('ls')"}}"#);
     assert!(
         evaluator
             .evaluate(
-                &Rule::Funcao {
-                    nome: "ecoa".into()
+                &Rule::Function {
+                    name: "ecoa".into()
                 },
                 &base
             )
@@ -821,20 +820,20 @@ fn customer_data_enters_as_value_never_as_code() {
     );
     assert!(
         evaluate(
-            &Rule::Contem {
-                campo: "relato.resumo".into(),
+            &Rule::Contains {
+                field: "relato.resumo".into(),
                 value: "system('ls')".into()
             },
             &base
         )
         .unwrap()
     );
-    let perigoso = dados(r#"{"relato": {"resumo": "load(\"x.star\", \"y\")"}}"#);
+    let perigoso = data(r#"{"relato": {"resumo": "load(\"x.star\", \"y\")"}}"#);
     assert!(
         evaluator
             .evaluate(
-                &Rule::Funcao {
-                    nome: "ecoa".into()
+                &Rule::Function {
+                    name: "ecoa".into()
                 },
                 &perigoso
             )
@@ -845,14 +844,14 @@ fn customer_data_enters_as_value_never_as_code() {
 #[test]
 fn same_rule_with_same_data_same_result() {
     let evaluator = evaluator();
-    let base = dados(r#"{"relato": {"resumo": "está parado", "aceitou": true}}"#);
-    let rule = Rule::E {
+    let base = data(r#"{"relato": {"resumo": "está parado", "aceitou": true}}"#);
+    let rule = Rule::AllOf {
         args: vec![
-            Rule::Funcao {
-                nome: "grave".into(),
+            Rule::Function {
+                name: "grave".into(),
             },
-            Rule::Igual {
-                campo: "relato.aceitou".into(),
+            Rule::Equal {
+                field: "relato.aceitou".into(),
                 value: "sim".into(),
             },
         ],
@@ -865,25 +864,25 @@ fn same_rule_with_same_data_same_result() {
 
 #[test]
 fn p95_of_combinators_within_target() {
-    let base = dados(r#"{"relato": {"resumo": "está parado", "aceitou": true, "dias": 12}}"#);
-    let rule = Rule::E {
+    let base = data(r#"{"relato": {"resumo": "está parado", "aceitou": true, "dias": 12}}"#);
+    let rule = Rule::AllOf {
         args: vec![
-            Rule::Igual {
-                campo: "relato.aceitou".into(),
+            Rule::Equal {
+                field: "relato.aceitou".into(),
                 value: "sim".into(),
             },
-            Rule::Contem {
-                campo: "relato.resumo".into(),
+            Rule::Contains {
+                field: "relato.resumo".into(),
                 value: "parado".into(),
             },
-            Rule::Ou {
+            Rule::AnyOf {
                 args: vec![
-                    Rule::Maior {
-                        campo: "relato.dias".into(),
+                    Rule::Greater {
+                        field: "relato.dias".into(),
                         value: "10".into(),
                     },
-                    Rule::Vazio {
-                        campo: "relato.resumo".into(),
+                    Rule::Empty {
+                        field: "relato.resumo".into(),
                     },
                 ],
             },
@@ -908,9 +907,9 @@ fn p95_of_combinators_within_target() {
 #[test]
 fn p95_of_function_within_deadline() {
     let evaluator = evaluator();
-    let base = dados(r#"{"relato": {"resumo": "está parado"}}"#);
-    let rule = Rule::Funcao {
-        nome: "grave".into(),
+    let base = data(r#"{"relato": {"resumo": "está parado"}}"#);
+    let rule = Rule::Function {
+        name: "grave".into(),
     };
     for _ in 0..50 {
         assert!(evaluator.evaluate(&rule, &base).unwrap());
@@ -930,10 +929,10 @@ fn p95_of_function_within_deadline() {
 
 #[test]
 fn each_error_rule_has_code_api() {
-    let base = dados(r#"{"relato": {}}"#);
+    let base = data(r#"{"relato": {}}"#);
     let invalid = evaluate(
-        &Rule::Maior {
-            campo: "relato.x".into(),
+        &Rule::Greater {
+            field: "relato.x".into(),
             value: "abc".into(),
         },
         &base,

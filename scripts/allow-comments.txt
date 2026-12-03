@@ -14,7 +14,7 @@ tests/flows/examples/schedule_visit.star	data	lines:1-2	published flow-language 
 tests/flows/examples/confirm_delivery.star	data	lines:1-3	published flow-language example: the header comment is part of the sample text users read
 tests/flows/examples/triage_support.star	data	lines:1-3	published flow-language example: the header comment is part of the sample text users read
 tests/flows/examples/triage_support.star	data	lines:59-60	published flow-language example: the inline comment introduces the sample rule function
-tests/contratos/base/flows/agendar_visita.star	data	lines:1-2	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
-tests/contratos/base/flows/confirmar_entrega.star	data	lines:1-3	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
-tests/contratos/base/flows/triagem_suporte.star	data	lines:1-3	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
-tests/contratos/base/flows/triagem_suporte.star	data	lines:59-60	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
+tests/contratos/base/flows/schedule_visit.star	data	lines:1-2	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
+tests/contratos/base/flows/confirm_delivery.star	data	lines:1-3	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
+tests/contratos/base/flows/triage_support.star	data	lines:1-3	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
+tests/contratos/base/flows/triage_support.star	data	lines:59-60	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source

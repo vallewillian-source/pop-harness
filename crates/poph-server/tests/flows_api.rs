@@ -18,108 +18,108 @@ use tokio::sync::oneshot;
 
 const TOKEN_GLOBAL: &str = "pophg_teste-global-fx27";
 
-const SCRIPT_V1: &str = r#"fluxo(
+const SCRIPT_V1: &str = r#"flow(
     id = "agendar_visita",
-    nome = "Agendar visita",
-    descricao = "Marca uma visita técnica no endereço do cliente.",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        nao_quando = "Só quer saber preço ou prazo, sem pedir visita.",
-        exemplos = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+    name = "Agendar visita",
+    description = "Marca uma visita técnica no endereço do cliente.",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
+        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
+        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coletar dados",
-    instrucao = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
-    campos = [
-        campo("endereco", "Endereço completo", tipo = "texto", obrigatorio = True),
-        campo("periodo", "Período", tipo = "opcao", opcoes = ["manhã", "tarde"], obrigatorio = True),
+    name = "Coletar dados",
+    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    fields = [
+        field("endereco", "Endereço completo", kind = "texto", required = True),
+        field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True),
     ],
-    acoes = [
-        acao("confirmar", "Dados completos", exige = ["endereco", "periodo"], vai_para = "confirmacao"),
-        acao("desistir", "Cliente desistiu", vai_para = fim("desistencia", resultado = "Cliente desistiu")),
+    actions = [
+        action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
+        action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu")),
     ],
 )
 
-etapa(
+step(
     id = "confirmacao",
-    nome = "Confirmar visita",
-    instrucao = "Repita o endereço e o período combinados e peça a confirmação do cliente.",
-    acoes = [
-        acao("ok", "Visita combinada", vai_para = fim("concluida", resultado = "Visita agendada")),
+    name = "Confirmar visita",
+    instruction = "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+    actions = [
+        action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada")),
     ],
 )
 "#;
 
-const SCRIPT_V2: &str = r#"fluxo(
+const SCRIPT_V2: &str = r#"flow(
     id = "agendar_visita",
-    nome = "Agendar visita",
-    descricao = "Marca uma visita técnica no endereço do cliente.",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        nao_quando = "Só quer saber preço ou prazo, sem pedir visita.",
-        exemplos = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+    name = "Agendar visita",
+    description = "Marca uma visita técnica no endereço do cliente.",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
+        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
+        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coletar dados",
-    instrucao = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
-    campos = [
-        campo("endereco", "Endereço completo", tipo = "texto", obrigatorio = True),
-        campo("periodo", "Período", tipo = "opcao", opcoes = ["manhã", "tarde"], obrigatorio = True),
+    name = "Coletar dados",
+    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    fields = [
+        field("endereco", "Endereço completo", kind = "texto", required = True),
+        field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True),
     ],
-    acoes = [
-        acao("confirmar", "Dados completos", exige = ["endereco", "periodo"], vai_para = "confirmacao"),
-        acao("desistir", "Cliente desistiu", vai_para = fim("desistencia", resultado = "Cliente desistiu")),
+    actions = [
+        action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
+        action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu")),
     ],
 )
 
-etapa(
+step(
     id = "confirmacao",
-    nome = "Confirmar visita",
-    instrucao = "Confirme o endereço e o período e pergunte se o cliente está no local.",
-    acoes = [
-        acao("ok", "Visita combinada", vai_para = fim("concluida", resultado = "Visita agendada")),
+    name = "Confirmar visita",
+    instruction = "Confirme o endereço e o período e pergunte se o cliente está no local.",
+    actions = [
+        action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada")),
     ],
 )
 "#;
 
-const SCRIPT_TORTO: &str = r#"fluxo(id = "agendar_visita", nome = "Agendar visita", descricao = "Marca uma visita técnica no endereço do cliente.", inicio = "coleta", gatilho = gatilho(quando = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.", nao_quando = "Só quer saber preço ou prazo, sem pedir visita.", exemplos = ["queria agendar uma visita", "pode vir aqui amanhã?"]))
+const SCRIPT_TORTO: &str = r#"flow(id = "agendar_visita", name = "Agendar visita", description = "Marca uma visita técnica no endereço do cliente.", start = "coleta", trigger = trigger(when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.", not_when = "Só quer saber preço ou prazo, sem pedir visita.", examples = ["queria agendar uma visita", "pode vir aqui amanhã?"]))
 
-etapa(id = "coleta", nome = "Coletar dados", instrucao = "Pergunte o endereço e o período preferido. Uma pergunta por vez.", campos = [campo("endereco", "Endereço completo", tipo = "texto", obrigatorio = True), campo("periodo", "Período", tipo = "opcao", opcoes = ["manhã", "tarde"], obrigatorio = True)], acoes = [acao("confirmar", "Dados completos", exige = ["endereco", "periodo"], vai_para = "confirmacao"), acao("desistir", "Cliente desistiu", vai_para = fim("desistencia", resultado = "Cliente desistiu"))])
+step(id = "coleta", name = "Coletar dados", instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.", fields = [field("endereco", "Endereço completo", kind = "texto", required = True), field("periodo", "Período", kind = "opcao", options = ["manhã", "tarde"], required = True)], actions = [action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu"))])
 
-etapa(id = "confirmacao", nome = "Confirmar visita", instrucao = "Repita o endereço e o período combinados e peça a confirmação do cliente.", acoes = [acao("ok", "Visita combinada", vai_para = fim("concluida", resultado = "Visita agendada"))])
+step(id = "confirmacao", name = "Confirmar visita", instruction = "Repita o endereço e o período combinados e peça a confirmação do cliente.", actions = [action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada"))])
 "#;
 
-const DELIVERY_SCRIPT: &str = r#"fluxo(
+const DELIVERY_SCRIPT: &str = r#"flow(
     id = "confirmar_entrega",
-    nome = "Confirmar entrega",
-    descricao = "Confirma o horário da entrega com o cliente.",
-    inicio = "confirma",
-    gatilho = gatilho(
-        quando = "O cliente quer confirmar o horário de uma entrega.",
-        nao_quando = "O cliente quer remarcar a entrega para outro dia.",
-        exemplos = ["a entrega sai hoje?", "que horas chega?"],
+    name = "Confirmar entrega",
+    description = "Confirma o horário da entrega com o cliente.",
+    start = "confirma",
+    trigger = trigger(
+        when = "O cliente quer confirmar o horário de uma entrega.",
+        not_when = "O cliente quer remarcar a entrega para outro dia.",
+        examples = ["a entrega sai hoje?", "que horas chega?"],
     ),
 )
 
-etapa(
+step(
     id = "confirma",
-    nome = "Confirmar",
-    instrucao = "Confirme o horário previsto e pergunte se alguém recebe.",
-    acoes = [
-        acao("ok", "Confirmado", vai_para = fim("confirmada", resultado = "Entrega confirmada")),
+    name = "Confirmar",
+    instruction = "Confirme o horário previsto e pergunte se alguém recebe.",
+    actions = [
+        action("ok", "Confirmado", goes_to = end("confirmada", result = "Entrega confirmada")),
     ],
 )
 "#;
 
-const SCRIPT_WITH_ERROR: &str = "fluxo(\n    id = \"quebrado\",\n    nome = ,\n)\n";
+const SCRIPT_WITH_ERROR: &str = "flow(\n    id = \"quebrado\",\n    name = ,\n)\n";
 
 fn hash_argon2(value: &str) -> String {
     let sal = SaltString::generate(&mut OsRng);
@@ -431,9 +431,9 @@ async fn validate_format_create_and_isolate() {
     assert_eq!(s, StatusCode::OK, "{body}");
     assert_eq!(body["valid"], json!(true), "{body}");
     assert_eq!(body["diagnostics"], json!([]), "{body}");
-    assert_eq!(body["ir"]["schema_versao"], json!(1));
-    assert_eq!(body["ir"]["fluxo"]["id"], json!("agendar_visita"));
-    assert_eq!(body["ir"]["inicio"], json!("coleta"));
+    assert_eq!(body["ir"]["schema_version"], json!(1));
+    assert_eq!(body["ir"]["flow"]["id"], json!("agendar_visita"));
+    assert_eq!(body["ir"]["start"], json!("coleta"));
 
     let (s, body) = c
         .ask(
@@ -448,11 +448,11 @@ async fn validate_format_create_and_isolate() {
     assert_eq!(body["valid"], json!(false), "{body}");
     assert_eq!(body["ir"], Value::Null);
     let diagnostic = &body["diagnostics"][0];
-    assert_eq!(diagnostic["codigo"], json!("FLX01"), "{body}");
-    assert_eq!(diagnostic["severidade"], json!("erro"));
-    assert_eq!(diagnostic["linha"], json!(3), "{body}");
+    assert_eq!(diagnostic["code"], json!("FLX01"), "{body}");
+    assert_eq!(diagnostic["severity"], json!("error"));
+    assert_eq!(diagnostic["line"], json!(3), "{body}");
     assert!(
-        diagnostic["coluna"].as_u64().unwrap_or(0) >= 1,
+        diagnostic["column"].as_u64().unwrap_or(0) >= 1,
         "coluna do diagnóstico: {diagnostic}"
     );
 
@@ -467,7 +467,7 @@ async fn validate_format_create_and_isolate() {
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
     let canonical = body["source"].as_str().expect("texto canônico").to_owned();
-    assert!(canonical.contains("etapa("), "{canonical}");
+    assert!(canonical.contains("step("), "{canonical}");
     let (s, body) = c
         .ask(
             Method::POST,
@@ -510,7 +510,7 @@ async fn validate_format_create_and_isolate() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(code(&body), "fluxo_invalido");
-    assert_eq!(first_diagnostic(&body)["linha"], json!(3));
+    assert_eq!(first_diagnostic(&body)["line"], json!(3));
 
     let (s, body) = c
         .ask(
@@ -694,7 +694,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(code(&body), "fluxo_invalido");
-    assert_eq!(first_diagnostic(&body)["linha"], json!(3));
+    assert_eq!(first_diagnostic(&body)["line"], json!(3));
     let (s, body) = c.ask(Method::GET, &revisions, &ta, None, None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(body["items"], json!([]), "revisão órfã: {body}");
@@ -727,7 +727,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     assert_eq!(one_before["number"], json!(1));
     assert_eq!(one_before["source"], json!(SCRIPT_V1));
     assert_eq!(
-        one_before["definition"]["fluxo"]["id"],
+        one_before["definition"]["flow"]["id"],
         json!("agendar_visita")
     );
     assert!(one_before["source_sha256"].as_str().unwrap_or("").len() == 64);
@@ -781,11 +781,11 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     assert!(!changes.is_empty(), "diff vazio: {body}");
     let instruction = changes
         .iter()
-        .find(|m| m["tipo"] == json!("instrucao_mudou"))
-        .unwrap_or_else(|| panic!("sem `instrucao_mudou` no diff: {body}"));
-    assert_eq!(instruction["alvo"], json!("etapa:confirmacao"));
+        .find(|m| m["kind"] == json!("instruction_changed"))
+        .unwrap_or_else(|| panic!("no `instruction_changed` in the diff: {body}"));
+    assert_eq!(instruction["target"], json!("step:confirmacao"));
     assert!(
-        instruction["texto"]
+        instruction["text"]
             .as_str()
             .unwrap_or("")
             .contains("confirmação"),
@@ -1014,7 +1014,7 @@ async fn create_with_first_publication() {
     assert_eq!(s, StatusCode::OK, "{revision}");
     assert_eq!(revision["source"], json!(DELIVERY_SCRIPT));
     assert_eq!(
-        revision["definition"]["fluxo"]["id"],
+        revision["definition"]["flow"]["id"],
         json!("confirmar_entrega")
     );
     assert_eq!(revision["published_by"], json!("admin_token"));

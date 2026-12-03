@@ -25,34 +25,34 @@ use tokio::sync::oneshot;
 
 const TOKEN_GLOBAL: &str = "pophg_teste-global-fx30";
 
-const SCRIPT: &str = r#"fluxo(
+const SCRIPT: &str = r#"flow(
     id = "agendar",
-    nome = "Agendar visita",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer agendar uma visita.",
-        nao_quando = "O cliente nao quer agendar.",
-        exemplos = ["quero agendar"],
+    name = "Agendar visita",
+    start = "coleta",
+    trigger = trigger(
+        when = "O cliente quer agendar uma visita.",
+        not_when = "O cliente nao quer agendar.",
+        examples = ["quero agendar"],
     ),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coleta",
-    atores = ["agente", "atendente"],
-    campos = [campo("nome", "Nome", obrigatorio = True)],
-    acoes = [
-        acao("registrar", "Registrar", ator = "agente", exige = ["nome"], vai_para = "revisao"),
-        acao("confirmar", "Confirmar", ator = "atendente", vai_para = "revisao"),
+    name = "Coleta",
+    actors = ["agente", "atendente"],
+    fields = [field("nome", "Nome", required = True)],
+    actions = [
+        action("registrar", "Registrar", actor = "agente", requires = ["nome"], goes_to = "revisao"),
+        action("confirmar", "Confirmar", actor = "atendente", goes_to = "revisao"),
     ],
 )
 
-etapa(
+step(
     id = "revisao",
-    nome = "Revisão",
-    atores = ["atendente"],
-    acoes = [
-        acao("concluir", "Concluir", ator = "atendente", vai_para = fim("concluido", resultado = "Agendado")),
+    name = "Revisão",
+    actors = ["atendente"],
+    actions = [
+        action("concluir", "Concluir", actor = "atendente", goes_to = end("concluido", result = "Agendado")),
     ],
 )
 "#;
@@ -258,7 +258,7 @@ impl Scenario {
                     expected: fluxo.version,
                     fonte: SCRIPT.to_owned(),
                     definicao_json: ir.to_json(),
-                    schema_versao: Some(ir.schema_versao),
+                    schema_versao: Some(ir.schema_version),
                     resolucoes_json: "{}".to_owned(),
                     ator_tipo: "admin_token".to_owned(),
                     actor_id: None,
@@ -361,14 +361,14 @@ impl Scenario {
             .map(|etapa| etapa.acting_actors.clone())
             .unwrap_or_default();
         let state = EngineState {
-            fluxo_id: ir.fluxo.id.clone(),
+            flow_id: ir.flow.id.clone(),
             status: execution.status,
-            no_atual: Destination::Etapa {
+            no_atual: Destination::Step {
                 id: execution.no_atual.clone(),
             },
-            dados: serde_json::from_str(&execution.dados_json).expect("dados da execução"),
+            data: serde_json::from_str(&execution.dados_json).expect("dados da execução"),
             actors_who_acted: acting_actors,
-            resultado: None,
+            result: None,
             motivo: None,
             keys: BTreeMap::new(),
         };

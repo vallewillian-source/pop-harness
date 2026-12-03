@@ -1073,11 +1073,11 @@ async fn restart_keeps_a_turn_whose_reply_is_already_stored_succeeded() {
 
 fn to_customer(text: &str) -> TransitionEffect {
     effect_of_transition(&ProducedEffect {
-        chave: "etapa:boas_vindas/0".to_owned(),
+        key: "etapa:boas_vindas/0".to_owned(),
         no: "etapa:boas_vindas".to_owned(),
         index: 0,
         effect: Effect::MessageToCustomer {
-            texto: text.to_owned(),
+            text: text.to_owned(),
         },
     })
 }
@@ -1097,7 +1097,7 @@ fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
         "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
                                     definition_json, schema_versao, published_at, published_by,
                                     resolutions_json)
-         VALUES (?1, ?2, ?3, 1, 'fluxo()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
+         VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
         rusqlite::params![revision.to_string(), org.to_string(), fluxo.to_string()],
     )
     .expect("revision");
@@ -1134,12 +1134,12 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
         .release(account.org, account.agent, flow)
         .expect("release flow");
     let notify = effect_of_transition(&ProducedEffect {
-        chave: "acao:boas_vindas.registrar/0".to_owned(),
+        key: "acao:boas_vindas.registrar/0".to_owned(),
         no: "acao:boas_vindas.registrar".to_owned(),
         index: 0,
         effect: Effect::NotifyWhatsApp {
-            para: TEAM_PHONE.to_owned(),
-            mensagem: "Cliente pediu visita.".to_owned(),
+            to: TEAM_PHONE.to_owned(),
+            message: "Cliente pediu visita.".to_owned(),
         },
     });
     let execution = fixture

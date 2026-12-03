@@ -320,7 +320,7 @@ impl FlowTurn {
             .map_err(|error| error_of_transition(error, "abandonar"))?;
         Ok(format!(
             "Fluxo \"{}\" abandonado. A Ficha continua aberta; siga a conversa sem o roteiro.",
-            load.ir.fluxo.nome
+            load.ir.flow.name
         ))
     }
 }
@@ -397,7 +397,7 @@ impl FlowTurn {
                 };
                 let mut response = format!(
                     "Fluxo \"{}\" iniciado.\n{}",
-                    load.ir.fluxo.nome,
+                    load.ir.flow.name,
                     describe(&load.ir, &load.estado)
                 );
                 if effects > 0 {
@@ -458,22 +458,22 @@ fn response_of_action(
     let new = &resultado.new_state;
     let advanced = new.no_atual.id() != previous.no_atual.id();
     match &new.no_atual {
-        Destination::Etapa { .. } if advanced => {
+        Destination::Step { .. } if advanced => {
             saida.push_str(&format!(
                 "Ação registrada: o fluxo \"{}\" avançou.\n",
-                ir.fluxo.nome
+                ir.flow.name
             ));
         }
-        Destination::Etapa { .. } => {
+        Destination::Step { .. } => {
             saida.push_str(&format!(
                 "Ação registrada: o fluxo \"{}\" continua na mesma etapa.\n",
-                ir.fluxo.nome
+                ir.flow.name
             ));
         }
-        Destination::Fim { .. } | Destination::Decisao { .. } => {
+        Destination::End { .. } | Destination::Decision { .. } => {
             saida.push_str(&format!(
                 "Ação registrada: o fluxo \"{}\" chegou ao desfecho.\n",
-                ir.fluxo.nome
+                ir.flow.name
             ));
         }
     }
@@ -487,27 +487,24 @@ fn response_of_action(
 fn describe(ir: &Ir, estado: &StateEngine) -> String {
     let mut saida = String::new();
     match &estado.no_atual {
-        Destination::Etapa { id } => {
-            let Some(etapa) = ir.stages.iter().find(|etapa| &etapa.id == id) else {
+        Destination::Step { id } => {
+            let Some(etapa) = ir.steps.iter().find(|etapa| &etapa.id == id) else {
                 return format!(
                     "Fluxo \"{}\": a etapa atual não existe na revisão publicada.",
-                    ir.fluxo.nome
+                    ir.flow.name
                 );
             };
-            saida.push_str(&format!("Etapa atual: \"{}\".", etapa.nome));
+            saida.push_str(&format!("Current step: \"{}\".", etapa.name));
             if let Some(instruction) = etapa
                 .instruction
                 .as_deref()
                 .map(str::trim)
                 .filter(|texto| !texto.is_empty())
             {
-                saida.push_str(&format!("\nOrientação da etapa: {instruction}"));
+                saida.push_str(&format!("\nStep guidance: {instruction}"));
             }
-            let missing = engine::missing_fields(etapa, &estado.dados);
-            saida.push_str(&format!(
-                "\nCampos obrigatórios que faltam: {}.",
-                list(&missing)
-            ));
+            let missing = engine::missing_fields(etapa, &estado.data);
+            saida.push_str(&format!("\nRequired fields missing: {}.", list(&missing)));
             let mut waiting = engine::required_actors(etapa);
             waiting.retain(|actor| !estado.actors_who_acted.contains(actor));
             if !waiting.is_empty() {
@@ -516,15 +513,15 @@ fn describe(ir: &Ir, estado: &StateEngine) -> String {
                     list_of_actors(&waiting)
                 ));
             }
-            saida.push_str(&format!("\nAções válidas: {}.", list_of_actions(etapa)));
+            saida.push_str(&format!("\nValid actions: {}.", list_of_actions(etapa)));
         }
-        Destination::Decisao { .. } => {
+        Destination::Decision { .. } => {
             saida.push_str(
                 "A execução está numa decisão do fluxo: o sistema resolve antes de qualquer ação.",
             );
         }
-        Destination::Fim { resultado, .. } => {
-            let desfecho = match resultado {
+        Destination::End { result, .. } => {
+            let desfecho = match result {
                 Some(texto) => format!(" com o resultado \"{texto}\""),
                 None => String::new(),
             };
@@ -556,7 +553,7 @@ fn list_of_actors(actors: &[ActionActor]) -> String {
         .join(", ")
 }
 
-fn list_of_actions(etapa: &poph_flows::ir::Etapa) -> String {
+fn list_of_actions(etapa: &poph_flows::ir::Step) -> String {
     if etapa.actions.is_empty() {
         return "nenhuma (a etapa não tem saída)".to_owned();
     }

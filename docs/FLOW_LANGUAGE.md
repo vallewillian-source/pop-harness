@@ -85,10 +85,10 @@ Every name a script may use, and nothing beyond that. The compiler registers **e
 
 | Category | Names | What it is for |
 |---|---|---|
-| Declarations | `fluxo`, `etapa`, `decisao` | structure of the flow |
-| Declaration values | `gatilho`, `campo`, `acao`, `fim`, `funcao` | parts of a declaration |
-| Effects | `mensagem_ao_cliente`, `notificar_whatsapp`, `encaminhar`, `sincronizar_agenda` | what happens outside the flow |
-| Combinators | `igual`, `diferente`, `maior`, `menor`, `contem`, `vazio`, `e`, `ou`, `nao` | declarative rule |
+| Declarations | `flow`, `step`, `decision` | structure of the flow |
+| Declaration values | `trigger`, `field`, `action`, `end`, `function` | parts of a declaration |
+| Effects | `message_to_customer`, `notify_whatsapp`, `forward`, `sync_calendar` | what happens outside the flow |
+| Combinators | `equal`, `different`, `greater`, `less`, `contains`, `empty`, `all_of`, `any_of`, `not_` | declarative rule |
 | Constants | `True`, `False`, `None` | values |
 | Pure functions (only inside `def`) | `abs`, `all`, `any`, `bool`, `dict`, `enumerate`, `float`, `int`, `len`, `list`, `max`, `min`, `range`, `reversed`, `sorted`, `str`, `tuple`, `zip` | rule calculation |
 

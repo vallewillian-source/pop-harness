@@ -8,7 +8,7 @@ use crate::diagnostics::{Code, Diagnostic};
 use crate::ir::Ir;
 use crate::language::{StarlarkLimits, load_module, parse_ast};
 
-pub const MAX_FONTE_BYTES: usize = 32 * 1024;
+pub const MAX_SOURCE_BYTES: usize = 32 * 1024;
 pub const MAX_TICKS: u64 = 5_000_000;
 pub const MAX_HEAP_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_CALLSTACK: usize = 128;
@@ -27,7 +27,7 @@ pub struct Limites {
 impl Default for Limites {
     fn default() -> Self {
         Self {
-            max_source_bytes: MAX_FONTE_BYTES,
+            max_source_bytes: MAX_SOURCE_BYTES,
             max_nodes: form::MAX_NOS,
             max_ticks: MAX_TICKS,
             max_heap_bytes: MAX_HEAP_BYTES,
@@ -38,10 +38,10 @@ impl Default for Limites {
 }
 
 impl Limites {
-    pub fn from_config(fluxos: &FlowsConfig) -> Self {
+    pub fn from_config(flows: &FlowsConfig) -> Self {
         Self {
-            max_source_bytes: usize::try_from(fluxos.max_source_bytes).unwrap_or(usize::MAX),
-            max_nodes: usize::try_from(fluxos.max_nodes).unwrap_or(usize::MAX),
+            max_source_bytes: usize::try_from(flows.max_source_bytes).unwrap_or(usize::MAX),
+            max_nodes: usize::try_from(flows.max_nodes).unwrap_or(usize::MAX),
             ..Self::default()
         }
     }
@@ -86,27 +86,27 @@ impl Compiled {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadFailure {
     Form(Vec<Diagnostic>),
-    Divergent { fluxo: String, motivo: String },
+    Divergent { flow: String, motivo: String },
 }
 
 impl LoadFailure {
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Form(_) => "fluxo_invalido",
+            Self::Form(_) => "flow_invalido",
             Self::Divergent { .. } => "ir_divergente",
         }
     }
 }
 
-pub fn compile(fonte: &str, limites: &Limites) -> Compiled {
+pub fn compile(source: &str, limites: &Limites) -> Compiled {
     let mut diagnostics = Vec::new();
 
-    if fonte.len() > limites.max_source_bytes {
+    if source.len() > limites.max_source_bytes {
         diagnostics.push(Diagnostic::error(
             Code::SourceTooLarge,
             format!(
-                "O script tem {} bytes e o limite é {} bytes ({} KB). Tire textos longos das instruções ou divida o fluxo em dois.",
-                fonte.len(),
+                "The script has {} bytes and the limit is {} bytes ({} KB). Move long texts out of the instructions or split the flow in two.",
+                source.len(),
                 limites.max_source_bytes,
                 limites.max_source_bytes / 1024
             ),
@@ -119,7 +119,7 @@ pub fn compile(fonte: &str, limites: &Limites) -> Compiled {
         };
     }
 
-    let module = match parse_ast(fonte, "fluxo.star") {
+    let module = match parse_ast(source, "flow.star") {
         Ok(module) => module,
         Err(error) => {
             diagnostics.push(parse_diagnostic(&error));
@@ -130,16 +130,16 @@ pub fn compile(fonte: &str, limites: &Limites) -> Compiled {
         }
     };
 
-    let (ir, mut form_diagnostics) = form::compile(fonte, &module);
+    let (ir, mut form_diagnostics) = form::compile(source, &module);
     diagnostics.append(&mut form_diagnostics);
 
     let ir = match ir {
-        Some(ir) if ir.stages.len() + ir.decisions.len() + ir.ends.len() > limites.max_nodes => {
-            let nodes = ir.stages.len() + ir.decisions.len() + ir.ends.len();
+        Some(ir) if ir.steps.len() + ir.decisions.len() + ir.ends.len() > limites.max_nodes => {
+            let nodes = ir.steps.len() + ir.decisions.len() + ir.ends.len();
             diagnostics.push(Diagnostic::error(
                 Code::NodeLimit,
                 format!(
-                    "O fluxo tem {nodes} nós e o limite é {}. Junte etapas parecidas ou divida o fluxo.",
+                    "The flow has {nodes} nodes and the limit is {}. Merge similar steps or split the flow.",
                     limites.max_nodes
                 ),
                 1,
@@ -151,7 +151,7 @@ pub fn compile(fonte: &str, limites: &Limites) -> Compiled {
     };
 
     if ir.is_some()
-        && let Err(error) = load_module(fonte, "fluxo.star", &limites.starlark())
+        && let Err(error) = load_module(source, "flow.star", &limites.starlark())
     {
         diagnostics.push(load_diagnostic(&error));
         return Compiled {
@@ -163,8 +163,8 @@ pub fn compile(fonte: &str, limites: &Limites) -> Compiled {
     Compiled { ir, diagnostics }
 }
 
-pub fn load(stored_ir: &Ir, fonte: &str, limites: &Limites) -> Result<Ir, LoadFailure> {
-    let compiled = compile(fonte, limites);
+pub fn load(stored_ir: &Ir, source: &str, limites: &Limites) -> Result<Ir, LoadFailure> {
+    let compiled = compile(source, limites);
     let Some(recompiled) = compiled.ir else {
         return Err(LoadFailure::Form(compiled.diagnostics));
     };
@@ -172,51 +172,51 @@ pub fn load(stored_ir: &Ir, fonte: &str, limites: &Limites) -> Result<Ir, LoadFa
         return Ok(recompiled);
     }
     Err(LoadFailure::Divergent {
-        fluxo: stored_ir.fluxo.id.clone(),
+        flow: stored_ir.flow.id.clone(),
         motivo: differences(stored_ir, &recompiled),
     })
 }
 
 fn differences(stored: &Ir, recompiled: &Ir) -> String {
     let mut parts: Vec<&str> = Vec::new();
-    if stored.schema_versao != recompiled.schema_versao {
-        parts.push("a versão do esquema");
+    if stored.schema_version != recompiled.schema_version {
+        parts.push("the schema version");
     }
-    if stored.fluxo != recompiled.fluxo {
-        parts.push("o cabeçalho do fluxo");
+    if stored.flow != recompiled.flow {
+        parts.push("the flow header");
     }
-    if stored.gatilho != recompiled.gatilho {
-        parts.push("o gatilho");
+    if stored.trigger != recompiled.trigger {
+        parts.push("o trigger");
     }
     if stored.start != recompiled.start {
-        parts.push("a etapa de início");
+        parts.push("the start step");
     }
-    if stored.stages != recompiled.stages {
-        parts.push("as etapas");
+    if stored.steps != recompiled.steps {
+        parts.push("as steps");
     }
     if stored.decisions != recompiled.decisions {
         parts.push("as decisões");
     }
     if stored.ends != recompiled.ends {
-        parts.push("os fins");
+        parts.push("os ends");
     }
     if stored.defs != recompiled.defs {
-        parts.push("as funções de regra");
+        parts.push("the rule functions");
     }
     if parts.is_empty() {
-        return "a estrutura gravada difere da recompilação do texto".to_owned();
+        return "the stored structure differs from the recompilation of the text".to_owned();
     }
     format!(
-        "a estrutura gravada difere da recompilação do texto em {}",
+        "the stored structure differs from the recompilation of the text in {}",
         parts.join(", ")
     )
 }
 
 fn parse_diagnostic(error: &starlark::Error) -> Diagnostic {
     let (line, column) = error_position(error);
-    let texto = error.to_string();
-    let lowercase = texto.to_lowercase();
-    let (code, mensagem) = if lowercase.contains("not allowed in this dialect")
+    let text = error.to_string();
+    let lowercase = text.to_lowercase();
+    let (code, message) = if lowercase.contains("not allowed in this dialect")
         || lowercase.contains("reserved keyword")
         || lowercase.contains("cannot be used outside")
         || lowercase.contains("must only occur at the top")
@@ -239,29 +239,29 @@ fn parse_diagnostic(error: &starlark::Error) -> Diagnostic {
         } else if lowercase.contains("try") {
             "`try`"
         } else {
-            "esta construção"
+            "this construct"
         };
         (
             Code::Dialect,
             format!(
-                "{what} não faz parte da linguagem de fluxos. Um fluxo descreve etapas, campos, ações e regras; cálculo livre só dentro de `def {}(dados)`.",
+                "{what} is not part of the flow language. A flow describes steps, fields, actions and rules; free calculation only inside `def {}(data)`.",
                 "minha_regra"
             ),
         )
     } else {
-        let summary = texto.lines().next().unwrap_or(&texto).trim().to_owned();
+        let summary = text.lines().next().unwrap_or(&text).trim().to_owned();
         (
             Code::Syntax,
             format!("Erro de sintaxe no script: {summary}"),
         )
     };
-    Diagnostic::error(code, mensagem, line, column)
+    Diagnostic::error(code, message, line, column)
 }
 
 fn load_diagnostic(error: &starlark::Error) -> Diagnostic {
     let (line, column) = error_position(error);
-    let texto = error.to_string();
-    let lowercase = texto.to_lowercase();
+    let text = error.to_string();
+    let lowercase = text.to_lowercase();
     if lowercase.contains("tick")
         || lowercase.contains("heap")
         || lowercase.contains("callstack")
@@ -271,7 +271,7 @@ fn load_diagnostic(error: &starlark::Error) -> Diagnostic {
     {
         return Diagnostic::error(
             Code::LoadLimit,
-            "O script executou demais ao ser carregado (ticks, memória, profundidade ou prazo de 1 s). No topo do arquivo deve haver só declarações; confira se alguma `def` tem laço longo.",
+            "The script ran too much while loading (ticks, memory, depth or the 1 s deadline). The top of the file must hold only declarations; check whether a `def` has a long loop.",
             line,
             column,
         );
@@ -279,15 +279,15 @@ fn load_diagnostic(error: &starlark::Error) -> Diagnostic {
     if lowercase.contains("not found") {
         return Diagnostic::error(
             Code::UnknownName,
-            format!("O script usa um nome que não existe na linguagem de fluxos: {texto}"),
+            format!("The script uses a name that does not exist in the flow language: {text}"),
             line,
             column,
         );
     }
-    let summary = texto.lines().next().unwrap_or(&texto).trim().to_owned();
+    let summary = text.lines().next().unwrap_or(&text).trim().to_owned();
     Diagnostic::error(
         Code::Syntax,
-        format!("O script não carregou: {summary}"),
+        format!("The script did not load: {summary}"),
         line,
         column,
     )

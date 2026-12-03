@@ -7,7 +7,7 @@ use poph_types::{
     ActionActor, DomainError, DomainResult, EventActor, ExecutionStatus, FieldKind, RecordEventKind,
 };
 
-use crate::ir::{Campo, Decisao, Destination, Effect, Etapa, Ir};
+use crate::ir::{Decision, Destination, Effect, Field, Ir, Step};
 use crate::rules::{Data, RuleEvaluator, canonical_text, preenchido};
 
 pub type Campos = Map<String, Json>;
@@ -16,7 +16,7 @@ pub const MAX_SALTOS_DECISAO: usize = 10;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Context<'a> {
-    pub ficha_id: &'a str,
+    pub case_id: &'a str,
     pub client_peer: &'a str,
     pub evaluator: &'a RuleEvaluator,
     pub max_decision_jumps: usize,
@@ -25,15 +25,15 @@ pub struct Context<'a> {
 impl<'a> Context<'a> {
     pub fn new(evaluator: &'a RuleEvaluator) -> Self {
         Self {
-            ficha_id: "",
+            case_id: "",
             client_peer: "",
             evaluator,
             max_decision_jumps: MAX_SALTOS_DECISAO,
         }
     }
 
-    pub fn with_case(mut self, ficha_id: &'a str) -> Self {
-        self.ficha_id = ficha_id;
+    pub fn with_case(mut self, case_id: &'a str) -> Self {
+        self.case_id = case_id;
         self
     }
 
@@ -50,13 +50,12 @@ impl<'a> Context<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Estado {
-    pub fluxo_id: String,
+    pub flow_id: String,
     pub status: ExecutionStatus,
     pub no_atual: Destination,
-    pub dados: Data,
-    #[serde(rename = "atores_que_agiram")]
+    pub data: Data,
     pub actors_who_acted: Vec<ActionActor>,
-    pub resultado: Option<String>,
+    pub result: Option<String>,
     pub motivo: Option<String>,
     pub keys: BTreeMap<String, Receipt>,
 }
@@ -70,8 +69,8 @@ pub struct Receipt {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evento {
-    pub tipo: RecordEventKind,
-    #[serde(rename = "ator")]
+    pub kind: RecordEventKind,
+    #[serde(rename = "actor")]
     pub actor: EventActor,
     pub payload: Json,
 }
@@ -89,7 +88,7 @@ pub struct Resultado {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProducedEffect {
-    pub chave: String,
+    pub key: String,
     pub no: String,
     #[serde(rename = "indice")]
     pub index: usize,
@@ -98,22 +97,22 @@ pub struct ProducedEffect {
 }
 
 impl ProducedEffect {
-    pub fn tipo(&self) -> &'static str {
-        self.effect.tipo()
+    pub fn kind(&self) -> &'static str {
+        self.effect.kind()
     }
 }
 
 pub fn start(ir: &Ir) -> DomainResult<Estado> {
-    let etapa = step_by_id(ir, &ir.start)?;
+    let step = step_by_id(ir, &ir.start)?;
     Ok(Estado {
-        fluxo_id: ir.fluxo.id.clone(),
+        flow_id: ir.flow.id.clone(),
         status: ExecutionStatus::Active,
-        no_atual: Destination::Etapa {
-            id: etapa.id.clone(),
+        no_atual: Destination::Step {
+            id: step.id.clone(),
         },
-        dados: Data::new(),
+        data: Data::new(),
         actors_who_acted: Vec::new(),
-        resultado: None,
+        result: None,
         motivo: None,
         keys: BTreeMap::new(),
     })
@@ -122,24 +121,24 @@ pub fn start(ir: &Ir) -> DomainResult<Estado> {
 pub fn execute_action(
     ir: &Ir,
     estado: &Estado,
-    acao: &str,
-    campos: &Campos,
+    action: &str,
+    fields: &Campos,
     actor: ActionActor,
-    chave_idempotencia: Option<&str>,
+    key_idempotencia: Option<&str>,
     context: &Context<'_>,
 ) -> DomainResult<Resultado> {
     if estado.status != ExecutionStatus::Active {
         return Err(rejection(
-            acao,
+            action,
             format!(
-                "a execução está {} e não aceita ação; comece outro fluxo ou leia o estado",
+                "the execution is {} and does not accept an action; start another flow or read the state",
                 estado.status
             ),
         ));
     }
 
-    if let Some(chave) = chave_idempotencia
-        && let Some(receipt) = estado.keys.get(chave)
+    if let Some(key) = key_idempotencia
+        && let Some(receipt) = estado.keys.get(key)
     {
         return Ok(Resultado {
             new_state: estado.clone(),
@@ -156,7 +155,7 @@ pub fn execute_action(
     let mut events: Vec<Evento> = Vec::new();
     let mut effects: Vec<ProducedEffect> = Vec::new();
 
-    if let Destination::Decisao { .. } = work.no_atual {
+    if let Destination::Decision { .. } = work.no_atual {
         let halted = work.no_atual.clone();
         let outcome = follow(ir, &mut work, halted, context, &mut events, &mut effects)?;
         if work.status != ExecutionStatus::Active {
@@ -165,42 +164,42 @@ pub fn execute_action(
     }
 
     let step_id = match &work.no_atual {
-        Destination::Etapa { id } => id.clone(),
-        Destination::Decisao { id } => {
+        Destination::Step { id } => id.clone(),
+        Destination::Decision { id } => {
             return Err(rejection(
-                acao,
+                action,
                 format!(
-                    "a execução está na decisão `{id}`: ela precisa ser resolvida antes da ação"
+                    "the execution is at decision `{id}`: it must be resolved before the action"
                 ),
             ));
         }
-        Destination::Fim { id, .. } => {
+        Destination::End { id, .. } => {
             return Err(rejection(
-                acao,
-                format!("a execução chegou ao fim `{id}`: não há ação depois dele"),
+                action,
+                format!("the execution reached end `{id}`: there is no action after it"),
             ));
         }
     };
-    let etapa = step_by_id(ir, &step_id)?;
+    let step = step_by_id(ir, &step_id)?;
 
-    let Some(action_def) = etapa.actions.iter().find(|candidate| candidate.id == acao) else {
+    let Some(action_def) = step.actions.iter().find(|candidate| candidate.id == action) else {
         return Err(rejection(
-            acao,
+            action,
             format!(
-                "a etapa `{}` não tem essa ação; válidas: {}",
-                etapa.id,
-                action_list(etapa)
+                "step `{}` does not have that action; valid ones: {}",
+                step.id,
+                action_list(step)
             ),
         ));
     };
 
-    if !etapa.action_actors.contains(&actor) {
+    if !step.action_actors.contains(&actor) {
         return Err(rejection(
-            acao,
+            action,
             format!(
-                "o ator `{actor}` não age na etapa `{}`; atores: {}",
-                etapa.id,
-                actor_list(&etapa.action_actors)
+                "actor `{actor}` does not act in step `{}`; actors: {}",
+                step.id,
+                actor_list(&step.action_actors)
             ),
         ));
     }
@@ -209,40 +208,40 @@ pub fn execute_action(
         && owner != actor
     {
         return Err(rejection(
-            acao,
-            format!("a ação `{acao}` é restrita ao ator `{owner}`"),
+            action,
+            format!("action `{action}` is restricted to actor `{owner}`"),
         ));
     }
 
-    let validated = match validate_fields(etapa, campos) {
+    let validated = match validate_fields(step, fields) {
         Ok(validated) => validated,
-        Err(errors) => return Err(invalid_fields(etapa, errors)),
+        Err(errors) => return Err(invalid_fields(step, errors)),
     };
 
-    let mut recorded = step_data(&work.dados, &etapa.id);
+    let mut recorded = step_data(&work.data, &step.id);
     recorded.extend(validated.clone());
     let mut missing: Vec<String> = action_def
         .requires
         .iter()
-        .filter(|campo| !preenchido(recorded.get(*campo)))
-        .map(|campo| {
-            if etapa
-                .campos
+        .filter(|field| !preenchido(recorded.get(*field)))
+        .map(|field| {
+            if step
+                .fields
                 .iter()
-                .any(|declaration| declaration.id == *campo)
+                .any(|declaration| declaration.id == *field)
             {
-                format!("a ação `{acao}` exige o campo `{campo}`, que ainda não foi preenchido")
+                format!("action `{action}` requires field `{field}`, which has not been filled yet")
             } else {
                 format!(
-                    "a ação `{acao}` exige o campo `{campo}`, que a etapa `{}` não tem",
-                    etapa.id
+                    "action `{action}` requires field `{field}`, which step `{}` does not have",
+                    step.id
                 )
             }
         })
         .collect();
     if !missing.is_empty() {
         missing.sort();
-        return Err(invalid_fields(etapa, missing));
+        return Err(invalid_fields(step, missing));
     }
 
     let mut progress = work.actors_who_acted.clone();
@@ -251,29 +250,29 @@ pub fn execute_action(
     }
     sort_actors(&mut progress);
 
-    let mut waiting: Vec<ActionActor> = required_actors(etapa)
+    let mut waiting: Vec<ActionActor> = required_actors(step)
         .into_iter()
         .filter(|required_actor| !progress.contains(required_actor))
         .collect();
     sort_actors(&mut waiting);
 
-    let decisive = matches!(action_def.goes_to, Destination::Fim { .. });
+    let decisive = matches!(action_def.goes_to, Destination::End { .. });
     let advances = decisive || waiting.is_empty();
 
     let author = event_actor(actor);
     if !validated.is_empty() {
         events.push(Evento {
-            tipo: RecordEventKind::FieldsFilled,
+            kind: RecordEventKind::FieldsFilled,
             actor: author,
-            payload: json!({ "etapa": etapa.id, "campos": validated }),
+            payload: json!({ "etapa": step.id, "campos": validated }),
         });
     }
     events.push(Evento {
-        tipo: RecordEventKind::ActionExecuted,
+        kind: RecordEventKind::ActionExecuted,
         actor: author,
         payload: json!({
-            "etapa": etapa.id,
-            "acao": acao,
+            "etapa": step.id,
+            "acao": action,
             "destino": action_def.goes_to,
             "parcial": !advances,
             "aguardando": waiting,
@@ -282,22 +281,21 @@ pub fn execute_action(
 
     let mut new_state = work;
     new_state
-        .dados
-        .insert(etapa.id.clone(), Json::Object(recorded));
+        .data
+        .insert(step.id.clone(), Json::Object(recorded));
 
     let mut ends_service = false;
     let mut rule_error = false;
     let result_waiting = if advances {
-        let action_node = format!("acao:{}.{acao}", etapa.id);
-        for effect in declared_effects(&action_def.effects, action_node, &new_state.dados, context)
-        {
+        let action_node = format!("acao:{}.{action}", step.id);
+        for effect in declared_effects(&action_def.effects, action_node, &new_state.data, context) {
             events.push(effect_event(&effect));
             effects.push(effect);
         }
         events.push(Evento {
-            tipo: RecordEventKind::StepCompleted,
+            kind: RecordEventKind::StepCompleted,
             actor: EventActor::System,
-            payload: json!({ "etapa": etapa.id, "acao": acao }),
+            payload: json!({ "etapa": step.id, "acao": action }),
         });
         new_state.actors_who_acted = Vec::new();
         let outcome = follow(
@@ -316,9 +314,9 @@ pub fn execute_action(
         waiting
     };
 
-    if let Some(chave) = chave_idempotencia {
+    if let Some(key) = key_idempotencia {
         new_state.keys.insert(
-            chave.to_owned(),
+            key.to_owned(),
             Receipt {
                 no_atual: new_state.no_atual.clone(),
                 waiting: result_waiting.clone(),
@@ -341,14 +339,13 @@ pub fn abandon(
     estado: &Estado,
     motivo: &str,
     actor: ActionActor,
-    chave_idempotencia: Option<&str>,
+    key_idempotencia: Option<&str>,
 ) -> DomainResult<Resultado> {
     let motivo = motivo.trim();
     if motivo.is_empty() {
         return Err(DomainError::Validation {
             field: "motivo",
-            reason: "o abandono precisa de um motivo: é ele que fica no histórico da Ficha"
-                .to_owned(),
+            reason: "abandon needs a reason: it is what stays in the Case history".to_owned(),
         });
     }
     if estado.status != ExecutionStatus::Active {
@@ -356,13 +353,13 @@ pub fn abandon(
             entity: "execução",
             id: estado.no_atual.id().to_owned(),
             reason: format!(
-                "a execução já está {} e não pode ser abandonada",
+                "the execution is already {} and cannot be abandoned",
                 estado.status
             ),
         });
     }
-    if let Some(chave) = chave_idempotencia
-        && let Some(receipt) = estado.keys.get(chave)
+    if let Some(key) = key_idempotencia
+        && let Some(receipt) = estado.keys.get(key)
     {
         return Ok(Resultado {
             new_state: estado.clone(),
@@ -382,14 +379,14 @@ pub fn abandon(
     new_state.actors_who_acted = Vec::new();
 
     let events = vec![Evento {
-        tipo: RecordEventKind::ExecutionAbandoned,
+        kind: RecordEventKind::ExecutionAbandoned,
         actor: event_actor(actor),
         payload: json!({ "motivo": motivo, "no": no }),
     }];
 
-    if let Some(chave) = chave_idempotencia {
+    if let Some(key) = key_idempotencia {
         new_state.keys.insert(
-            chave.to_owned(),
+            key.to_owned(),
             Receipt {
                 no_atual: new_state.no_atual.clone(),
                 waiting: Vec::new(),
@@ -411,11 +408,11 @@ pub fn abandon(
 pub fn entry_effects(
     ir: &Ir,
     step_id: &str,
-    dados: &Data,
+    data: &Data,
     context: &Context<'_>,
 ) -> DomainResult<Vec<ProducedEffect>> {
-    let etapa = step_by_id(ir, step_id)?;
-    Ok(step_effects(etapa, dados, context))
+    let step = step_by_id(ir, step_id)?;
+    Ok(step_effects(step, data, context))
 }
 
 #[derive(Debug, Clone, Default)]
@@ -437,33 +434,32 @@ fn follow(
 
     loop {
         match destination.clone() {
-            Destination::Etapa { id } => {
-                let etapa = step_by_id(ir, &id)?;
-                estado.no_atual = Destination::Etapa { id: id.clone() };
+            Destination::Step { id } => {
+                let step = step_by_id(ir, &id)?;
+                estado.no_atual = Destination::Step { id: id.clone() };
                 estado.actors_who_acted = Vec::new();
                 events.push(Evento {
-                    tipo: RecordEventKind::StepEntered,
+                    kind: RecordEventKind::StepEntered,
                     actor: EventActor::System,
                     payload: json!({ "etapa": id }),
                 });
-                let entered_effects = step_effects(etapa, &estado.dados, context);
+                let entered_effects = step_effects(step, &estado.data, context);
                 for effect in entered_effects {
                     events.push(effect_event(&effect));
                     effects.push(effect);
                 }
                 return Ok(Outcome::default());
             }
-            Destination::Decisao { id } => {
-                let decisao = decision_by_id(ir, &id)?;
+            Destination::Decision { id } => {
+                let decision = decision_by_id(ir, &id)?;
                 if visited.contains(&id) {
                     let path = format!("{} → {id}", visited.join(" → "));
                     let motivo = format!(
-                        "ciclo de decisões: {path}; a execução parou para não repetir o caminho \
-                         (a publicação recusa este ciclo com FLX23)"
+                        "decision cycle: {path}; the execution stopped so it does not repeat the path (publication refuses this cycle with FLX23)"
                     );
                     return Ok(stop_with_failure(
                         estado,
-                        Destination::Decisao { id },
+                        Destination::Decision { id },
                         motivo,
                         events,
                         false,
@@ -473,24 +469,26 @@ fn follow(
                 jumps += 1;
                 if jumps > context.max_decision_jumps {
                     let motivo = format!(
-                        "a execução passou de {} decisões encadeadas (fluxos.max_saltos_decisao); \
-                         a estrutura do fluxo entrou em laço",
+                        "the execution passed {} chained decisions (flows.max_saltos_decision); the flow structure looped",
                         context.max_decision_jumps
                     );
                     return Ok(stop_with_failure(
                         estado,
-                        Destination::Decisao { id },
+                        Destination::Decision { id },
                         motivo,
                         events,
                         false,
                     ));
                 }
-                let choice = match context.evaluator.evaluate(&decisao.se, &estado.dados) {
+                let choice = match context
+                    .evaluator
+                    .evaluate(&decision.condition, &estado.data)
+                {
                     Ok(choice) => choice,
                     Err(error) => {
                         return Ok(stop_with_failure(
                             estado,
-                            Destination::Decisao { id },
+                            Destination::Decision { id },
                             error.to_string(),
                             events,
                             true,
@@ -498,35 +496,35 @@ fn follow(
                     }
                 };
                 let branch = if choice {
-                    decisao.then_branch.clone()
+                    decision.then.clone()
                 } else {
-                    decisao.else_branch.clone()
+                    decision.otherwise.clone()
                 };
                 events.push(Evento {
-                    tipo: RecordEventKind::DecisionResolved,
+                    kind: RecordEventKind::DecisionResolved,
                     actor: EventActor::System,
                     payload: json!({ "decisao": id, "resultado": choice, "destino": branch }),
                 });
                 destination = branch;
             }
-            Destination::Fim {
+            Destination::End {
                 id,
-                resultado,
+                result,
                 ends_service,
             } => {
                 estado.status = ExecutionStatus::Completed;
-                estado.resultado = resultado.clone();
-                estado.no_atual = Destination::Fim {
+                estado.result = result.clone();
+                estado.no_atual = Destination::End {
                     id: id.clone(),
-                    resultado: resultado.clone(),
+                    result: result.clone(),
                     ends_service,
                 };
                 events.push(Evento {
-                    tipo: RecordEventKind::ExecutionCompleted,
+                    kind: RecordEventKind::ExecutionCompleted,
                     actor: EventActor::System,
                     payload: json!({
                         "fim": id,
-                        "resultado": resultado,
+                        "resultado": result,
                         "encerra_atendimento": ends_service,
                     }),
                 });
@@ -551,7 +549,7 @@ fn stop_with_failure(
     estado.actors_who_acted = Vec::new();
     estado.no_atual = no;
     events.push(Evento {
-        tipo: RecordEventKind::ExecutionFailed,
+        kind: RecordEventKind::ExecutionFailed,
         actor: EventActor::System,
         payload: json!({ "no": estado.no_atual.id(), "motivo": motivo }),
     });
@@ -578,19 +576,14 @@ fn halted_result(
     }
 }
 
-fn step_effects(etapa: &Etapa, dados: &Data, context: &Context<'_>) -> Vec<ProducedEffect> {
-    declared_effects(
-        &etapa.on_enter,
-        format!("etapa:{}", etapa.id),
-        dados,
-        context,
-    )
+fn step_effects(step: &Step, data: &Data, context: &Context<'_>) -> Vec<ProducedEffect> {
+    declared_effects(&step.on_enter, format!("step:{}", step.id), data, context)
 }
 
 fn declared_effects(
     declarations: &[Effect],
     no: String,
-    dados: &Data,
+    data: &Data,
     context: &Context<'_>,
 ) -> Vec<ProducedEffect> {
     declarations
@@ -598,15 +591,15 @@ fn declared_effects(
         .enumerate()
         .map(|(index, declaration)| {
             let effect = match declaration {
-                Effect::MessageToCustomer { texto } => Effect::MessageToCustomer {
-                    texto: interpolate(texto, dados, context),
+                Effect::MessageToCustomer { text } => Effect::MessageToCustomer {
+                    text: interpolate(text, data, context),
                 },
-                Effect::NotifyWhatsApp { para, mensagem } => Effect::NotifyWhatsApp {
-                    para: para.clone(),
-                    mensagem: interpolate(mensagem, dados, context),
+                Effect::NotifyWhatsApp { to, message } => Effect::NotifyWhatsApp {
+                    to: to.clone(),
+                    message: interpolate(message, data, context),
                 },
-                Effect::Encaminhar { departamento } => Effect::Encaminhar {
-                    departamento: departamento.clone(),
+                Effect::Forward { department } => Effect::Forward {
+                    department: department.clone(),
                 },
                 Effect::SyncCalendar {
                     operation,
@@ -619,23 +612,21 @@ fn declared_effects(
                     operation: operation.clone(),
                     start: start
                         .as_deref()
-                        .map(|texto| interpolate(texto, dados, context)),
-                    end: end
-                        .as_deref()
-                        .map(|texto| interpolate(texto, dados, context)),
+                        .map(|text| interpolate(text, data, context)),
+                    end: end.as_deref().map(|text| interpolate(text, data, context)),
                     title: title
                         .as_deref()
-                        .map(|texto| interpolate(texto, dados, context)),
+                        .map(|text| interpolate(text, data, context)),
                     location: location
                         .as_deref()
-                        .map(|texto| interpolate(texto, dados, context)),
+                        .map(|text| interpolate(text, data, context)),
                     executor: executor
                         .as_deref()
-                        .map(|texto| interpolate(texto, dados, context)),
+                        .map(|text| interpolate(text, data, context)),
                 },
             };
             ProducedEffect {
-                chave: format!("{no}/{index}"),
+                key: format!("{no}/{index}"),
                 no: no.clone(),
                 index,
                 effect,
@@ -644,24 +635,34 @@ fn declared_effects(
         .collect()
 }
 
-fn effect_event(effect: &ProducedEffect) -> Evento {
-    Evento {
-        tipo: RecordEventKind::EffectCreated,
-        actor: EventActor::System,
-        payload: json!({ "chave": effect.chave, "tipo": effect.tipo(), "no": effect.no }),
+fn database_kind(kind: &str) -> &'static str {
+    match kind {
+        "message_to_customer" => "mensagem_ao_cliente",
+        "notify_whatsapp" => "notificar_whatsapp",
+        "forward" => "encaminhar",
+        "sync_calendar" => "sincronizar_agenda",
+        _ => "mensagem_ao_cliente",
     }
 }
 
-fn interpolate(texto: &str, dados: &Data, context: &Context<'_>) -> String {
-    let mut saida = String::with_capacity(texto.len());
-    let mut rest = texto;
+fn effect_event(effect: &ProducedEffect) -> Evento {
+    Evento {
+        kind: RecordEventKind::EffectCreated,
+        actor: EventActor::System,
+        payload: json!({ "chave": effect.key, "tipo": database_kind(effect.kind()), "no": effect.no }),
+    }
+}
+
+fn interpolate(text: &str, data: &Data, context: &Context<'_>) -> String {
+    let mut saida = String::with_capacity(text.len());
+    let mut rest = text;
     while let Some(opening) = rest.find('{') {
         saida.push_str(&rest[..opening]);
         let after = &rest[opening + 1..];
         match after.find('}') {
-            Some(fim) => {
-                saida.push_str(&variable_value(&after[..fim], dados, context));
-                rest = &after[fim + 1..];
+            Some(end) => {
+                saida.push_str(&variable_value(&after[..end], data, context));
+                rest = &after[end + 1..];
             }
             None => {
                 saida.push_str(&rest[opening..]);
@@ -673,14 +674,14 @@ fn interpolate(texto: &str, dados: &Data, context: &Context<'_>) -> String {
     saida
 }
 
-fn variable_value(nome: &str, dados: &Data, context: &Context<'_>) -> String {
-    match nome.trim() {
-        "ficha.id" => context.ficha_id.to_owned(),
-        "cliente.peer" => context.client_peer.to_owned(),
-        nome => match nome.split_once('.') {
-            Some((etapa, campo)) => dados
-                .get(etapa)
-                .and_then(|values| values.get(campo))
+fn variable_value(name: &str, data: &Data, context: &Context<'_>) -> String {
+    match name.trim() {
+        "case.id" => context.case_id.to_owned(),
+        "client.peer" => context.client_peer.to_owned(),
+        name => match name.split_once('.') {
+            Some((step, field)) => data
+                .get(step)
+                .and_then(|values| values.get(field))
                 .and_then(canonical_text)
                 .unwrap_or_default(),
             None => String::new(),
@@ -688,23 +689,23 @@ fn variable_value(nome: &str, dados: &Data, context: &Context<'_>) -> String {
     }
 }
 
-fn decision_by_id<'a>(ir: &'a Ir, id: &str) -> DomainResult<&'a Decisao> {
+fn decision_by_id<'a>(ir: &'a Ir, id: &str) -> DomainResult<&'a Decision> {
     ir.decisions
         .iter()
-        .find(|decisao| decisao.id == id)
+        .find(|decision| decision.id == id)
         .ok_or_else(|| DomainError::IrDivergent {
-            fluxo: ir.fluxo.id.clone(),
-            reason: format!("a decisão `{id}` não existe na estrutura do fluxo"),
+            fluxo: ir.flow.id.clone(),
+            reason: format!("decision `{id}` does not exist in the flow structure"),
         })
 }
 
-pub fn required_actors(etapa: &Etapa) -> Vec<ActionActor> {
+pub fn required_actors(step: &Step) -> Vec<ActionActor> {
     let mut required: Vec<ActionActor> = Vec::new();
-    for acao in &etapa.actions {
-        if matches!(acao.goes_to, Destination::Fim { .. }) {
+    for action in &step.actions {
+        if matches!(action.goes_to, Destination::End { .. }) {
             continue;
         }
-        let Some(actor) = acao.actor else {
+        let Some(actor) = action.actor else {
             continue;
         };
         if !required.contains(&actor) {
@@ -715,43 +716,42 @@ pub fn required_actors(etapa: &Etapa) -> Vec<ActionActor> {
     required
 }
 
-pub fn missing_fields(etapa: &Etapa, dados: &Data) -> Vec<String> {
-    let recorded = step_data(dados, &etapa.id);
-    etapa
-        .campos
+pub fn missing_fields(step: &Step, data: &Data) -> Vec<String> {
+    let recorded = step_data(data, &step.id);
+    step.fields
         .iter()
-        .filter(|campo| campo.required && !preenchido(recorded.get(&campo.id)))
-        .map(|campo| campo.id.clone())
+        .filter(|field| field.required && !preenchido(recorded.get(&field.id)))
+        .map(|field| field.id.clone())
         .collect()
 }
 
-pub fn step_data(dados: &Data, etapa: &str) -> Campos {
-    match dados.get(etapa) {
+pub fn step_data(data: &Data, step: &str) -> Campos {
+    match data.get(step) {
         Some(Json::Object(map)) => map.clone(),
         _ => Campos::new(),
     }
 }
 
-fn step_by_id<'a>(ir: &'a Ir, id: &str) -> DomainResult<&'a Etapa> {
-    ir.stages
+fn step_by_id<'a>(ir: &'a Ir, id: &str) -> DomainResult<&'a Step> {
+    ir.steps
         .iter()
-        .find(|etapa| etapa.id == id)
+        .find(|step| step.id == id)
         .ok_or_else(|| DomainError::IrDivergent {
-            fluxo: ir.fluxo.id.clone(),
-            reason: format!("a etapa `{id}` não existe na estrutura do fluxo"),
+            fluxo: ir.flow.id.clone(),
+            reason: format!("step `{id}` does not exist in the flow structure"),
         })
 }
 
-fn rejection(acao: &str, motivo: String) -> DomainError {
+fn rejection(action: &str, motivo: String) -> DomainError {
     DomainError::InvalidAction {
-        action: acao.to_owned(),
+        action: action.to_owned(),
         reason: motivo,
     }
 }
 
-fn invalid_fields(etapa: &Etapa, errors: Vec<String>) -> DomainError {
+fn invalid_fields(step: &Step, errors: Vec<String>) -> DomainError {
     DomainError::InvalidStepFields {
-        step: etapa.id.clone(),
+        step: step.id.clone(),
         errors,
     }
 }
@@ -767,19 +767,19 @@ fn event_actor(actor: ActionActor) -> EventActor {
     }
 }
 
-fn validate_fields(etapa: &Etapa, campos: &Campos) -> Result<Campos, Vec<String>> {
+fn validate_fields(step: &Step, fields: &Campos) -> Result<Campos, Vec<String>> {
     let mut validated = Campos::new();
     let mut errors: Vec<String> = Vec::new();
-    for (chave, value) in campos {
-        let Some(campo) = etapa.campos.iter().find(|candidate| candidate.id == *chave) else {
-            errors.push(field_outside_step(etapa, chave));
+    for (key, value) in fields {
+        let Some(field) = step.fields.iter().find(|candidate| candidate.id == *key) else {
+            errors.push(field_outside_step(step, key));
             continue;
         };
-        match validate_value(campo, value) {
+        match validate_value(field, value) {
             Ok(normalized) => {
-                validated.insert(chave.clone(), normalized);
+                validated.insert(key.clone(), normalized);
             }
-            Err(motivo) => errors.push(format!("{chave}: {motivo}")),
+            Err(motivo) => errors.push(format!("{key}: {motivo}")),
         }
     }
     if errors.is_empty() {
@@ -790,59 +790,64 @@ fn validate_fields(etapa: &Etapa, campos: &Campos) -> Result<Campos, Vec<String>
     }
 }
 
-fn validate_value(campo: &Campo, value: &Json) -> Result<Json, String> {
+fn validate_value(field: &Field, value: &Json) -> Result<Json, String> {
     if value.is_null() {
-        return if campo.required {
-            Err("é obrigatório e não aceita valor vazio".to_owned())
+        return if field.required {
+            Err("is required and does not accept an empty value".to_owned())
         } else {
             Ok(Json::Null)
         };
     }
-    match campo.tipo {
+    match field.kind {
         FieldKind::Text => match value {
-            Json::String(texto) => {
-                let clean = texto.trim();
-                if campo.required && clean.is_empty() {
-                    return Err("é obrigatório e veio vazio".to_owned());
+            Json::String(text) => {
+                let clean = text.trim();
+                if field.required && clean.is_empty() {
+                    return Err("is required and came empty".to_owned());
                 }
                 Ok(Json::String(clean.to_owned()))
             }
-            other => Err(expected_type("texto", other)),
+            other => Err(expected_type("text", other)),
         },
         FieldKind::Number => match value {
             Json::Number(_) => Ok(value.clone()),
             other => Err(expected_type("número", other)),
         },
         FieldKind::Data => match value {
-            Json::String(texto) if valid_iso_date(texto.trim()) => {
-                Ok(Json::String(texto.trim().to_owned()))
+            Json::String(text) if valid_iso_date(text.trim()) => {
+                Ok(Json::String(text.trim().to_owned()))
             }
-            Json::String(texto) => Err(format!(
-                "esperava data ISO 8601 (`AAAA-MM-DD` ou `AAAA-MM-DDTHH:MM:SS-03:00`) e veio `{texto}`"
+            Json::String(text) => Err(format!(
+                "expected an ISO 8601 date (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS-03:00`) and got `{text}`"
             )),
-            other => Err(expected_type("data em texto ISO 8601", other)),
+            other => Err(expected_type("data em text ISO 8601", other)),
         },
         FieldKind::Boolean => match value {
             Json::Bool(_) => Ok(value.clone()),
             other => Err(expected_type("booleano (`true`/`false`)", other)),
         },
         FieldKind::Option => match value {
-            Json::String(texto) => {
-                let clean = texto.trim();
-                if campo.options.iter().any(|option| option == clean) {
+            Json::String(text) => {
+                let clean = text.trim();
+                if field.options.iter().any(|option| option == clean) {
                     Ok(Json::String(clean.to_owned()))
                 } else {
-                    Err(format!("esperava uma das opções: {}", option_list(campo)))
+                    Err(format!(
+                        "expected one of the options: {}",
+                        option_list(field)
+                    ))
                 }
             }
-            other => Err(expected_type("uma das opções em texto", other)),
+            other => Err(expected_type("one of the options as text", other)),
         },
         FieldKind::Attachment => match value {
-            Json::Object(map) if matches!(map.get("nome"), Some(Json::String(nome)) if !nome.trim().is_empty()) => {
+            Json::Object(map) if matches!(map.get("name"), Some(Json::String(name)) if !name.trim().is_empty()) => {
                 Ok(value.clone())
             }
-            Json::Object(_) => Err("esperava um anexo com o nome do arquivo em `nome`".to_owned()),
-            other => Err(expected_type("anexo (`{nome, tipo, tamanho}`)", other)),
+            Json::Object(_) => {
+                Err("expected an attachment with the file name in `name`".to_owned())
+            }
+            other => Err(expected_type("anexo (`{name, kind, tamanho}`)", other)),
         },
     }
 }
@@ -856,50 +861,48 @@ fn json_kind(value: &Json) -> &'static str {
         Json::Null => "nulo",
         Json::Bool(_) => "booleano",
         Json::Number(_) => "número",
-        Json::String(_) => "texto",
+        Json::String(_) => "text",
         Json::Array(_) => "lista",
         Json::Object(_) => "objeto",
     }
 }
 
-fn field_outside_step(etapa: &Etapa, chave: &str) -> String {
-    let mut mensagem = format!(
-        "`{chave}` não é campo da etapa `{}`; os campos desta etapa são: {}",
-        etapa.id,
-        field_list(etapa)
+fn field_outside_step(step: &Step, key: &str) -> String {
+    let mut message = format!(
+        "`{key}` is not a field of step `{}`; the fields of this step are: {}",
+        step.id,
+        field_list(step)
     );
-    if chave.contains('.') {
-        mensagem.push_str(" (informe só o nome do campo, sem o prefixo da etapa)");
+    if key.contains('.') {
+        message.push_str(" (give only the field name, without the step prefix)");
     }
-    mensagem
+    message
 }
 
-fn action_list(etapa: &Etapa) -> String {
-    if etapa.actions.is_empty() {
-        return "nenhuma (a etapa não tem saída)".to_owned();
+fn action_list(step: &Step) -> String {
+    if step.actions.is_empty() {
+        return "none (the step has no exit)".to_owned();
     }
-    etapa
-        .actions
+    step.actions
         .iter()
-        .map(|acao| format!("`{}`", acao.id))
+        .map(|action| format!("`{}`", action.id))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn field_list(etapa: &Etapa) -> String {
-    if etapa.campos.is_empty() {
+fn field_list(step: &Step) -> String {
+    if step.fields.is_empty() {
         return "nenhum".to_owned();
     }
-    etapa
-        .campos
+    step.fields
         .iter()
-        .map(|campo| format!("`{}`", campo.id))
+        .map(|field| format!("`{}`", field.id))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn option_list(campo: &Campo) -> String {
-    campo
+fn option_list(field: &Field) -> String {
+    field
         .options
         .iter()
         .map(|option| format!("`{option}`"))
@@ -918,11 +921,11 @@ fn actor_list(actors: &[ActionActor]) -> String {
         .join(", ")
 }
 
-fn valid_iso_date(texto: &str) -> bool {
-    if !texto.is_ascii() || texto.len() < 10 {
+fn valid_iso_date(text: &str) -> bool {
+    if !text.is_ascii() || text.len() < 10 {
         return false;
     }
-    let (data, rest) = texto.split_at(10);
+    let (data, rest) = text.split_at(10);
     if !valid_date(data) {
         return false;
     }
@@ -963,8 +966,8 @@ fn valid_time(time: &str) -> bool {
         [h, m, s] => (*h, *m, Some(*s)),
         _ => return false,
     };
-    let within = |texto: &str, cap: u32| {
-        texto.len() == 2 && digits(texto) && texto.parse::<u32>().is_ok_and(|value| value <= cap)
+    let within = |text: &str, cap: u32| {
+        text.len() == 2 && digits(text) && text.parse::<u32>().is_ok_and(|value| value <= cap)
     };
     if !within(h, 23) || !within(m, 59) {
         return false;
@@ -981,8 +984,8 @@ fn valid_time(time: &str) -> bool {
     }
     match zone {
         "" | "Z" => true,
-        texto if texto.starts_with('+') || texto.starts_with('-') => {
-            let parts: Vec<&str> = texto[1..].split(':').collect();
+        text if text.starts_with('+') || text.starts_with('-') => {
+            let parts: Vec<&str> = text[1..].split(':').collect();
             let [zone_hour, zone_minute] = parts.as_slice() else {
                 return false;
             };
@@ -992,8 +995,8 @@ fn valid_time(time: &str) -> bool {
     }
 }
 
-fn digits(texto: &str) -> bool {
-    !texto.is_empty() && texto.bytes().all(|byte| byte.is_ascii_digit())
+fn digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 pub(crate) fn calendar_instant(text: &str) -> Option<i64> {
@@ -1143,7 +1146,7 @@ mod tests {
 
     #[test]
     fn iso_date_accepts_documented_forms() {
-        for texto in [
+        for text in [
             "2026-01-01",
             "2026-11-22T14:42",
             "2026-11-22T14:42:09",
@@ -1151,13 +1154,13 @@ mod tests {
             "2026-11-22T14:42:09-03:00",
             "2026-11-22T14:42:09.123+00:00",
         ] {
-            assert!(valid_iso_date(texto), "recusou `{texto}`");
+            assert!(valid_iso_date(text), "recusou `{text}`");
         }
     }
 
     #[test]
     fn iso_date_rejects_non_iso() {
-        for texto in [
+        for text in [
             "22/11/2026",
             "2026-11",
             "2026-13-01",
@@ -1172,13 +1175,13 @@ mod tests {
             "ontem",
             "",
         ] {
-            assert!(!valid_iso_date(texto), "aceitou `{texto}`");
+            assert!(!valid_iso_date(text), "aceitou `{text}`");
         }
     }
 
     #[test]
     fn calendar_instant_requires_full_datetime_with_offset() {
-        for texto in [
+        for text in [
             "2026-11-22T14:42:00-03:00",
             "2026-11-22T14:42:00Z",
             "2026-11-22T14:42:00.500+00:00",
@@ -1186,11 +1189,11 @@ mod tests {
             "2027-01-10T18:00:00+05:30",
         ] {
             assert!(
-                calendar_instant(texto).is_some(),
-                "recusou o instante `{texto}`"
+                calendar_instant(text).is_some(),
+                "recusou o instante `{text}`"
             );
         }
-        for texto in [
+        for text in [
             "2026-11-22",
             "2026-11-22T14:42:00",
             "2026-11-22T24:00:00-03:00",
@@ -1199,22 +1202,22 @@ mod tests {
             "22/11/2026 14:42",
             "",
         ] {
-            assert!(calendar_instant(texto).is_none(), "aceitou `{texto}`");
+            assert!(calendar_instant(text).is_none(), "aceitou `{text}`");
         }
     }
 
     #[test]
     fn calendar_instant_compares_offsets() {
-        let local = calendar_instant("2026-11-22T14:42:00-03:00").expect("instante local");
+        let local = calendar_instant("2026-11-22T14:42:00-03:00").expect("instante location");
         let utc = calendar_instant("2026-11-22T17:42:00Z").expect("instante UTC");
-        assert_eq!(local, utc, "o mesmo instante em fusos diferentes");
+        assert_eq!(local, utc, "the same instant in different time zones");
         let earlier = calendar_instant("2026-11-22T14:41:59-03:00").expect("instante anterior");
         assert!(earlier < local);
     }
 
     #[test]
     fn json_kind_describes_input() {
-        assert_eq!(json_kind(&json!("x")), "texto");
+        assert_eq!(json_kind(&json!("x")), "text");
         assert_eq!(json_kind(&json!(1)), "número");
         assert_eq!(json_kind(&json!(true)), "booleano");
         assert_eq!(json_kind(&json!([])), "lista");
@@ -1224,21 +1227,21 @@ mod tests {
 
     #[test]
     fn field_errors_follow_alphabetical_order_not_map_order() {
-        let etapa = Etapa {
+        let step = Step {
             id: "cadastro".to_owned(),
-            nome: "Cadastro".to_owned(),
+            name: "Cadastro".to_owned(),
             instruction: None,
             action_actors: vec![ActionActor::Agent],
-            campos: Vec::new(),
+            fields: Vec::new(),
             actions: Vec::new(),
             on_enter: Vec::new(),
         };
-        let mut campos = Campos::new();
-        for chave in ["zeta", "alfa", "meio"] {
-            campos.insert(chave.to_owned(), json!("x"));
+        let mut fields = Campos::new();
+        for key in ["zeta", "alfa", "meio"] {
+            fields.insert(key.to_owned(), json!("x"));
         }
 
-        let errors = validate_fields(&etapa, &campos).expect_err("a etapa não tem campo nenhum");
+        let errors = validate_fields(&step, &fields).expect_err("the step has no field");
         assert_eq!(errors.len(), 3);
         assert!(errors[0].starts_with("`alfa`"), "{errors:?}");
         assert!(errors[1].starts_with("`meio`"), "{errors:?}");
@@ -1247,14 +1250,14 @@ mod tests {
 
     #[test]
     fn step_data_ignores_non_objects() {
-        let mut dados = Data::new();
-        dados.insert("coleta".to_owned(), json!({ "cep": "20000-000" }));
-        dados.insert("quebrada".to_owned(), json!("não é mapa"));
+        let mut data = Data::new();
+        data.insert("coleta".to_owned(), json!({ "cep": "20000-000" }));
+        data.insert("quebrada".to_owned(), json!("não é mapa"));
         assert_eq!(
-            step_data(&dados, "coleta").get("cep"),
+            step_data(&data, "coleta").get("cep"),
             Some(&json!("20000-000"))
         );
-        assert!(step_data(&dados, "quebrada").is_empty());
-        assert!(step_data(&dados, "ausente").is_empty());
+        assert!(step_data(&data, "quebrada").is_empty());
+        assert!(step_data(&data, "ausente").is_empty());
     }
 }

@@ -31,53 +31,53 @@ impl Pause for NoWait {
     }
 }
 
-const SCRIPT: &str = r#"fluxo(
+const SCRIPT: &str = r#"flow(
     id = "agendar_visita",
-    nome = "Agendar visita",
-    inicio = "coleta",
-    gatilho = gatilho(quando = "O cliente quer marcar uma visita técnica."),
+    name = "Agendar visita",
+    start = "coleta",
+    trigger = trigger(when = "O cliente quer marcar uma visita técnica."),
 )
 
-etapa(
+step(
     id = "coleta",
-    nome = "Coleta",
-    instrucao = "Peça o nome do cliente.",
-    campos = [campo("nome", "Nome", obrigatorio = True)],
-    acoes = [
-        acao(
+    name = "Coleta",
+    instruction = "Peça o nome do cliente.",
+    fields = [field("nome", "Nome", required = True)],
+    actions = [
+        action(
             "seguir",
             "Seguir",
-            exige = ["nome"],
-            vai_para = "confirmacao",
-            efeitos = [mensagem_ao_cliente("Já vou confirmar sua visita.")],
+            requires = ["nome"],
+            goes_to = "confirmacao",
+            effects = [message_to_customer("Já vou confirmar sua visita.")],
         ),
     ],
 )
 
-etapa(
+step(
     id = "confirmacao",
-    nome = "Confirmação",
-    instrucao = "Confirme a visita com o cliente.",
-    acoes = [
-        acao(
+    name = "Confirmação",
+    instruction = "Confirme a visita com o cliente.",
+    actions = [
+        action(
             "confirmar",
             "Confirmar",
-            vai_para = fim("pronto", resultado = "Visita agendada", encerra_atendimento = True),
+            goes_to = end("pronto", result = "Visita agendada", ends_service = True),
         ),
     ],
 )
 "#;
 
-const SCRIPT_B: &str = r#"fluxo(
+const SCRIPT_B: &str = r#"flow(
     id = "confirmar_dados",
-    nome = "Confirmar dados",
-    inicio = "dados",
+    name = "Confirmar dados",
+    start = "dados",
 )
 
-etapa(
+step(
     id = "dados",
-    nome = "Dados",
-    acoes = [acao("seguir", "Seguir", vai_para = fim("pronto"))],
+    name = "Dados",
+    actions = [action("seguir", "Seguir", goes_to = end("pronto"))],
 )
 "#;
 
@@ -200,7 +200,7 @@ impl Scenario {
                     expected: fluxo.version,
                     fonte: script.to_owned(),
                     definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_versao),
+                    schema_versao: Some(ir.schema_version),
                     resolucoes_json: "{}".to_owned(),
                     ator_tipo: "system".to_owned(),
                     actor_id: None,
@@ -598,11 +598,11 @@ async fn field_missing_returns_list_nothing_changes() {
         .next()
         .expect("o modelo recebeu a recusa");
     assert!(
-        resultado.contains("exige o campo `nome`"),
+        resultado.contains("requires field `nome`"),
         "a recusa diz qual campo falta: {resultado}"
     );
     assert!(
-        resultado.contains("Campos obrigatórios que faltam: `nome`"),
+        resultado.contains("Required fields missing: `nome`"),
         "e a descrição da etapa repete a lista: {resultado}"
     );
 
@@ -640,7 +640,7 @@ async fn action_missing_returns_valid_nothing_changes() {
         .expect("o modelo recebeu a recusa");
     assert!(resultado.contains("`cancelar_tudo`"), "{resultado}");
     assert!(
-        resultado.contains("válidas: `seguir`") || resultado.contains("Ações válidas: `seguir`"),
+        resultado.contains("válidas: `seguir`") || resultado.contains("Valid actions: `seguir`"),
         "a recusa traz as ações válidas: {resultado}"
     );
     let execution = scenario.execution(conversa);

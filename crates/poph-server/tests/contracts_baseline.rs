@@ -430,7 +430,7 @@ impl Scenario {
                             .ir()
                             .expect("valid flow script")
                             .to_json(),
-                        schema_versao: Some(ir.schema_versao),
+                        schema_versao: Some(ir.schema_version),
                         resolucoes_json: String::new(),
                         ator_tipo: "cli".to_owned(),
                         actor_id: Some("contracts".to_owned()),

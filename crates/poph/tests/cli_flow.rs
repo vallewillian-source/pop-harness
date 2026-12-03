@@ -211,9 +211,9 @@ fn validate_bad_script_exits_one_and_points_at_line_and_column() {
     let value = json(&as_json);
     assert_eq!(value["valid"], false);
     let first = &value["diagnostics"][0];
-    assert_eq!(first["linha"], 3);
-    assert!(first["coluna"].as_u64().is_some(), "coluna presente");
-    assert_eq!(first["severidade"], "erro");
+    assert_eq!(first["line"], 3);
+    assert!(first["column"].as_u64().is_some(), "coluna presente");
+    assert_eq!(first["severity"], "error");
 }
 
 #[test]

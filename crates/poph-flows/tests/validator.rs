@@ -5,13 +5,13 @@ use poph_flows::{
 };
 use serde_json::{Value, json};
 
-fn golden(nome: &str) -> Value {
+fn golden(name: &str) -> Value {
     let path = format!(
-        "{}/../../tests/flows/ir/{nome}.json",
+        "{}/../../tests/flows/ir/{name}.json",
         env!("CARGO_MANIFEST_DIR")
     );
-    let texto = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
-    serde_json::from_str(&texto).unwrap_or_else(|error| panic!("{path}: {error}"))
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
 
 fn ir(value: &Value) -> Ir {
@@ -24,283 +24,283 @@ fn codes(diagnostics: &[Diagnostic]) -> BTreeSet<Code> {
 
 #[test]
 fn three_golden_irs_have_no_diagnostic() {
-    for nome in ["schedule_visit", "triage_support", "confirm_delivery"] {
-        let diagnostic = validate(&ir(&golden(nome)));
+    for name in ["schedule_visit", "triage_support", "confirm_delivery"] {
+        let diagnostic = validate(&ir(&golden(name)));
         assert!(
             diagnostic.is_empty(),
-            "{nome} tem diagnóstico: {diagnostic:?}"
+            "{name} tem diagnóstico: {diagnostic:?}"
         );
     }
 }
 
 struct Case {
-    nome: &'static str,
+    name: &'static str,
     base: &'static str,
     code: Code,
     mutation: fn(&mut Value),
     passage: &'static str,
 }
 
-fn campo(id: &str) -> Value {
-    json!({"id": id, "rotulo": "Extra", "tipo": "texto", "obrigatorio": false, "opcoes": [], "ajuda": null})
+fn field(id: &str) -> Value {
+    json!({"id": id, "label": "Extra", "kind": "texto", "required": false, "options": [], "help": null})
 }
 
 fn cases() -> Vec<Case> {
     vec![
         Case {
-            nome: "duas etapas com o mesmo id",
+            name: "duas steps com o mesmo id",
             base: "confirm_delivery",
             code: Code::DuplicateId,
-            mutation: |v| v["etapas"][1]["id"] = json!("identificacao"),
-            passage: "etapas[1]",
+            mutation: |v| v["steps"][1]["id"] = json!("identificacao"),
+            passage: "steps[1]",
         },
         Case {
-            nome: "dois campos com o mesmo id na etapa",
+            name: "dois fields com o mesmo id na step",
             base: "confirm_delivery",
             code: Code::DuplicateId,
-            mutation: |v| v["etapas"][2]["campos"] = json!([campo("extra"), campo("extra")]),
-            passage: "campos[1]",
+            mutation: |v| v["steps"][2]["fields"] = json!([field("extra"), field("extra")]),
+            passage: "fields[1]",
         },
         Case {
-            nome: "dois fins com o mesmo id",
+            name: "dois ends com o mesmo id",
             base: "confirm_delivery",
             code: Code::DuplicateId,
             mutation: |v| {
-                let first_result = v["fins"][0].clone();
-                v["fins"][1] = first_result;
+                let first_result = v["ends"][0].clone();
+                v["ends"][1] = first_result;
             },
-            passage: "fins[1]",
+            passage: "ends[1]",
         },
         Case {
-            nome: "ação que vai para etapa inexistente",
+            name: "ação que vai to step inexistente",
             base: "confirm_delivery",
             code: Code::UnknownDestination,
-            mutation: |v| v["etapas"][0]["acoes"][0]["vai_para"]["id"] = json!("nao_existe"),
-            passage: "> vai_para",
+            mutation: |v| v["steps"][0]["actions"][0]["goes_to"]["id"] = json!("nao_existe"),
+            passage: "> goes_to",
         },
         Case {
-            nome: "início que não é etapa",
+            name: "início que não é step",
             base: "confirm_delivery",
             code: Code::UnknownDestination,
-            mutation: |v| v["inicio"] = json!("nao_existe"),
-            passage: "inicio",
+            mutation: |v| v["start"] = json!("nao_existe"),
+            passage: "start",
         },
         Case {
-            nome: "decisão que vai para decisão inexistente",
+            name: "decisão que vai to decisão inexistente",
             base: "triage_support",
             code: Code::UnknownDestination,
             mutation: |v| {
-                v["decisoes"][0]["entao"] = json!({"tipo": "decisao", "id": "nao_existe"})
+                v["decisions"][0]["then"] = json!({"kind": "decision", "id": "nao_existe"})
             },
-            passage: "> entao",
+            passage: "> then",
         },
         Case {
-            nome: "destino para fim que não está declarado em fins",
+            name: "destino to end que não está declarado em ends",
             base: "confirm_delivery",
             code: Code::UnknownDestination,
-            mutation: |v| v["etapas"][1]["acoes"][0]["vai_para"]["id"] = json!("outro_fim"),
-            passage: "> vai_para",
+            mutation: |v| v["steps"][1]["actions"][0]["goes_to"]["id"] = json!("outro_end"),
+            passage: "> goes_to",
         },
         Case {
-            nome: "mesmo fim com resultado diferente do declarado",
+            name: "mesmo end com result different do declarado",
             base: "confirm_delivery",
             code: Code::DivergentEnd,
-            mutation: |v| v["fins"][0]["resultado"] = json!("Outra coisa"),
-            passage: "> vai_para",
+            mutation: |v| v["ends"][0]["result"] = json!("Outra coisa"),
+            passage: "> goes_to",
         },
         Case {
-            nome: "exige campo que a etapa não tem",
+            name: "requires field que a step não tem",
             base: "confirm_delivery",
             code: Code::UnknownRequirement,
-            mutation: |v| v["etapas"][0]["acoes"][0]["exige"] = json!(["cep"]),
-            passage: "> exige",
+            mutation: |v| v["steps"][0]["actions"][0]["requires"] = json!(["cep"]),
+            passage: "> requires",
         },
         Case {
-            nome: "campo opcao com uma opção só",
+            name: "field opcao com uma opção só",
             base: "confirm_delivery",
             code: Code::InvalidOptions,
-            mutation: |v| v["etapas"][1]["campos"][0]["opcoes"] = json!(["sim"]),
-            passage: "campos[0]",
+            mutation: |v| v["steps"][1]["fields"][0]["options"] = json!(["sim"]),
+            passage: "fields[0]",
         },
         Case {
-            nome: "campo de texto com opções",
+            name: "field de text com opções",
             base: "confirm_delivery",
             code: Code::InvalidOptions,
-            mutation: |v| v["etapas"][0]["campos"][0]["opcoes"] = json!(["sim", "nao"]),
-            passage: "campos[0]",
+            mutation: |v| v["steps"][0]["fields"][0]["options"] = json!(["sim", "nao"]),
+            passage: "fields[0]",
         },
         Case {
-            nome: "ação de ator que a etapa não permite",
+            name: "ação de actor que a step não permite",
             base: "confirm_delivery",
             code: Code::InvalidRuleOrActor,
-            mutation: |v| v["etapas"][0]["acoes"][0]["ator"] = json!("atendente"),
-            passage: "> ator",
+            mutation: |v| v["steps"][0]["actions"][0]["actor"] = json!("atendente"),
+            passage: "> actor",
         },
         Case {
-            nome: "decisão que chama def inexistente",
+            name: "decisão que chama def inexistente",
             base: "triage_support",
             code: Code::InvalidRuleOrActor,
-            mutation: |v| v["decisoes"][0]["se"]["args"][1]["nome"] = json!("nao_existe"),
-            passage: "decisoes[0] (id \"classificar\") > se",
+            mutation: |v| v["decisions"][0]["condition"]["args"][1]["name"] = json!("nao_existe"),
+            passage: "decisions[0] (id \"classificar\") > condition",
         },
         Case {
-            nome: "regra que compara campo sem etapa",
+            name: "regra que compara field sem step",
             base: "triage_support",
             code: Code::MalformedCombinator,
             mutation: |v| {
-                v["decisoes"][0]["se"] =
-                    json!({"tipo": "igual", "campo": "sem_ponto", "valor": "sim"})
+                v["decisions"][0]["condition"] =
+                    json!({"kind": "equal", "field": "sem_ponto", "value": "sim"})
             },
-            passage: "> se",
+            passage: " > condition",
         },
         Case {
-            nome: "regra que compara campo inexistente",
+            name: "regra que compara field inexistente",
             base: "triage_support",
             code: Code::UnknownField,
             mutation: |v| {
-                v["decisoes"][0]["se"] =
-                    json!({"tipo": "igual", "campo": "relato.inexistente", "valor": "sim"})
+                v["decisions"][0]["condition"] =
+                    json!({"kind": "equal", "field": "relato.inexistente", "value": "sim"})
             },
-            passage: "> se",
+            passage: " > condition",
         },
         Case {
-            nome: "decisão que aponta para si mesma",
+            name: "decisão que aponta to si mesma",
             base: "triage_support",
             code: Code::DecisionCycle,
             mutation: |v| {
-                v["decisoes"][0]["senao"] = json!({"tipo": "decisao", "id": "classificar"})
+                v["decisions"][0]["otherwise"] = json!({"kind": "decision", "id": "classificar"})
             },
-            passage: "decisoes[0] (id \"classificar\")",
+            passage: "decisions[0] (id \"classificar\")",
         },
         Case {
-            nome: "fluxo acima do teto de nós",
+            name: "flow acima do teto de nós",
             base: "schedule_visit",
             code: Code::NodeLimit,
             mutation: |v| {
-                let modelo = v["etapas"][0].clone();
-                let list = v["etapas"].as_array_mut().expect("etapas é lista");
+                let modelo = v["steps"][0].clone();
+                let list = v["steps"].as_array_mut().expect("steps é lista");
                 for i in 0..60 {
                     let mut new_stage = modelo.clone();
                     new_stage["id"] = json!(format!("extra_{i}"));
                     list.push(new_stage);
                 }
             },
-            passage: "fluxo (id",
+            passage: "flow (id",
         },
         Case {
-            nome: "etapa sem ação",
+            name: "step sem ação",
             base: "confirm_delivery",
             code: Code::StageWithoutAction,
-            mutation: |v| v["etapas"][2]["acoes"] = json!([]),
-            passage: "etapas[2]",
+            mutation: |v| v["steps"][2]["actions"] = json!([]),
+            passage: "steps[2]",
         },
         Case {
-            nome: "etapa inalcançável",
+            name: "step inalcançável",
             base: "confirm_delivery",
             code: Code::Unreachable,
             mutation: |v| {
-                let mut new_stage = v["etapas"][0].clone();
+                let mut new_stage = v["steps"][0].clone();
                 new_stage["id"] = json!("solta");
-                new_stage["nome"] = json!("Solta");
-                new_stage["acoes"][0]["id"] = json!("sair");
-                new_stage["acoes"][0]["vai_para"] = json!({"tipo": "fim", "id": "concluido", "resultado": "Entrega confirmada", "encerra_atendimento": true});
-                v["etapas"].as_array_mut().expect("lista").push(new_stage);
+                new_stage["name"] = json!("Solta");
+                new_stage["actions"][0]["id"] = json!("sair");
+                new_stage["actions"][0]["goes_to"] = json!({"kind": "end", "id": "concluido", "result": "Entrega confirmada", "ends_service": true});
+                v["steps"].as_array_mut().expect("lista").push(new_stage);
             },
-            passage: "etapas[3]",
+            passage: "steps[3]",
         },
         Case {
-            nome: "campo que ninguém usa",
+            name: "field que ninguém usa",
             base: "confirm_delivery",
             code: Code::UnusedField,
-            mutation: |v| v["etapas"][2]["campos"] = json!([campo("extra")]),
-            passage: "campos[0]",
+            mutation: |v| v["steps"][2]["fields"] = json!([field("extra")]),
+            passage: "fields[0]",
         },
         Case {
-            nome: "comparação com valor fora das opções",
+            name: "comparação com value fora das opções",
             base: "triage_support",
             code: Code::OutsideOptions,
             mutation: |v| {
-                v["decisoes"][0]["se"] =
-                    json!({"tipo": "igual", "campo": "relato.afeta_agora", "valor": "talvez"})
+                v["decisions"][0]["condition"] =
+                    json!({"kind": "equal", "field": "relato.afeta_agora", "value": "talvez"})
             },
-            passage: "> se",
+            passage: " > condition",
         },
         Case {
-            nome: "condição que sempre dá o mesmo resultado",
+            name: "condição que sempre dá o mesmo result",
             base: "triage_support",
             code: Code::ContradictoryCondition,
             mutation: |v| {
-                v["decisoes"][0]["se"] = json!({
-                    "tipo": "e",
+                v["decisions"][0]["condition"] = json!({
+                    "kind": "all_of",
                     "args": [
-                        {"tipo": "igual", "campo": "relato.afeta_agora", "valor": "sim"},
-                        {"tipo": "diferente", "campo": "relato.afeta_agora", "valor": "sim"}
+                        {"kind": "equal", "field": "relato.afeta_agora", "value": "sim"},
+                        {"kind": "different", "field": "relato.afeta_agora", "value": "sim"}
                     ]
                 })
             },
-            passage: "> se",
+            passage: " > condition",
         },
         Case {
-            nome: "maior em campo que não é número",
+            name: "greater em field que não é número",
             base: "triage_support",
             code: Code::TextComparison,
             mutation: |v| {
-                v["decisoes"][0]["se"] =
-                    json!({"tipo": "maior", "campo": "relato.resumo", "valor": "10"})
+                v["decisions"][0]["condition"] =
+                    json!({"kind": "greater", "field": "relato.resumo", "value": "10"})
             },
-            passage: "> se",
+            passage: " > condition",
         },
         Case {
-            nome: "def que nenhuma decisão usa",
+            name: "def que nenhuma decisão usa",
             base: "triage_support",
             code: Code::UnusedDef,
             mutation: |v| {
-                v["decisoes"][0]["se"] =
-                    json!({"tipo": "igual", "campo": "relato.afeta_agora", "valor": "sim"})
+                v["decisions"][0]["condition"] =
+                    json!({"kind": "equal", "field": "relato.afeta_agora", "value": "sim"})
             },
-            passage: "defs[0] (nome \"problema_grave\")",
+            passage: "defs[0] (name \"problema_grave\")",
         },
         Case {
-            nome: "mensagem com variável de formato inválido",
+            name: "message com variável de formato inválido",
             base: "confirm_delivery",
             code: Code::InvalidVariable,
-            mutation: |v| v["etapas"][1]["ao_entrar"][0]["texto"] = json!("Olá {cliente.nome}"),
-            passage: "etapas[1] (id \"confirmacao\") > ao_entrar[0] > texto",
+            mutation: |v| v["steps"][1]["on_enter"][0]["text"] = json!("Olá {client.name}"),
+            passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
         },
         Case {
-            nome: "mensagem com variável de campo inexistente",
+            name: "message com variável de field inexistente",
             base: "confirm_delivery",
             code: Code::VariableWithoutField,
             mutation: |v| {
-                v["etapas"][1]["ao_entrar"][0]["texto"] =
+                v["steps"][1]["on_enter"][0]["text"] =
                     json!("Vou confirmar o pedido {identificacao.numero_pedido}.")
             },
-            passage: "etapas[1] (id \"confirmacao\") > ao_entrar[0] > texto",
+            passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
         },
         Case {
-            nome: "ao_entrar com variável do próprio passo",
+            name: "on_enter com variável do próprio passo",
             base: "confirm_delivery",
             code: Code::VariableFromOwnStep,
             mutation: |v| {
-                v["etapas"][1]["ao_entrar"][0]["texto"] =
+                v["steps"][1]["on_enter"][0]["text"] =
                     json!("A entrega foi recebida? {confirmacao.recebido}")
             },
-            passage: "etapas[1] (id \"confirmacao\") > ao_entrar[0] > texto",
+            passage: "steps[1] (id \"confirmacao\") > on_enter[0] > text",
         },
         Case {
-            nome: "combinador `nao` com duas condições",
+            name: "combinador `nao` com duas condições",
             base: "triage_support",
             code: Code::MalformedCombinator,
             mutation: |v| {
-                v["decisoes"][0]["se"] = json!({
-                    "tipo": "nao",
+                v["decisions"][0]["condition"] = json!({
+                    "kind": "not_",
                     "args": [
-                        {"tipo": "igual", "campo": "relato.afeta_agora", "valor": "sim"},
-                        {"tipo": "igual", "campo": "relato.resumo", "valor": "x"}
+                        {"kind": "equal", "field": "relato.afeta_agora", "value": "sim"},
+                        {"kind": "equal", "field": "relato.resumo", "value": "x"}
                     ]
                 })
             },
-            passage: "decisoes[0] (id \"classificar\") > se",
+            passage: "decisions[0] (id \"classificar\") > condition",
         },
     ]
 }
@@ -316,7 +316,7 @@ fn each_code_semantic_catches_ir_outside() {
         let Some(finding) = diagnostic.iter().find(|d| d.code == case.code) else {
             failures.push(format!(
                 "{}: {} não apareceu (tem {:?})",
-                case.nome,
+                case.name,
                 case.code,
                 codes(&diagnostic)
             ));
@@ -326,13 +326,13 @@ fn each_code_semantic_catches_ir_outside() {
         if !path.contains(case.passage) {
             failures.push(format!(
                 "{}: caminho `{path}` não contém `{}`",
-                case.nome, case.passage
+                case.name, case.passage
             ));
         }
         if finding.line().is_some() || finding.column().is_some() {
             failures.push(format!(
                 "{}: {} veio com linha {:?} e coluna {:?}",
-                case.nome,
+                case.name,
                 case.code,
                 finding.line(),
                 finding.column()
@@ -373,9 +373,9 @@ fn each_code_semantic_catches_ir_outside() {
 #[test]
 fn diagnostics_and_nodes_order_does_not_change_between_calls() {
     let mut value = golden("confirm_delivery");
-    value["etapas"][0]["acoes"][0]["exige"] = json!(["pedido", "cep"]);
-    value["etapas"][1]["campos"][0]["opcoes"] = json!(["sim"]);
-    value["etapas"][2]["acoes"] = json!([]);
+    value["steps"][0]["actions"][0]["requires"] = json!(["pedido", "cep"]);
+    value["steps"][1]["fields"][0]["options"] = json!(["sim"]);
+    value["steps"][2]["actions"] = json!([]);
 
     let first_pass = validate(&ir(&value));
     let second_pass = validate(&ir(&value));
@@ -392,14 +392,14 @@ fn diagnostics_and_nodes_order_does_not_change_between_calls() {
         "os diagnósticos saem na ordem dos nós da IR: {first_pass:?}"
     );
     let paths: Vec<&str> = first_pass.iter().map(|d| d.path().unwrap_or("")).collect();
-    assert!(paths[0].starts_with("etapas[0]"), "{paths:?}");
-    assert!(paths[1].starts_with("etapas[1]"), "{paths:?}");
-    assert!(paths[2].starts_with("etapas[2]"), "{paths:?}");
+    assert!(paths[0].starts_with("steps[0]"), "{paths:?}");
+    assert!(paths[1].starts_with("steps[1]"), "{paths:?}");
+    assert!(paths[2].starts_with("steps[2]"), "{paths:?}");
 }
 
 #[test]
 fn validator_agrees_with_compiler_notices() {
-    for (code, fonte) in [
+    for (code, source) in [
         (
             Code::StageWithoutAction,
             script("", "[]", ""),
@@ -407,8 +407,8 @@ fn validator_agrees_with_compiler_notices() {
         (
             Code::UnusedField,
             script(
-                "campo(\"nome\", \"Nome\"), campo(\"extra\", \"Extra\")",
-                "[acao(\"seguir\", \"Seguir\", exige = [\"nome\"], vai_para = fim(\"pronto\"))]",
+                "field(\"name\", \"Nome\"), field(\"extra\", \"Extra\")",
+                "[action(\"seguir\", \"Seguir\", requires = [\"name\"], goes_to = end(\"pronto\"))]",
                 "",
             ),
         ),
@@ -416,11 +416,11 @@ fn validator_agrees_with_compiler_notices() {
             Code::OutsideOptions,
             [
                 script(
-                    "campo(\"periodo\", \"Período\", tipo = \"opcao\", opcoes = [\"manhã\", \"tarde\"])",
-                    "[acao(\"seguir\", \"Seguir\", vai_para = fim(\"pronto\"))]",
+                    "field(\"periodo\", \"Período\", kind = \"opcao\", options = [\"manhã\", \"tarde\"])",
+                    "[action(\"seguir\", \"Seguir\", goes_to = end(\"pronto\"))]",
                     "",
                 ),
-                decisao("igual(\"entrada.periodo\", \"noite\")"),
+                decision("equal(\"entrada.periodo\", \"noite\")"),
             ]
             .concat(),
         ),
@@ -428,12 +428,12 @@ fn validator_agrees_with_compiler_notices() {
             Code::ContradictoryCondition,
             [
                 script(
-                    "campo(\"periodo\", \"Período\", tipo = \"opcao\", opcoes = [\"manhã\", \"tarde\"])",
-                    "[acao(\"seguir\", \"Seguir\", vai_para = fim(\"pronto\"))]",
+                    "field(\"periodo\", \"Período\", kind = \"opcao\", options = [\"manhã\", \"tarde\"])",
+                    "[action(\"seguir\", \"Seguir\", goes_to = end(\"pronto\"))]",
                     "",
                 ),
-                decisao(
-                    "e(igual(\"entrada.periodo\", \"manhã\"), diferente(\"entrada.periodo\", \"manhã\"))",
+                decision(
+                    "all_of(equal(\"entrada.periodo\", \"manhã\"), different(\"entrada.periodo\", \"manhã\"))",
                 ),
             ]
             .concat(),
@@ -442,11 +442,11 @@ fn validator_agrees_with_compiler_notices() {
             Code::TextComparison,
             [
                 script(
-                    "campo(\"nome\", \"Nome\")",
-                    "[acao(\"seguir\", \"Seguir\", vai_para = fim(\"pronto\"))]",
+                    "field(\"name\", \"Nome\")",
+                    "[action(\"seguir\", \"Seguir\", goes_to = end(\"pronto\"))]",
                     "",
                 ),
-                decisao("maior(\"entrada.nome\", \"10\")"),
+                decision("greater(\"entrada.name\", \"10\")"),
             ]
             .concat(),
         ),
@@ -455,8 +455,8 @@ fn validator_agrees_with_compiler_notices() {
             format!(
                 "{}def problema_grave(dados):\n    return True\n",
                 script(
-                    "campo(\"nome\", \"Nome\")",
-                    "[acao(\"seguir\", \"Seguir\", exige = [\"nome\"], vai_para = fim(\"pronto\"))]",
+                    "field(\"name\", \"Nome\")",
+                    "[action(\"seguir\", \"Seguir\", requires = [\"name\"], goes_to = end(\"pronto\"))]",
                     "",
                 )
             ),
@@ -464,41 +464,41 @@ fn validator_agrees_with_compiler_notices() {
         (
             Code::ActorWithoutAction,
             script(
-                "campo(\"nome\", \"Nome\")",
-                "[acao(\"seguir\", \"Seguir\", exige = [\"nome\"], ator = \"agente\", vai_para = fim(\"pronto\"))]",
-                "atores = [\"agente\", \"atendente\"],",
+                "field(\"name\", \"Nome\")",
+                "[action(\"seguir\", \"Seguir\", requires = [\"name\"], actor = \"agente\", goes_to = end(\"pronto\"))]",
+                "actors = [\"agente\", \"atendente\"],",
             ),
         ),
         (
             Code::VariableWithoutField,
             script(
-                "campo(\"nome\", \"Nome\")",
-                "[acao(\"seguir\", \"Seguir\", exige = [\"nome\"], vai_para = fim(\"pronto\"))]",
-                "ao_entrar = [mensagem_ao_cliente(\"Olá, {entrada.inexistente}.\")],",
+                "field(\"name\", \"Nome\")",
+                "[action(\"seguir\", \"Seguir\", requires = [\"name\"], goes_to = end(\"pronto\"))]",
+                "on_enter = [message_to_customer(\"Olá, {entrada.inexistente}.\")],",
             ),
         ),
         (
             Code::VariableFromOwnStep,
             script(
-                "campo(\"nome\", \"Nome\")",
-                "[acao(\"seguir\", \"Seguir\", exige = [\"nome\"], vai_para = fim(\"pronto\"))]",
-                "ao_entrar = [mensagem_ao_cliente(\"Olá, {entrada.nome}.\")],",
+                "field(\"name\", \"Nome\")",
+                "[action(\"seguir\", \"Seguir\", requires = [\"name\"], goes_to = end(\"pronto\"))]",
+                "on_enter = [message_to_customer(\"Olá, {entrada.name}.\")],",
             ),
         ),
         (
             Code::Unreachable,
             [
                 script(
-                    "campo(\"nome\", \"Nome\")",
-                    "[acao(\"seguir\", \"Seguir\", exige = [\"nome\"], vai_para = fim(\"pronto\"))]",
+                    "field(\"name\", \"Nome\")",
+                    "[action(\"seguir\", \"Seguir\", requires = [\"name\"], goes_to = end(\"pronto\"))]",
                     "",
                 ),
-                "etapa(id = \"solta\", nome = \"Solta\", acoes = [acao(\"sair\", \"Sair\", vai_para = fim(\"pronto\"))])\n".to_owned(),
+                "step(id = \"solta\", name = \"Solta\", actions = [action(\"sair\", \"Sair\", goes_to = end(\"pronto\"))])\n".to_owned(),
             ]
             .concat(),
         ),
     ] {
-        let compiled = compile(&fonte, &Limites::default());
+        let compiled = compile(&source, &Limites::default());
         assert!(
             compiled.ir.is_some(),
             "{code}: o script de teste tem de gerar IR; diagnósticos: {:?}",
@@ -518,53 +518,55 @@ fn validator_agrees_with_compiler_notices() {
     }
 }
 
-fn script(campos: &str, actions: &str, extra_step: &str) -> String {
+fn script(fields: &str, actions: &str, extra_step: &str) -> String {
     format!(
-        r#"fluxo(
+        r#"flow(
     id = "teste",
-    nome = "Teste",
-    inicio = "entrada",
-    gatilho = gatilho(
-        quando = "O cliente quer testar.",
-        nao_quando = "O cliente nao quer testar.",
-        exemplos = ["quero testar"],
+    name = "Teste",
+    start = "entrada",
+    trigger = trigger(
+        when = "O client quer testar.",
+        not_when = "O client nao quer testar.",
+        examples = ["quero testar"],
     ),
 )
 
-etapa(
+step(
     id = "entrada",
-    nome = "Entrada",
+    name = "Entrada",
     {extra_step}
-    campos = [{campos}],
-    acoes = {actions},
+    fields = [{fields}],
+    actions = {actions},
 )
 "#
     )
 }
 
-fn decisao(rule: &str) -> String {
-    format!("decisao(id = \"escolha\", se = {rule}, entao = \"entrada\", senao = \"entrada\")\n")
+fn decision(rule: &str) -> String {
+    format!(
+        "decision(id = \"escolha\", condition = {rule}, then = \"entrada\", otherwise = \"entrada\")\n"
+    )
 }
 
-fn forwards_for_department(nome: &str) -> Ir {
+fn forwards_for_department(name: &str) -> Ir {
     let mut value = golden("confirm_delivery");
-    value["etapas"][2]["acoes"][0]["efeitos"][0]["departamento"] = json!(nome);
+    value["steps"][2]["actions"][0]["effects"][0]["department"] = json!(name);
     ir(&value)
 }
 
 #[test]
 fn maps_mentioned_department_to_org_id() {
-    let fluxo = ir(&golden("confirm_delivery"));
+    let flow = ir(&golden("confirm_delivery"));
     let departments = vec![Departamento {
         id: "dep_logistica".to_owned(),
-        nome: "Logística".to_owned(),
+        name: "Logística".to_owned(),
     }];
-    let (resolutions, diagnostics) = resolve_departments(&fluxo, &departments);
+    let (resolutions, diagnostics) = resolve_departments(&flow, &departments);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert_eq!(
         resolutions,
         vec![poph_flows::Resolution {
-            nome: "Logística".to_owned(),
+            name: "Logística".to_owned(),
             department_id: Some("dep_logistica".to_owned()),
         }]
     );
@@ -572,71 +574,71 @@ fn maps_mentioned_department_to_org_id() {
 
 #[test]
 fn department_org_lacks_becomes_flx65_notice_without_id() {
-    let fluxo = ir(&golden("confirm_delivery"));
+    let flow = ir(&golden("confirm_delivery"));
     let (resolutions, diagnostics) = resolve_departments(
-        &fluxo,
+        &flow,
         &[Departamento {
             id: "dep_x".to_owned(),
-            nome: "Financeiro".to_owned(),
+            name: "Financeiro".to_owned(),
         }],
     );
     assert_eq!(resolutions.len(), 1);
-    assert_eq!(resolutions[0].nome, "Logística");
+    assert_eq!(resolutions[0].name, "Logística");
     assert_eq!(resolutions[0].department_id, None);
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].code, Code::UnknownDepartment);
     assert!(!diagnostics[0].is_error(), "FLX65 é aviso, não erro");
     assert!(
         diagnostics[0].path().is_some_and(
-            |path| path.contains("etapas[2] (id \"extravio\") > acoes[0] > efeitos[0]")
+            |path| path.contains("steps[2] (id \"extravio\") > actions[0] > effects[0]")
         ),
         "{:?}",
         diagnostics[0].path()
     );
-    assert!(diagnostics[0].mensagem.contains("Logística"));
+    assert!(diagnostics[0].message.contains("Logística"));
 }
 
 #[test]
 fn repeated_name_in_org_becomes_notice_and_does_not_resolve() {
-    let fluxo = ir(&golden("confirm_delivery"));
+    let flow = ir(&golden("confirm_delivery"));
     let departments = vec![
         Departamento {
             id: "dep_1".to_owned(),
-            nome: "Logística".to_owned(),
+            name: "Logística".to_owned(),
         },
         Departamento {
             id: "dep_2".to_owned(),
-            nome: " logística".to_owned(),
+            name: " logística".to_owned(),
         },
     ];
-    let (resolutions, diagnostics) = resolve_departments(&fluxo, &departments);
+    let (resolutions, diagnostics) = resolve_departments(&flow, &departments);
     assert_eq!(resolutions[0].department_id, None);
     assert_eq!(diagnostics.len(), 1);
     assert!(
-        diagnostics[0].mensagem.contains("2 departamentos"),
+        diagnostics[0].message.contains("2 departments"),
         "{:?}",
-        diagnostics[0].mensagem
+        diagnostics[0].message
     );
 }
 
 #[test]
 fn matching_ignores_case_and_spaces_but_not_accent() {
-    let fluxo = forwards_for_department("  LOGÍSTICA ");
+    let flow = forwards_for_department("  LOGÍSTICA ");
     let (resolutions, diagnostics) = resolve_departments(
-        &fluxo,
+        &flow,
         &[Departamento {
             id: "dep_1".to_owned(),
-            nome: "Logística".to_owned(),
+            name: "Logística".to_owned(),
         }],
     );
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert_eq!(resolutions[0].department_id.as_deref(), Some("dep_1"));
-    let fluxo = forwards_for_department("Logistica");
+    let flow = forwards_for_department("Logistica");
     let (resolutions, diagnostics) = resolve_departments(
-        &fluxo,
+        &flow,
         &[Departamento {
             id: "dep_1".to_owned(),
-            nome: "Logística".to_owned(),
+            name: "Logística".to_owned(),
         }],
     );
     assert_eq!(resolutions[0].department_id, None);
@@ -653,10 +655,10 @@ fn flow_without_forwarding_has_no_effect_and_does_not_warn() {
 #[test]
 fn valid_variable_does_not_become_notice() {
     let mut value = golden("confirm_delivery");
-    value["etapas"][1]["ao_entrar"][0]["texto"] =
-        json!("Pedido {identificacao.pedido} do cliente {cliente.peer} (ficha {ficha.id}).");
-    value["etapas"][1]["acoes"][0]["efeitos"][0]["mensagem"] =
-        json!("Pedido {identificacao.pedido} entregue para {cliente.peer}.");
+    value["steps"][1]["on_enter"][0]["text"] =
+        json!("Pedido {identificacao.pedido} do client {client.peer} (case {case.id}).");
+    value["steps"][1]["actions"][0]["effects"][0]["message"] =
+        json!("Pedido {identificacao.pedido} entregue to {client.peer}.");
     let diagnostic = validate(&ir(&value));
     assert!(diagnostic.is_empty(), "{diagnostic:?}");
 }
@@ -664,19 +666,19 @@ fn valid_variable_does_not_become_notice() {
 #[test]
 fn name_mentioned_twice_appears_once() {
     let mut value = golden("confirm_delivery");
-    value["etapas"][0]["ao_entrar"] = json!([{"tipo": "encaminhar", "departamento": "Logística"}]);
-    let fluxo = ir(&value);
+    value["steps"][0]["on_enter"] = json!([{"kind": "forward", "department": "Logística"}]);
+    let flow = ir(&value);
     let (resolutions, diagnostics) = resolve_departments(
-        &fluxo,
+        &flow,
         &[Departamento {
             id: "dep_1".to_owned(),
-            nome: "Logística".to_owned(),
+            name: "Logística".to_owned(),
         }],
     );
     assert_eq!(resolutions.len(), 1, "{resolutions:?}");
     assert_eq!(resolutions[0].department_id.as_deref(), Some("dep_1"));
     assert!(diagnostics.is_empty());
-    let (resolutions, _) = resolve_departments(&fluxo, &[]);
+    let (resolutions, _) = resolve_departments(&flow, &[]);
     assert_eq!(resolutions.len(), 1);
 }
 
@@ -696,47 +698,47 @@ fn all_codes_are_documented() {
 }
 
 fn schedule_script() -> &'static str {
-    r#"fluxo(
+    r#"flow(
     id = "agenda",
-    nome = "Agenda",
-    inicio = "entrada",
-    gatilho = gatilho(
-        quando = "O cliente quer agendar.",
-        nao_quando = "O cliente nao quer agendar.",
-        exemplos = ["quero agendar"],
+    name = "Agenda",
+    start = "entrada",
+    trigger = trigger(
+        when = "O client quer agendar.",
+        not_when = "O client nao quer agendar.",
+        examples = ["quero agendar"],
     ),
 )
 
-etapa(
+step(
     id = "entrada",
-    nome = "Entrada",
-    campos = [
-        campo("data", "Data", obrigatorio = True),
-        campo("fim", "Fim"),
-        campo("endereco", "Endereço"),
-        campo("executor", "Executor"),
+    name = "Entrada",
+    fields = [
+        field("data", "Data", required = True),
+        field("end", "Fim"),
+        field("endereco", "Endereço"),
+        field("executor", "Executor"),
     ],
-    acoes = [acao(
+    actions = [action(
         "seguir",
         "Seguir",
-        exige = ["data", "fim", "endereco", "executor"],
-        efeitos = [sincronizar_agenda(
+        requires = ["data", "end", "endereco", "executor"],
+        effects = [sync_calendar(
             "create",
-            inicio = "{entrada.data}",
-            fim = "{entrada.fim}",
-            titulo = "Visita {ficha.id}",
-            local = "{entrada.endereco}",
+            start = "{entrada.data}",
+            end = "{entrada.end}",
+            title = "Visita {case.id}",
+            location = "{entrada.endereco}",
             executor = "{entrada.executor}",
         )],
-        vai_para = "remarcar",
+        goes_to = "remarcar",
     )],
 )
 
-etapa(
+step(
     id = "remarcar",
-    nome = "Remarcar",
-    ao_entrar = [sincronizar_agenda("update", inicio = "{entrada.data}")],
-    acoes = [acao("fechar", "Fechar", efeitos = [sincronizar_agenda("remove")], vai_para = fim("pronto"))],
+    name = "Remarcar",
+    on_enter = [sync_calendar("update", start = "{entrada.data}")],
+    actions = [action("fechar", "Fechar", effects = [sync_calendar("remove")], goes_to = end("pronto"))],
 )
 "#
 }
@@ -760,30 +762,30 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
     let mutations: Vec<(&str, Mutation, Code)> = vec![
         (
             "operação desconhecida",
-            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["operacao"] = json!("delete"),
+            |v| v["steps"][0]["actions"][0]["effects"][0]["operation"] = json!("delete"),
             Code::InvalidEffect,
         ),
         (
-            "create sem inicio",
-            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["inicio"] = Value::Null,
+            "create sem start",
+            |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = Value::Null,
             Code::InvalidEffect,
         ),
         (
-            "inicio malformado",
-            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["inicio"] = json!("22/11/2026 14:42"),
+            "start malformado",
+            |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = json!("22/11/2026 14:42"),
             Code::InvalidEffect,
         ),
         (
-            "inicio sem fuso",
-            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["inicio"] = json!("2027-01-10T18:00:00"),
+            "start sem fuso",
+            |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = json!("2027-01-10T18:00:00"),
             Code::InvalidEffect,
         ),
         (
-            "fim antes do inicio",
+            "end antes do start",
             |v| {
-                v["etapas"][0]["acoes"][0]["efeitos"][0]["inicio"] =
+                v["steps"][0]["actions"][0]["effects"][0]["start"] =
                     json!("2027-01-10T18:00:00-03:00");
-                v["etapas"][0]["acoes"][0]["efeitos"][0]["fim"] =
+                v["steps"][0]["actions"][0]["effects"][0]["end"] =
                     json!("2027-01-10T17:00:00-03:00");
             },
             Code::InvalidEffect,
@@ -791,29 +793,29 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
         (
             "remove com argumento",
             |v| {
-                v["etapas"][0]["acoes"][0]["efeitos"][0]["operacao"] = json!("remove");
-                v["etapas"][0]["acoes"][0]["efeitos"][0]["titulo"] = json!("Visita");
+                v["steps"][0]["actions"][0]["effects"][0]["operation"] = json!("remove");
+                v["steps"][0]["actions"][0]["effects"][0]["title"] = json!("Visita");
             },
             Code::InvalidEffect,
         ),
         (
-            "variável inexistente no inicio",
-            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["inicio"] = json!("{entrada.nao_existe}"),
+            "variável inexistente no start",
+            |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = json!("{entrada.nao_existe}"),
             Code::VariableWithoutField,
         ),
         (
             "variável com formato inválido",
-            |v| v["etapas"][0]["acoes"][0]["efeitos"][0]["inicio"] = json!("{cliente.nome}"),
+            |v| v["steps"][0]["actions"][0]["effects"][0]["start"] = json!("{client.name}"),
             Code::InvalidVariable,
         ),
     ];
-    for (nome, mutation, code) in mutations {
+    for (name, mutation, code) in mutations {
         let mut value = schedule_value();
         mutation(&mut value);
         let diagnostic = validate(&ir(&value));
         assert!(
             diagnostic.iter().any(|d| d.code == code),
-            "{nome}: esperava {code}, veio {diagnostic:?}"
+            "{name}: esperava {code}, veio {diagnostic:?}"
         );
     }
 }

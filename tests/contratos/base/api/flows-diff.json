@@ -12,10 +12,10 @@
     },
     "changes": [
       {
-        "tipo": "texto_mudou",
-        "impacto": "nenhum",
-        "alvo": "fluxo",
-        "texto": "a descrição do fluxo mudou de \"Marca uma visita técnica no endereço do cliente.\" para \"Marca uma visita técnica no endereço do cliente, com confirmação.\"."
+        "kind": "text_changed",
+        "impact": "none",
+        "target": "flow",
+        "text": "the flow description changed from \"Marca uma visita técnica no endereço do cliente.\" to \"Marca uma visita técnica no endereço do cliente, com confirmação.\"."
       }
     ]
   }
