@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, PoisonError, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 pub const DEFAULT_CLOCK_SKEW_SECONDS: u64 = 60;
+pub const DEFAULT_JWKS_MIN_REFRESH_INTERVAL_SECONDS: u64 = 30;
 
 const ED25519_KEY_LENGTH: usize = 32;
 const JWKS_TIMEOUT_SECONDS: u64 = 10;
@@ -22,6 +23,7 @@ pub struct ExternalAuthConfig {
     pub issuer: String,
     pub audience: String,
     pub clock_skew_seconds: u64,
+    pub jwks_min_refresh_interval_seconds: u64,
 }
 
 impl ExternalAuthConfig {
@@ -30,11 +32,17 @@ impl ExternalAuthConfig {
             issuer: issuer.into(),
             audience: audience.into(),
             clock_skew_seconds: DEFAULT_CLOCK_SKEW_SECONDS,
+            jwks_min_refresh_interval_seconds: DEFAULT_JWKS_MIN_REFRESH_INTERVAL_SECONDS,
         }
     }
 
     pub fn with_clock_skew_seconds(mut self, seconds: u64) -> Self {
         self.clock_skew_seconds = seconds;
+        self
+    }
+
+    pub fn with_jwks_min_refresh_interval_seconds(mut self, seconds: u64) -> Self {
+        self.jwks_min_refresh_interval_seconds = seconds;
         self
     }
 }
@@ -261,6 +269,7 @@ pub struct ExternalJwtVerifier {
     provider: Arc<dyn JwksProvider>,
     cache: RwLock<PublicJwks>,
     refresh: tokio::sync::Mutex<()>,
+    last_fetch: Mutex<Option<Instant>>,
 }
 
 impl ExternalJwtVerifier {
@@ -270,6 +279,7 @@ impl ExternalJwtVerifier {
             provider,
             cache: RwLock::new(PublicJwks::default()),
             refresh: tokio::sync::Mutex::new(()),
+            last_fetch: Mutex::new(None),
         }
     }
 
@@ -310,14 +320,40 @@ impl ExternalJwtVerifier {
         if let Some(key) = self.cached_key(kid) {
             return Ok(key);
         }
+        if self.refresh_throttled() {
+            return Err(ExternalAuthError::UnknownSigningKey);
+        }
         let _guard = self.refresh.lock().await;
         if let Some(key) = self.cached_key(kid) {
             return Ok(key);
         }
-        let jwks = self.provider.fetch().await?;
+        if self.refresh_throttled() {
+            return Err(ExternalAuthError::UnknownSigningKey);
+        }
+        let jwks = self.fetch_jwks().await?;
         let key = jwks.key(kid);
         *self.cache.write().unwrap_or_else(PoisonError::into_inner) = jwks;
         key.ok_or(ExternalAuthError::UnknownSigningKey)
+    }
+
+    async fn fetch_jwks(&self) -> Result<PublicJwks, ExternalAuthError> {
+        *self
+            .last_fetch
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        self.provider.fetch().await
+    }
+
+    fn refresh_throttled(&self) -> bool {
+        let interval = self.config.jwks_min_refresh_interval_seconds;
+        if interval == 0 {
+            return false;
+        }
+        let last_fetch = self
+            .last_fetch
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        last_fetch.is_some_and(|instant| instant.elapsed() < Duration::from_secs(interval))
     }
 
     fn cached_key(&self, kid: &str) -> Option<DecodingKey> {
@@ -588,7 +624,10 @@ mod tests {
         let (first_key, first_public) = signing_key();
         let (second_key, second_public) = signing_key();
         let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &first_public)])));
-        let verifier = verifier(&provider);
+        let verifier = ExternalJwtVerifier::new(
+            config().with_jwks_min_refresh_interval_seconds(0),
+            provider.clone(),
+        );
 
         verifier
             .verify(&sign("key-1", &first_key, &claims()))
@@ -617,6 +656,79 @@ mod tests {
             ExternalAuthError::UnknownSigningKey
         );
         assert_eq!(provider.calls(), 3);
+    }
+
+    #[tokio::test]
+    async fn skips_jwks_refresh_for_unknown_key_inside_minimum_interval() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let verifier = verifier(&provider);
+        let token = sign("key-9", &key, &claims());
+
+        assert_eq!(
+            verifier.verify(&token).await.unwrap_err(),
+            ExternalAuthError::UnknownSigningKey
+        );
+        assert_eq!(
+            verifier.verify(&token).await.unwrap_err(),
+            ExternalAuthError::UnknownSigningKey
+        );
+        assert_eq!(provider.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn refreshes_jwks_for_each_unknown_key_without_minimum_interval() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let verifier = ExternalJwtVerifier::new(
+            config().with_jwks_min_refresh_interval_seconds(0),
+            provider.clone(),
+        );
+        let token = sign("key-9", &key, &claims());
+
+        assert_eq!(
+            verifier.verify(&token).await.unwrap_err(),
+            ExternalAuthError::UnknownSigningKey
+        );
+        assert_eq!(
+            verifier.verify(&token).await.unwrap_err(),
+            ExternalAuthError::UnknownSigningKey
+        );
+        assert_eq!(provider.calls(), 2);
+    }
+
+    #[test]
+    fn defaults_jwks_min_refresh_interval_to_thirty_seconds() {
+        assert_eq!(config().jwks_min_refresh_interval_seconds, 30);
+        assert_eq!(DEFAULT_JWKS_MIN_REFRESH_INTERVAL_SECONDS, 30);
+    }
+
+    #[tokio::test]
+    async fn verifies_rotated_key_after_minimum_interval() {
+        let (first_key, first_public) = signing_key();
+        let (second_key, second_public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &first_public)])));
+        let verifier = ExternalJwtVerifier::new(
+            config().with_jwks_min_refresh_interval_seconds(1),
+            provider.clone(),
+        );
+
+        verifier
+            .verify(&sign("key-1", &first_key, &claims()))
+            .await
+            .unwrap();
+        assert_eq!(provider.calls(), 1);
+
+        provider.replace(jwks(&[("key-2", &second_public)]));
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+
+        let verified = verifier
+            .verify(&sign("key-2", &second_key, &claims()))
+            .await
+            .unwrap();
+
+        assert_eq!(provider.calls(), 2);
+        assert_eq!(verified.sub, "usr_0123456789abcdef");
     }
 
     #[tokio::test]
