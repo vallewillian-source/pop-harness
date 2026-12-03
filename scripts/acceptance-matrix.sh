@@ -21,7 +21,7 @@ Usage:
   bash apps/pop-harness/scripts/acceptance-matrix.sh --keep        # keeps the working folder
 
 Variables:
-  POPH_ACEITE_DIR       working folder (default ~/.cache/poph-aceite-matrix)
+  POPH_ACCEPTANCE_DIR       working folder (default ~/.cache/poph-aceite-matrix)
   CHROME_BIN            browser for the screenshots (default google-chrome)
   ACCEPTANCE_SPACE_WAIT  seconds the A6 check waits for the room to join the new space and
                         leave the old one (default 60); the assertion fails when it runs out
@@ -37,7 +37,7 @@ POPH="${POPH_BIN:-$APP/target/debug/poph}"
 AUX="$APP/scripts/acceptance-matrix-aux.py"
 ELEMENT_JS="$APP/scripts/acceptance-matrix-element.mjs"
 
-DIR="${POPH_ACEITE_DIR:-$HOME/.cache/poph-aceite-matrix}"
+DIR="${POPH_ACCEPTANCE_DIR:-$HOME/.cache/poph-aceite-matrix}"
 KEEP_DATA=0
 NO_ELEMENT=0
 PHASE2=0
@@ -124,10 +124,10 @@ chmod 600 "$DIR/atendente.senha" "$DIR/atendente.usuario"
 
 cat > "$DIR/ambiente.sh" <<ENV
 export POPH_CONFIG="$DIR/poph.toml"
-export POPH_CHAVE_CIFRA="$CIPHER_KEY"
+export POPH_CIPHER_KEY="$CIPHER_KEY"
 export ANTIGRAVITY_API_KEY="chave-falsa-do-llm-falso"
 export EVOLUTION_API_KEY="chave-falsa-da-evolution-falsa"
-export POPH_EVO_SEGREDO_ACCEPTANCE="$WEBHOOK_SECRET"
+export POPH_EVO_SECRET_ACCEPTANCE="$WEBHOOK_SECRET"
 export POPH_MATRIX_AS_TOKEN="$AS_TOKEN"
 export POPH_MATRIX_HS_TOKEN="$HS_TOKEN"
 export POPH_MATRIX_ADMIN_TOKEN="$ADMIN_TOKEN"
@@ -141,26 +141,26 @@ chmod 600 "$DIR/ambiente.sh"
 . "$DIR/ambiente.sh"
 
 RETENTION_TOML=""
-[ "$PHASE2" = 1 ] && RETENTION_TOML="midia_retencao_dias = 1"
+[ "$PHASE2" = 1 ] && RETENTION_TOML="attachment_retention_days = 1"
 cat > "$DIR/poph.toml" <<TOML
-servidor.endereco = "0.0.0.0"
-servidor.porta = $SERVE_PORT
-dados.diretorio = "$DIR/data"
-log.nivel = "info"
-log.formato = "legivel"
-llm.provedor = "antigravity2api"
+server.address = "0.0.0.0"
+server.port = $SERVE_PORT
+data.directory = "$DIR/data"
+log.level = "info"
+log.format = "readable"
+llm.provider = "antigravity2api"
 llm.url_base = "http://127.0.0.1:$LLM_PORT/v1"
-llm.modelo = "modelo-falso"
-llm.timeout_segundos = 30
-llm.retentativas = 0
+llm.model = "modelo-falso"
+llm.timeout_seconds = 30
+llm.retries = 0
 [evolution]
 url_base = "http://127.0.0.1:$EVO_PORT"
 [matrix]
-habilitado = true
+enabled = true
 homeserver_url = "$SYNAPSE"
 server_name = "$SERVER"
-prefixo = "ph"
-concorrencia = 4
+prefix = "ph"
+concurrency = 4
 intervalo_ms = 300
 ${RETENTION_TOML}
 TOML
@@ -176,8 +176,8 @@ case "$REGISTRY_URL" in
 esac
 cp "$CURRENT_REGISTRY" "$DIR/registro-harness.yaml"
 chmod 600 "$DIR/registro-harness.yaml"
-POPH_MATRIX_DEV_REUSAR_TOKENS=1 \
-POPH_MATRIX_DEV_REGISTRO_H="$DIR/registro-harness.yaml" \
+POPH_MATRIX_DEV_REUSE_TOKENS=1 \
+POPH_MATRIX_DEV_REGISTRATION_H="$DIR/registro-harness.yaml" \
     bash "$APP/scripts/matrix-dev.sh" up > "$DIR/synapse-subida.log" 2>&1
 grep -q "Loaded application service" "$DIR/synapse-subida.log" \
     || fail "o Synapse não carregou os Application Services; veja $DIR/synapse-subida.log"
@@ -226,11 +226,11 @@ PIDS=("${PIDS[@]/$SERVE_PID}")
 
 cat >> "$DIR/poph.toml" <<TOML
 
-[[evolution.instancias]]
+[[evolution.instances]]
 org_id = "$ORG"
-instancia = "acceptance"
-integracao_id = "$INTEGRATION_ID"
-segredo_env = "POPH_EVO_SEGREDO_ACCEPTANCE"
+instance = "acceptance"
+integration_id = "$INTEGRATION_ID"
+secret_env = "POPH_EVO_SECRET_ACCEPTANCE"
 TOML
 
 echo "== 6. atendente humano e espaços =="

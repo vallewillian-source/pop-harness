@@ -14,7 +14,7 @@ has a repository. The content contract is PRD §7.2; what changed name or shape 
 | `data/harness.db` | everything durable: orgs, agents, instructions, base, products, integrations, conversations, messages, input/output, turns, audit, cases, flows and executions | **complete schema** (version 20: migrations 0001 to 0020) |
 | `data/rag.db` | excerpts, int8 vectors and text index (FTS5) | file created, **without tables** (HR-16 creates the migrations) |
 
-The paths come from the configuration (`dados.diretorio`, `dados.harness_db`, `dados.rag_db`) — see
+The paths come from the configuration (`data.directory`, `data.harness_db`, `data.rag_db`) — see
 `docs/CONFIGURATION.md`. `Store::abrir` creates the folder and migrates both; `poph migrate` does the same from
 the terminal, with the server stopped.
 
@@ -468,7 +468,7 @@ tables. It does not compile a script and does not publish a revision: whoever wr
 - **Isolation.** Every read and write receives `org_id`. The test `no_repository_reads_record_of_other_org`
   (`storage.rs`) covers flows, permission and deletion.
 
-The cap is a constant of the repository. The `fluxos.max_fluxos_por_org` configuration of PRD §9 (100 flows per
+The cap is a constant of the repository. The `flows.max_flows_per_org` configuration of PRD §9 (100 flows per
 org) was **not** implemented in this delivery.
 
 ### Cart
@@ -681,7 +681,7 @@ database remains the responsibility of this crate — the dependency table of `A
 **Power on creation.** The `createRoom` sends the agent's ghost as creator with power **100** (`PODER_CRIACAO`): it
 is what Synapse requires for the creator to write its own `m.room.power_levels` on creation. Once the room is done
 (name, topic, metadata, participants and notice), the creation reads the `m.room.power_levels`, changes **only** the
-agent's power to `matrix.poder_agente` respecting the floor of 50 (`PODER_MINIMO_AGENTE`, the minimum for the module
+agent's power to `matrix.agent_power` respecting the floor of 50 (`PODER_MINIMO_AGENTE`, the minimum for the module
 to keep rewriting metadata and name) and rewrites the event preserving the other fields. If the demotion fails, the
 room remains usable with the creation power and the log carries `rebaixamento_de_poder_falhou` (there is no new
 attempt). With the creator below 100, Synapse answers `403 M_FORBIDDEN` (`user_level (50) < send_level (100)`) and
@@ -753,7 +753,7 @@ guarantee:
 - **Definitive failure** (4xx from Synapse): the attempt is counted in memory per message. Up to 3 attempts it stays
   pending; on the third it writes `matrix_falhas` with the short code of the error (e.g. `M_FORBIDDEN`) and the
   queue goes on. Without a code, `envio_rejeitado`; room failure, `sala_rejeitada`.
-- **Delivery in parallel between rooms**, up to `matrix.concorrencia`; inside a room, in order.
+- **Delivery in parallel between rooms**, up to `matrix.concurrency`; inside a room, in order.
 - **Limited memory.** It reads in pages of 200 rows and at most 25 pages per cycle. Measured: 50 thousand pending
   messages with Synapse down; the cycle reads only the first page and stops (~0.7 ms in release; test
   `memoria_com_50_mil_pendentes`, `--ignored`).

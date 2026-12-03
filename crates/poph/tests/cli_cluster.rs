@@ -156,7 +156,7 @@ fn cluster_without_secret_in_environment_is_refused() {
 #[test]
 fn poph_cluster_points_at_file_outside_poph_toml_dir() {
     let dir = test_dir("override");
-    fs::write(dir.join("poph.toml"), "[servidor]\nporta = 7499\n").expect("poph.toml");
+    fs::write(dir.join("poph.toml"), "[server]\nport = 7499\n").expect("poph.toml");
     let other = dir.join("outro-lugar.toml");
     fs::write(&other, MAP).expect("cluster alternativo");
     let variables = [

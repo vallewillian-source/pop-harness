@@ -613,21 +613,21 @@ fn state_with_module(label: &str, enabled: bool) -> (ServerState, PathBuf) {
 }
 
 const MATRIX_NAMES: [&str; 15] = [
-    "poph_matrix_atraso_cursor_segundos",
-    "poph_matrix_salas_prontas_total",
-    "poph_matrix_mensagens_espelhadas_total",
-    "poph_matrix_midias_espelhadas_total",
-    "poph_matrix_respostas_enfileiradas_total",
-    "poph_matrix_respostas_duplicadas_total",
-    "poph_matrix_respostas_conversa_encerrada_total",
-    "poph_matrix_salas_desconhecidas_total",
-    "poph_matrix_avisos_de_midia_total",
-    "poph_matrix_erros_transitorios_total",
-    "poph_matrix_erros_definitivos_total",
-    "poph_matrix_respostas_429_total",
-    "poph_matrix_tentativas_total",
-    "poph_matrix_mensagens_isoladas_total",
-    "poph_matrix_latencia_synapse_segundos",
+    "poph_matrix_cursor_age_seconds",
+    "poph_matrix_ready_rooms_total",
+    "poph_matrix_mirrored_messages_total",
+    "poph_matrix_mirrored_assets_total",
+    "poph_matrix_responses_queued_total",
+    "poph_matrix_responses_duplicated_total",
+    "poph_matrix_responses_conversation_closed_total",
+    "poph_matrix_rooms_unknown_total",
+    "poph_matrix_asset_notices_total",
+    "poph_matrix_transient_errors_total",
+    "poph_matrix_definitive_errors_total",
+    "poph_matrix_responses_429_total",
+    "poph_matrix_attempts_total",
+    "poph_matrix_isolated_messages_total",
+    "poph_matrix_latency_synapse_seconds",
 ];
 
 #[tokio::test]
@@ -640,7 +640,7 @@ async fn module_metrics_absent_when_module_off() {
     let text = http_metrics(state).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
-        text.contains("poph_memoria_processo_bytes"),
+        text.contains("poph_process_memory_bytes"),
         "sanidade: o /metrics responde"
     );
     assert!(
@@ -675,7 +675,7 @@ async fn module_metrics_appear_once_when_prepared() {
         );
     }
     assert!(
-        text.contains("poph_matrix_mensagens_espelhadas_total 3\n"),
+        text.contains("poph_matrix_mirrored_messages_total 3\n"),
         "o valor incrementado aparece no /metrics"
     );
 }
@@ -689,6 +689,6 @@ fn throwaway_metrics_absent_from_process_registry() {
     assert!(
         !process
             .render()
-            .contains("poph_matrix_erros_definitivos_total 1")
+            .contains("poph_matrix_definitive_errors_total 1")
     );
 }

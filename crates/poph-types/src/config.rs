@@ -12,28 +12,21 @@ use crate::integration::PluginsConfig;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct HarnessConfig {
-    #[serde(rename = "servidor")]
     pub server: ServerConfig,
-    #[serde(rename = "dados")]
     pub data: DataConfig,
     pub log: LogConfig,
-    #[serde(rename = "retencao")]
     pub retention: RetentionConfig,
-    #[serde(rename = "limites")]
     pub limits: LimitsConfig,
     pub llm: LlmConfig,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[serde(rename = "provedores")]
     pub providers: BTreeMap<String, ProviderConfig>,
     pub jev: JevConfig,
     pub handoff: HandoffConfig,
-    #[serde(rename = "turno")]
     pub turn: TurnConfig,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub evolution: Option<EvolutionConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matrix: Option<MatrixConfig>,
-    #[serde(rename = "fluxos")]
     pub flows: FlowsConfig,
     #[serde(default, skip_serializing_if = "PluginsConfig::empty")]
     pub plugins: PluginsConfig,
@@ -140,6 +133,7 @@ impl Default for AdapterChatConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields, default)]
 pub struct AdminConfig {
+    #[serde(rename = "global_tokens")]
     pub tokens_globais: Vec<GlobalTokenConfig>,
 }
 
@@ -153,11 +147,8 @@ pub struct GlobalTokenConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct TurnConfig {
-    #[serde(rename = "intervalo_despacho_ms")]
     pub dispatch_interval_ms: u64,
-    #[serde(rename = "tentativas_falha_modelo")]
     pub model_failure_attempts: u32,
-    #[serde(rename = "atraso_falha_modelo_ms")]
     pub model_failure_delay_ms: u64,
 }
 
@@ -174,16 +165,13 @@ impl Default for TurnConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ServerConfig {
-    #[serde(rename = "endereco")]
     pub address: IpAddr,
-    #[serde(rename = "porta")]
     pub port: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct DataConfig {
-    #[serde(rename = "diretorio")]
     pub directory: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub harness_db: Option<PathBuf>,
@@ -192,16 +180,13 @@ pub struct DataConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blobs: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "modelos")]
     pub models: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LogConfig {
-    #[serde(rename = "nivel")]
     pub level: String,
-    #[serde(rename = "formato")]
     pub format: Format,
 }
 
@@ -209,7 +194,7 @@ pub struct LogConfig {
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     #[default]
-    #[serde(rename = "legivel")]
+    #[serde(rename = "readable")]
     Legible,
     Json,
 }
@@ -217,18 +202,16 @@ pub enum Format {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct RetentionConfig {
-    #[serde(rename = "dias")]
     pub days: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LimitsConfig {
-    #[serde(rename = "turnos_simultaneos")]
+    #[serde(rename = "simultaneous_turns")]
     pub concurrent_turns: u32,
-    #[serde(rename = "turnos_simultaneos_por_org")]
+    #[serde(rename = "simultaneous_turns_per_org")]
     pub concurrent_turns_per_org: u32,
-    #[serde(rename = "taxa_por_org_por_minuto")]
     pub rate_per_org_per_minute: u32,
 }
 
@@ -241,48 +224,36 @@ pub fn llm_provider_accepted(name: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LlmConfig {
-    #[serde(rename = "provedor")]
     pub provider: String,
     pub url_base: String,
-    #[serde(rename = "chave_env")]
+    #[serde(rename = "key_env")]
     pub api_key_env: String,
-    #[serde(rename = "recusa_turno_modelo")]
+    #[serde(rename = "model_turn_refusal")]
     pub refuse_model_turn: bool,
-    #[serde(rename = "modelo")]
     pub model: String,
-    #[serde(rename = "timeout_segundos")]
     pub timeout_seconds: u32,
-    #[serde(rename = "retentativas")]
     pub retries: u32,
-    #[serde(rename = "simultaneos")]
+    #[serde(rename = "simultaneous")]
     pub concurrent_calls: u32,
-    #[serde(rename = "temperatura")]
     pub temperature: f32,
-    #[serde(rename = "max_tokens_saida")]
     pub max_output_tokens: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ProviderConfig {
-    #[serde(rename = "provedor")]
     pub provider: Option<String>,
     pub url_base: Option<String>,
-    #[serde(rename = "chave_env")]
+    #[serde(rename = "key_env")]
     pub api_key_env: Option<String>,
-    #[serde(rename = "recusa_turno_modelo")]
+    #[serde(rename = "model_turn_refusal")]
     pub refuse_model_turn: Option<bool>,
-    #[serde(rename = "modelo")]
     pub model: Option<String>,
-    #[serde(rename = "timeout_segundos")]
     pub timeout_seconds: Option<u32>,
-    #[serde(rename = "retentativas")]
     pub retries: Option<u32>,
-    #[serde(rename = "simultaneos")]
+    #[serde(rename = "simultaneous")]
     pub concurrent_calls: Option<u32>,
-    #[serde(rename = "temperatura")]
     pub temperature: Option<f32>,
-    #[serde(rename = "max_tokens_saida")]
     pub max_output_tokens: Option<u32>,
 }
 
@@ -315,14 +286,11 @@ impl ProviderConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct JevConfig {
-    #[serde(rename = "ativo")]
+    #[serde(rename = "active")]
     pub enabled: bool,
     pub url_base: String,
-    #[serde(rename = "modelo")]
     pub model: String,
-    #[serde(rename = "timeout_segundos")]
     pub timeout_seconds: u32,
-    #[serde(rename = "retentativas")]
     pub retries: u32,
     pub gates: JevGates,
 }
@@ -330,19 +298,14 @@ pub struct JevConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct HandoffConfig {
-    #[serde(rename = "mensagem_automatica")]
     pub automatic_message: String,
-    #[serde(rename = "orientacao_ativa")]
+    #[serde(rename = "guidance_active")]
     pub guidance_enabled: bool,
-    #[serde(rename = "orientacao_confianca")]
     pub guidance_confidence: f64,
-    #[serde(rename = "orientacao_timeout_segundos")]
     pub guidance_timeout_seconds: u32,
-    #[serde(rename = "orientacao_ingestao_contato_produto")]
+    #[serde(rename = "guidance_contact_product_ingestion")]
     pub guidance_product_ingestion: String,
-    #[serde(rename = "orientacao_animal_peconhento")]
     pub guidance_venomous_animal: String,
-    #[serde(rename = "orientacao_outro_risco_saude")]
     pub guidance_other_health_risk: String,
 }
 
@@ -374,23 +337,16 @@ SAMU (192) ou vá a um pronto-socorro sem esperar a nossa resposta."
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct FlowsConfig {
-    #[serde(rename = "ativo")]
+    #[serde(rename = "active")]
     pub enabled: bool,
-    #[serde(rename = "max_fluxos_por_org")]
     pub max_flows_per_org: u32,
-    #[serde(rename = "max_fonte_bytes")]
     pub max_source_bytes: u64,
-    #[serde(rename = "max_nos")]
     pub max_nodes: u32,
-    #[serde(rename = "max_dados_bytes")]
     pub max_data_bytes: u64,
-    #[serde(rename = "max_ticks_regra")]
     pub max_rule_ticks: u64,
-    #[serde(rename = "max_heap_regra")]
     pub max_rule_heap: u64,
-    #[serde(rename = "max_saltos_decisao")]
+    #[serde(rename = "max_decision_jumps")]
     pub max_decision_hops: u32,
-    #[serde(rename = "cache_revisoes_mb")]
     pub revision_cache_mb: u32,
 }
 
@@ -464,7 +420,6 @@ impl JevGates {
 pub struct EvolutionConfig {
     pub url_base: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[serde(rename = "instancias")]
     pub instances: Vec<EvolutionInstanceConfig>,
 }
 
@@ -472,30 +427,21 @@ pub struct EvolutionConfig {
 #[serde(deny_unknown_fields)]
 pub struct EvolutionInstanceConfig {
     pub org_id: String,
-    #[serde(rename = "instancia")]
     pub instance: String,
-    #[serde(rename = "integracao_id")]
     pub integration_id: String,
-    #[serde(rename = "segredo_env")]
     pub secret_env: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MatrixConfig {
-    #[serde(rename = "habilitado")]
     pub enabled: bool,
     pub homeserver_url: String,
     pub server_name: String,
-    #[serde(rename = "prefixo")]
     pub prefix: String,
-    #[serde(rename = "concorrencia")]
     pub concurrency: u32,
-    #[serde(rename = "intervalo_ms")]
     pub interval_ms: u64,
-    #[serde(rename = "poder_agente")]
     pub agent_power: u8,
-    #[serde(rename = "midia_retencao_dias")]
     pub attachment_retention_days: u32,
 }
 
@@ -677,14 +623,14 @@ impl HarnessConfig {
         }
         let declared = self.provider_names();
         let list = if declared.is_empty() {
-            "nenhum declarado em [provedores]".to_owned()
+            "nenhum declarado em [providers]".to_owned()
         } else {
             declared.join(", ")
         };
         Err(invalid(
             "provedor",
             format!(
-                "`{}` não é um provedor desta instância; use vazio (o padrão do [llm]), {} ou um de [provedores]: {}",
+                "`{}` não é um provedor desta instância; use vazio (o padrão do [llm]), {} ou um de [providers]: {}",
                 choice.trim(),
                 ACCEPTED_LLM_PROVIDERS.join(" ou "),
                 list
@@ -712,7 +658,7 @@ impl HarnessConfig {
             if url_base.trim().is_empty() {
                 return Err(invalid(
                     "provedores",
-                    format!("`{name}`: url_base vazia; informe em [provedores.{name}] ou em [llm]"),
+                    format!("`{name}`: url_base vazia; informe em [providers.{name}] ou em [llm]"),
                 ));
             }
             let api_key_env = provider
@@ -722,9 +668,7 @@ impl HarnessConfig {
             if api_key_env.trim().is_empty() {
                 return Err(invalid(
                     "provedores",
-                    format!(
-                        "`{name}`: chave_env vazia; informe em [provedores.{name}] ou em [llm]"
-                    ),
+                    format!("`{name}`: chave_env vazia; informe em [providers.{name}] ou em [llm]"),
                 ));
             }
             let effective = provider.effective(&self.llm);
@@ -770,19 +714,19 @@ fn validate_plugins(plugins: &PluginsConfig) -> DomainResult<()> {
         let kind = plugin.kind.trim();
         if kind.is_empty() {
             return Err(invalid(
-                "plugins.integracoes.kind",
+                "plugins.integrations.kind",
                 format!("item {} sem `kind`", index + 1),
             ));
         }
         if plugin.program.as_os_str().is_empty() {
             return Err(invalid(
-                "plugins.integracoes.programa",
+                "plugins.integrations.programa",
                 format!("o plugin `{kind}` não declara o programa"),
             ));
         }
         if seen.iter().any(|visto| visto == kind) {
             return Err(invalid(
-                "plugins.integracoes.kind",
+                "plugins.integrations.kind",
                 format!("o tipo `{kind}` está declarado duas vezes"),
             ));
         }
@@ -794,7 +738,7 @@ fn validate_plugins(plugins: &PluginsConfig) -> DomainResult<()> {
 fn validate_server(server: &ServerConfig) -> DomainResult<()> {
     if !(1024..=65535).contains(&server.port) {
         return Err(invalid(
-            "servidor.porta",
+            "server.port",
             format!("{} fora da faixa 1024 a 65535", server.port),
         ));
     }
@@ -803,13 +747,13 @@ fn validate_server(server: &ServerConfig) -> DomainResult<()> {
 
 fn validate_data(data: &DataConfig) -> DomainResult<()> {
     if data.directory.as_os_str().is_empty() {
-        return Err(invalid("dados.diretorio", "caminho vazio"));
+        return Err(invalid("data.directory", "caminho vazio"));
     }
     for (field, path) in [
-        ("dados.harness_db", &data.harness_db),
-        ("dados.rag_db", &data.rag_db),
-        ("dados.blobs", &data.blobs),
-        ("dados.modelos", &data.models),
+        ("data.harness_db", &data.harness_db),
+        ("data.rag_db", &data.rag_db),
+        ("data.blobs", &data.blobs),
+        ("data.models", &data.models),
     ] {
         if path.as_ref().is_some_and(|c| c.as_os_str().is_empty()) {
             return Err(invalid(field, "caminho vazio"));
@@ -822,7 +766,7 @@ fn validate_log(log: &LogConfig) -> DomainResult<()> {
     const NIVEIS: [&str; 5] = ["trace", "debug", "info", "warn", "error"];
     if !NIVEIS.contains(&log.level.as_str()) {
         return Err(invalid(
-            "log.nivel",
+            "log.level",
             format!(
                 "`{}` não é um nível; use trace, debug, info, warn ou error",
                 log.level
@@ -835,19 +779,19 @@ fn validate_log(log: &LogConfig) -> DomainResult<()> {
 fn validate_limits(limits: &LimitsConfig) -> DomainResult<()> {
     if !(1..=10_000).contains(&limits.concurrent_turns) {
         return Err(invalid(
-            "limites.turnos_simultaneos",
+            "limits.simultaneous_turns",
             "deve estar entre 1 e 10000",
         ));
     }
     if !(1..=limits.concurrent_turns).contains(&limits.concurrent_turns_per_org) {
         return Err(invalid(
-            "limites.turnos_simultaneos_por_org",
+            "limits.simultaneous_turns_per_org",
             "deve ser de 1 até o total de turnos simultâneos",
         ));
     }
     if !(1..=100_000).contains(&limits.rate_per_org_per_minute) {
         return Err(invalid(
-            "limites.taxa_por_org_por_minuto",
+            "limits.rate_per_org_per_minute",
             "deve estar entre 1 e 100000",
         ));
     }
@@ -857,13 +801,13 @@ fn validate_limits(limits: &LimitsConfig) -> DomainResult<()> {
 fn validate_llm(llm: &LlmConfig) -> DomainResult<()> {
     if llm.provider.trim().is_empty() {
         return Err(invalid(
-            "llm.provedor",
+            "llm.provider",
             "nome do provedor vazio; use openai_compativel",
         ));
     }
     if !llm_provider_accepted(&llm.provider) {
         return Err(invalid(
-            "llm.provedor",
+            "llm.provider",
             format!(
                 "`{}` não é um provedor aceito; use {} ou {}",
                 llm.provider, ACCEPTED_LLM_PROVIDERS[0], ACCEPTED_LLM_PROVIDERS[1]
@@ -873,28 +817,28 @@ fn validate_llm(llm: &LlmConfig) -> DomainResult<()> {
     validate_url("llm.url_base", &llm.url_base)?;
     if !valid_env_name(&llm.api_key_env) {
         return Err(invalid(
-            "llm.chave_env",
+            "llm.key_env",
             "deve ser o nome de uma variável de ambiente (letras, números e `_`, começando por letra ou `_`)",
         ));
     }
     if llm.model.trim().is_empty() {
-        return Err(invalid("llm.modelo", "nome do modelo vazio"));
+        return Err(invalid("llm.model", "nome do modelo vazio"));
     }
     if !(1..=600).contains(&llm.timeout_seconds) {
-        return Err(invalid("llm.timeout_segundos", "deve estar entre 1 e 600"));
+        return Err(invalid("llm.timeout_seconds", "deve estar entre 1 e 600"));
     }
     if llm.retries > 5 {
-        return Err(invalid("llm.retentativas", "no máximo 5"));
+        return Err(invalid("llm.retries", "no máximo 5"));
     }
     if !(1..=1000).contains(&llm.concurrent_calls) {
-        return Err(invalid("llm.simultaneos", "deve estar entre 1 e 1000"));
+        return Err(invalid("llm.simultaneous", "deve estar entre 1 e 1000"));
     }
     if !(0.0..=2.0).contains(&llm.temperature) {
-        return Err(invalid("llm.temperatura", "deve estar entre 0 e 2"));
+        return Err(invalid("llm.temperature", "deve estar entre 0 e 2"));
     }
     if !(1..=131_072).contains(&llm.max_output_tokens) {
         return Err(invalid(
-            "llm.max_tokens_saida",
+            "llm.max_output_tokens",
             "deve estar entre 1 e 131072",
         ));
     }
@@ -922,13 +866,13 @@ fn valid_env_name(name: &str) -> bool {
 fn validate_jev(jev: &JevConfig) -> DomainResult<()> {
     validate_url("jev.url_base", &jev.url_base)?;
     if jev.model.trim().is_empty() {
-        return Err(invalid("jev.modelo", "nome do modelo vazio"));
+        return Err(invalid("jev.model", "nome do modelo vazio"));
     }
     if !(1..=60).contains(&jev.timeout_seconds) {
-        return Err(invalid("jev.timeout_segundos", "deve estar entre 1 e 60"));
+        return Err(invalid("jev.timeout_seconds", "deve estar entre 1 e 60"));
     }
     if jev.retries > 3 {
-        return Err(invalid("jev.retentativas", "no máximo 3"));
+        return Err(invalid("jev.retries", "no máximo 3"));
     }
     Ok(())
 }
@@ -936,19 +880,19 @@ fn validate_jev(jev: &JevConfig) -> DomainResult<()> {
 fn validate_turn(turn: &TurnConfig) -> DomainResult<()> {
     if !(100..=60_000).contains(&turn.dispatch_interval_ms) {
         return Err(invalid(
-            "turno.intervalo_despacho_ms",
+            "turn.dispatch_interval_ms",
             "deve estar entre 100 e 60000 milissegundos",
         ));
     }
     if !(1..=10).contains(&turn.model_failure_attempts) {
         return Err(invalid(
-            "turno.tentativas_falha_modelo",
+            "turn.model_failure_attempts",
             "deve estar entre 1 e 10",
         ));
     }
     if !(1_000..=600_000).contains(&turn.model_failure_delay_ms) {
         return Err(invalid(
-            "turno.atraso_falha_modelo_ms",
+            "turn.model_failure_delay_ms",
             "deve estar entre 1000 e 600000 milissegundos",
         ));
     }
@@ -958,19 +902,19 @@ fn validate_turn(turn: &TurnConfig) -> DomainResult<()> {
 fn validate_handoff(handoff: &HandoffConfig) -> DomainResult<()> {
     if !(0.0..=1.0).contains(&handoff.guidance_confidence) {
         return Err(invalid(
-            "handoff.orientacao_confianca",
+            "handoff.guidance_confidence",
             "deve estar entre 0 e 1",
         ));
     }
     if !(1..=60).contains(&handoff.guidance_timeout_seconds) {
         return Err(invalid(
-            "handoff.orientacao_timeout_segundos",
+            "handoff.guidance_timeout_seconds",
             "deve estar entre 1 e 60",
         ));
     }
     if handoff.automatic_message.trim().is_empty() {
         return Err(invalid(
-            "handoff.mensagem_automatica",
+            "handoff.automatic_message",
             "a mensagem automática da transferência não pode ficar vazia",
         ));
     }
@@ -982,7 +926,7 @@ fn validate_admin(admin: &AdminConfig) -> DomainResult<()> {
         let label = token.label.trim();
         if label.is_empty() || label.chars().count() > 80 {
             return Err(invalid(
-                "admin.tokens_globais[].label",
+                "admin.global_tokens[].label",
                 format!(
                     "entrada {}: o rótulo deve ter de 1 a 80 caracteres",
                     position + 1
@@ -991,7 +935,7 @@ fn validate_admin(admin: &AdminConfig) -> DomainResult<()> {
         }
         if !token.hash.trim().starts_with("$argon2") {
             return Err(invalid(
-                "admin.tokens_globais[].hash",
+                "admin.global_tokens[].hash",
                 format!(
                     "entrada {}: o hash deve ser argon2 no formato PHC (`$argon2id$...`); \
                      gere com `poph token global`",
@@ -1012,13 +956,13 @@ fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> Domain
     for instance in instances {
         if OrgId::from_str(instance.org_id.trim()).is_err() {
             return Err(invalid(
-                "evolution.instancias.org_id",
+                "evolution.instances.org_id",
                 "não é um id de org válido",
             ));
         }
         if IntegrationId::from_str(instance.integration_id.trim()).is_err() {
             return Err(invalid(
-                "evolution.instancias.integracao_id",
+                "evolution.instances.integracao_id",
                 "não é um id de integração válido",
             ));
         }
@@ -1030,7 +974,7 @@ fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> Domain
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
         if !safe_name {
             return Err(invalid(
-                "evolution.instancias.instancia",
+                "evolution.instances.instancia",
                 "use letras, números, `-` ou `_` (até 64 caracteres), como o nome da instância na Evolution",
             ));
         }
@@ -1042,13 +986,13 @@ fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> Domain
             && !variable.starts_with(|c: char| c.is_ascii_digit());
         if !valid_variable {
             return Err(invalid(
-                "evolution.instancias.segredo_env",
-                "nome de variável de ambiente em maiúsculas (ex.: POPH_EVO_SEGREDO_LOJA)",
+                "evolution.instances.segredo_env",
+                "nome de variável de ambiente em maiúsculas (ex.: POPH_EVO_SECRET_STORE)",
             ));
         }
         if !seen.insert((instance.org_id.trim().to_owned(), name.to_owned())) {
             return Err(invalid(
-                "evolution.instancias",
+                "evolution.instances",
                 "a mesma instância aparece duas vezes para a mesma org",
             ));
         }
@@ -1179,25 +1123,25 @@ fn validate_matrix(matrix: &MatrixConfig) -> DomainResult<()> {
     }
     if !prefix_valid(&matrix.prefix) {
         return Err(invalid(
-            "matrix.prefixo",
+            "matrix.prefix",
             "use de 1 a 12 caracteres entre `a` e `z` ou `0` e `9`",
         ));
     }
     if !(1..=64).contains(&matrix.concurrency) {
-        return Err(invalid("matrix.concorrencia", "fora da faixa 1 a 64"));
+        return Err(invalid("matrix.concurrency", "fora da faixa 1 a 64"));
     }
     if !(50..=60_000).contains(&matrix.interval_ms) {
-        return Err(invalid("matrix.intervalo_ms", "fora da faixa 50 a 60000"));
+        return Err(invalid("matrix.interval_ms", "fora da faixa 50 a 60000"));
     }
     if matrix.agent_power > 100 {
         return Err(invalid(
-            "matrix.poder_agente",
+            "matrix.agent_power",
             "power level do Matrix vai de 0 a 100",
         ));
     }
     if !(1..=365).contains(&matrix.attachment_retention_days) {
         return Err(invalid(
-            "matrix.midia_retencao_dias",
+            "matrix.attachment_retention_days",
             "fora da faixa 1 a 365 dias",
         ));
     }
@@ -1213,44 +1157,39 @@ fn validate_flows(flows: &FlowsConfig) -> DomainResult<()> {
         }
     }
     range_u64(
-        "fluxos.max_fluxos_por_org",
+        "flows.max_flows_per_org",
         u64::from(flows.max_flows_per_org),
         1,
         10_000,
     )?;
     range_u64(
-        "fluxos.max_fonte_bytes",
+        "flows.max_source_bytes",
         flows.max_source_bytes,
         1_024,
         1_048_576,
     )?;
-    range_u64("fluxos.max_nos", u64::from(flows.max_nodes), 1, 60)?;
+    range_u64("flows.max_nodes", u64::from(flows.max_nodes), 1, 60)?;
     range_u64(
-        "fluxos.max_dados_bytes",
+        "flows.max_data_bytes",
         flows.max_data_bytes,
         1_024,
         10_485_760,
     )?;
+    range_u64("flows.max_rule_ticks", flows.max_rule_ticks, 100, 1_000_000)?;
     range_u64(
-        "fluxos.max_ticks_regra",
-        flows.max_rule_ticks,
-        100,
-        1_000_000,
-    )?;
-    range_u64(
-        "fluxos.max_heap_regra",
+        "flows.max_rule_heap",
         flows.max_rule_heap,
         65_536,
         67_108_864,
     )?;
     range_u64(
-        "fluxos.max_saltos_decisao",
+        "flows.max_decision_jumps",
         u64::from(flows.max_decision_hops),
         1,
         100,
     )?;
     range_u64(
-        "fluxos.cache_revisoes_mb",
+        "flows.revision_cache_mb",
         u64::from(flows.revision_cache_mb),
         0,
         4096,
@@ -1590,7 +1529,7 @@ mod tests {
         cfg.turn.model_failure_attempts = 0;
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
-                assert_eq!(field, "turno.tentativas_falha_modelo")
+                assert_eq!(field, "turn.model_failure_attempts")
             }
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
@@ -1598,7 +1537,7 @@ mod tests {
         cfg.turn.model_failure_delay_ms = 999;
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
-                assert_eq!(field, "turno.atraso_falha_modelo_ms")
+                assert_eq!(field, "turn.model_failure_delay_ms")
             }
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
@@ -1609,7 +1548,7 @@ mod tests {
         let mut cfg = HarnessConfig::default();
         cfg.server.port = 80;
         match cfg.validate() {
-            Err(DomainError::Validation { field, .. }) => assert_eq!(field, "servidor.porta"),
+            Err(DomainError::Validation { field, .. }) => assert_eq!(field, "server.port"),
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
     }
@@ -1621,7 +1560,7 @@ mod tests {
         cfg.limits.concurrent_turns_per_org = 11;
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
-                assert_eq!(field, "limites.turnos_simultaneos_por_org")
+                assert_eq!(field, "limits.simultaneous_turns_per_org")
             }
             other => panic!("esperado erro de validação, veio {other:?}"),
         }
@@ -1654,7 +1593,7 @@ mod tests {
         cfg.llm.provider = String::new();
         match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
-                assert_eq!(field, "llm.provedor");
+                assert_eq!(field, "llm.provider");
                 assert!(reason.contains("vazio"), "{reason}");
             }
             other => panic!("esperado erro de validação, veio {other:?}"),
@@ -1663,7 +1602,7 @@ mod tests {
         cfg.llm.provider = "openai".to_owned();
         match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
-                assert_eq!(field, "llm.provedor");
+                assert_eq!(field, "llm.provider");
                 assert!(reason.contains("openai_compativel"), "{reason}");
                 assert!(reason.contains("antigravity2api"), "{reason}");
             }
@@ -1789,7 +1728,7 @@ mod tests {
             let mut cfg = HarnessConfig::default();
             cfg.llm.api_key_env = name.to_owned();
             match cfg.validate() {
-                Err(DomainError::Validation { field, .. }) => assert_eq!(field, "llm.chave_env"),
+                Err(DomainError::Validation { field, .. }) => assert_eq!(field, "llm.key_env"),
                 other => panic!("esperado erro de validação para `{name}`, veio {other:?}"),
             }
         }
@@ -1820,7 +1759,7 @@ mod tests {
         });
         match cfg.validate() {
             Err(DomainError::Validation { field, reason }) => {
-                assert_eq!(field, "admin.tokens_globais[].hash");
+                assert_eq!(field, "admin.global_tokens[].hash");
                 assert!(reason.contains("argon2"), "motivo: {reason}");
             }
             other => panic!("esperado erro de validação, veio {other:?}"),
@@ -2134,7 +2073,7 @@ mod matrix_tests {
             let mut matrix = enabled_matrix();
             matrix.prefix = prefix.to_owned();
             let cfg = config_with(matrix);
-            assert_eq!(error_field(&cfg), "matrix.prefixo");
+            assert_eq!(error_field(&cfg), "matrix.prefix");
             let message = cfg.validate().unwrap_err().to_string();
             if !prefix.is_empty() {
                 assert!(
@@ -2173,25 +2112,25 @@ mod matrix_tests {
         let mut cases: Vec<(MatrixConfig, &'static str)> = Vec::new();
         let mut matrix = enabled_matrix();
         matrix.concurrency = 0;
-        cases.push((matrix, "matrix.concorrencia"));
+        cases.push((matrix, "matrix.concurrency"));
         let mut matrix = enabled_matrix();
         matrix.concurrency = 65;
-        cases.push((matrix, "matrix.concorrencia"));
+        cases.push((matrix, "matrix.concurrency"));
         let mut matrix = enabled_matrix();
         matrix.interval_ms = 49;
-        cases.push((matrix, "matrix.intervalo_ms"));
+        cases.push((matrix, "matrix.interval_ms"));
         let mut matrix = enabled_matrix();
         matrix.interval_ms = 60_001;
-        cases.push((matrix, "matrix.intervalo_ms"));
+        cases.push((matrix, "matrix.interval_ms"));
         let mut matrix = enabled_matrix();
         matrix.agent_power = 101;
-        cases.push((matrix, "matrix.poder_agente"));
+        cases.push((matrix, "matrix.agent_power"));
         let mut matrix = enabled_matrix();
         matrix.attachment_retention_days = 0;
-        cases.push((matrix, "matrix.midia_retencao_dias"));
+        cases.push((matrix, "matrix.attachment_retention_days"));
         let mut matrix = enabled_matrix();
         matrix.attachment_retention_days = 366;
-        cases.push((matrix, "matrix.midia_retencao_dias"));
+        cases.push((matrix, "matrix.attachment_retention_days"));
         for (matrix, expected) in cases {
             assert_eq!(error_field(&config_with(matrix)), expected);
         }
@@ -2200,11 +2139,11 @@ mod matrix_tests {
     #[test]
     fn unknown_key_in_section_is_rejected() {
         let error = serde_json::from_str::<HarnessConfig>(
-            r#"{"matrix": {"habilitado": true, "naoexiste": 1}}"#,
+            r#"{"matrix": {"enabled": true, "doesnotexist": 1}}"#,
         )
         .expect_err("chave desconhecida deve ser recusada");
         assert!(
-            error.to_string().contains("naoexiste"),
+            error.to_string().contains("doesnotexist"),
             "o erro deve citar a chave: {error}"
         );
     }
@@ -2222,26 +2161,26 @@ mod flows_tests {
     use super::*;
 
     const RANGES: &[(&str, u64, u64)] = &[
-        ("max_fluxos_por_org", 1, 10_000),
-        ("max_fonte_bytes", 1_024, 1_048_576),
-        ("max_nos", 1, 60),
-        ("max_dados_bytes", 1_024, 10_485_760),
-        ("max_ticks_regra", 100, 1_000_000),
-        ("max_heap_regra", 65_536, 67_108_864),
-        ("max_saltos_decisao", 1, 100),
-        ("cache_revisoes_mb", 0, 4096),
+        ("max_flows_per_org", 1, 10_000),
+        ("max_source_bytes", 1_024, 1_048_576),
+        ("max_nodes", 1, 60),
+        ("max_data_bytes", 1_024, 10_485_760),
+        ("max_rule_ticks", 100, 1_000_000),
+        ("max_rule_heap", 65_536, 67_108_864),
+        ("max_decision_jumps", 1, 100),
+        ("revision_cache_mb", 0, 4096),
     ];
 
     fn set(flows: &mut FlowsConfig, name: &str, value: u64) {
         match name {
-            "max_fluxos_por_org" => flows.max_flows_per_org = u32::try_from(value).unwrap(),
-            "max_fonte_bytes" => flows.max_source_bytes = value,
-            "max_nos" => flows.max_nodes = u32::try_from(value).unwrap(),
-            "max_dados_bytes" => flows.max_data_bytes = value,
-            "max_ticks_regra" => flows.max_rule_ticks = value,
-            "max_heap_regra" => flows.max_rule_heap = value,
-            "max_saltos_decisao" => flows.max_decision_hops = u32::try_from(value).unwrap(),
-            "cache_revisoes_mb" => flows.revision_cache_mb = u32::try_from(value).unwrap(),
+            "max_flows_per_org" => flows.max_flows_per_org = u32::try_from(value).unwrap(),
+            "max_source_bytes" => flows.max_source_bytes = value,
+            "max_nodes" => flows.max_nodes = u32::try_from(value).unwrap(),
+            "max_data_bytes" => flows.max_data_bytes = value,
+            "max_rule_ticks" => flows.max_rule_ticks = value,
+            "max_rule_heap" => flows.max_rule_heap = value,
+            "max_decision_jumps" => flows.max_decision_hops = u32::try_from(value).unwrap(),
+            "revision_cache_mb" => flows.revision_cache_mb = u32::try_from(value).unwrap(),
             other => panic!("chave sem faixa no teste: {other}"),
         }
     }
@@ -2295,7 +2234,7 @@ mod flows_tests {
     #[test]
     fn each_range_rejects_outside_and_names_key() {
         for (name, min, max) in RANGES {
-            let expected = format!("fluxos.{name}");
+            let expected = format!("flows.{name}");
             let mut above = FlowsConfig::default();
             set(&mut above, name, max + 1);
             assert_eq!(error_field(above), expected, "{name} acima do máximo");
@@ -2319,7 +2258,7 @@ mod flows_tests {
         };
         let error = with(flows).validate().expect_err("61 nós passa do limite");
         let text = error.to_string();
-        assert!(text.contains("fluxos.max_nos"), "{text}");
+        assert!(text.contains("flows.max_nodes"), "{text}");
         assert!(text.contains("1 a 60"), "{text}");
         assert!(
             !text.contains("61"),
@@ -2343,21 +2282,21 @@ mod flows_tests {
             max_decision_hops: 0,
             ..FlowsConfig::default()
         };
-        assert_eq!(error_field(flows), "fluxos.max_saltos_decisao");
+        assert_eq!(error_field(flows), "flows.max_decision_jumps");
     }
 
     #[test]
     fn negative_number_in_section_is_rejected_by_type() {
-        let error = serde_json::from_str::<HarnessConfig>(r#"{"fluxos": {"max_nos": -1}}"#)
+        let error = serde_json::from_str::<HarnessConfig>(r#"{"flows": {"max_nodes": -1}}"#)
             .expect_err("negativo não cabe em u32");
         assert!(error.to_string().contains("u32"), "{error}");
     }
 
     #[test]
     fn unknown_key_in_flows_section_is_rejected() {
-        let error = serde_json::from_str::<HarnessConfig>(r#"{"fluxos": {"naoexiste": 1}}"#)
+        let error = serde_json::from_str::<HarnessConfig>(r#"{"flows": {"doesnotexist": 1}}"#)
             .expect_err("chave desconhecida deve ser recusada");
-        assert!(error.to_string().contains("naoexiste"), "{error}");
+        assert!(error.to_string().contains("doesnotexist"), "{error}");
     }
 
     #[test]

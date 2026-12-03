@@ -24,7 +24,7 @@ use tracing_subscriber::fmt::MakeWriter;
 const TOKEN_GLOBAL: &str = "pophg_teste-global-hr44b";
 const EVO_KEY: &str = "chave-evo-hr44b-ABC123";
 const WEBHOOK_SECRET: &str = "segredo-webhook-hr44b";
-const SECRET_VAR: &str = "POPH_EVO_SEGREDO_HR44B";
+const SECRET_VAR: &str = "POPH_EVO_SECRET_HR44B";
 const PHONE: &str = "5511999990000";
 
 #[derive(Clone)]

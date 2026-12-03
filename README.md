@@ -115,7 +115,7 @@ back to the behavior without it.**
 | G8 | the customer ended the conversation | on |
 | G9 | start a flow (see [Flows and Cases](#flows-and-cases)) | on when the agent has a flow granted |
 
-The Jev itself is off by default (`jev.ativo = false`) and each gate can be switched globally or per agent.
+The Jev itself is off by default (`jev.active = false`) and each gate can be switched globally or per agent.
 Details, measurements and calibration: [`docs/JEV.md`](docs/JEV.md).
 
 ### Channels
@@ -216,27 +216,27 @@ cargo build --release --workspace
 Create a minimal `poph.toml`:
 
 ```toml
-[servidor]
-porta = 7480
+[server]
+port = 7480
 
-[dados]
-diretorio = "data"
+[data]
+directory = "data"
 
 [llm]
 url_base = "http://127.0.0.1:8045/v1"   # your OpenAI-compatible endpoint
-modelo   = "gemini-3.8-flash-tiered"    # the model it serves
+model    = "gemini-3.8-flash-tiered"    # the model it serves
 ```
 
 Secrets live only in the environment:
 
 ```bash
-export POPH_CHAVE_CIFRA="$(head -c 32 /dev/urandom | base64)"   # keep it: it encrypts stored secrets
+export POPH_CIPHER_KEY="$(head -c 32 /dev/urandom | base64)"   # keep it: it encrypts stored secrets
 export ANTIGRAVITY_API_KEY='<the key for your model endpoint>'
 ```
 
 | Variable | Purpose | Required |
 |---|---|---|
-| `POPH_CHAVE_CIFRA` | encryption key for stored secrets | always |
+| `POPH_CIPHER_KEY` | encryption key for stored secrets | always |
 | `ANTIGRAVITY_API_KEY` | key for the model endpoint | always |
 | `TYPESAFE_API_KEY` | Jev | only with the Jev on |
 | `EVOLUTION_API_KEY` | WhatsApp through EvolutionAPI | only with an `[evolution]` section |
@@ -428,7 +428,7 @@ Full language reference, the "configure → what happens" table and the list of 
 
 The `poph-matrix` module mirrors each conversation into a Matrix room so your team can serve it in
 [Element](https://element.io), and returns to the customer whatever the agent types. It can be **switched
-off** (no `[matrix]` section, or `habilitado = false`, and none of it loads) and it is **not on the customer's
+off** (no `[matrix]` section, or `enabled = false`, and none of it loads) and it is **not on the customer's
 path**: it reads what the turn already stored and publishes to Synapse. With Synapse down, customer service
 keeps working and the queue drains when it comes back.
 
@@ -449,10 +449,10 @@ keeps working and the queue drains when it comes back.
 
 ```toml
 [matrix]
-habilitado     = true
+enabled        = true
 homeserver_url = "https://synapse.example.com"
 server_name    = "example.com"
-prefixo        = "ph"        # prefix for virtual users and aliases (differs from other integrations on the Synapse)
+prefix         = "ph"        # prefix for virtual users and aliases (differs from other integrations on the Synapse)
 ```
 
 ```bash

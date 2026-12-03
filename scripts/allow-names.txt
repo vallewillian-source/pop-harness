@@ -177,13 +177,12 @@ name	ANTIGRAVITY_API_KEY	published variavel ambiente: ANTIGRAVITY_API_KEY
 name	any	flow language word, frozen by P6
 name	any_of	flow language word, frozen by P6
 name	apikey	published protocolo plugin: apikey
-name	ativo	published chave toml: ativo
-name	atraso_falha_modelo_ms	published chave toml: atraso_falha_modelo_ms
 name	attachments	published tabela: attachments
 name	attachments_json	published coluna: attachments_json
 name	attempts	published coluna: attempts
 name	audit_log	published tabela: audit_log
 name	author_name	published coluna: author_name
+name	automatic_message	published chave toml: automatic_message
 name	avg_messages_per_conversation	published campo json: avg_messages_per_conversation
 name	avg_resolution_ms	published campo json: avg_resolution_ms
 name	backlog	published campo json: backlog
@@ -196,7 +195,6 @@ name	bool	flow language word, frozen by P6
 name	by_agent	published campo json: by_agent
 name	by_channel	published campo json: by_channel
 name	by_day	published campo json: by_day
-name	cache_revisoes_mb	published chave toml: cache_revisoes_mb
 name	calls	published flag cli: calls
 name	cancel	published rota: cancel
 name	capacidades	published protocolo plugin: capacidades
@@ -226,7 +224,6 @@ name	CategoryJson	published schema openapi: CategoryJson
 name	channel	published coluna: channel
 name	ChannelJson	published schema openapi: ChannelJson
 name	chat	published rota: chat
-name	chave_env	published chave toml: chave_env
 name	check	published comando cli: check
 name	client_name	published coluna: client_name
 name	client_name_mirrored	published coluna: client_name_mirrored
@@ -281,13 +278,14 @@ name	current_node	published coluna: current_node
 name	current_revision	published coluna: current_revision
 name	current_step_key	published campo json: current_step_key
 name	cursor	published flag cli: cursor
-name	dados	published chave toml: dados
 name	Data	published schema openapi: Data
+name	data	published chave toml: data
 name	data_json	published coluna: data_json
 name	databases	published campo json: databases
 name	DatabasesVersion	published schema openapi: DatabasesVersion
 name	date	published campo json: date
 name	DayJson	published schema openapi: DayJson
+name	days	published chave toml: days
 name	DayUsageJson	published schema openapi: DayUsageJson
 name	decision	flow language word, frozen by P6
 name	default_department_id	published coluna: default_department_id
@@ -310,15 +308,15 @@ name	descricao	published coluna: descricao
 name	description	published coluna: description
 name	detail_json	published coluna: detail_json
 name	details	published campo json: details
-name	dias	published chave toml: dias
 name	dict	flow language word, frozen by P6
 name	diff	published rota: diff
 name	different	flow language word, frozen by P6
 name	direction	published coluna: direction
-name	diretorio	published chave toml: diretorio
+name	directory	published chave toml: directory
 name	disable	published comando cli: disable
 name	DisabledSpaceJson	published schema openapi: DisabledSpaceJson
 name	disconnect	published rota: disconnect
+name	dispatch_interval_ms	published chave toml: dispatch_interval_ms
 name	doctor	published comando cli: doctor
 name	draft_source	published coluna: draft_source
 name	dry	published flag cli: dry
@@ -331,7 +329,6 @@ name	EnableDisable	published schema openapi: EnableDisable
 name	EnableSpace	published schema openapi: EnableSpace
 name	end	flow language word, frozen by P6
 name	end_reason	published coluna: end_reason
-name	endereco	published chave toml: endereco
 name	engine_turn_id	published coluna: engine_turn_id
 name	entered_at	published coluna: entered_at
 name	entity	published coluna: entity
@@ -397,11 +394,11 @@ name	flows_show	published operation id: flows_show
 name	flows_show_revision	published operation id: flows_show_revision
 name	flows_update	published operation id: flows_update
 name	flows_validate	published operation id: flows_validate
-name	fluxos	published chave toml: fluxos
+name	fluxos	published backup: fluxos
 name	fonte	published coluna: fonte
 name	force	published flag cli: force
 name	format	published rota: format
-name	formato	published chave toml: formato
+name	formato	published backup: formato
 name	forward	flow language word, frozen by P6
 name	from	published flag cli: from
 name	function	flow language word, frozen by P6
@@ -416,11 +413,18 @@ name	g8	published chave toml: g8
 name	g9	published chave toml: g9
 name	gates	published chave toml: gates
 name	global	published comando cli: global
+name	global_tokens	published chave toml: global_tokens
 name	greater	flow language word, frozen by P6
 name	group	published comando cli: group
 name	group_id	published coluna: group_id
 name	grouping	published flag cli: grouping
 name	grouping_window_ms	published coluna: grouping_window_ms
+name	guidance_active	published chave toml: guidance_active
+name	guidance_confidence	published chave toml: guidance_confidence
+name	guidance_contact_product_ingestion	published chave toml: guidance_contact_product_ingestion
+name	guidance_other_health_risk	published chave toml: guidance_other_health_risk
+name	guidance_timeout_seconds	published chave toml: guidance_timeout_seconds
+name	guidance_venomous_animal	published chave toml: guidance_venomous_animal
 name	h	published flag cli: h
 name	handoff	published campo json: handoff
 name	handoff_department	published campo json: handoff_department
@@ -461,7 +465,6 @@ name	integrations_delete	published operation id: integrations_delete
 name	integrations_list	published operation id: integrations_list
 name	integrations_show	published operation id: integrations_show
 name	integrations_update	published operation id: integrations_update
-name	intervalo_despacho_ms	published chave toml: intervalo_despacho_ms
 name	item	published comando cli: item
 name	ItemData	published schema openapi: ItemData
 name	items	published rota: items
@@ -516,6 +519,7 @@ name	json	published flag cli: json
 name	k	published flag cli: k
 name	kb	published comando cli: kb
 name	key	published coluna: key
+name	key_env	published chave toml: key_env
 name	kind	published coluna: kind
 name	knowledge	published rota: knowledge
 name	knowledge_create	published operation id: knowledge_create
@@ -542,8 +546,10 @@ name	last_seq	published coluna: last_seq
 name	last_status	published coluna: last_status
 name	len	flow language word, frozen by P6
 name	less	flow language word, frozen by P6
+name	level	published chave toml: level
 name	limit	published flag cli: limit
-name	limites	published chave toml: limites
+name	limites	published protocolo plugin: limites
+name	limits	published chave toml: limits
 name	link	published comando cli: link
 name	list	flow language word, frozen by P6
 name	ListJson_CategoryJson	published schema openapi: ListJson_CategoryJson
@@ -579,23 +585,21 @@ name	max	flow language word, frozen by P6
 name	max_anexo_bytes	published protocolo plugin: max_anexo_bytes
 name	max_context_messages	published coluna: max_context_messages
 name	max_context_tokens	published coluna: max_context_tokens
-name	max_dados_bytes	published chave toml: max_dados_bytes
-name	max_fluxos_por_org	published chave toml: max_fluxos_por_org
-name	max_fonte_bytes	published chave toml: max_fonte_bytes
-name	max_heap_regra	published chave toml: max_heap_regra
+name	max_data_bytes	published chave toml: max_data_bytes
+name	max_decision_jumps	published chave toml: max_decision_jumps
+name	max_flows_per_org	published chave toml: max_flows_per_org
 name	max_minutes	published campo json: max_minutes
-name	max_nos	published chave toml: max_nos
+name	max_nodes	published chave toml: max_nodes
 name	max_output_tokens	published coluna: max_output_tokens
-name	max_saltos_decisao	published chave toml: max_saltos_decisao
+name	max_rule_heap	published chave toml: max_rule_heap
+name	max_rule_ticks	published chave toml: max_rule_ticks
+name	max_source_bytes	published chave toml: max_source_bytes
 name	max_text_bytes	published chave toml: max_text_bytes
 name	max_texto_bytes	published protocolo plugin: max_texto_bytes
-name	max_ticks_regra	published chave toml: max_ticks_regra
-name	max_tokens_saida	published chave toml: max_tokens_saida
 name	max_tool_calls	published campo json: max_tool_calls
 name	max_tool_calls_per_message	published coluna: max_tool_calls_per_message
 name	max_tool_rounds	published coluna: max_tool_rounds
 name	memory_bytes	published campo json: memory_bytes
-name	mensagem_automatica	published chave toml: mensagem_automatica
 name	message	published campo json: message
 name	message_id	published coluna: message_id
 name	message_to_customer	flow language word, frozen by P6
@@ -611,13 +615,14 @@ name	mime	published coluna: mime
 name	min	flow language word, frozen by P6
 name	min_minutes	published campo json: min_minutes
 name	model	published coluna: model
-name	modelo	published chave toml: modelo
+name	model_failure_attempts	published chave toml: model_failure_attempts
+name	model_failure_delay_ms	published chave toml: model_failure_delay_ms
+name	model_turn_refusal	published chave toml: model_turn_refusal
 name	ms	published flag cli: ms
 name	mxc	published coluna: mxc
 name	name	published coluna: name
 name	next_attempt_at	published coluna: next_attempt_at
 name	next_cursor	published campo json: next_cursor
-name	nivel	published chave toml: nivel
 name	no_id	published coluna: no_id
 name	node_id	published campo json: node_id
 name	NodeCountJson	published schema openapi: NodeCountJson
@@ -650,12 +655,6 @@ name	orgs_delete	published operation id: orgs_delete
 name	orgs_list	published operation id: orgs_list
 name	orgs_show	published operation id: orgs_show
 name	orgs_update	published operation id: orgs_update
-name	orientacao_animal_peconhento	published chave toml: orientacao_animal_peconhento
-name	orientacao_ativa	published chave toml: orientacao_ativa
-name	orientacao_confianca	published chave toml: orientacao_confianca
-name	orientacao_ingestao_contato_produto	published chave toml: orientacao_ingestao_contato_produto
-name	orientacao_outro_risco_saude	published chave toml: orientacao_outro_risco_saude
-name	orientacao_timeout_segundos	published chave toml: orientacao_timeout_segundos
 name	origin	published coluna: origin
 name	out	published flag cli: out
 name	outbox	published tabela: outbox
@@ -671,90 +670,94 @@ name	peer	published campo json: peer
 name	pending_failures	published campo json: pending_failures
 name	plugin	published binario: plugin
 name	poph	published binario: poph
-name	POPH_ACEITE_DIR	published variavel ambiente: POPH_ACEITE_DIR
-name	poph_agentes_carregados	published metrica: poph_agentes_carregados
-name	poph_chamadas_evolution_total	published metrica: poph_chamadas_evolution_total
-name	poph_chamadas_jev_total	published metrica: poph_chamadas_jev_total
-name	poph_chamadas_llm_total	published metrica: poph_chamadas_llm_total
-name	POPH_CHAVE_CIFRA	published variavel ambiente: POPH_CHAVE_CIFRA
+name	POPH_ACCEPTANCE_DIR	published variavel ambiente: POPH_ACCEPTANCE_DIR
+name	poph_agents_loaded	published metrica: poph_agents_loaded
+name	poph_calls_evolution_total	published metrica: poph_calls_evolution_total
+name	poph_calls_jev_total	published metrica: poph_calls_jev_total
+name	poph_calls_llm_total	published metrica: poph_calls_llm_total
+name	POPH_CIPHER_KEY	published variavel ambiente: POPH_CIPHER_KEY
 name	POPH_CLUSTER	published variavel ambiente: POPH_CLUSTER
 name	POPH_CLUSTER_SECRET	published variavel ambiente: POPH_CLUSTER_SECRET
 name	POPH_CONFIG	published variavel ambiente: POPH_CONFIG
-name	poph_conversas_ativas	published metrica: poph_conversas_ativas
-name	POPH_DADOS_DIRETORIO	published variavel ambiente: POPH_DADOS_DIRETORIO
-name	poph_erros_evolution_total	published metrica: poph_erros_evolution_total
-name	poph_erros_jev_total	published metrica: poph_erros_jev_total
-name	poph_erros_llm_total	published metrica: poph_erros_llm_total
+name	poph_conversations_active	published metrica: poph_conversations_active
+name	POPH_DATA_DIRECTORY	published variavel ambiente: POPH_DATA_DIRECTORY
+name	poph_errors_evolution_total	published metrica: poph_errors_evolution_total
+name	poph_errors_jev_total	published metrica: poph_errors_jev_total
+name	poph_errors_llm_total	published metrica: poph_errors_llm_total
+name	POPH_EVO_SECRET_STORE	published variavel ambiente: POPH_EVO_SECRET_STORE
 name	POPH_EVO_SEGREDO_LOJA	published variavel ambiente: POPH_EVO_SEGREDO_LOJA
-name	POPH_EVOLUTION_REAL_CHAVE	published variavel ambiente: POPH_EVOLUTION_REAL_CHAVE
+name	POPH_EVOLUTION_REAL_KEY	published variavel ambiente: POPH_EVOLUTION_REAL_KEY
 name	POPH_EVOLUTION_REAL_URL	published variavel ambiente: POPH_EVOLUTION_REAL_URL
-name	poph_fila_saida	published metrica: poph_fila_saida
-name	poph_fila_turnos	published metrica: poph_fila_turnos
-name	POPH_FLUXOS_ATIVO	published variavel ambiente: POPH_FLUXOS_ATIVO
-name	poph_fluxos_cache_acertos_total	published metrica: poph_fluxos_cache_acertos_total
-name	poph_fluxos_cache_bytes	published metrica: poph_fluxos_cache_bytes
-name	poph_fluxos_cache_cargas_total	published metrica: poph_fluxos_cache_cargas_total
-name	poph_fluxos_cache_em_uso_poupadas_total	published metrica: poph_fluxos_cache_em_uso_poupadas_total
-name	poph_fluxos_cache_erros_total	published metrica: poph_fluxos_cache_erros_total
-name	poph_fluxos_cache_esperas_total	published metrica: poph_fluxos_cache_esperas_total
-name	poph_fluxos_cache_nao_cacheadas_total	published metrica: poph_fluxos_cache_nao_cacheadas_total
-name	POPH_FLUXOS_CACHE_REVISOES_MB	published variavel ambiente: POPH_FLUXOS_CACHE_REVISOES_MB
-name	poph_fluxos_efeitos_enviados_total	published metrica: poph_fluxos_efeitos_enviados_total
-name	poph_fluxos_efeitos_falhas_total	published metrica: poph_fluxos_efeitos_falhas_total
-name	poph_fluxos_efeitos_pendentes_total	published metrica: poph_fluxos_efeitos_pendentes_total
-name	poph_fluxos_erros_regra_total	published metrica: poph_fluxos_erros_regra_total
-name	poph_fluxos_execucoes_abandonadas_total	published metrica: poph_fluxos_execucoes_abandonadas_total
-name	poph_fluxos_execucoes_concluidas_total	published metrica: poph_fluxos_execucoes_concluidas_total
-name	poph_fluxos_execucoes_falhas_total	published metrica: poph_fluxos_execucoes_falhas_total
-name	poph_fluxos_execucoes_iniciadas_total	published metrica: poph_fluxos_execucoes_iniciadas_total
-name	poph_fluxos_expulsoes_total	published metrica: poph_fluxos_expulsoes_total
-name	poph_fluxos_g9_abaixo_do_limiar_total	published metrica: poph_fluxos_g9_abaixo_do_limiar_total
-name	poph_fluxos_g9_fallback_total	published metrica: poph_fluxos_g9_fallback_total
-name	poph_fluxos_g9_iniciou_total	published metrica: poph_fluxos_g9_iniciou_total
-name	poph_fluxos_g9_nenhum_total	published metrica: poph_fluxos_g9_nenhum_total
-name	POPH_FLUXOS_MAX_DADOS_BYTES	published variavel ambiente: POPH_FLUXOS_MAX_DADOS_BYTES
-name	POPH_FLUXOS_MAX_FLUXOS_POR_ORG	published variavel ambiente: POPH_FLUXOS_MAX_FLUXOS_POR_ORG
-name	POPH_FLUXOS_MAX_FONTE_BYTES	published variavel ambiente: POPH_FLUXOS_MAX_FONTE_BYTES
-name	POPH_FLUXOS_MAX_HEAP_REGRA	published variavel ambiente: POPH_FLUXOS_MAX_HEAP_REGRA
-name	POPH_FLUXOS_MAX_NOS	published variavel ambiente: POPH_FLUXOS_MAX_NOS
+name	POPH_FLOWS_ACTIVE	published variavel ambiente: POPH_FLOWS_ACTIVE
+name	poph_flows_cache_bytes	published metrica: poph_flows_cache_bytes
+name	poph_flows_cache_errors_total	published metrica: poph_flows_cache_errors_total
+name	poph_flows_cache_hits_total	published metrica: poph_flows_cache_hits_total
+name	poph_flows_cache_in_use_saved_total	published metrica: poph_flows_cache_in_use_saved_total
+name	poph_flows_cache_loads_total	published metrica: poph_flows_cache_loads_total
+name	poph_flows_cache_not_cached_total	published metrica: poph_flows_cache_not_cached_total
+name	POPH_FLOWS_CACHE_REVISIONS_MB	published variavel ambiente: POPH_FLOWS_CACHE_REVISIONS_MB
+name	poph_flows_cache_waits_total	published metrica: poph_flows_cache_waits_total
+name	poph_flows_effects_failures_total	published metrica: poph_flows_effects_failures_total
+name	poph_flows_effects_pending_total	published metrica: poph_flows_effects_pending_total
+name	poph_flows_effects_sent_total	published metrica: poph_flows_effects_sent_total
+name	poph_flows_evictions_total	published metrica: poph_flows_evictions_total
+name	poph_flows_executions_abandoned_total	published metrica: poph_flows_executions_abandoned_total
+name	poph_flows_executions_completed_total	published metrica: poph_flows_executions_completed_total
+name	poph_flows_executions_failures_total	published metrica: poph_flows_executions_failures_total
+name	poph_flows_executions_started_total	published metrica: poph_flows_executions_started_total
+name	poph_flows_g9_below_threshold_total	published metrica: poph_flows_g9_below_threshold_total
+name	poph_flows_g9_fallback_total	published metrica: poph_flows_g9_fallback_total
+name	poph_flows_g9_none_total	published metrica: poph_flows_g9_none_total
+name	poph_flows_g9_started_total	published metrica: poph_flows_g9_started_total
+name	POPH_FLOWS_MAX_DATA_BYTES	published variavel ambiente: POPH_FLOWS_MAX_DATA_BYTES
+name	POPH_FLOWS_MAX_DECISION_JUMPS	published variavel ambiente: POPH_FLOWS_MAX_DECISION_JUMPS
+name	POPH_FLOWS_MAX_FLOWS_PER_ORG	published variavel ambiente: POPH_FLOWS_MAX_FLOWS_PER_ORG
+name	POPH_FLOWS_MAX_HEAP_RULE	published variavel ambiente: POPH_FLOWS_MAX_HEAP_RULE
+name	POPH_FLOWS_MAX_NODES	published variavel ambiente: POPH_FLOWS_MAX_NODES
+name	POPH_FLOWS_MAX_SOURCE_BYTES	published variavel ambiente: POPH_FLOWS_MAX_SOURCE_BYTES
+name	POPH_FLOWS_MAX_TICKS_RULE	published variavel ambiente: POPH_FLOWS_MAX_TICKS_RULE
+name	poph_flows_revisions_in_cache	published metrica: poph_flows_revisions_in_cache
+name	poph_flows_revisions_in_use	published metrica: poph_flows_revisions_in_use
+name	poph_flows_rule_errors_total	published metrica: poph_flows_rule_errors_total
 name	POPH_FLUXOS_MAX_SALTOS_DECISAO	published variavel ambiente: POPH_FLUXOS_MAX_SALTOS_DECISAO
-name	POPH_FLUXOS_MAX_TICKS_REGRA	published variavel ambiente: POPH_FLUXOS_MAX_TICKS_REGRA
-name	poph_fluxos_revisoes_em_cache	published metrica: poph_fluxos_revisoes_em_cache
-name	poph_fluxos_revisoes_em_uso	published metrica: poph_fluxos_revisoes_em_uso
 name	poph_harness_db_bytes	published metrica: poph_harness_db_bytes
 name	POPH_HTTP_EFFECT_	published variavel ambiente: POPH_HTTP_EFFECT_
 name	POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION	published variavel ambiente: POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION
 name	POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION	published variavel ambiente: POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION
-name	POPH_JEV_ATIVO	published variavel ambiente: POPH_JEV_ATIVO
+name	POPH_JEV_ACTIVE	published variavel ambiente: POPH_JEV_ACTIVE
 name	POPH_JEV_URL_BASE	published variavel ambiente: POPH_JEV_URL_BASE
-name	poph_latencia_etapa_segundos	published metrica: poph_latencia_etapa_segundos
-name	POPH_LLM_MODELO	published variavel ambiente: POPH_LLM_MODELO
+name	poph_latency_step_seconds	published metrica: poph_latency_step_seconds
+name	POPH_LLM_MODEL	published variavel ambiente: POPH_LLM_MODEL
 name	POPH_LLM_URL_BASE	published variavel ambiente: POPH_LLM_URL_BASE
-name	POPH_LOG_FORMATO	published variavel ambiente: POPH_LOG_FORMATO
-name	POPH_LOG_NIVEL	published variavel ambiente: POPH_LOG_NIVEL
+name	POPH_LOG_FORMAT	published variavel ambiente: POPH_LOG_FORMAT
+name	POPH_LOG_LEVEL	published variavel ambiente: POPH_LOG_LEVEL
 name	POPH_MATRIX_ADMIN_TOKEN	published variavel ambiente: POPH_MATRIX_ADMIN_TOKEN
 name	POPH_MATRIX_AS_TOKEN	published variavel ambiente: POPH_MATRIX_AS_TOKEN
 name	POPH_MATRIX_DEV_DIR	published variavel ambiente: POPH_MATRIX_DEV_DIR
 name	POPH_MATRIX_DEV_HARNESS_AS_TOKEN	published variavel ambiente: POPH_MATRIX_DEV_HARNESS_AS_TOKEN
 name	POPH_MATRIX_DEV_HARNESS_HS_TOKEN	published variavel ambiente: POPH_MATRIX_DEV_HARNESS_HS_TOKEN
-name	POPH_MATRIX_DEV_IMAGEM	published variavel ambiente: POPH_MATRIX_DEV_IMAGEM
-name	POPH_MATRIX_DEV_PORTA	published variavel ambiente: POPH_MATRIX_DEV_PORTA
-name	POPH_MATRIX_DEV_PORTA_H	published variavel ambiente: POPH_MATRIX_DEV_PORTA_H
-name	POPH_MATRIX_DEV_PORTA_PY	published variavel ambiente: POPH_MATRIX_DEV_PORTA_PY
+name	POPH_MATRIX_DEV_IMAGE	published variavel ambiente: POPH_MATRIX_DEV_IMAGE
+name	POPH_MATRIX_DEV_PORT	published variavel ambiente: POPH_MATRIX_DEV_PORT
+name	POPH_MATRIX_DEV_PORT_H	published variavel ambiente: POPH_MATRIX_DEV_PORT_H
+name	POPH_MATRIX_DEV_PORT_PY	published variavel ambiente: POPH_MATRIX_DEV_PORT_PY
+name	POPH_MATRIX_DEV_REGISTRATION_H	published variavel ambiente: POPH_MATRIX_DEV_REGISTRATION_H
 name	POPH_MATRIX_DEV_REGISTRO_H	published variavel ambiente: POPH_MATRIX_DEV_REGISTRO_H
-name	POPH_MATRIX_DEV_REUSAR_TOKENS	published variavel ambiente: POPH_MATRIX_DEV_REUSAR_TOKENS
+name	POPH_MATRIX_DEV_REUSE_TOKENS	published variavel ambiente: POPH_MATRIX_DEV_REUSE_TOKENS
 name	POPH_MATRIX_DEV_URL_H	published variavel ambiente: POPH_MATRIX_DEV_URL_H
 name	POPH_MATRIX_DEV_URL_PY	published variavel ambiente: POPH_MATRIX_DEV_URL_PY
 name	POPH_MATRIX_HS_TOKEN	published variavel ambiente: POPH_MATRIX_HS_TOKEN
 name	POPH_MATRIX_URL_AS	published variavel ambiente: POPH_MATRIX_URL_AS
-name	poph_memoria_processo_bytes	published metrica: poph_memoria_processo_bytes
+name	poph_output_queue	published metrica: poph_output_queue
+name	poph_process_memory_bytes	published metrica: poph_process_memory_bytes
 name	poph_rag_db_bytes	published metrica: poph_rag_db_bytes
-name	POPH_RAM_TETO_MB	published variavel ambiente: POPH_RAM_TETO_MB
+name	POPH_RAM_CAP_MB	published variavel ambiente: POPH_RAM_CAP_MB
 name	POPH_RETENCAO_DIAS	published variavel ambiente: POPH_RETENCAO_DIAS
-name	POPH_SERVIDOR_ENDERECO	published variavel ambiente: POPH_SERVIDOR_ENDERECO
-name	POPH_SERVIDOR_PORTA	published variavel ambiente: POPH_SERVIDOR_PORTA
+name	POPH_RETENTION_DAYS	published variavel ambiente: POPH_RETENTION_DAYS
+name	POPH_SERVER_ADDRESS	published variavel ambiente: POPH_SERVER_ADDRESS
+name	POPH_SERVER_PORT	published variavel ambiente: POPH_SERVER_PORT
 name	poph_tokens_total	published metrica: poph_tokens_total
-name	porta	published chave toml: porta
+name	poph_turn_queue	published metrica: poph_turn_queue
+name	port	published chave toml: port
 name	position	published coluna: position
 name	preview	published rota: preview
 name	price	published flag cli: price
@@ -774,7 +777,6 @@ name	products_show	published operation id: products_show
 name	products_update	published operation id: products_update
 name	properties	published protocolo plugin: properties
 name	protocolo	published protocolo plugin: protocolo
-name	provedor	published chave toml: provedor
 name	provider	published coluna: provider
 name	PublicationData	published schema openapi: PublicationData
 name	publish	published rota: publish
@@ -788,10 +790,10 @@ name	rag	published campo json: rag
 name	rag_min_score	published coluna: rag_min_score
 name	rag_top_k	published coluna: rag_top_k
 name	range	flow language word, frozen by P6
+name	rate_per_org_per_minute	published chave toml: rate_per_org_per_minute
 name	read_receipt	published protocolo plugin: read_receipt
 name	reason	published coluna: reason
 name	received_at	published coluna: received_at
-name	recusa_turno_modelo	published chave toml: recusa_turno_modelo
 name	redacted_at	published coluna: redacted_at
 name	registered_at	published coluna: registered_at
 name	registration	published comando cli: registration
@@ -809,11 +811,11 @@ name	reply_to	published protocolo plugin: reply_to
 name	resolutions_json	published coluna: resolutions_json
 name	result	published coluna: result
 name	resultado	published coluna: resultado
-name	retencao	published chave toml: retencao
-name	retentativas	published chave toml: retentativas
 name	retention	published comando cli: retention
+name	retries	published chave toml: retries
 name	retrieved_json	published coluna: retrieved_json
 name	reversed	flow language word, frozen by P6
+name	revision_cache_mb	published chave toml: revision_cache_mb
 name	revision_id	published coluna: revision_id
 name	revisions	published rota: revisions
 name	revoked_at	published coluna: revoked_at
@@ -832,10 +834,12 @@ name	segredos	published protocolo plugin: segredos
 name	sent_at	published coluna: sent_at
 name	seq	published coluna: seq
 name	serve	published comando cli: serve
-name	servidor	published chave toml: servidor
+name	server	published chave toml: server
 name	sha256	published coluna: sha256
 name	show	published comando cli: show
-name	simultaneos	published chave toml: simultaneos
+name	simultaneous	published chave toml: simultaneous
+name	simultaneous_turns	published chave toml: simultaneous_turns
+name	simultaneous_turns_per_org	published chave toml: simultaneous_turns_per_org
 name	since	published flag cli: since
 name	site	published rota: site
 name	site_chat	published chave toml: site_chat
@@ -880,10 +884,7 @@ name	tag	published flag cli: tag
 name	tags	published campo json: tags
 name	tags_json	published coluna: tags_json
 name	target_department_id	published coluna: target_department_id
-name	taxa_por_org_por_minuto	published chave toml: taxa_por_org_por_minuto
-name	temperatura	published chave toml: temperatura
 name	temperature	published coluna: temperature
-name	tentativas_falha_modelo	published chave toml: tentativas_falha_modelo
 name	test	published rota: test
 name	test_chat_attachment_content	published operation id: test_chat_attachment_content
 name	test_chat_create	published operation id: test_chat_create
@@ -894,7 +895,7 @@ name	test_chat_reopen	published operation id: test_chat_reopen
 name	TestMessageData	published schema openapi: TestMessageData
 name	text	published coluna: text
 name	texto	published protocolo plugin: texto
-name	timeout_segundos	published chave toml: timeout_segundos
+name	timeout_seconds	published chave toml: timeout_seconds
 name	timings_json	published coluna: timings_json
 name	tipo	published coluna: tipo
 name	tipos_aceitos	published protocolo plugin: tipos_aceitos
@@ -906,7 +907,6 @@ name	TokenCreatedJson	published schema openapi: TokenCreatedJson
 name	TokenJson	published schema openapi: TokenJson
 name	tokens	published rota: tokens
 name	tokens_create	published operation id: tokens_create
-name	tokens_globais	published chave toml: tokens_globais
 name	tokens_list	published operation id: tokens_list
 name	tokens_revoke	published operation id: tokens_revoke
 name	tokens_show	published operation id: tokens_show
@@ -931,9 +931,6 @@ name	turn	published operation id: turn
 name	turn_count	published campo json: turn_count
 name	turn_id	published coluna: turn_id
 name	TurnBody	published schema openapi: TurnBody
-name	turno	published chave toml: turno
-name	turnos_simultaneos	published chave toml: turnos_simultaneos
-name	turnos_simultaneos_por_org	published chave toml: turnos_simultaneos_por_org
 name	turns	published tabela: turns
 name	type	published campo json: type
 name	TYPESAFE_API_KEY	published variavel ambiente: TYPESAFE_API_KEY

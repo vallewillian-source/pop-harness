@@ -66,7 +66,7 @@ no customer data, machine path or internal document entered the diff.
   through an explicit attribute. The list of what is frozen is the inventory of the second wave (the names the
   outside sees), which is a separate decision.
 - **Flows are pure in the engine.** `poph-flows` decides and `poph-store` writes. A flow transition is written once, in one transaction, through `Store::execucoes()` (`aplicar_transicao`). Effects are queued and delivered by the server loop, never by the engine.
-- **Secrets never leak.** Keys come only from the environment (`POPH_CHAVE_CIFRA`, `ANTIGRAVITY_API_KEY`,
+- **Secrets never leak.** Keys come only from the environment (`POPH_CIPHER_KEY`, `ANTIGRAVITY_API_KEY`,
   `TYPESAFE_API_KEY`, `EVOLUTION_API_KEY`, `POPH_CLUSTER_SECRET`). They never go into a file, log, report
   or API response. The `Sensitive` type (in `crates/poph-types/src/secret.rs`) prints `[oculto]` in
   `Debug` and `Display`. Use it for any sensitive value that passes through a log or error.

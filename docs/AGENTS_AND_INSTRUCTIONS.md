@@ -144,7 +144,7 @@ a department to exercise the CLI:
 cargo run -p poph --example semear_org -- demo "Demo Org"
 ```
 
-The example uses the default `data/` directory unless `POPH_DADOS_DIRETORIO` is set.
+The example uses the default `data/` directory unless `POPH_DATA_DIRECTORY` is set.
 
 ## 6. What is left for HR-13
 

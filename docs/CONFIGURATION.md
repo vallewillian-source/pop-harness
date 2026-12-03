@@ -30,8 +30,8 @@ Each error says where it came from (the file or the variable) and which key is i
 
 - `config.toml: invalid key \`servidor.portaa\`: unknown field ...` (unknown key)
 - `config.toml: TOML syntax error: ...` (the message includes line and column)
-- `POPH_SERVIDOR_PORTA: invalid value (expected an integer)`
-- `invalid configuration: field servidor.porta invalid: ...` (range or format rule)
+- `POPH_SERVER_PORT: invalid value (expected an integer)`
+- `invalid configuration: field server.port invalid: ...` (range or format rule)
 
 > Note: the messages above are emitted by the code in English.
 
@@ -39,57 +39,57 @@ Each error says where it came from (the file or the variable) and which key is i
 
 | Key | Default | Rule | Origin |
 |---|---|---|---|
-| `servidor.endereco` | `127.0.0.1` | IP address | proposal |
-| `servidor.porta` | `7480` | 1024 to 65535 | proposal |
-| `dados.diretorio` | `data` | non-empty path | HR-04 (`.gitignore`) |
-| `dados.harness_db` / `rag_db` / `blobs` | inside `diretorio` | optional | PRD §7.1 |
-| `dados.modelos` | `modelos` inside `diretorio` | folder of the embedding model (`poph model install`) | HR-15 (D-09) |
-| `log.nivel` | `info` | trace, debug, info, warn or error | PRD §15 |
-| `log.formato` | `legivel` | `legivel` or `json` | PRD §15 |
-| `retencao.dias` | `30` | `0` = do not delete | PRD §7.4 |
-| `limites.turnos_simultaneos` | `200` | 1 to 10000 | D-07 |
-| `limites.turnos_simultaneos_por_org` | `50` | 1 up to the total | **proposal** |
-| `limites.taxa_por_org_por_minuto` | `600` | 1 to 100000 | **proposal** |
-| `llm.provedor` | `antigravity2api` | `openai_compativel` or `antigravity2api` (same client) | PRD §8.4 |
+| `server.address` | `127.0.0.1` | IP address | proposal |
+| `server.port` | `7480` | 1024 to 65535 | proposal |
+| `data.directory` | `data` | non-empty path | HR-04 (`.gitignore`) |
+| `data.harness_db` / `rag_db` / `blobs` | inside `directory` | optional | PRD §7.1 |
+| `data.models` | `models` inside `directory` | folder of the embedding model (`poph model install`) | HR-15 (D-09) |
+| `log.level` | `info` | trace, debug, info, warn or error | PRD §15 |
+| `log.format` | `readable` | `readable` or `json` | PRD §15 |
+| `retention.days` | `30` | `0` = do not delete | PRD §7.4 |
+| `limits.simultaneous_turns` | `200` | 1 to 10000 | D-07 |
+| `limits.simultaneous_turns_per_org` | `50` | 1 up to the total | **proposal** |
+| `limits.rate_per_org_per_minute` | `600` | 1 to 100000 | **proposal** |
+| `llm.provider` | `antigravity2api` | `openai_compativel` or `antigravity2api` (same client) | PRD §8.4 |
 | `llm.url_base` | `http://127.0.0.1:8045/v1` | any endpoint that speaks the OpenAI protocol, http or https | POP Atende (`ANTIGRAVITY_BASE_URL`) |
-| `llm.chave_env` | `ANTIGRAVITY_API_KEY` | name of the environment variable holding the key | PV-01 |
-| `llm.recusa_turno_modelo` | `true` | refuse a request ending on a model turn (the gateway answers HTTP 400) | PV-01 |
-| `llm.modelo` | `gemini-3.8-flash-tiered` | non-empty | PRD D6 |
-| `llm.timeout_segundos` | `150` | 1 to 600 | POP Atende (`ANTIGRAVITY_TIMEOUT_SECONDS`) |
-| `llm.retentativas` | `2` | 0 to 5, only on transient errors | POP Atende (`LLM_RATE_LIMIT_RETRIES`) |
-| `llm.simultaneos` | `32` | 1 to 1000 | **proposal** |
-| `llm.temperatura` | `0.0` | 0 to 2 | POP Atende (`LLMService` default) |
-| `llm.max_tokens_saida` | `4096` | 1 to 131072 | POP Atende (`AGENT_MAX_OUTPUT_TOKENS`) |
-| `[provedores.<nome>]` | empty | named provider an agent's `provedor` field can choose; the name is `[a-z0-9_-]` and cannot be `openai_compativel` or `antigravity2api` | PV-02 |
-| `provedores.<nome>.url_base` | from `[llm]` | any endpoint that speaks the OpenAI protocol, http or https | PV-02 |
-| `provedores.<nome>.chave_env` | from `[llm]` | name of the environment variable holding the key; without it the provider is not registered and the log warns at startup | PV-02 |
-| `provedores.<nome>.provedor` / `recusa_turno_modelo` / `modelo` / `timeout_segundos` / `retentativas` / `simultaneos` / `temperatura` / `max_tokens_saida` | from `[llm]` | same rules as the `[llm]` key of the same name; `simultaneos` is that provider's own concurrency cap | PV-02 |
-| `jev.ativo` | `false` | turns Jev on; only after measurement (PRD §10) | PRD §10 |
+| `llm.key_env` | `ANTIGRAVITY_API_KEY` | name of the environment variable holding the key | PV-01 |
+| `llm.model_turn_refusal` | `true` | refuse a request ending on a model turn (the gateway answers HTTP 400) | PV-01 |
+| `llm.model` | `gemini-3.8-flash-tiered` | non-empty | PRD D6 |
+| `llm.timeout_seconds` | `150` | 1 to 600 | POP Atende (`ANTIGRAVITY_TIMEOUT_SECONDS`) |
+| `llm.retries` | `2` | 0 to 5, only on transient errors | POP Atende (`LLM_RATE_LIMIT_RETRIES`) |
+| `llm.simultaneous` | `32` | 1 to 1000 | **proposal** |
+| `llm.temperature` | `0.0` | 0 to 2 | POP Atende (`LLMService` default) |
+| `llm.max_output_tokens` | `4096` | 1 to 131072 | POP Atende (`AGENT_MAX_OUTPUT_TOKENS`) |
+| `[providers.<nome>]` | empty | named provider an agent's `provider` field can choose; the name is `[a-z0-9_-]` and cannot be `openai_compativel` or `antigravity2api` | PV-02 |
+| `providers.<nome>.url_base` | from `[llm]` | any endpoint that speaks the OpenAI protocol, http or https | PV-02 |
+| `providers.<nome>.key_env` | from `[llm]` | name of the environment variable holding the key; without it the provider is not registered and the log warns at startup | PV-02 |
+| `providers.<nome>.provider` / `model_turn_refusal` / `model` / `timeout_seconds` / `retries` / `simultaneous` / `temperature` / `max_output_tokens` | from `[llm]` | same rules as the `[llm]` key of the same name; `simultaneous` is that provider's own concurrency cap | PV-02 |
+| `jev.active` | `false` | turns Jev on; only after measurement (PRD §10) | PRD §10 |
 | `jev.url_base` | `https://api.typesafe.ai` | http or https | POP Atende (`TYPESAFE_BASE_URL`) |
-| `jev.modelo` | `jev-latest` | non-empty | POP Atende (`JEV_MODEL`) |
-| `jev.timeout_segundos` | `8` | 1 to 60 | PRD §8.5 |
-| `jev.retentativas` | `1` | 0 to 3, only on 429 or 5xx | PRD §8.5 |
+| `jev.model` | `jev-latest` | non-empty | POP Atende (`JEV_MODEL`) |
+| `jev.timeout_seconds` | `8` | 1 to 60 | PRD §8.5 |
+| `jev.retries` | `1` | 0 to 3, only on 429 or 5xx | PRD §8.5 |
 | `jev.gates.g1` … `g9` | g3, g5, g8 and g9 `true`; the others `false` | turns each gate on; installation default: g3, g5 and g8 since 20/11/2026, g9 per the flows PRD §9 | PRD §10, `docs/JEV.md`, flows PRD §9 |
 | `[evolution] url_base` | absent | section exists = WhatsApp integration configured | POP Atende |
-| `[[plugins.integracoes]] kind` / `programa` | none | `kind` unique and non-empty; `programa` is the plugin's local path | HR-44c |
-| `[[plugins.integracoes]] argumentos` | `[]` | process arguments; **never** a secret (it shows up in `ps`) | HR-44c |
-| `[matrix] habilitado` | `false` | turns the Matrix module on; section absent or `false` = module off (none of it loads) | MX-07 |
+| `[[plugins.integrations]] kind` / `program` | none | `kind` unique and non-empty; `program` is the plugin's local path | HR-44c |
+| `[[plugins.integrations]] arguments` | `[]` | process arguments; **never** a secret (it shows up in `ps`) | HR-44c |
+| `[matrix] enabled` | `false` | turns the Matrix module on; section absent or `false` = module off (none of it loads) | MX-07 |
 | `matrix.homeserver_url` | — | base address of the Synapse client API (`http://` or `https://`); checked only with the module on | MX-07 |
 | `matrix.server_name` | — | domain of the Matrix ids, as in the Synapse `server_name` (e.g. `matrix-dev.local`, `localhost:18008`) | MX-07 |
-| `matrix.prefixo` | `ph` | prefix for virtual users, aliases and `sender_localpart`: `[a-z0-9]{1,12}` | MX-07 |
-| `matrix.concorrencia` | `8` | rooms mirrored in parallel; 1 to 64 | MX-07 |
-| `matrix.intervalo_ms` | `500` | wait between cursor reads; 50 to 60000 ms | MX-07 |
-| `matrix.poder_agente` | `50` | power level of the agent's ghost in the room; 0 to 100 | MX-07 |
-| `matrix.midia_retencao_dias` | `4` | days media is kept in Synapse (phase 2); 1 to 365 | MX-07 |
-| `fluxos.ativo` | `true` | turns the flow engine on: the G9, the prompt, the tools and the effects stop when `false`; Fichas keep being created and closed | FX-26, flows PRD §9 |
-| `fluxos.max_fluxos_por_org` | `100` | published flows per org; 1 to 10000 | flows PRD §9 |
-| `fluxos.max_fonte_bytes` | `32768` | size of a flow script, in bytes; 1024 to 1048576 | flows PRD §9 |
-| `fluxos.max_nos` | `60` | steps, decisions and ends per flow; 1 to 60 (the compiler does not accept more) | flows PRD §9 |
-| `fluxos.max_dados_bytes` | `65536` | size of an execution's `dados_json`, in bytes; 1024 to 10485760 | flows PRD §9 |
-| `fluxos.max_ticks_regra` | `10000` | steps of one rule evaluation before it is cut off; 100 to 1000000 | flows PRD §9 |
-| `fluxos.max_heap_regra` | `1048576` | memory of one rule evaluation, in bytes (1 MiB); 65536 to 67108864 | flows PRD §9 |
-| `fluxos.max_saltos_decisao` | `10` | decisions one pass goes through before it fails; 1 to 100 | flows PRD §9 |
-| `fluxos.cache_revisoes_mb` | `16` | RAM cap of compiled flow revisions, in MB; `0` keeps none (each use recompiles); 0 to 4096 | flows PRD §9, FX-19 |
+| `matrix.prefix` | `ph` | prefix for virtual users, aliases and `sender_localpart`: `[a-z0-9]{1,12}` | MX-07 |
+| `matrix.concurrency` | `8` | rooms mirrored in parallel; 1 to 64 | MX-07 |
+| `matrix.interval_ms` | `500` | wait between cursor reads; 50 to 60000 ms | MX-07 |
+| `matrix.agent_power` | `50` | power level of the agent's ghost in the room; 0 to 100 | MX-07 |
+| `matrix.attachment_retention_days` | `4` | days media is kept in Synapse (phase 2); 1 to 365 | MX-07 |
+| `flows.active` | `true` | turns the flow engine on: the G9, the prompt, the tools and the effects stop when `false`; Fichas keep being created and closed | FX-26, flows PRD §9 |
+| `flows.max_flows_per_org` | `100` | published flows per org; 1 to 10000 | flows PRD §9 |
+| `flows.max_source_bytes` | `32768` | size of a flow script, in bytes; 1024 to 1048576 | flows PRD §9 |
+| `flows.max_nodes` | `60` | steps, decisions and ends per flow; 1 to 60 (the compiler does not accept more) | flows PRD §9 |
+| `flows.max_data_bytes` | `65536` | size of an execution's `dados_json`, in bytes; 1024 to 10485760 | flows PRD §9 |
+| `flows.max_rule_ticks` | `10000` | steps of one rule evaluation before it is cut off; 100 to 1000000 | flows PRD §9 |
+| `flows.max_rule_heap` | `1048576` | memory of one rule evaluation, in bytes (1 MiB); 65536 to 67108864 | flows PRD §9 |
+| `flows.max_decision_jumps` | `10` | decisions one pass goes through before it fails; 1 to 100 | flows PRD §9 |
+| `flows.revision_cache_mb` | `16` | RAM cap of compiled flow revisions, in MB; `0` keeps none (each use recompiles); 0 to 4096 | flows PRD §9, FX-19 |
 
 An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
 empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
@@ -200,33 +200,33 @@ Non-secret fields (they override the file):
 
 | Variable | Field |
 |---|---|
-| `POPH_SERVIDOR_ENDERECO` | `servidor.endereco` |
-| `POPH_SERVIDOR_PORTA` | `servidor.porta` |
-| `POPH_DADOS_DIRETORIO` | `dados.diretorio` |
-| `POPH_LOG_NIVEL` | `log.nivel` |
-| `POPH_LOG_FORMATO` | `log.formato` |
-| `POPH_RETENCAO_DIAS` | `retencao.dias` |
+| `POPH_SERVER_ADDRESS` | `server.address` |
+| `POPH_SERVER_PORT` | `server.port` |
+| `POPH_DATA_DIRECTORY` | `data.directory` |
+| `POPH_LOG_LEVEL` | `log.level` |
+| `POPH_LOG_FORMAT` | `log.format` |
+| `POPH_RETENTION_DAYS` | `retention.days` |
 | `POPH_LLM_URL_BASE` | `llm.url_base` |
-| `POPH_LLM_MODELO` | `llm.modelo` |
-| `POPH_JEV_ATIVO` | `jev.ativo` (`true` or `false`) |
+| `POPH_LLM_MODEL` | `llm.model` |
+| `POPH_JEV_ACTIVE` | `jev.active` (`true` or `false`) |
 | `POPH_JEV_URL_BASE` | `jev.url_base` |
 
 An empty variable overrides nothing.
 
-| `POPH_FLUXOS_ATIVO` | `fluxos.ativo` (`true` or `false`) |
-| `POPH_FLUXOS_MAX_FLUXOS_POR_ORG` | `fluxos.max_fluxos_por_org` |
-| `POPH_FLUXOS_MAX_FONTE_BYTES` | `fluxos.max_fonte_bytes` |
-| `POPH_FLUXOS_MAX_NOS` | `fluxos.max_nos` |
-| `POPH_FLUXOS_MAX_DADOS_BYTES` | `fluxos.max_dados_bytes` |
-| `POPH_FLUXOS_MAX_TICKS_REGRA` | `fluxos.max_ticks_regra` |
-| `POPH_FLUXOS_MAX_HEAP_REGRA` | `fluxos.max_heap_regra` |
-| `POPH_FLUXOS_MAX_SALTOS_DECISAO` | `fluxos.max_saltos_decisao` |
-| `POPH_FLUXOS_CACHE_REVISOES_MB` | `fluxos.cache_revisoes_mb` |
+| `POPH_FLOWS_ACTIVE` | `flows.active` (`true` or `false`) |
+| `POPH_FLOWS_MAX_FLOWS_PER_ORG` | `flows.max_flows_per_org` |
+| `POPH_FLOWS_MAX_SOURCE_BYTES` | `flows.max_source_bytes` |
+| `POPH_FLOWS_MAX_NODES` | `flows.max_nodes` |
+| `POPH_FLOWS_MAX_DATA_BYTES` | `flows.max_data_bytes` |
+| `POPH_FLOWS_MAX_TICKS_RULE` | `flows.max_rule_ticks` |
+| `POPH_FLOWS_MAX_HEAP_RULE` | `flows.max_rule_heap` |
+| `POPH_FLOWS_MAX_DECISION_JUMPS` | `flows.max_decision_jumps` |
+| `POPH_FLOWS_CACHE_REVISIONS_MB` | `flows.revision_cache_mb` |
 
 `POPH_CLUSTER` is not a field of `poph.toml`: it points to the path of the `cluster.toml` for routing between
 instances (default: `cluster.toml` in the same directory as `poph.toml`). Format and rules in `docs/CLUSTER.md`.
 
-`RUST_LOG`, if set, takes priority over `log.nivel` in the log filter.
+`RUST_LOG`, if set, takes priority over `log.level` in the log filter.
 
 ## Secrets (environment only)
 
@@ -234,27 +234,27 @@ They never go into a file, report, log or API response. `poph doctor` only shows
 
 | Variable | Use | Required |
 |---|---|---|
-| `POPH_CHAVE_CIFRA` | encryption key for stored secrets (AES-256-GCM, from HR-07) | always |
+| `POPH_CIPHER_KEY` | encryption key for stored secrets (AES-256-GCM, from HR-07) | always |
 | `ANTIGRAVITY_API_KEY` | LLM provider | always |
-| `TYPESAFE_API_KEY` | Jev | only with `jev.ativo = true` |
+| `TYPESAFE_API_KEY` | Jev | only with `jev.active = true` |
 | `EVOLUTION_API_KEY` | Evolution (WhatsApp) | only with the `[evolution]` section |
 | `POPH_CLUSTER_SECRET` | shared secret between instances (forwarding HMAC, HR-50b) | only with a `cluster.toml` that declares instances |
-| `POPH_MATRIX_AS_TOKEN` | Application Service token of the Matrix module, which Harness presents to Synapse | only with `[matrix] habilitado = true` |
-| `POPH_MATRIX_HS_TOKEN` | Application Service token that Synapse presents to Harness | only with `[matrix] habilitado = true` |
+| `POPH_MATRIX_AS_TOKEN` | Application Service token of the Matrix module, which Harness presents to Synapse | only with `[matrix] enabled = true` |
+| `POPH_MATRIX_HS_TOKEN` | Application Service token that Synapse presents to Harness | only with `[matrix] enabled = true` |
 | `POPH_MATRIX_ADMIN_TOKEN` | Synapse administrative API (deletes expired media) | **phase 2**; not read yet |
 
 The names `ANTIGRAVITY_API_KEY`, `TYPESAFE_API_KEY` and `EVOLUTION_API_KEY` are the same as in POP Atende, so the
 same environment can be reused. An empty value or one with only spaces counts as missing.
 
 The Matrix module has its own rule: **off, nothing from it is loaded**. Without `[matrix]` in the file, or with
-`habilitado = false`, the section's configuration is not checked (it may be empty), the two tokens are not read,
-and no task or route of the module exists. With `habilitado = true`, the section is validated — the error names the
+`enabled = false`, the section's configuration is not checked (it may be empty), the two tokens are not read,
+and no task or route of the module exists. With `enabled = true`, the section is validated — the error names the
 key and never repeats the value — and both tokens become required: if one is missing, startup refuses with the
 variable name, without printing the value. The tokens live in the `Sensitive` type and do not appear in `Debug`,
 `Display`, logs, errors or responses (`crates/poph-matrix/src/config.rs`).
 
 The Matrix API client (`crates/poph-matrix/src/cliente.rs`, MX-09) uses a **fixed 10 s limit per call**
-(`TEMPO_LIMITE_PADRAO`): the `[matrix]` section has no timeout key, and `concorrencia` and `intervalo_ms` belong to
+(`TEMPO_LIMITE_PADRAO`): the `[matrix]` section has no timeout key, and `concurrency` and `interval_ms` belong to
 the loop, not to the client. A `429` with `retry_after_ms` is expected and retried **once** (up to 60 s of wait);
 beyond that the client returns the error with the requested wait, and the loop is the one that waits. No other
 retry happens inside the client: the loop decides based on transient errors (network, timeout, 429, 5xx) and
@@ -322,7 +322,7 @@ poph doctor --json     # stable output for machines (versao_relatorio = 1)
 poph --config config.toml doctor
 ```
 
-Checks: the binary and the compiler used; the configuration file; valid configuration; the flows module (`fluxos.ativo` and the caps in use, as information); the data folder (exists and
+Checks: the binary and the compiler used; the configuration file; valid configuration; the flows module (`flows.active` and the caps in use, as information); the data folder (exists and
 accepts writes, or can be created); `harness.db` and `rag.db` (SQLite format and schema version, read from the
 `schema_migrations` table, in read-only mode); required variables.
 
@@ -352,7 +352,7 @@ poph model install           # text
 poph model install --json    # versao_relatorio = 1: files, bytes, sha256 and situacao
 ```
 
-Downloads to `dados.modelos` the embedding model (int8, 118 MB) and the tokenizer (9 MB). Each file is downloaded to a
+Downloads to `data.models` the embedding model (int8, 118 MB) and the tokenizer (9 MB). Each file is downloaded to a
 temporary name, its sha256 is checked, and only then does it get the final name: a wrong hash never stays in the
 folder. A file that already checks out is not downloaded again.
 
@@ -366,7 +366,7 @@ folder. A file that already checks out is not downloaded again.
 
 - Output goes to standard error (stderr), so the `doctor` JSON stays valid on stdout.
 - `poph serve` installs the subscriber at startup: without it the WhatsApp route and the shutdown loop leave no
-  trace. The level comes from `RUST_LOG` when it is set, otherwise from `log.nivel`.
+  trace. The level comes from `RUST_LOG` when it is set, otherwise from `log.level`.
 - Turn context: `turn_context(org, agente, conversa, turno)` in the `poph` crate. Nothing in the binary uses it yet:
   the turn that opens it arrives in HR-13. The tests of the module already use it.
 - The embedding model runtime writes hundreds of `INFO` lines on every load (HR-26h). By default it stays at `warn`;
@@ -391,9 +391,9 @@ The file has sections whose rules live with their subject, not here:
 
 | Section | Rules in |
 |---|---|
-| `[turno]` (`intervalo_despacho_ms`, `tentativas_falha_modelo`, `atraso_falha_modelo_ms`) | [`TURNO.md`](TURN.md) |
+| `[turn]` (`dispatch_interval_ms`, `model_failure_attempts`, `model_failure_delay_ms`) | [`TURNO.md`](TURN.md) |
 | `[handoff]` (automatic message and the risk guidance) | [`JEV.md`](JEV.md) |
-| `[admin].tokens_globais` (label plus Argon2id hash; the clear value only exists in `poph token global` output) | [`API.md`](API.md) |
+| `[admin].global_tokens` (label plus Argon2id hash; the clear value only exists in `poph token global` output) | [`API.md`](API.md) |
 | `[cluster]` (`cluster.toml`: instances, org map, fingerprint) | [`CLUSTER.md`](CLUSTER.md) |
 
 ## Metrics registry

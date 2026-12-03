@@ -36,7 +36,7 @@ The channel describes itself in the handshake (`Manifest`). The wire names below
 | `segredos` | JSON Schema of the secrets the operator fills in |
 
 Secrets travel only in the handshake and never in an event, command, error or log. The server does not keep the
-manifest: it asks the plugin declared in `[plugins].integracoes` and keeps the result in memory
+manifest: it asks the plugin declared in `[plugins].integrations` and keeps the result in memory
 (`PLUGIN_PROTOCOLO.md` §8.1).
 
 ## 3. Input: `InboundEvent`

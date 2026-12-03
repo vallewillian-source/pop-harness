@@ -246,7 +246,7 @@ impl Internal {
         if let Err(error) = self.processor.to_acordar(chave.0, chave.1).await {
             tracing::warn!(
                 org = %chave.0,
-                conversa = %chave.1,
+                conversation = %chave.1,
                 error = %error,
                 "falha ao recarregar a conversa do banco ao acordar o ator"
             );
@@ -258,7 +258,7 @@ impl Internal {
                     if let Err(error) = self.processor.process(task).await {
                         tracing::warn!(
                             org = %chave.0,
-                            conversa = %chave.1,
+                            conversation = %chave.1,
                             error = %error,
                             "processador devolveu erro para o evento"
                         );
@@ -292,8 +292,8 @@ impl Internal {
         }
         tracing::debug!(
             org = %chave.0,
-            conversa = %chave.1,
-            despejado,
+            conversation = %chave.1,
+            evicted = despejado,
             "ator da conversa encerrado"
         );
     }

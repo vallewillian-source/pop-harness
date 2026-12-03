@@ -12,7 +12,7 @@ export const login: Record<keyof typeof ptBRLogin, string> = {
         "Could not reach the instance at {origin}. Verify that the `poph serve` process is running.",
     unexpectedError: "Unexpected sign-in failure. Please try again.",
     tokenLabel: "Administrative token",
-    tokenHint: "Generated with `poph token` on the instance, or set in [admin].tokens_globais.",
+    tokenHint: "Generated with `poph token` on the instance, or set in [admin].global_tokens.",
     tokenPlaceholder: "pophg_… or poph_…",
     showToken: "Show token",
     hideToken: "Hide token",

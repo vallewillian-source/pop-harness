@@ -632,7 +632,7 @@ screen since HR-44e. A type without a declared plugin remains without a form —
 operates through Evolution and is created with type and situation only.
 
 **HTTP proofs of the plugin form (HR-44e)** — real server at `127.0.0.1:18361`, database `/tmp/hr44e/e2e`,
-`[plugins].integracoes` pointing at the real `plugin-eco`, token in a 0600 file (never printed), bodies equal to the
+`[plugins].integrations` pointing at the real `plugin-eco`, token in a 0600 file (never printed), bodies equal to the
 ones the screen sends:
 
 ```
@@ -761,7 +761,7 @@ closed at **147 green tests** (including the 28 of the Model and Jev tab, HR-45,
   `open`/`connecting`/`close` becomes `desconhecido` in the server and the screen does not break.
 - **The form by schema is generated from the manifest** (medium, when debuting a plugin): the first read of each type
   brings the plugin up through the handshake (and the failure stays 30 s in the cache); swapping the plugin binary
-  requires restarting the server. A type not declared in `[plugins].integracoes` has no form and can only be created
+  requires restarting the server. A type not declared in `[plugins].integrations` has no form and can only be created
   with type and situation.
 - **Validation is a subset of JSON Schema** (medium, when registering): `pattern`, `oneOf`, `allOf` and `format` are not
   checked (neither on the screen nor in the server); a field outside the schema is refused, except
@@ -772,8 +772,8 @@ closed at **147 green tests** (including the 28 of the Model and Jev tab, HR-45,
 - **The secret is not verifiable by the screen** (low, when operating): the API stores it, but does not test the
   credential; knowing whether it is valid is up to the plugin in the handshake. Removing a required secret is refused by
   the server.
-- **Swapped cipher key** (high, when rotating `POPH_CHAVE_CIFRA`): the old secrets become unreadable; the screen shows
-  "stored, but the current key cannot read it" and they have to be typed again. Without `POPH_CHAVE_CIFRA`, writing
+- **Swapped cipher key** (high, when rotating `POPH_CIPHER_KEY`): the old secrets become unreadable; the screen shows
+  "stored, but the current key cannot read it" and they have to be typed again. Without `POPH_CIPHER_KEY`, writing
   a secret answers `503 cifra_indisponivel` and nothing is written in the clear.
 - **One panel per integration of type `whatsapp`** (low): with many integrations of the same type the page becomes
   long; the list of HR-43 also does not paginate above 200.
@@ -1199,14 +1199,14 @@ declares. They are four independent sections: a failure in one does not bring th
 - **Queues and resources, since the last start-up:** calls to the model, to the Jev and to Evolution, with the number of
   errors of each one, and tokens consumed. They are counters of the current process: they reset when the server
   restarts.
-- **Declared plugins (HR-48c):** it lists the plugins the instance declares in `[plugins].integracoes`, with the
+- **Declared plugins (HR-48c):** it lists the plugins the instance declares in `[plugins].integrations`, with the
   situation, the name and the version of each one.
   - **Up:** seal "No ar" ("up"), name, type and version, and the button "Ver detalhes do plugin <tipo>" ("see plugin
     details"). The detail shows name, type, version and the number of configuration and secret fields. It opens through
     the row of the list (click or Enter) and stays below it.
   - **Unavailable:** seal "Unavailable" in text (not only colour), the type and the message of the server. It has no
     detail action, because the query of that type would fail too. The other plugins stay in the list.
-  - **Empty list:** it explains that the plugins are declared in `[plugins].integracoes` of the configuration. It is not
+  - **Empty list:** it explains that the plugins are declared in `[plugins].integrations` of the configuration. It is not
     an error.
 
 **Where it comes from (routes that already exist, none new):**
@@ -1259,7 +1259,7 @@ with `503`). The fake fetch (`FakeServer`) gained a plain text response for `/me
 - Real server (`poph serve`, port 18811, database in `/tmp/hr48a-run/dados`, token reused from `/tmp/hr46b` in a 0600
   file, without generating a new credential). Through `curl`:
   - `GET /healthz` → `200`, `{"status":"ok","version":"0.1.0",…,"databases":{"harness":2,"rag":0}}`;
-  - `GET …/manifests/eco` → `200` (real plugin-eco, declared in `[plugins].integracoes`);
+  - `GET …/manifests/eco` → `200` (real plugin-eco, declared in `[plugins].integrations`);
   - `GET …/manifests/whatsapp` → `404 not_found`;
   - `GET …/manifests/quebrado` → `503 manifesto_indisponivel` (program `/bin/false` declared on purpose);
   - `GET …/manifests/eco` without a token → `401`.

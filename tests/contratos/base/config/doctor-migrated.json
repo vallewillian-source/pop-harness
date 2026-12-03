@@ -38,19 +38,19 @@
       "detalhe": "SQLite format, schema version 0"
     },
     {
-      "nome": "fluxos.ativo",
+      "nome": "flows.active",
       "nivel": "ok",
       "detalhe": "yes: the flow engine runs"
     },
     {
-      "nome": "fluxos.tetos",
+      "nome": "flows.caps",
       "nivel": "ok",
       "detalhe": "flows per org 100; script 32768 bytes; nodes 60; data 65536 bytes; rule steps 10000; rule memory 1048576 bytes; decision hops 10; revision cache 16 MB"
     },
     {
-      "nome": "variable POPH_CHAVE_CIFRA",
+      "nome": "variable POPH_CIPHER_KEY",
       "nivel": "erro",
-      "detalhe": "missing; set POPH_CHAVE_CIFRA in the environment"
+      "detalhe": "missing; set POPH_CIPHER_KEY in the environment"
     },
     {
       "nome": "variable ANTIGRAVITY_API_KEY",

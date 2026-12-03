@@ -263,7 +263,7 @@ impl Resumidor {
             if let Err(error) = this.atualizar(org, conversa, &modelo).await {
                 tracing::warn!(
                     org = %org,
-                    conversa = %conversa,
+                    conversation = %conversa,
                     error = %error,
                     "resumo rolante não gerado: o turno segue com a janela de mensagens"
                 );

@@ -11,7 +11,7 @@ use poph_store::{NewAgent, NewOrg, Store};
 use poph_types::{HarnessConfig, IntegrationId, OrgId};
 use serde_json::json;
 
-const SECRET_VAR: &str = "POPH_TESTE_SEGREDO_HR26F";
+const SECRET_VAR: &str = "POPH_TEST_SECRET_HR26F";
 const SECRET: &str = "segredo-webhook-hr26f-certo";
 const WRONG_SECRET: &str = "segredo-webhook-hr26f-errado";
 const EVOLUTION_KEY: &str = "chave-evolution-hr26f-nao-pode-sair";
@@ -69,12 +69,12 @@ fn prepare(label: &str) -> Setup {
 
     let port = free_port();
     let texto = format!(
-        "[dados]\ndiretorio = \"{dados}\"\n\n\
-         [servidor]\nporta = {port}\n\n\
-         [log]\nnivel = \"info\"\n\n\
+        "[data]\ndirectory = \"{dados}\"\n\n\
+         [server]\nport = {port}\n\n\
+         [log]\nlevel = \"info\"\n\n\
          [evolution]\nurl_base = \"http://127.0.0.1:18081\"\n\n\
-         [[evolution.instancias]]\norg_id = \"{org}\"\ninstancia = \"loja\"\n\
-         integracao_id = \"{integracao}\"\nsegredo_env = \"{SECRET_VAR}\"\n",
+         [[evolution.instances]]\norg_id = \"{org}\"\ninstance = \"loja\"\n\
+         integration_id = \"{integracao}\"\nsecret_env = \"{SECRET_VAR}\"\n",
         dados = dir.join("dados").display(),
     );
     fs::write(dir.join("poph.toml"), texto).expect("grava a configuração");

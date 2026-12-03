@@ -35,7 +35,7 @@ Rules that apply today (Willian's decisions of 21/11/2026, and the ones I took b
 - An effect failure (e.g. WhatsApp down) does not undo the step: it appears as an event in the Case and is
   resent up to the limit.
 
-To switch the engine off without losing anything, `[fluxos] ativo = false`: Cases keep being created and closed,
+To switch the engine off without losing anything, `[flows] active = false`: Cases keep being created and closed,
 and the turn goes back to the previous behaviour.
 
 ## 2. Case lifecycle
@@ -117,7 +117,7 @@ without it, and the answer says what is missing (`engine.rs`:
 `required_field_missing_returns_list_of_what_is_missing`).
 
 **Decisions.** A decision chooses the branch by the rule (combinators or a `def` function). Chained decisions
-cross up to 10 jumps in the same pass (`[fluxos] max_saltos_decisao`); a cycle or an excess takes the execution to
+cross up to 10 jumps in the same pass (`[flows] max_decision_jumps`); a cycle or an excess takes the execution to
 failure (`engine_outcome.rs`: `ten_jumps_pass_and_eleven_crash_execution`,
 `decision_cycle_puts_execution_in_failure`).
 
@@ -130,10 +130,10 @@ the Case (see §2). A concluded, abandoned or failed execution accepts no more a
 
 **Rule error.** A rule that does not evaluate (missing field, steps or memory exhausted, deadline exceeded) takes
 the execution to `falha`, with a code `FLXR…`, and the service continues. The limits of one evaluation:
-`max_ticks_regra` (10,000 by default), `max_heap_regra` (1 MiB) and a 200 ms deadline (`rules.rs`, `limits.rs`).
+`max_rule_ticks` (10,000 by default), `max_rule_heap` (1 MiB) and a 200 ms deadline (`rules.rs`, `limits.rs`).
 
-**Execution data.** `dados_json` has a cap of 64 KB (`max_dados_bytes`). A script above 32 KB is refused before
-compiling (`max_fonte_bytes`), and a script with more nodes than `max_nos` is also refused (`limits.rs`:
+**Execution data.** `dados_json` has a cap of 64 KB (`max_data_bytes`). A script above 32 KB is refused before
+compiling (`max_source_bytes`), and a script with more nodes than `max_nodes` is also refused (`limits.rs`:
 `script_of_40_kib_refused_with_default`, `node_cap_from_configuration_refuses_what_exceeds_it`).
 
 **Agent and attendant acting at the same time.** Only one wins; the other receives `412` (old version) and nothing
@@ -145,7 +145,7 @@ Jev (`POST .../flow-runs`), acts (`.../actions`), abandons and closes the Case. 
 `chave_idempotencia`; repeating the key returns the result of the first call, without duplicating the event
 (`cases_actions.rs`).
 
-**Revision cache.** Compiled revisions stay in memory, with a cap (`cache_revisoes_mb`, default 16 MB), and the
+**Revision cache.** Compiled revisions stay in memory, with a cap (`revision_cache_mb`, default 16 MB), and the
 least used one that is not in use leaves first. Concurrent loading of the same revision compiles it once. A load
 failure does not bring the process down: the execution goes to failure (`poph-flows/tests/cache.rs`).
 
@@ -237,19 +237,19 @@ or per-case labels.
 
 ## 5. Operation
 
-### 5.1 `[fluxos]` configuration
+### 5.1 `[flows]` configuration
 
 | Key | Default | Range | What it controls |
 |---|---|---|---|
-| `ativo` | `true` | — | Switches the engine on. Off: G9, prompt, tools and effects stop; Cases continue. |
-| `max_fluxos_por_org` | 100 | 1 to 10,000 | Cap of published flows per organisation. |
-| `max_fonte_bytes` | 32,768 | 1,024 to 1,048,576 | Maximum size of the script. |
-| `max_nos` | 60 | 1 to 60 | Steps, decisions and ends per flow. |
-| `max_dados_bytes` | 65,536 | 1,024 to 10,485,760 | Size of the `dados_json` of an execution. |
-| `max_ticks_regra` | 10,000 | 100 to 1,000,000 | Steps of a rule evaluation. |
-| `max_heap_regra` | 1,048,576 | 65,536 to 67,108,864 | Memory of a rule evaluation. |
-| `max_saltos_decisao` | 10 | 1 to 100 | Chained decisions in one pass. |
-| `cache_revisoes_mb` | 16 | 0 to 4,096 | RAM cap of the revision cache. `0` keeps none. |
+| `active` | `true` | — | Switches the engine on. Off: G9, prompt, tools and effects stop; Cases continue. |
+| `max_flows_per_org` | 100 | 1 to 10,000 | Cap of published flows per organisation. |
+| `max_source_bytes` | 32,768 | 1,024 to 1,048,576 | Maximum size of the script. |
+| `max_nodes` | 60 | 1 to 60 | Steps, decisions and ends per flow. |
+| `max_data_bytes` | 65,536 | 1,024 to 10,485,760 | Size of the `dados_json` of an execution. |
+| `max_rule_ticks` | 10,000 | 100 to 1,000,000 | Steps of a rule evaluation. |
+| `max_rule_heap` | 1,048,576 | 65,536 to 67,108,864 | Memory of a rule evaluation. |
+| `max_decision_jumps` | 10 | 1 to 100 | Chained decisions in one pass. |
+| `revision_cache_mb` | 16 | 0 to 4,096 | RAM cap of the revision cache. `0` keeps none. |
 
 A value outside the range is refused with the name of the key. The G9 gate comes on in the installation default
 (`[jev].gates.g9`), and each agent may switch it off in the `jev_json`. See [CONFIGURATION.md](CONFIGURATION.md).
@@ -283,15 +283,15 @@ generated client and `schema.d.ts` were regenerated in FX-32. The routes enter t
 
 ### 5.4 Metrics
 
-They only exist with `[fluxos] ativo = true`. State of each one, checked in the code:
+They only exist with `[flows] active = true`. State of each one, checked in the code:
 
-- **Incremented today:** `poph_fluxos_cache_*`, `poph_fluxos_expulsoes_total` and `poph_fluxos_revisoes_*` (cache);
-  `poph_fluxos_g9_iniciou_total`, `poph_fluxos_g9_nenhum_total`, `poph_fluxos_g9_abaixo_do_limiar_total` and
-  `poph_fluxos_g9_fallback_total` (turn); `poph_fluxos_efeitos_pendentes_total`,
-  `poph_fluxos_efeitos_enviados_total` and `poph_fluxos_efeitos_falhas_total` (effect loop);
-  `poph_fluxos_execucoes_iniciadas_total`, `poph_fluxos_execucoes_concluidas_total`,
-  `poph_fluxos_execucoes_abandonadas_total`, `poph_fluxos_execucoes_falhas_total` and
-  `poph_fluxos_erros_regra_total` (the `poph-store`, the only place that writes `fluxo_execucoes` — FX-40).
+- **Incremented today:** `poph_flows_cache_*`, `poph_flows_evictions_total` and `poph_flows_revisions_*` (cache);
+  `poph_flows_g9_started_total`, `poph_flows_g9_none_total`, `poph_flows_g9_below_threshold_total` and
+  `poph_flows_g9_fallback_total` (turn); `poph_flows_effects_pending_total`,
+  `poph_flows_effects_sent_total` and `poph_flows_effects_failures_total` (effect loop);
+  `poph_flows_executions_started_total`, `poph_flows_executions_completed_total`,
+  `poph_flows_executions_abandoned_total`, `poph_flows_executions_failures_total` and
+  `poph_flows_rule_errors_total` (the `poph-store`, the only place that writes `fluxo_execucoes` — FX-40).
 - **How the execution counters count:** at the opening (turn, reserve and API), at the outcome of the transition
   (concluded, abandoned or failed), at the closing of the Case (`atendimento_encerrado`), at the deletion of the
   flow with `force` (`fluxo_excluido`) and, in the case of a rule error, when the rule does not evaluate.
@@ -419,7 +419,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   The cache keeps working; the execution ends in failure (FLXR06) and the rest of the module is
   unaffected.
 - The cap is in bytes. `RevisionCache::new` takes megabytes, the unit of
-  `fluxos.cache_revisoes_mb`; the default is 16 MB. Each entry weighs twice the length of the
+  `flows.revision_cache_mb`; the default is 16 MB. Each entry weighs twice the length of the
   canonical JSON of the IR plus 256 bytes. The RAM measurement (`ram_por_revisao_medida`) found
   5,857 to 6,389 bytes per revision for 3,666 bytes of JSON, a factor of 1.60 to 1.74; the factor 2
   errs on the safe side, so the cache sits a little below the cap in real RAM.
@@ -534,15 +534,15 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   top-level declarations and is where the load limits apply.
 - The limits of one compilation are fixed in this version (`FLUXOS_LINGUAGEM.md` §3.4) and exist
   as a parameter so a test can tighten them and prove they are enforced. `Limites::from_config` is
-  the only point that turns the process `[fluxos]` configuration into compiler limits; fields
-  without a key in `[fluxos]` (module load ticks and heap, callstack, deadline) stay at the default.
+  the only point that turns the process `[flows]` configuration into compiler limits; fields
+  without a key in `[flows]` (module load ticks and heap, callstack, deadline) stay at the default.
   Rule evaluation limits come from `RuleLimits::from_config`.
 - Default source cap: 32 KB (`FLUXOS_LINGUAGEM.md` §3.4 and decision D1), the default of
-  `fluxos.max_fonte_bytes`; it is checked before the parse, so an oversized script is refused
+  `flows.max_source_bytes`; it is checked before the parse, so an oversized script is refused
   without being read.
 - The IR exists only when there is **no error**: a warning does not block publishing, an error
   does. Diagnostics come in the order in which they were found (errors and warnings together).
-  The node cap of the configuration (`fluxos.max_nos`) is checked after the shape cap already
+  The node cap of the configuration (`flows.max_nodes`) is checked after the shape cap already
   enforced by the tree read; the process cap may be lower.
 - `LoadFailure::code` returns the stable code used in log and API: `fluxo_invalido` when the text
   does not compile, `ir_divergente` when it compiles to something else.
@@ -626,7 +626,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   standalone it sorts by key. The message the agent reads cannot depend on which build ran.
 - Failure causes are classified. Cycle of decisions, jump cap and a rule that does not evaluate all
   leave the execution `falha` with the reason in the state; only the failed rule sets
-  `rule_error`, which feeds the `poph_fluxos_erros_regra_total` metric (FX-40), because the database
+  `rule_error`, which feeds the `poph_flows_rule_errors_total` metric (FX-40), because the database
   mirror cannot tell the cause from the reason text.
 - Known limits: the ISO date check validates shape and ranges (month 1–12, day 1–31, hour/minute/
   second), not the calendar (`2026-02-30` passes); `dados[step]` that is not an object is treated as
@@ -684,12 +684,12 @@ Every measurement uses `release` binaries, a `PATH` with `~/.cargo/bin` and `CAR
 
 ### 1. Process RAM with revisions loaded in the cache
 
-Command (the cache cap comes from `POPH_RAM_TETO_MB` and each value runs in its own process, because the
+Command (the cache cap comes from `POPH_RAM_CAP_MB` and each value runs in its own process, because the
 allocator does not return to the system what a phase released):
 
 ```text
-POPH_RAM_TETO_MB=4  cargo test --release -p poph-flows --test ram -- --ignored --nocapture
-POPH_RAM_TETO_MB=16 cargo test --release -p poph-flows --test ram -- --ignored --nocapture
+POPH_RAM_CAP_MB=4  cargo test --release -p poph-flows --test ram -- --ignored --nocapture
+POPH_RAM_CAP_MB=16 cargo test --release -p poph-flows --test ram -- --ignored --nocapture
 ```
 
 Revisions of 8 steps with instructions of 200 characters: weight estimated by the cache
@@ -711,7 +711,7 @@ What the cache says it kept in each case:
 Reading: the RSS follows the revisions that **fit** in the cap and stops growing when the cap is
 reached (4 MB kept → ~4 MB of extra RSS, with 449 revisions already evicted). With the default cap,
 1,000 revisions cost ~7 MB of RSS and ~9 MB are still left within the 16 MB of
-`fluxos.cache_revisoes_mb`.
+`flows.revision_cache_mb`.
 
 **Against the [proposed] target:** FX-01 proposed **≤ 300 KB per loaded flow**. The measured revision
 costs **7.2 to 7.8 KB** real — ~2.6% of the target. Limit: the measured flow has 8 steps and the target speaks of
@@ -813,7 +813,7 @@ Reading:
 | FX-01 [proposed]: RAM per loaded flow ≤ 300 KB | 300 KB | **met**: 7.2–7.8 KB per revision of 8 steps |
 | D-07 [official since 23/11/2026]: message write ≥ 50 thousand msg/s | 50,000 | **met**: 57,075–66,832 msg/s with 32 and 256 writers |
 | D-07 [official since 23/11/2026]: write p95 ≤ 5 ms with 2,000 msg/s | 5 ms | **met**: 96–115 µs |
-| `fluxos.cache_revisoes_mb` = 16 MB (PRD §9) | 16 MB | **respected**: 1,000 revisions fit in 7.6 MB kept; above the cap, it stops growing |
+| `flows.revision_cache_mb` = 16 MB (PRD §9) | 16 MB | **respected**: 1,000 revisions fit in 7.6 MB kept; above the cap, it stops growing |
 | PRD §11: no network call inside the transaction | — | **confirmed**: 0.4–0.7 ms p95 in the transition that closes the service |
 | CI and the rest of D-07 (12 KB per idle agent, 150 MB with 10 thousand agents, ARM64) | — | **not measured here** — still pending, as before this task |
 

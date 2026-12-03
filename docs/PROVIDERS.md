@@ -71,46 +71,46 @@ not cover this crate: the ARM check is the build on the ARM64 test machine.
 
 ```toml
 [llm]
-provedor = "openai_compativel"
+provider = "openai_compativel"
 url_base = "https://api.exemplo.com/v1"
-chave_env = "MINHA_CHAVE_LLM"
-modelo = "meu-modelo"
+key_env = "MINHA_CHAVE_LLM"
+model = "meu-modelo"
 ```
 
-`llm.provedor` accepts `openai_compativel` and `antigravity2api` (`provedor_llm_aceito`, in
+`llm.provider` accepts `openai_compativel` and `antigravity2api` (`provedor_llm_aceito`, in
 `crates/poph-types/src/config.rs`): both names use the **same** client, with no different behaviour.
-`url_base` must start with `http://` or `https://`. `chave_env` is the **name of the environment variable**
+`url_base` must start with `http://` or `https://`. `key_env` is the **name of the environment variable**
 that holds the key — the value never goes into the configuration file. The other fields of the block
-(`recusa_turno_modelo`, `timeout_segundos`, `retentativas`, `simultaneos`, `temperatura`, `max_tokens_saida`)
+(`model_turn_refusal`, `timeout_seconds`, `retries`, `simultaneous`, `temperature`, `max_output_tokens`)
 follow the table in `CONFIGURATION.md`.
 
 Use this form when every agent in the instance should talk to the same endpoint, or to swap the default
 gateway. There is no per-agent choice: all of them fall into that client.
 
-### (b) Several providers — `[provedores.<nome>]` blocks
+### (b) Several providers — `[providers.<nome>]` blocks
 
 ```toml
 [llm]
-modelo = "gemini-3.8-flash-tiered"
-chave_env = "ANTIGRAVITY_API_KEY"
+model = "gemini-3.8-flash-tiered"
+key_env = "ANTIGRAVITY_API_KEY"
 
-[provedores.openai-forte]
+[providers.openai-forte]
 url_base = "https://api.exemplo.com/v1"
-chave_env = "CHAVE_DO_FORTE"
-modelo = "gpt-de-exemplo"
-simultaneos = 4
+key_env = "CHAVE_DO_FORTE"
+model = "gpt-de-exemplo"
+simultaneous = 4
 ```
 
 The provider name (`openai-forte` in the example) may only contain lowercase letters, digits, `-` and `_`, and
 may not be `openai_compativel` or `antigravity2api`: those two are protocol names, reserved. Every field of
 the block is optional; whatever is omitted is inherited from `[llm]` (`ProvedorConfig::efetivo`, in
-`crates/poph-types/src/config.rs`). If `url_base` or `chave_env` are empty at both levels, validation refuses
+`crates/poph-types/src/config.rs`). If `url_base` or `key_env` are empty at both levels, validation refuses
 with the provider name in the message.
 
 Each agent chooses the provider through the `provider` field: `--provider <nome>` in the CLI, `provider` in the
-API (stored in the database as `provedor`). Empty, `openai_compativel` or `antigravity2api` fall into the
+API (stored in the database as `provider`). Empty, `openai_compativel` or `antigravity2api` fall into the
 default provider of `[llm]` — that is how agents already stored kept working without a migration. A name
-declared in `[provedores]` uses that client, that model and its own cap of simultaneous calls (`simultaneos`).
+declared in `[providers]` uses that client, that model and its own cap of simultaneous calls (`simultaneous`).
 
 Use this form when you need more than one provider at the same time, with different keys, models or limits per
 agent. The rolling summary stays on the default provider (decision taken in PV-02); the per-agent choice
@@ -118,7 +118,7 @@ applies to the turn.
 
 ## 4. Rules that belong to the gateway, not to the contract
 
-`llm.recusa_turno_modelo` (default `true`) was born from an HTTP 400 answer from `antigravity2api`:
+`llm.model_turn_refusal` (default `true`) was born from an HTTP 400 answer from `antigravity2api`:
 "Requests ending with a model turn are not supported". With `true`, `validar_pedido`
 (`crates/poph-core/src/llm/provider.rs`) refuses before sending a request whose last message is from the
 model, and the error mentions the option. In a provider that accepts that format, set `false` in `[llm]` or in
@@ -178,18 +178,18 @@ ANTIGRAVITY_API_KEY=... cargo test -p poph-core --locked --test llm_real -- --ig
 
 ## 6. Common errors
 
-- **Reserved or invalid name in `[provedores]`** — `openai_compativel` and `antigravity2api` are refused ("it is a protocol name and cannot be used as a provider name"); a name with an uppercase letter, a space or
+- **Reserved or invalid name in `[providers]`** — `openai_compativel` and `antigravity2api` are refused ("it is a protocol name and cannot be used as a provider name"); a name with an uppercase letter, a space or
   another character is refused ("use lowercase letters, digits, `-` and `_`").
 - **Key variable missing** — on startup the warning appears
   ``[aviso] provedor `nome` without variable X in the environment: agents pointing at it do not answer``; the
   provider does not enter the registry and its agents fail with ``provider `name` does not exist in this instance;
-  use empty (the [llm] default) or one from [provedores]: ...``. Without the key of the **default** provider,
+  use empty (the [llm] default) or one from [providers]: ...``. Without the key of the **default** provider,
   `poph serve` keeps the turn off (the messages stay in the queue) and `poph chat` refuses to open.
 - **Unknown `provider` in the agent** — refused before writing by the CLI (`--provider: ...`) and by the API
   (validation of the `provider` field), with the list of the available providers.
 - **Address outside the protocol** — a `url_base` that does not start with `http://` or `https://` is refused
   by the client ("the provider address must start with http:// or https://").
-- **Invalid `chave_env`** — empty, with a space or not starting with a letter/`_` is refused in the
+- **Invalid `key_env`** — empty, with a space or not starting with a letter/`_` is refused in the
   configuration validation.
 - **`poph doctor`** shows one `provedor <nome>` line per configured provider (address, simultaneous calls and
   the situation of the key variable) and a `provedor dos agentes` warning when there are agents pointing at a

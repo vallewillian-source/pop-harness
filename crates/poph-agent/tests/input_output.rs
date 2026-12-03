@@ -360,23 +360,23 @@ async fn same_message_delivered_two_times_processed_once() {
 
 #[test]
 fn child_records_entry_locks() {
-    let Ok(label) = std::env::var("POPH_HR12_FILHO") else {
+    let Ok(label) = std::env::var("POPH_HR12_CHILD") else {
         return;
     };
     if label != "entrada" {
         return;
     }
-    let folder = PathBuf::from(std::env::var("POPH_HR12_PASTA").expect("pasta no ambiente"));
-    let marker = PathBuf::from(std::env::var("POPH_HR12_MARCADOR").expect("marcador"));
+    let folder = PathBuf::from(std::env::var("POPH_HR12_FOLDER").expect("pasta no ambiente"));
+    let marker = PathBuf::from(std::env::var("POPH_HR12_MARKER").expect("marcador"));
     let org: OrgId = std::env::var("POPH_HR12_ORG")
         .expect("org")
         .parse()
         .expect("org válida");
-    let conversa: ConversationId = std::env::var("POPH_HR12_CONVERSA")
+    let conversa: ConversationId = std::env::var("POPH_HR12_CONVERSATION")
         .expect("conversa")
         .parse()
         .expect("conversa válida");
-    let integracao: IntegrationId = std::env::var("POPH_HR12_INTEGRACAO")
+    let integracao: IntegrationId = std::env::var("POPH_HR12_INTEGRATION")
         .expect("integração")
         .parse()
         .expect("integração válida");
@@ -424,12 +424,12 @@ fn sigkill_between_write_process_not_loses_message() {
             "--nocapture",
             "--test-threads=1",
         ])
-        .env("POPH_HR12_FILHO", "entrada")
-        .env("POPH_HR12_PASTA", &folder)
-        .env("POPH_HR12_MARCADOR", &marker)
+        .env("POPH_HR12_CHILD", "entrada")
+        .env("POPH_HR12_FOLDER", &folder)
+        .env("POPH_HR12_MARKER", &marker)
         .env("POPH_HR12_ORG", org.to_string())
-        .env("POPH_HR12_CONVERSA", conversa.to_string())
-        .env("POPH_HR12_INTEGRACAO", integracao.to_string())
+        .env("POPH_HR12_CONVERSATION", conversa.to_string())
+        .env("POPH_HR12_INTEGRATION", integracao.to_string())
         .spawn()
         .expect("inicia o filho");
 
@@ -485,23 +485,23 @@ fn sigkill_between_write_process_not_loses_message() {
 
 #[test]
 fn child_stays_sending_locks() {
-    let Ok(label) = std::env::var("POPH_HR12_FILHO") else {
+    let Ok(label) = std::env::var("POPH_HR12_CHILD") else {
         return;
     };
     if label != "saida" {
         return;
     }
-    let folder = PathBuf::from(std::env::var("POPH_HR12_PASTA").expect("pasta"));
-    let marker = PathBuf::from(std::env::var("POPH_HR12_MARCADOR").expect("marcador"));
+    let folder = PathBuf::from(std::env::var("POPH_HR12_FOLDER").expect("pasta"));
+    let marker = PathBuf::from(std::env::var("POPH_HR12_MARKER").expect("marcador"));
     let org: OrgId = std::env::var("POPH_HR12_ORG")
         .expect("org")
         .parse()
         .expect("org");
-    let conversa: ConversationId = std::env::var("POPH_HR12_CONVERSA")
+    let conversa: ConversationId = std::env::var("POPH_HR12_CONVERSATION")
         .expect("conversa")
         .parse()
         .expect("conversa");
-    let turno: TurnId = std::env::var("POPH_HR12_TURNO")
+    let turno: TurnId = std::env::var("POPH_HR12_TURN")
         .expect("turno")
         .parse()
         .expect("turno");
@@ -549,12 +549,12 @@ fn sigkill_between_sending_sent_resends_once() {
             "--nocapture",
             "--test-threads=1",
         ])
-        .env("POPH_HR12_FILHO", "saida")
-        .env("POPH_HR12_PASTA", &folder)
-        .env("POPH_HR12_MARCADOR", &marker)
+        .env("POPH_HR12_CHILD", "saida")
+        .env("POPH_HR12_FOLDER", &folder)
+        .env("POPH_HR12_MARKER", &marker)
         .env("POPH_HR12_ORG", org.to_string())
-        .env("POPH_HR12_CONVERSA", conversa.to_string())
-        .env("POPH_HR12_TURNO", turno.to_string())
+        .env("POPH_HR12_CONVERSATION", conversa.to_string())
+        .env("POPH_HR12_TURN", turno.to_string())
         .spawn()
         .expect("inicia o filho");
 

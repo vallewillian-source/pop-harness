@@ -25,23 +25,23 @@ running the binary from commit `eff9dd1f` (forwarding of HR-50b-2), in `/tmp/hr5
 |---|---|
 | Program | `target/debug/poph` (built by `cargo build -p poph`) |
 | Configuration | the `poph.toml` file given in `--config` (or in the `POPH_CONFIG` variable) |
-| Databases | `harness.db` (data) and `rag.db` (search), inside the folder set in `[dados] diretorio` |
+| Databases | `harness.db` (data) and `rag.db` (search), inside the folder set in `[data] directory` |
 | Attachments and model | the `blobs/` and `modelos/` folders inside the data folder |
 | Logs | there is no dedicated log file: the server writes to the terminal (standard error). To run in the background, redirect to a file (see runbook 1) |
-| Secrets | only in environment variables, never in `poph.toml`: `POPH_CHAVE_CIFRA` and `ANTIGRAVITY_API_KEY` (required); `TYPESAFE_API_KEY` (only with Jev on); `EVOLUTION_API_KEY` (only with WhatsApp) |
+| Secrets | only in environment variables, never in `poph.toml`: `POPH_CIPHER_KEY` and `ANTIGRAVITY_API_KEY` (required); `TYPESAFE_API_KEY` (only with Jev on); `EVOLUTION_API_KEY` (only with WhatsApp) |
 
 Example `poph.toml` used in the verification (the default port is 7480; non-default values are not required):
 
 ```toml
-[servidor]
-endereco = "127.0.0.1"
-porta = 18961
+[server]
+address = "127.0.0.1"
+port = 18961
 
-[dados]
-diretorio = "/tmp/hr58b-run/a/dados"
+[data]
+directory = "/tmp/hr58b-run/a/dados"
 
 [log]
-nivel = "info"
+level = "info"
 ```
 
 General rules:
@@ -61,7 +61,7 @@ General rules:
 **Prerequisites:**
 
 - compiled binary (`cargo build -p poph`);
-- `POPH_CHAVE_CIFRA` and `ANTIGRAVITY_API_KEY` set in the session environment;
+- `POPH_CIPHER_KEY` and `ANTIGRAVITY_API_KEY` set in the session environment;
 - `poph.toml` written (see the example above).
 
 ### Commands
@@ -70,7 +70,7 @@ Check the environment and prepare the databases (server stopped):
 
 ```bash
 cd pop-harness
-export POPH_CHAVE_CIFRA='<cipher key, kept outside the repository>'
+export POPH_CIPHER_KEY='<cipher key, kept outside the repository>'
 export ANTIGRAVITY_API_KEY='<LLM provider key>'
 ./target/debug/poph --config /tmp/hr58b-run/a/poph.toml doctor
 ./target/debug/poph --config /tmp/hr58b-run/a/poph.toml migrate
@@ -361,15 +361,15 @@ what it accepts and the configuration format). If the program does not answer, t
 ### Step 1: declare it in `poph.toml`
 
 ```toml
-[[plugins.integracoes]]
+[[plugins.integrations]]
 kind = "eco"
-programa = "target/debug/plugin-eco"
-argumentos = []
+program = "target/debug/plugin-eco"
+arguments = []
 ```
 
 - `kind` is unique and cannot be empty.
-- `programa` is a local path on the server. It never comes from a request.
-- `argumentos` must not carry a secret: they are visible in the process list (`ps`). Secrets arrive only through the
+- `program` is a local path on the server. It never comes from a request.
+- `arguments` must not carry a secret: they are visible in the process list (`ps`). Secrets arrive only through the
   handshake.
 
 ### Step 2: restart the server
@@ -390,10 +390,10 @@ Output from the verification, with the example plugin and a second type delibera
 
 ```json
 {"items":[{"kind":"eco","nome":"Eco (exemplo)","situacao":"ok","versao":"0.1.0"},
-          {"kind":"quebrado","mensagem":"the plugin of this type did not answer the handshake; check the program declared in `[plugins].integracoes`","situacao":"indisponivel"}]}
+          {"kind":"quebrado","mensagem":"the plugin of this type did not answer the handshake; check the program declared in `[plugins].integrations`","situacao":"indisponivel"}]}
 ```
 
-(The message in the output says, in Portuguese: "the plugin of this type did not answer the handshake; check the program declared in `[plugins].integracoes`".)
+(The message in the output says, in Portuguese: "the plugin of this type did not answer the handshake; check the program declared in `[plugins].integrations`".)
 
 - `situacao: ok` = manifest read, with name and version.
 - `situacao: indisponivel` = the program did not answer. For the detail (`.../manifests/quebrado`) the response is `503`
@@ -419,7 +419,7 @@ Output from the verification, with the example plugin and a second type delibera
 
 ### What not to do
 
-- Do not put a secret in `argumentos`.
+- Do not put a secret in `arguments`.
 - Do not point to a program that comes from outside (from a request, from a file sent by a customer).
   The path comes only from the configuration.
 - Do not count on swapping a plugin without restarting.
@@ -451,8 +451,8 @@ The default is in code, in the `padrao()` function in `crates/poph-types/src/con
 off (confirmed by reading the code). Changing the default is a code change and goes through review; it is not just a
 configuration edit.
 
-The global switch is `[jev] ativo`, which comes off (`docs/CONFIGURATION.md`: "turns Jev on"). The variable
-`POPH_JEV_ATIVO` overrides the file. With the global switch off, Jev is not consulted, even with the gates on. This
+The global switch is `[jev] active`, which comes off (`docs/CONFIGURATION.md`: "turns Jev on"). The variable
+`POPH_JEV_ACTIVE` overrides the file. With the global switch off, Jev is not consulted, even with the gates on. This
 effect was not tested in this run; the reading comes from the documentation.
 
 ### Turn on and off
@@ -461,7 +461,7 @@ effect was not tested in this run; the reading comes from the documentation.
 
 ```toml
 [jev]
-ativo = true
+active = true
 url_base = "https://api.typesafe.ai"
 
 [jev.gates]
@@ -537,7 +537,7 @@ answers as if it had received it directly. The file format, the rules and the li
   `poph.toml` (or at the path given in `POPH_CLUSTER`);
 - the cluster secret (`POPH_CLUSTER_SECRET`) set in the environment of **all** instances, with the same value, before
   starting. It never goes in the file;
-- the same global token on all instances (`[admin] tokens_globais`), so that reloading and the consolidated list work
+- the same global token on all instances (`[admin] global_tokens`), so that reloading and the consolidated list work
   on any of them;
 - the instances can reach each other through the URLs in the map.
 
@@ -716,7 +716,7 @@ folder at `/tmp/fx31/runbook2`, without LLM and without WhatsApp. The data is fi
 
 ```bash
 BIN=target/debug/poph
-export POPH_DADOS_DIRETORIO=/tmp/fx31/runbook2/dados   # proof only; in production it is the real data folder
+export POPH_DATA_DIRECTORY=/tmp/fx31/runbook2/dados   # proof only; in production it is the real data folder
 
 # 1. Validate before publishing: exits with 0 when it compiles and 1 when there is an error.
 $BIN flow validate agendar.fluxo
@@ -809,7 +809,7 @@ the file is not touched.
 
 Check in this order. Each step is a command or a field in the turn record; none needs the server stopped.
 
-1. **Is the engine on?** `poph doctor` shows whether the flow engine runs. With `[fluxos] ativo = false`, the G9 gate,
+1. **Is the engine on?** `poph doctor` shows whether the flow engine runs. With `[flows] active = false`, the G9 gate,
    the flow block in the prompt, the flow tools and the effects are all off. Conversations and Cases keep working.
 2. **Is the flow published and granted to this agent?** `poph --org <org> flow show <slug>` shows the revision in
    use. `poph --org <org> agent show <agente>` lists the flows granted to the agent. A flow that is not granted is
@@ -823,10 +823,10 @@ Check in this order. Each step is a command or a field in the turn record; none 
    the `quando` and `nao_quando` texts of each flow more distinct.
 5. **Is the agent within the limit?** The G9 does not ask when the agent has more than 20 flows granted; the API
    refuses the 21st.
-6. **Metrics.** `poph_fluxos_g9_nenhum_total`, `poph_fluxos_g9_abaixo_do_limiar_total` and
-   `poph_fluxos_g9_fallback_total` are incremented by the turn. `poph_fluxos_execucoes_iniciadas_total`,
-   `poph_fluxos_execucoes_concluidas_total`, `poph_fluxos_execucoes_abandonadas_total`,
-   `poph_fluxos_execucoes_falhas_total` and `poph_fluxos_erros_regra_total` are incremented by the store, in the
+6. **Metrics.** `poph_flows_g9_none_total`, `poph_flows_g9_below_threshold_total` and
+   `poph_flows_g9_fallback_total` are incremented by the turn. `poph_flows_executions_started_total`,
+   `poph_flows_executions_completed_total`, `poph_flows_executions_abandoned_total`,
+   `poph_flows_executions_failures_total` and `poph_flows_rule_errors_total` are incremented by the store, in the
    instance that runs `poph serve` (`docs/FLOWS.md` §5.4).
 
 ---

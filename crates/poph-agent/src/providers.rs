@@ -78,7 +78,7 @@ impl Providers {
             declared.join(", ")
         };
         Err(LlmError::Configuracao(format!(
-            "provedor `{choice}` não existe nesta instância; use vazio (o padrão do [llm]) ou um de [provedores]: {list}"
+            "provedor `{choice}` não existe nesta instância; use vazio (o padrão do [llm]) ou um de [providers]: {list}"
         )))
     }
 }

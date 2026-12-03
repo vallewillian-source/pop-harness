@@ -15,14 +15,14 @@ const EXPIRED_CONTRACT: &str = "../../../frontend/src/sofacoding/expiredAttachme
 const INTERFACE_METADATA: &str = "AtendimentoMetadata";
 
 fn attachment_contract_path() -> PathBuf {
-    match std::env::var_os("POPH_ELEMENT_ANEXO_CONTRATO") {
+    match std::env::var_os("POPH_ELEMENT_ATTACHMENT_CONTRACT") {
         Some(path) => PathBuf::from(path),
         None => Path::new(env!("CARGO_MANIFEST_DIR")).join(ATTACHMENT_CONTRACT),
     }
 }
 
 fn contract_path() -> PathBuf {
-    match std::env::var_os("POPH_ELEMENT_CONTRATO") {
+    match std::env::var_os("POPH_ELEMENT_CONTRACT") {
         Some(path) => PathBuf::from(path),
         None => Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACT),
     }
@@ -33,7 +33,7 @@ fn read_contract() -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|error| {
         panic!(
             "contrato do Element não encontrado em `{}` ({error}). Este teste confere o módulo com \
-             `atendimentoRoom.ts` do frontend do Element. Aponte o arquivo em POPH_ELEMENT_CONTRATO.",
+             `atendimentoRoom.ts` do frontend do Element. Aponte o arquivo em POPH_ELEMENT_CONTRACT.",
             path.display()
         )
     })
@@ -136,7 +136,7 @@ fn metadata_of(closed: bool) -> serde_json::Value {
 }
 
 #[test]
-#[ignore = "precisa do arquivo atendimentoRoom.ts do Element: defina POPH_ELEMENT_CONTRATO e rode com --ignored"]
+#[ignore = "precisa do arquivo atendimentoRoom.ts do Element: defina POPH_ELEMENT_CONTRACT e rode com --ignored"]
 fn room_and_metadata_kind_are_the_element_ones() {
     let source = read_contract();
 
@@ -158,7 +158,7 @@ fn room_and_metadata_kind_are_the_element_ones() {
 }
 
 #[test]
-#[ignore = "precisa do arquivo atendimentoRoom.ts do Element: defina POPH_ELEMENT_CONTRATO e rode com --ignored"]
+#[ignore = "precisa do arquivo atendimentoRoom.ts do Element: defina POPH_ELEMENT_CONTRACT e rode com --ignored"]
 fn every_metadata_field_exists_in_element_interface() {
     let source = read_contract();
     let fields = interface_fields(interface_block(&source, INTERFACE_METADATA));
@@ -203,7 +203,7 @@ fn every_metadata_field_exists_in_element_interface() {
 }
 
 #[test]
-#[ignore = "precisa do arquivo atendimentoRoom.ts do Element: defina POPH_ELEMENT_CONTRATO e rode com --ignored"]
+#[ignore = "precisa do arquivo atendimentoRoom.ts do Element: defina POPH_ELEMENT_CONTRACT e rode com --ignored"]
 fn integrations_and_module_status_are_in_element_unions() {
     let source = read_contract();
     let block = interface_block(&source, INTERFACE_METADATA);
@@ -249,7 +249,7 @@ fn attachment_block_key_is_same_as_frontend() {
     let path = attachment_contract_path();
     let Ok(source) = std::fs::read_to_string(&path) else {
         println!(
-            "contrato do anexo NÃO conferido: `{}` não existe (defina POPH_ELEMENT_ANEXO_CONTRATO \
+            "contrato do anexo NÃO conferido: `{}` não existe (defina POPH_ELEMENT_ATTACHMENT_CONTRACT \
              com o caminho de sofacoding/expiredAttachment.ts)",
             path.display()
         );
@@ -272,7 +272,7 @@ fn attachment_block_key_is_same_as_frontend() {
 }
 
 fn expiration_contract_path() -> PathBuf {
-    match std::env::var_os("POPH_ELEMENT_EXPIRADO_CONTRATO") {
+    match std::env::var_os("POPH_ELEMENT_EXPIRED_CONTRACT") {
         Some(path) => PathBuf::from(path),
         None => Path::new(env!("CARGO_MANIFEST_DIR")).join(EXPIRED_CONTRACT),
     }
@@ -284,7 +284,7 @@ fn expiration_key_and_fields_are_the_frontend_ones() {
     let Ok(source) = std::fs::read_to_string(&path) else {
         println!(
             "contrato da expiração NÃO conferido: `{}` não existe (defina \
-             POPH_ELEMENT_EXPIRADO_CONTRATO com o caminho de sofacoding/expiredAttachmentMarker.ts)",
+             POPH_ELEMENT_EXPIRED_CONTRACT com o caminho de sofacoding/expiredAttachmentMarker.ts)",
             path.display()
         );
         return;

@@ -9,6 +9,6 @@ fn main() {
         .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
         .unwrap_or_else(|| "desconhecido".to_owned());
-    println!("cargo:rustc-env=POPH_RUSTC_VERSAO={version}");
+    println!("cargo:rustc-env=POPH_RUSTC_VERSION={version}");
     println!("cargo:rerun-if-changed=build.rs");
 }

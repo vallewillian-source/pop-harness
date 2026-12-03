@@ -10,7 +10,7 @@ export const login = {
         "Não foi possível alcançar a instância em {origin}. Verifique se o processo `poph serve` está em execução.",
     unexpectedError: "Falha inesperada ao entrar. Tente de novo.",
     tokenLabel: "Token administrativo",
-    tokenHint: "Gerado com `poph token` na instância, ou definido em [admin].tokens_globais.",
+    tokenHint: "Gerado com `poph token` na instância, ou definido em [admin].global_tokens.",
     tokenPlaceholder: "pophg_… ou poph_…",
     showToken: "Mostrar token",
     hideToken: "Ocultar token",

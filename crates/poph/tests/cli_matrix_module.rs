@@ -293,8 +293,8 @@ impl Scenario {
         fs::write(
             &config,
             format!(
-                "[dados]\ndiretorio = \"{}\"\n\n[matrix]\nhabilitado = {enabled}\n\
-                 homeserver_url = \"{homeserver}\"\nserver_name = \"{SERVIDOR}\"\nprefixo = \"ph\"\n",
+                "[data]\ndirectory = \"{}\"\n\n[matrix]\nenabled = {enabled}\n\
+                 homeserver_url = \"{homeserver}\"\nserver_name = \"{SERVIDOR}\"\nprefix = \"ph\"\n",
                 dir.join("dados").display()
             ),
         )

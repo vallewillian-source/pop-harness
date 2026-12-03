@@ -144,8 +144,8 @@ fn prints_plan(con: &Connection, label: &str, sql: &str, parameters: &[&dyn rusq
 #[test]
 #[ignore = "medição de minutos; rodar com --ignored --nocapture (de preferência com --release)"]
 fn incremental_read_measurement_and_index_cost() {
-    let messages_n = env_usize("POPH_MX05_MENSAGENS", 1_000_000);
-    let conversations_n = env_usize("POPH_MX05_CONVERSAS", 5_000);
+    let messages_n = env_usize("POPH_MX05_MESSAGES", 1_000_000);
+    let conversations_n = env_usize("POPH_MX05_CONVERSATIONS", 5_000);
     let folder = std::env::temp_dir().join(format!("poph-mx05-medicao-{}", std::process::id()));
 
     let beginning = Instant::now();

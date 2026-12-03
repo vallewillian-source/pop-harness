@@ -31,17 +31,17 @@ pub fn days_of_org(org: &str, config_json: &str, default_days: u32) -> Result<u3
     };
     if let Some(negative) = dias.as_i64().filter(|n| *n < 0) {
         return Err(error(format!(
-            "`retencao.dias` não pode ser negativo ({negative})"
+            "`retention.days` não pode ser negativo ({negative})"
         )));
     }
     let Some(n) = dias.as_u64() else {
         return Err(error(format!(
-            "`retencao.dias` deve ser um número inteiro de 0 a {MAX_DAYS} (recebido: {dias})"
+            "`retention.days` deve ser um número inteiro de 0 a {MAX_DAYS} (recebido: {dias})"
         )));
     };
     if n > u64::from(MAX_DAYS) {
         return Err(error(format!(
-            "`retencao.dias` passa do máximo de {MAX_DAYS} dias (recebido: {n})"
+            "`retention.days` passa do máximo de {MAX_DAYS} dias (recebido: {n})"
         )));
     }
     Ok(n as u32)

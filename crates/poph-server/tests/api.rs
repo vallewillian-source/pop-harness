@@ -1004,22 +1004,22 @@ async fn healthz_and_metrics_are_public() {
     let text = response.text().await.expect("texto das métricas");
 
     for display_name in [
-        "poph_memoria_processo_bytes",
-        "poph_fila_turnos",
-        "poph_fila_saida",
-        "poph_agentes_carregados",
-        "poph_latencia_etapa_segundos",
+        "poph_process_memory_bytes",
+        "poph_turn_queue",
+        "poph_output_queue",
+        "poph_agents_loaded",
+        "poph_latency_step_seconds",
     ] {
         assert!(
             text.contains(display_name),
             "faltou `{display_name}` no /metrics:\n{text}"
         );
     }
-    assert!(text.contains("# TYPE poph_memoria_processo_bytes gauge"));
-    assert!(text.contains("# TYPE poph_latencia_etapa_segundos histogram"));
+    assert!(text.contains("# TYPE poph_process_memory_bytes gauge"));
+    assert!(text.contains("# TYPE poph_latency_step_seconds histogram"));
     let line_ram = text
         .lines()
-        .find(|line| line.starts_with("poph_memoria_processo_bytes "))
+        .find(|line| line.starts_with("poph_process_memory_bytes "))
         .expect("linha da RAM");
     let ram: i64 = line_ram
         .rsplit(' ')
@@ -1905,7 +1905,7 @@ async fn agent_cli_api_parity() {
         let output = std::process::Command::new(exe)
             .args(["--org", org_id, "--offline", "agent"])
             .args(args)
-            .env("POPH_DADOS_DIRETORIO", c.directory.join("dados"))
+            .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
             .expect("executa CLI poph (construída junto com a suíte)");
         assert!(
@@ -2044,7 +2044,7 @@ async fn instructions_api_parity_isolation_and_audit() {
         let output = std::process::Command::new(exe)
             .args(["--org", ob, "--offline", "instructions"])
             .args(args)
-            .env("POPH_DADOS_DIRETORIO", c.directory.join("dados"))
+            .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
             .unwrap();
         assert!(
@@ -2561,7 +2561,7 @@ async fn knowledge_cli_api_create_update_delete_parity() {
         let output = std::process::Command::new(exe)
             .args(["--org", oid, "--offline", "kb"])
             .args(args)
-            .env("POPH_DADOS_DIRETORIO", c.directory.join("dados"))
+            .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
             .expect("executa CLI");
         assert!(
@@ -3156,7 +3156,7 @@ async fn product_cli_api_persistence_parity() {
         let out = std::process::Command::new(cli_poph_exe())
             .args(["--org", oid, "--offline", "product"])
             .args(args)
-            .env("POPH_DADOS_DIRETORIO", c.directory.join("dados"))
+            .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
             .unwrap();
         assert!(
@@ -3793,7 +3793,7 @@ async fn category_and_department_cli_api_parity() {
         let output = std::process::Command::new(exe)
             .args(["--org", oa, "--offline", resource])
             .args(args)
-            .env("POPH_DADOS_DIRETORIO", c.directory.join("dados"))
+            .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
             .unwrap();
         assert!(
@@ -3880,7 +3880,7 @@ async fn category_and_department_cli_api_parity() {
         );
         let cli_lookup = std::process::Command::new(cli_poph_exe())
             .args(["--org", oa, "--offline", resource, "show", cli_id, "--json"])
-            .env("POPH_DADOS_DIRETORIO", c.directory.join("dados"))
+            .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
             .unwrap();
         assert!(!cli_lookup.status.success());
@@ -3895,7 +3895,7 @@ async fn org_and_token_cli_api_parity() {
         let output = std::process::Command::new(exe)
             .arg("--offline")
             .args(args)
-            .env("POPH_DADOS_DIRETORIO", c.directory.join("dados"))
+            .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
             .unwrap();
         assert!(
@@ -4047,7 +4047,7 @@ async fn library_cli_api_lookup_and_delete_parity() {
         let out = std::process::Command::new(exe)
             .args(["--org", oid, "--offline", "file"])
             .args(args)
-            .env("POPH_DADOS_DIRETORIO", c.directory.join("dados"))
+            .env("POPH_DATA_DIRECTORY", c.directory.join("dados"))
             .output()
             .unwrap();
         assert!(
@@ -4127,7 +4127,7 @@ fn cli_poph(directory: &std::path::Path, args: &[&str]) -> Value {
     let exe = cli_poph_exe();
     let output = std::process::Command::new(exe)
         .args(args)
-        .env("POPH_DADOS_DIRETORIO", directory.join("dados"))
+        .env("POPH_DATA_DIRECTORY", directory.join("dados"))
         .output()
         .expect("executa a CLI");
     assert!(

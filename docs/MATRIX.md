@@ -196,7 +196,7 @@ Reason codes are short and distinct; the last outbox error is what classifies th
 
 ## 5. Media expiry (MX-46, `matrix_expiry`)
 
-After `matrix.midia_retencao_dias` (default 4, from 1 to 365), media the mirror published in the
+After `matrix.attachment_retention_days` (default 4, from 1 to 365), media the mirror published in the
 room is deleted from the Synapse repository and the event is redacted with the block the Element
 reads (`com.<mark>.attachment_expired`). The attendant sees the "no longer available" note in place
 of the event, drawn by the frontend itself: no extra `m.notice` and no message per expired file.
@@ -236,7 +236,7 @@ media expiry (MX-46), which only starts when the Synapse admin token is in the e
 
 Rules:
 
-- **Off is off.** `[matrix]` absent or `habilitado = false` means `start` returns `None`, no task
+- **Off is off.** `[matrix]` absent or `enabled = false` means `start` returns `None`, no task
   enters the runtime, no `poph_matrix_*` metric is declared and the Synapse routes answer `404`,
   because the receiver is not injected.
 - **Server startup.** Invalid Matrix configuration leaves the module off. If the module starts

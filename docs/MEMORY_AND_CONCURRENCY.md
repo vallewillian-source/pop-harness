@@ -55,7 +55,7 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 - **Full queue**: `enviar` returns `ErroAgente::FilaCheia` (default: 64 events per conversation) instead of growing
   without limit. Holding and resending is the job of the `inbox` (HR-12).
 - **Actor cap**: 4096 by default. When the cap is passed, only an **idle** actor is evicted; if all are busy, the cap
-  is exceeded (and counted in `poph_atores_acima_do_teto_total`), because evicting a busy actor would break "one turn
+  is exceeded (and counted in `poph_actors_above_cap_total`), because evicting a busy actor would break "one turn
   per conversation".
 - **No tokio runtime**: `enviar` returns `ErroAgente::Interno` instead of panicking.
 
@@ -73,11 +73,11 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 
 | Level | Config key | Default |
 |---|---|---|
-| Instance | `limites.turnos_simultaneos` | 200 (D-07) |
-| Org | `limites.turnos_simultaneos_por_org` | 50 |
+| Instance | `limits.simultaneous_turns` | 200 (D-07) |
+| Org | `limits.simultaneous_turns_per_org` | 50 |
 | Agent | `OpcoesLimites::com_agente` (0 = no own cap) | no cap |
-| Provider | `OpcoesLimites::com_provedor` (`llm.simultaneos`) | 32 |
-| Org quota | `limites.taxa_por_org_por_minuto` | 600 |
+| Provider | `OpcoesLimites::com_provedor` (`llm.simultaneous`) | 32 |
+| Org quota | `limits.rate_per_org_per_minute` | 600 |
 
 - Separate semaphores per org: **a saturated org does not delay another org** (there is no queue or global lock shared
   between orgs beyond the instance cap, which is the design).
@@ -88,10 +88,10 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 
 ## 6. Metrics (`/metrics` from HR-20)
 
-`poph_atores_vivos`, `poph_atores_despejados_total`, `poph_atores_acima_do_teto_total`,
-`poph_eventos_entregues_total`, `poph_eventos_recusados_total`, `poph_config_quente_acertos_total`,
-`poph_config_quente_erros_total`, `poph_config_quente_invalidadas_total`, `poph_config_quente_bytes`,
-`poph_config_agentes_total`, `poph_espera_vaga_segundos`. They do not repeat the name of the base catalog
+`poph_actors_live`, `poph_actors_evicted_total`, `poph_actors_above_cap_total`,
+`poph_events_delivered_total`, `poph_events_refused_total`, `poph_config_hot_hits_total`,
+`poph_config_hot_errors_total`, `poph_config_hot_invalidated_total`, `poph_config_hot_bytes`,
+`poph_config_agents_total`, `poph_slot_wait_seconds`. They do not repeat the name of the base catalog
 (`poph_types::BaseMetrics`), so both can be registered in the same registry.
 
 ## 7. How HR-12 and HR-13 use it

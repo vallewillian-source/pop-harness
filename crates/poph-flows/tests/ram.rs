@@ -43,7 +43,7 @@ fn ir_do_script(source: &str) -> Ir {
 #[test]
 #[ignore = "mede RSS real (/proc/self/statm): rodar à mão com --ignored --nocapture"]
 fn ram_with_0_100_and_1000_revisions_loaded() {
-    let cap_mb = std::env::var("POPH_RAM_TETO_MB")
+    let cap_mb = std::env::var("POPH_RAM_CAP_MB")
         .ok()
         .and_then(|text| text.trim().parse().ok())
         .unwrap_or(CAP_DEFAULT_MB);

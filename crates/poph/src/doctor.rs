@@ -116,7 +116,7 @@ pub fn generate(input: Input<'_>) -> Report {
         binary: Binary {
             nome: env!("CARGO_PKG_NAME"),
             versao: env!("CARGO_PKG_VERSION"),
-            rustc: env!("POPH_RUSTC_VERSAO"),
+            rustc: env!("POPH_RUSTC_VERSION"),
         },
         checks,
     }
@@ -172,7 +172,7 @@ fn binary_check() -> Check {
         detail: format!(
             "poph {}, compiled with {}",
             env!("CARGO_PKG_VERSION"),
-            env!("POPH_RUSTC_VERSAO")
+            env!("POPH_RUSTC_VERSION")
         ),
     }
 }
@@ -358,12 +358,12 @@ fn flow_checks(fluxos: &poph_types::FlowsConfig) -> Vec<Check> {
     };
     vec![
         Check {
-            nome: "fluxos.ativo".to_owned(),
+            nome: "flows.active".to_owned(),
             nivel,
             detail,
         },
         Check {
-            nome: "fluxos.tetos".to_owned(),
+            nome: "flows.caps".to_owned(),
             nivel: Nivel::Ok,
             detail: format!(
                 "flows per org {}; script {} bytes; nodes {}; data {} bytes; rule steps {}; \
@@ -531,10 +531,10 @@ mod tests {
             environment: None,
             agents_by_provider: None,
         });
-        let active = achar(&report, "fluxos.ativo");
+        let active = achar(&report, "flows.active");
         assert_eq!(active.nivel, Nivel::Ok);
         assert!(active.detail.starts_with("yes"), "{}", active.detail);
-        let caps = achar(&report, "fluxos.tetos");
+        let caps = achar(&report, "flows.caps");
         assert!(
             caps.detail.contains("revision cache 16 MB"),
             "{}",
@@ -542,7 +542,7 @@ mod tests {
         );
         assert!(caps.detail.contains("nodes 60"), "{}", caps.detail);
         assert!(caps.detail.contains("decision hops 10"), "{}", caps.detail);
-        assert!(report.texto().contains("fluxos.tetos"));
+        assert!(report.texto().contains("flows.caps"));
     }
 
     #[test]
@@ -558,7 +558,7 @@ mod tests {
             environment: None,
             agents_by_provider: None,
         });
-        let active = achar(&report, "fluxos.ativo");
+        let active = achar(&report, "flows.active");
         assert_eq!(active.nivel, Nivel::Warning);
         assert!(active.detail.starts_with("no"), "{}", active.detail);
         assert!(!report.has_error(), "{}", report.texto());
@@ -581,9 +581,9 @@ mod tests {
             agents_by_provider: None,
         });
         assert!(report.has_error());
-        let v = achar(&report, "variable POPH_CHAVE_CIFRA");
+        let v = achar(&report, "variable POPH_CIPHER_KEY");
         assert_eq!(v.nivel, Nivel::Error);
-        assert!(v.detail.contains("POPH_CHAVE_CIFRA"));
+        assert!(v.detail.contains("POPH_CIPHER_KEY"));
     }
 
     #[test]
@@ -730,7 +730,7 @@ mod tests {
     fn config_error_appears_in_report() {
         let error = ConfigError::Key {
             origin: "poph.toml".to_owned(),
-            key: "servidor.portaa".to_owned(),
+            key: "server.portaa".to_owned(),
             reason: "unknown field".to_owned(),
         };
         let report = generate(Input {
@@ -742,6 +742,6 @@ mod tests {
             agents_by_provider: None,
         });
         assert!(report.has_error());
-        assert!(report.texto().contains("servidor.portaa"));
+        assert!(report.texto().contains("server.portaa"));
     }
 }

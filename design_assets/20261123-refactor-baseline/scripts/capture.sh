@@ -65,10 +65,10 @@ echo "1. Seeding the demo database in $TMP_DEMO..."
 python3 "$HERE/seed.py" "$TMP_DEMO" "$PORT"
 
 echo "2. Starting poph serve on port $PORT..."
-export POPH_CHAVE_CIFRA="demo-cifra-123456789012345678901234"
+export POPH_CIPHER_KEY="demo-cifra-123456789012345678901234"
 export ANTIGRAVITY_API_KEY="test"
 export POPH_CONFIG="$TMP_DEMO/poph.toml"
-export POPH_DADOS_DIRETORIO="$TMP_DEMO/data"
+export POPH_DATA_DIRECTORY="$TMP_DEMO/data"
 export POPH_PORT="$PORT"
 
 "$BINARY" serve > "$TMP_DEMO/serve.log" 2>&1 &

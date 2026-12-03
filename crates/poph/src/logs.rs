@@ -57,11 +57,11 @@ where
 #[allow(dead_code)]
 pub fn turn_context(org: OrgId, agente: AgentId, conversa: ConversationId, turno: TurnId) -> Span {
     tracing::info_span!(
-        "turno",
+        "turn",
         org = %org,
-        agente = %agente,
-        conversa = %conversa,
-        turno = %turno
+        agent = %agente,
+        conversation = %conversa,
+        turn = %turno
     )
 }
 
