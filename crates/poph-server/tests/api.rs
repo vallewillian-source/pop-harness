@@ -1656,6 +1656,32 @@ const INBOX_ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
         "post",
         "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read",
     ),
+    ("post", "/admin/v1/orgs/{org_id}/internal-conversations"),
+    ("get", "/admin/v1/orgs/{org_id}/internal-conversations"),
+    (
+        "get",
+        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+    ),
+    (
+        "post",
+        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+    ),
+    (
+        "post",
+        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read",
+    ),
+    (
+        "post",
+        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants",
+    ),
+    (
+        "delete",
+        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}",
+    ),
+    (
+        "post",
+        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave",
+    ),
 ];
 
 #[tokio::test]
@@ -1828,6 +1854,26 @@ async fn all_openapi_writes_require_audit_coverage() {
             "post",
             "/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}/cancel",
         ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave",
+        ),
     ]
     .into_iter()
     .map(|(m, p)| (m.to_owned(), p.to_owned()))
@@ -1845,6 +1891,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "post".to_owned(),
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read".to_owned(),
+        ),
+        (
+            "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read".to_owned(),
         ),
     ]);
     let mut published = BTreeSet::new();
@@ -3555,6 +3605,32 @@ async fn org_isolation_covers_all_published_operations() {
         (
             "get",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns",
+        ),
+        ("get", "/admin/v1/orgs/{org_id}/internal-conversations"),
+        ("post", "/admin/v1/orgs/{org_id}/internal-conversations"),
+        (
+            "get",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave",
         ),
         ("get", "/admin/v1/orgs/{org_id}/departments"),
         ("post", "/admin/v1/orgs/{org_id}/departments"),

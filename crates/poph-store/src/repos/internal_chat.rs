@@ -1,0 +1,702 @@
+//! Internal chat between attendants: `channel = 'internal'` conversations, participants and their
+//! messages.
+//!
+//! The conversation row lives in `conversations` so that `conversation_participants` and `messages`
+//! keep their foreign keys, but it is not a customer conversation: it carries no integration, it is
+//! stored `closed` so the customer message route refuses it with `conversation_closed`, and the
+//! agent column required by the schema points at a reserved archived agent that never opens a turn.
+//! A new message writes the `message.created` event with the participant list and a participant
+//! change writes `conversation.updated`; no outbox item and no case are ever created.
+
+use std::collections::HashMap;
+
+use poph_types::{AgentId, ConversationId, DomainError, MessageId, OrgId};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use crate::Store;
+use crate::error::{StoreError, TransitionOutcome};
+use crate::model::Page;
+use crate::repos::column_id;
+use crate::repos::org_events::{
+    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, write as write_org_event,
+};
+
+pub const CHANNEL_INTERNAL: &str = "internal";
+
+pub const ROLE_CREATOR: &str = "creator";
+
+pub const ROLE_MEMBER: &str = "member";
+
+pub const SLUG_ANCHOR_AGENT: &str = "internal-chat";
+
+pub const NAME_ANCHOR_AGENT: &str = "Internal chat";
+
+pub const DESCRIPTION_ANCHOR_AGENT: &str =
+    "Reserved anchor for internal conversations: it never opens a turn and answers nothing.";
+
+pub const LIMIT_PARTICIPANTS: usize = 100;
+
+pub const LIMIT_PARTICIPANT_ID: usize = 200;
+
+const COLUMNS: &str = "id, org_id, summary, status, created_at, updated_at, last_message_at";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InternalParticipant {
+    pub actor_id: String,
+    pub role: String,
+    pub added_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InternalConversation {
+    pub id: ConversationId,
+    pub org_id: OrgId,
+    pub title: Option<String>,
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub last_message_at: Option<i64>,
+    pub participants: Vec<InternalParticipant>,
+}
+
+impl InternalConversation {
+    pub fn is_group(&self) -> bool {
+        self.participants.len() > 2
+    }
+
+    pub fn creator(&self) -> Option<&str> {
+        self.participants
+            .iter()
+            .find(|participant| participant.role == ROLE_CREATOR)
+            .map(|participant| participant.actor_id.as_str())
+    }
+
+    pub fn has_participant(&self, actor: &str) -> bool {
+        self.participants
+            .iter()
+            .any(|participant| participant.actor_id == actor)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InternalMessage {
+    pub id: MessageId,
+    pub org_id: OrgId,
+    pub conversation_id: ConversationId,
+    pub author_id: Option<String>,
+    pub author_name: Option<String>,
+    pub text: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewInternalConversation<'a> {
+    pub title: Option<&'a str>,
+    pub created_by: &'a str,
+    pub participant_ids: &'a [String],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParticipantRemoval {
+    Removed,
+    DirectConversation,
+    Forbidden,
+    Missing,
+}
+
+pub struct InternalChat<'a>(pub(crate) &'a Store);
+
+impl InternalChat<'_> {
+    pub fn create(
+        &self,
+        org: OrgId,
+        fresh: NewInternalConversation<'_>,
+    ) -> TransitionOutcome<InternalConversation> {
+        let id = ConversationId::generate();
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let title = fresh
+            .title
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        let mut participants = vec![fresh.created_by.to_owned()];
+        for actor in fresh.participant_ids {
+            let actor = actor.trim();
+            if !actor.is_empty() && !participants.iter().any(|known| known == actor) {
+                participants.push(actor.to_owned());
+            }
+        }
+        self.0.write(move |conn| {
+            let anchor = anchor_agent(conn, &text_org, now)?;
+            conn.execute(
+                "INSERT INTO conversations
+                    (id, org_id, agent_id, integration_id, channel, external_peer, status,
+                     target_department_id, summary, version, created_at, updated_at, last_message_at)
+                 VALUES (?1, ?2, ?3, NULL, ?4, NULL, 'closed', NULL, ?5, 1, ?6, ?6, NULL)",
+                params![
+                    &text_id,
+                    &text_org,
+                    anchor,
+                    CHANNEL_INTERNAL,
+                    title.as_deref(),
+                    now
+                ],
+            )
+            .map_err(StoreError::from)?;
+            for (position, actor) in participants.iter().enumerate() {
+                let role = if position == 0 {
+                    ROLE_CREATOR
+                } else {
+                    ROLE_MEMBER
+                };
+                conn.execute(
+                    "INSERT INTO conversation_participants
+                        (conversation_id, actor_id, role, added_at)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![&text_id, actor, role, now],
+                )
+                .map_err(StoreError::from)?;
+            }
+            let detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "channel": CHANNEL_INTERNAL,
+                "participants": &participants,
+                "actor_id": participants.first(),
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_CONVERSATION_UPDATED,
+                &detail,
+                now,
+            )?;
+            Ok(())
+        })?;
+        self.get(org, id)
+    }
+
+    pub fn get(&self, org: OrgId, id: ConversationId) -> TransitionOutcome<InternalConversation> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let found = self.0.read(move |conn| {
+            let found = conn
+                .query_row(
+                    &format!(
+                        "SELECT {COLUMNS} FROM conversations
+                          WHERE org_id = ?1 AND id = ?2 AND channel = ?3"
+                    ),
+                    params![text_org, text_id, CHANNEL_INTERNAL],
+                    row_conversation,
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            match found {
+                Some(mut conversation) => {
+                    conversation.participants = participants_of(conn, &conversation.id)?;
+                    Ok(Some(conversation))
+                }
+                None => Ok(None),
+            }
+        })?;
+        super::require(found, "conversation", &id.to_string())
+    }
+
+    pub fn conversation_for(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: &str,
+    ) -> TransitionOutcome<InternalConversation> {
+        let conversation = self.get(org, id)?;
+        if !conversation.has_participant(actor) {
+            return Err(missing_conversation(&conversation.id));
+        }
+        Ok(conversation)
+    }
+
+    pub fn list_for(
+        &self,
+        org: OrgId,
+        actor: &str,
+        page: Page,
+    ) -> TransitionOutcome<Vec<InternalConversation>> {
+        let text_org = org.to_string();
+        let actor = actor.to_owned();
+        let after = page.after.map(|id| id.to_string());
+        let limit = i64::from(page.limit);
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&format!(
+                "SELECT {COLUMNS} FROM conversations
+                  WHERE org_id = ?1 AND channel = ?2
+                    AND EXISTS (
+                        SELECT 1 FROM conversation_participants participant
+                         WHERE participant.conversation_id = conversations.id
+                           AND participant.actor_id = ?3
+                    )
+                    AND (?4 IS NULL OR conversations.id > ?4)
+                  ORDER BY conversations.id LIMIT ?5"
+            ))?;
+            let rows = statement.query_map(
+                params![text_org, CHANNEL_INTERNAL, actor, after, limit],
+                row_conversation,
+            )?;
+            let mut conversations = Vec::new();
+            for row in rows {
+                conversations.push(row?);
+            }
+            attach_participants(conn, &mut conversations)?;
+            Ok(conversations)
+        })
+    }
+
+    pub fn messages(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: &str,
+        page: Page,
+    ) -> TransitionOutcome<Vec<InternalMessage>> {
+        self.conversation_for(org, id, actor)?;
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let after = page.after.map(|value| value.to_string());
+        let limit = i64::from(page.limit);
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT id, org_id, conversation_id, author_id, author_name, text, created_at
+                   FROM messages
+                  WHERE org_id = ?1 AND conversation_id = ?2
+                    AND (?3 IS NULL OR id > ?3)
+                  ORDER BY id LIMIT ?4",
+            )?;
+            let rows =
+                statement.query_map(params![text_org, text_id, after, limit], row_message)?;
+            let mut messages = Vec::new();
+            for row in rows {
+                messages.push(row?);
+            }
+            Ok(messages)
+        })
+    }
+
+    pub fn post(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        author_id: &str,
+        author_name: &str,
+        text: &str,
+    ) -> TransitionOutcome<InternalMessage> {
+        let text = text.trim().to_owned();
+        if text.is_empty() {
+            return Err(StoreError::Domain(DomainError::Validation {
+                field: "text",
+                reason: "provide the message text".to_owned(),
+            }));
+        }
+        let message_id = MessageId::generate();
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let text_message = message_id.to_string();
+        let author = author_id.to_owned();
+        let name = author_name.to_owned();
+        let stored = InternalMessage {
+            id: message_id,
+            org_id: org,
+            conversation_id: id,
+            author_id: Some(author.clone()),
+            author_name: Some(name.clone()),
+            text: text.clone(),
+            created_at: now,
+        };
+        self.0.write(move |conn| {
+            let participants = membership(conn, &text_org, &text_id, &author)?;
+            conn.execute(
+                "INSERT INTO messages
+                    (id, org_id, conversation_id, direction, role, text, attachments_json,
+                     external_id, turn_id, created_at, origin, author_name, author_id)
+                 VALUES (?1, ?2, ?3, 'out', 'system', ?4, '[]', NULL, NULL, ?5, 'human', ?6, ?7)",
+                params![
+                    &text_message,
+                    &text_org,
+                    &text_id,
+                    &text,
+                    now,
+                    &name,
+                    &author
+                ],
+            )
+            .map_err(StoreError::from)?;
+            conn.execute(
+                "UPDATE conversations
+                    SET last_message_at = ?3, updated_at = ?3
+                  WHERE org_id = ?1 AND id = ?2",
+                params![&text_org, &text_id, now],
+            )
+            .map_err(StoreError::from)?;
+            let detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "channel": CHANNEL_INTERNAL,
+                "message_id": &text_message,
+                "author_id": &author,
+                "author_name": &name,
+                "participants": &participants,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_MESSAGE_CREATED,
+                &detail,
+                now,
+            )?;
+            Ok(())
+        })?;
+        Ok(stored)
+    }
+
+    pub fn add_participants(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: &str,
+        actor_ids: &[String],
+    ) -> TransitionOutcome<InternalConversation> {
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let requester = actor.to_owned();
+        let mut additions: Vec<String> = Vec::new();
+        for actor in actor_ids {
+            let actor = actor.trim();
+            if !actor.is_empty() && !additions.iter().any(|known| known == actor) {
+                additions.push(actor.to_owned());
+            }
+        }
+        self.0.write(move |conn| {
+            membership(conn, &text_org, &text_id, &requester)?;
+            for addition in &additions {
+                conn.execute(
+                    "INSERT OR IGNORE INTO conversation_participants
+                        (conversation_id, actor_id, role, added_at)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![&text_id, addition, ROLE_MEMBER, now],
+                )
+                .map_err(StoreError::from)?;
+            }
+            conn.execute(
+                "UPDATE conversations SET updated_at = ?3 WHERE org_id = ?1 AND id = ?2",
+                params![&text_org, &text_id, now],
+            )
+            .map_err(StoreError::from)?;
+            let participants = actor_ids_of(conn, &text_id)?;
+            let detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "channel": CHANNEL_INTERNAL,
+                "participants": participants,
+                "actor_id": &requester,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_CONVERSATION_UPDATED,
+                &detail,
+                now,
+            )?;
+            Ok(())
+        })?;
+        self.get(org, id)
+    }
+
+    pub fn leave(&self, org: OrgId, id: ConversationId, actor: &str) -> TransitionOutcome<()> {
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let actor = actor.to_owned();
+        self.0.write(move |conn| {
+            membership(conn, &text_org, &text_id, &actor)?;
+            conn.execute(
+                "DELETE FROM conversation_participants
+                  WHERE conversation_id = ?1 AND actor_id = ?2",
+                params![&text_id, &actor],
+            )
+            .map_err(StoreError::from)?;
+            conn.execute(
+                "UPDATE conversations SET updated_at = ?3 WHERE org_id = ?1 AND id = ?2",
+                params![&text_org, &text_id, now],
+            )
+            .map_err(StoreError::from)?;
+            let participants = actor_ids_of(conn, &text_id)?;
+            let detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "channel": CHANNEL_INTERNAL,
+                "participants": participants,
+                "actor_id": &actor,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_CONVERSATION_UPDATED,
+                &detail,
+                now,
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn remove_participant(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: &str,
+        manager: bool,
+        target: &str,
+    ) -> TransitionOutcome<ParticipantRemoval> {
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let requester = actor.to_owned();
+        let target = target.to_owned();
+        self.0.write(move |conn| {
+            match membership(conn, &text_org, &text_id, &requester) {
+                Ok(_) => {}
+                Err(StoreError::Domain(DomainError::NotFound { .. })) => {
+                    return Ok(ParticipantRemoval::Missing);
+                }
+                Err(error) => return Err(error),
+            }
+            let participants = participants_of_text(conn, &text_id)?;
+            if participants.len() <= 2 {
+                return Ok(ParticipantRemoval::DirectConversation);
+            }
+            let creator = participants.iter().any(|participant| {
+                participant.actor_id == requester && participant.role == ROLE_CREATOR
+            });
+            if !creator && !manager {
+                return Ok(ParticipantRemoval::Forbidden);
+            }
+            if !participants
+                .iter()
+                .any(|participant| participant.actor_id == target)
+            {
+                return Ok(ParticipantRemoval::Missing);
+            }
+            conn.execute(
+                "DELETE FROM conversation_participants
+                  WHERE conversation_id = ?1 AND actor_id = ?2",
+                params![&text_id, &target],
+            )
+            .map_err(StoreError::from)?;
+            conn.execute(
+                "UPDATE conversations SET updated_at = ?3 WHERE org_id = ?1 AND id = ?2",
+                params![&text_org, &text_id, now],
+            )
+            .map_err(StoreError::from)?;
+            let remaining = actor_ids_of(conn, &text_id)?;
+            let detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "channel": CHANNEL_INTERNAL,
+                "participants": remaining,
+                "actor_id": &requester,
+                "removed_id": &target,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_CONVERSATION_UPDATED,
+                &detail,
+                now,
+            )?;
+            Ok(ParticipantRemoval::Removed)
+        })
+    }
+}
+
+fn missing_conversation(id: &ConversationId) -> StoreError {
+    StoreError::Domain(DomainError::NotFound {
+        entity: "conversation",
+        id: id.to_string(),
+    })
+}
+
+fn anchor_agent(conn: &Connection, org: &str, now: i64) -> TransitionOutcome<String> {
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT id FROM agents WHERE org_id = ?1 AND slug = ?2",
+            params![org, SLUG_ANCHOR_AGENT],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    if let Some(existing) = existing {
+        return Ok(existing);
+    }
+    let id = AgentId::generate().to_string();
+    conn.execute(
+        "INSERT INTO agents
+            (id, org_id, name, slug, description, status, agent_type, category, provider, model,
+             created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'archived', 'custom', 'generic', 'internal', 'internal',
+                 ?6, ?6)",
+        params![
+            &id,
+            org,
+            NAME_ANCHOR_AGENT,
+            SLUG_ANCHOR_AGENT,
+            DESCRIPTION_ANCHOR_AGENT,
+            now
+        ],
+    )
+    .map_err(StoreError::from)?;
+    Ok(id)
+}
+
+fn membership(
+    conn: &Connection,
+    org: &str,
+    id: &str,
+    actor: &str,
+) -> TransitionOutcome<Vec<String>> {
+    let channel: Option<String> = conn
+        .query_row(
+            "SELECT channel FROM conversations WHERE org_id = ?1 AND id = ?2",
+            params![org, id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    if channel.as_deref() != Some(CHANNEL_INTERNAL) {
+        return Err(StoreError::Domain(DomainError::NotFound {
+            entity: "conversation",
+            id: id.to_owned(),
+        }));
+    }
+    let participants = actor_ids_of(conn, id)?;
+    if !participants.iter().any(|known| known == actor) {
+        return Err(StoreError::Domain(DomainError::NotFound {
+            entity: "conversation",
+            id: id.to_owned(),
+        }));
+    }
+    Ok(participants)
+}
+
+fn actor_ids_of(conn: &Connection, id: &str) -> TransitionOutcome<Vec<String>> {
+    let mut statement = conn.prepare(
+        "SELECT actor_id FROM conversation_participants
+          WHERE conversation_id = ?1 ORDER BY added_at, actor_id",
+    )?;
+    let rows = statement.query_map(params![id], |row| row.get::<_, String>(0))?;
+    let mut actors = Vec::new();
+    for row in rows {
+        actors.push(row?);
+    }
+    Ok(actors)
+}
+
+fn participants_of(
+    conn: &Connection,
+    id: &ConversationId,
+) -> TransitionOutcome<Vec<InternalParticipant>> {
+    participants_of_text(conn, &id.to_string())
+}
+
+fn participants_of_text(
+    conn: &Connection,
+    id: &str,
+) -> TransitionOutcome<Vec<InternalParticipant>> {
+    let mut statement = conn.prepare(
+        "SELECT actor_id, role, added_at FROM conversation_participants
+          WHERE conversation_id = ?1 ORDER BY added_at, actor_id",
+    )?;
+    let rows = statement.query_map(params![id], |row| {
+        Ok(InternalParticipant {
+            actor_id: row.get(0)?,
+            role: row.get(1)?,
+            added_at: row.get(2)?,
+        })
+    })?;
+    let mut participants = Vec::new();
+    for row in rows {
+        participants.push(row?);
+    }
+    Ok(participants)
+}
+
+fn attach_participants(
+    conn: &Connection,
+    conversations: &mut [InternalConversation],
+) -> TransitionOutcome<()> {
+    if conversations.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<String> = conversations
+        .iter()
+        .map(|conversation| conversation.id.to_string())
+        .collect();
+    let list = serde_json::to_string(&ids).map_err(|error| {
+        StoreError::Internal(format!("participant list does not serialize: {error}"))
+    })?;
+    let mut statement = conn.prepare(
+        "SELECT conversation_id, actor_id, role, added_at FROM conversation_participants
+          WHERE conversation_id IN (SELECT value FROM json_each(?1))
+          ORDER BY added_at, actor_id",
+    )?;
+    let rows = statement.query_map(params![list], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            InternalParticipant {
+                actor_id: row.get(1)?,
+                role: row.get(2)?,
+                added_at: row.get(3)?,
+            },
+        ))
+    })?;
+    let mut by_conversation: HashMap<String, Vec<InternalParticipant>> = HashMap::new();
+    for row in rows {
+        let (id, participant) = row?;
+        by_conversation.entry(id).or_default().push(participant);
+    }
+    for conversation in conversations.iter_mut() {
+        if let Some(participants) = by_conversation.remove(&conversation.id.to_string()) {
+            conversation.participants = participants;
+        }
+    }
+    Ok(())
+}
+
+fn row_conversation(row: &Row<'_>) -> rusqlite::Result<InternalConversation> {
+    Ok(InternalConversation {
+        id: column_id(row, 0)?,
+        org_id: column_id(row, 1)?,
+        title: row.get(2)?,
+        status: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
+        last_message_at: row.get(6)?,
+        participants: Vec::new(),
+    })
+}
+
+fn row_message(row: &Row<'_>) -> rusqlite::Result<InternalMessage> {
+    Ok(InternalMessage {
+        id: column_id(row, 0)?,
+        org_id: column_id(row, 1)?,
+        conversation_id: column_id(row, 2)?,
+        author_id: row.get(3)?,
+        author_name: row.get(4)?,
+        text: row.get(5)?,
+        created_at: row.get(6)?,
+    })
+}

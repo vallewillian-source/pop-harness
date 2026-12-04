@@ -1,0 +1,1092 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use poph_server::ServerState;
+use poph_store::{NewOrg, Org, Store};
+use poph_types::HarnessConfig;
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
+use poph_types::{ConversationId, MessageId, OrgId};
+use reqwest::{Client, Method};
+use ring::signature::KeyPair as _;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const ISSUER: &str = "https://auth.example.test";
+const AUDIENCE: &str = "test-harness";
+const TENANT_A: &str = "tenant-a";
+const TENANT_B: &str = "tenant-b";
+
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair =
+            ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519 pair");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks")
+    }
+
+    fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        let issued_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": [AUDIENCE],
+            "sub": subject,
+            "org_id": tenant,
+            "roles": roles,
+            "scope": [],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": issued_at,
+            "nbf": issued_at - 30,
+            "exp": issued_at + 300,
+        });
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("token")
+    }
+}
+
+fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
+    ExternalAuthConfig {
+        issuer: ISSUER.to_owned(),
+        audience: AUDIENCE.to_owned(),
+        jwks_file: Some(jwks_file),
+        clock_skew_seconds: 60,
+        levels: BTreeMap::from([
+            ("viewer".to_owned(), AuthLevel::Read),
+            ("operator".to_owned(), AuthLevel::Write),
+            ("manager".to_owned(), AuthLevel::Write),
+            ("admin".to_owned(), AuthLevel::Admin),
+            ("owner".to_owned(), AuthLevel::Admin),
+        ]),
+        ..ExternalAuthConfig::default()
+    }
+}
+
+struct Scenario {
+    dir: PathBuf,
+    store: Arc<Store>,
+    config: HarnessConfig,
+    signer: Signer,
+}
+
+impl Scenario {
+    fn new(label: &str) -> Self {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("poph-internal-{label}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("data")).expect("data folder");
+
+        let signer = Signer::new("key-1");
+        let jwks = dir.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = dir.join("data");
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.external = external_config(jwks);
+        config.validate().expect("valid configuration");
+        let clock = Arc::new(AtomicI64::new(1_000_000));
+        let store = Store::open(&config)
+            .expect("opens the database")
+            .with_clock(Arc::new(move || clock.fetch_add(10, Ordering::SeqCst)));
+        Self {
+            dir,
+            store: Arc::new(store),
+            config,
+            signer,
+        }
+    }
+
+    fn state(&self) -> ServerState {
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
+    }
+
+    fn org(&self, slug: &str, tenant: &str) -> Org {
+        self.store
+            .orgs()
+            .create_with_external_tenant(
+                NewOrg {
+                    name: format!("Org {slug}"),
+                    slug: slug.to_owned(),
+                    config_json: String::new(),
+                },
+                Some(tenant.to_owned()),
+            )
+            .expect("creates the org")
+    }
+
+    fn count(&self, sql: &str, parameter: &str) -> i64 {
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens the file");
+        conn.query_row(sql, [parameter], |row| row.get(0))
+            .expect("counts")
+    }
+
+    fn text(&self, sql: &str, parameter: &str) -> Option<String> {
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens the file");
+        conn.query_row(sql, [parameter], |row| row.get(0)).ok()
+    }
+
+    fn audited(&self, org: OrgId, action: &str, entity_id: &str) -> bool {
+        self.store
+            .audit()
+            .list(org, poph_store::Page::with_limit(100))
+            .expect("reads the audit")
+            .iter()
+            .any(|entry| {
+                entry.action == action
+                    && entry.entity == "internal_conversation"
+                    && entry.entity_id.as_deref() == Some(entity_id)
+                    && entry.actor_kind == "human"
+            })
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
+    let app = poph_server::router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
+    let (disable, signal) = oneshot::channel();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = signal.await;
+            })
+            .await;
+    });
+    (address, disable)
+}
+
+struct Response {
+    status: reqwest::StatusCode,
+    json: Value,
+    text: String,
+}
+
+async fn request(
+    base: &str,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+) -> Response {
+    let client = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client");
+    let mut call = client
+        .request(method, format!("{base}{path}"))
+        .bearer_auth(token);
+    if let Some(payload) = body {
+        call = call.json(&payload);
+    }
+    let response = call.send().await.expect("HTTP request");
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let json = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Response { status, json, text }
+}
+
+fn conversations_path(org: OrgId) -> String {
+    format!("/admin/v1/orgs/{org}/internal-conversations")
+}
+
+fn action_path(org: OrgId, conversation: &str, action: &str) -> String {
+    format!("/admin/v1/orgs/{org}/internal-conversations/{conversation}/{action}")
+}
+
+fn participant_path(org: OrgId, conversation: &str, actor: &str) -> String {
+    let actor = actor.replace(':', "%3A");
+    format!("/admin/v1/orgs/{org}/internal-conversations/{conversation}/participants/{actor}")
+}
+
+fn participant_ids(json: &Value) -> Vec<String> {
+    json["participants"]
+        .as_array()
+        .expect("participants")
+        .iter()
+        .map(|participant| {
+            participant["actor_id"]
+                .as_str()
+                .expect("actor id")
+                .to_owned()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn create_and_list_only_the_conversations_of_the_actor() {
+    let c = Scenario::new("create");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let carol = c.signer.token("carol", TENANT_A, &["manager"]);
+    let dave = c.signer.token("dave", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let direct = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": " Shift handover ", "participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        direct.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        direct.text
+    );
+    assert_eq!(direct.json["channel"], "internal");
+    assert_eq!(direct.json["type"], "direct");
+    assert_eq!(direct.json["title"], "Shift handover");
+    assert_eq!(direct.json["created_by"], "user:alice");
+    assert_eq!(direct.json["last_message_at"], Value::Null);
+    let participants = direct.json["participants"]
+        .as_array()
+        .expect("participants");
+    assert_eq!(participants.len(), 2);
+    assert_eq!(participants[0]["actor_id"], "user:alice");
+    assert_eq!(participants[0]["role"], "creator");
+    assert_eq!(participants[1]["actor_id"], "user:bob");
+    assert_eq!(participants[1]["role"], "member");
+    let conversation = direct.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    assert_eq!(
+        c.text(
+            "SELECT channel FROM conversations WHERE id = ?1",
+            &conversation
+        ),
+        Some("internal".to_owned())
+    );
+    assert_eq!(
+        c.text(
+            "SELECT status FROM conversations WHERE id = ?1",
+            &conversation
+        ),
+        Some("closed".to_owned())
+    );
+    assert!(
+        c.text(
+            "SELECT agent_id FROM conversations WHERE id = ?1",
+            &conversation
+        )
+        .is_some_and(|agent| !agent.is_empty()),
+        "the row keeps the agent anchor required by the schema"
+    );
+    for (label, sql) in [
+        (
+            "outbox",
+            "SELECT count(*) FROM outbox WHERE conversation_id = ?1",
+        ),
+        (
+            "cases",
+            "SELECT count(*) FROM cases WHERE conversation_id = ?1",
+        ),
+        (
+            "messages",
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+        ),
+    ] {
+        assert_eq!(c.count(sql, &conversation), 0, "{label}");
+    }
+    assert!(
+        c.audited(org.id, "create", &conversation),
+        "the creation is audited"
+    );
+
+    let group = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob", "user:carol", "user:alice"]})),
+    )
+    .await;
+    assert_eq!(group.status, reqwest::StatusCode::CREATED, "{}", group.text);
+    assert_eq!(group.json["type"], "group");
+    assert_eq!(group.json["title"], Value::Null);
+    assert_eq!(group.json["created_by"], "user:alice");
+    assert_eq!(participant_ids(&group.json).len(), 3);
+
+    for (label, token, expected) in [
+        ("alice", &alice, 2usize),
+        ("bob", &bob, 2),
+        ("carol", &carol, 1),
+        ("dave", &dave, 0),
+    ] {
+        let listed = request(&base, Method::GET, &conversations_path(org.id), token, None).await;
+        assert_eq!(
+            listed.status,
+            reqwest::StatusCode::OK,
+            "{label}: {}",
+            listed.text
+        );
+        assert_eq!(
+            listed.json["items"].as_array().expect("items").len(),
+            expected,
+            "{label}"
+        );
+    }
+
+    let foreign_org = c.org("b", TENANT_B);
+    let foreign = request(
+        &base,
+        Method::GET,
+        &conversations_path(foreign_org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        foreign.status,
+        reqwest::StatusCode::FORBIDDEN,
+        "{}",
+        foreign.text
+    );
+
+    let empty = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "   ", "participant_ids": ["  "]})),
+    )
+    .await;
+    assert_eq!(empty.status, reqwest::StatusCode::CREATED, "{}", empty.text);
+    assert_eq!(empty.json["title"], Value::Null);
+    assert_eq!(participant_ids(&empty.json), vec!["user:alice".to_owned()]);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn message_creates_no_outbox_and_publishes_the_event() {
+    let c = Scenario::new("message");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let carol = c.signer.token("carol", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Shift", "participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "  hello from Ana  "})),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    assert_eq!(sent.json["channel"], "internal");
+    assert_eq!(sent.json["author_id"], "user:alice");
+    assert_eq!(sent.json["author_name"], "alice");
+    assert_eq!(sent.json["text"], "hello from Ana");
+    let message = sent.json["id"].as_str().expect("message id").to_owned();
+
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+            &conversation
+        ),
+        1
+    );
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM outbox WHERE conversation_id = ?1",
+            &conversation
+        ),
+        0
+    );
+    assert_eq!(
+        c.text(
+            "SELECT status FROM conversations WHERE id = ?1",
+            &conversation
+        ),
+        Some("closed".to_owned()),
+        "the internal message does not change the status"
+    );
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM conversations WHERE id = ?1 AND last_message_at IS NOT NULL",
+            &conversation
+        ),
+        1,
+        "the conversation records the last message"
+    );
+    assert!(
+        c.audited(org.id, "message", &conversation),
+        "the message is audited"
+    );
+
+    let events = c
+        .store
+        .org_events()
+        .list_since(org.id, None, 10)
+        .expect("reads the events");
+    let event = events
+        .iter()
+        .find(|event| event.kind == poph_store::EVENT_MESSAGE_CREATED)
+        .expect("the message publishes the event");
+    assert_eq!(
+        event.conversation_id.map(|id| id.to_string()),
+        Some(conversation.clone())
+    );
+    let payload: Value = serde_json::from_str(&event.payload).expect("event payload");
+    assert_eq!(payload["message_id"], message);
+    assert_eq!(payload["author_id"], "user:alice");
+    assert_eq!(payload["channel"], "internal");
+    let notified = payload["participants"]
+        .as_array()
+        .expect("participants in the event");
+    assert!(notified.iter().any(|actor| actor == "user:alice"));
+    assert!(notified.iter().any(|actor| actor == "user:bob"));
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &action_path(org.id, &conversation, "messages"),
+        &bob,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    let items = listed.json["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], message);
+    assert_eq!(items[0]["text"], "hello from Ana");
+    assert_eq!(listed.json["next_cursor"], Value::Null);
+
+    let outsider = request(
+        &base,
+        Method::GET,
+        &action_path(org.id, &conversation, "messages"),
+        &carol,
+        None,
+    )
+    .await;
+    assert_eq!(
+        outsider.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        outsider.text
+    );
+
+    let outsider_write = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &carol,
+        Some(json!({"text": "not allowed"})),
+    )
+    .await;
+    assert_eq!(
+        outsider_write.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        outsider_write.text
+    );
+
+    let empty = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "   "})),
+    )
+    .await;
+    assert_eq!(
+        empty.status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{}",
+        empty.text
+    );
+    assert_eq!(empty.json["code"], "validation_error");
+
+    let customer_route = request(
+        &base,
+        Method::POST,
+        &format!(
+            "/admin/v1/orgs/{}/conversations/{conversation}/messages",
+            org.id
+        ),
+        &alice,
+        Some(json!({"text": "customer", "client_message_id": "client-1"})),
+    )
+    .await;
+    assert_eq!(
+        customer_route.status,
+        reqwest::StatusCode::CONFLICT,
+        "{}",
+        customer_route.text
+    );
+    assert_eq!(customer_route.json["code"], "conversation_closed");
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+            &conversation
+        ),
+        1,
+        "the customer route does not store a message"
+    );
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM outbox WHERE conversation_id = ?1",
+            &conversation
+        ),
+        0
+    );
+    assert_eq!(
+        c.text(
+            "SELECT status FROM conversations WHERE id = ?1",
+            &conversation
+        ),
+        Some("closed".to_owned())
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn read_marks_the_message_and_a_viewer_reads_without_writing() {
+    let c = Scenario::new("read");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let dave = c.signer.token("dave", TENANT_A, &["operator"]);
+    let viewer = c.signer.token("reader", TENANT_A, &["viewer"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob", "user:reader"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    assert_eq!(created.json["type"], "group");
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "please read"})),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    let message = sent.json["id"].as_str().expect("message id").to_owned();
+
+    let marked = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &bob,
+        Some(json!({"last_read_message_id": message})),
+    )
+    .await;
+    assert_eq!(marked.status, reqwest::StatusCode::OK, "{}", marked.text);
+    assert_eq!(marked.json["actor_id"], "user:bob");
+    assert_eq!(marked.json["last_read_message_id"], message);
+    assert_eq!(
+        c.text(
+            "SELECT actor_id FROM conversation_reads WHERE conversation_id = ?1",
+            &conversation
+        ),
+        Some("user:bob".to_owned())
+    );
+
+    let unknown = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &alice,
+        Some(json!({"last_read_message_id": MessageId::generate().to_string()})),
+    )
+    .await;
+    assert_eq!(
+        unknown.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        unknown.text
+    );
+
+    let outsider = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &dave,
+        None,
+    )
+    .await;
+    assert_eq!(
+        outsider.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        outsider.text
+    );
+
+    let viewer_read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &viewer,
+        None,
+    )
+    .await;
+    assert_eq!(
+        viewer_read.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        viewer_read.text
+    );
+    assert_eq!(viewer_read.json["actor_id"], "user:reader");
+
+    let viewer_list = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &viewer,
+        None,
+    )
+    .await;
+    assert_eq!(viewer_list.status, reqwest::StatusCode::OK);
+    assert_eq!(
+        viewer_list.json["items"].as_array().expect("items").len(),
+        1
+    );
+
+    let viewer_write = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &viewer,
+        Some(json!({"text": "not allowed"})),
+    )
+    .await;
+    assert_eq!(
+        viewer_write.status,
+        reqwest::StatusCode::FORBIDDEN,
+        "{}",
+        viewer_write.text
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn participants_add_leave_and_remove_follow_the_rules() {
+    let c = Scenario::new("participants");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let carol = c.signer.token("carol", TENANT_A, &["manager"]);
+    let dave = c.signer.token("dave", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Team", "participant_ids": ["user:bob", "user:carol"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let group = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let added = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &group, "participants"),
+        &bob,
+        Some(json!({"actor_ids": ["user:dave", "user:dave"]})),
+    )
+    .await;
+    assert_eq!(added.status, reqwest::StatusCode::OK, "{}", added.text);
+    assert_eq!(participant_ids(&added.json).len(), 4);
+    assert!(
+        c.audited(org.id, "add_participant", &group),
+        "adding a participant is audited"
+    );
+
+    let denied = request(
+        &base,
+        Method::DELETE,
+        &participant_path(org.id, &group, "user:dave"),
+        &bob,
+        None,
+    )
+    .await;
+    assert_eq!(
+        denied.status,
+        reqwest::StatusCode::FORBIDDEN,
+        "{}",
+        denied.text
+    );
+
+    let stranger = request(
+        &base,
+        Method::DELETE,
+        &participant_path(org.id, &group, "user:bob"),
+        &dave,
+        None,
+    )
+    .await;
+    assert_eq!(
+        stranger.status,
+        reqwest::StatusCode::FORBIDDEN,
+        "{}",
+        stranger.text
+    );
+
+    let left = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &group, "leave"),
+        &dave,
+        None,
+    )
+    .await;
+    assert_eq!(left.status, reqwest::StatusCode::OK, "{}", left.text);
+    assert_eq!(left.json["left"], true);
+    assert!(c.audited(org.id, "leave", &group), "leaving is audited");
+    let dave_list = request(&base, Method::GET, &conversations_path(org.id), &dave, None).await;
+    assert_eq!(dave_list.json["items"].as_array().expect("items").len(), 0);
+    let dave_write = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &group, "messages"),
+        &dave,
+        Some(json!({"text": "still here"})),
+    )
+    .await;
+    assert_eq!(
+        dave_write.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        dave_write.text
+    );
+    let dave_again = request(
+        &base,
+        Method::DELETE,
+        &participant_path(org.id, &group, "user:bob"),
+        &dave,
+        None,
+    )
+    .await;
+    assert_eq!(
+        dave_again.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        dave_again.text
+    );
+
+    let readded = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &group, "participants"),
+        &bob,
+        Some(json!({"actor_ids": ["user:dave"]})),
+    )
+    .await;
+    assert_eq!(readded.status, reqwest::StatusCode::OK, "{}", readded.text);
+    assert_eq!(participant_ids(&readded.json).len(), 4);
+
+    let removed_by_manager = request(
+        &base,
+        Method::DELETE,
+        &participant_path(org.id, &group, "user:dave"),
+        &carol,
+        None,
+    )
+    .await;
+    assert_eq!(
+        removed_by_manager.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        removed_by_manager.text
+    );
+    assert_eq!(participant_ids(&removed_by_manager.json).len(), 3);
+    assert!(
+        c.audited(org.id, "remove_participant", &group),
+        "removing a participant is audited"
+    );
+
+    let missing = request(
+        &base,
+        Method::DELETE,
+        &participant_path(org.id, &group, "user:nobody"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        missing.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        missing.text
+    );
+
+    let removed_by_creator = request(
+        &base,
+        Method::DELETE,
+        &participant_path(org.id, &group, "user:carol"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        removed_by_creator.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        removed_by_creator.text
+    );
+    assert_eq!(
+        participant_ids(&removed_by_creator.json),
+        vec!["user:alice", "user:bob"]
+    );
+    let carla_list = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &carol,
+        None,
+    )
+    .await;
+    assert_eq!(carla_list.json["items"].as_array().expect("items").len(), 0);
+
+    let direct = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        direct.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        direct.text
+    );
+    assert_eq!(direct.json["type"], "direct");
+    let direct_id = direct.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    let refused = request(
+        &base,
+        Method::DELETE,
+        &participant_path(org.id, &direct_id, "user:bob"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        refused.status,
+        reqwest::StatusCode::CONFLICT,
+        "{}",
+        refused.text
+    );
+    assert_eq!(refused.json["code"], "direct_conversation");
+    let refused_inverse = request(
+        &base,
+        Method::DELETE,
+        &participant_path(org.id, &direct_id, "user:alice"),
+        &bob,
+        None,
+    )
+    .await;
+    assert_eq!(
+        refused_inverse.status,
+        reqwest::StatusCode::CONFLICT,
+        "{}",
+        refused_inverse.text
+    );
+    let direct_leave = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &direct_id, "leave"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        direct_leave.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        direct_leave.text
+    );
+    let alice_list = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert!(
+        !alice_list.json["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|item| item["id"] == direct_id),
+        "the actor no longer lists the conversation they left"
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn an_internal_conversation_is_readable_only_inside_its_own_org() {
+    let c = Scenario::new("org");
+    let org = c.org("a", TENANT_A);
+    let other = c.org("b", TENANT_B);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation: ConversationId = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .parse()
+        .expect("conversation id");
+    let org_text = org.id.to_string();
+    assert_eq!(
+        created.json["org_id"],
+        Value::String(org_text),
+        "the conversation belongs to the org of the route"
+    );
+
+    let foreign = request(
+        &base,
+        Method::GET,
+        &action_path(other.id, &conversation.to_string(), "messages"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        foreign.status,
+        reqwest::StatusCode::FORBIDDEN,
+        "{}",
+        foreign.text
+    );
+
+    let missing = request(
+        &base,
+        Method::GET,
+        &action_path(org.id, &ConversationId::generate().to_string(), "messages"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        missing.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        missing.text
+    );
+
+    let _ = disable.send(());
+}
