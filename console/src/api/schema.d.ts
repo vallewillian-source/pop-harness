@@ -1739,6 +1739,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/ui-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /admin/v1/ui-config` — the resolved `[ui]` configuration, without authentication. */
+        get: operations["operation_ui_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -2613,6 +2630,41 @@ export interface components {
             external_message_id?: string | null;
             idempotency_key: string;
             text: string;
+        };
+        /** @description Resolved `[ui]` configuration of the Console. */
+        UiConfigJson: {
+            /** @description Support text and address. */
+            help: components["schemas"]["UiHelpJson"];
+            /** @description Links rendered by the Console. */
+            links: components["schemas"]["UiLinkJson"][];
+            /** @description Absolute `http(s)` address of the external login, or empty for the built-in one. */
+            login_url: string;
+            /** @description Absolute `http(s)` address of the logo, or empty for the built-in one. */
+            logo_url: string;
+            /** @description Product name shown by the Console. */
+            product_name: string;
+            /** @description Query parameter that carries the Console return address. */
+            return_param: string;
+            /** @description Theme tokens: token name to colour. */
+            theme: {
+                [key: string]: string;
+            };
+            /** @description Query parameter that carries the token handed over by the external login. */
+            token_param: string;
+        };
+        /** @description Support text and address of the Console. */
+        UiHelpJson: {
+            /** @description Text of the support entry. */
+            text: string;
+            /** @description Absolute `http(s)` address of the support page. */
+            url: string;
+        };
+        /** @description Link rendered by the Console. */
+        UiLinkJson: {
+            /** @description Label of the link. */
+            label: string;
+            /** @description Absolute `http(s)` address of the link. */
+            url: string;
         };
         /** @description Category change body. */
         UpdateCategory: {
@@ -8718,6 +8770,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    operation_ui_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resolved `[ui]` configuration of the Console */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UiConfigJson"];
                 };
             };
         };

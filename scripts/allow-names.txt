@@ -323,7 +323,7 @@ name	cluster_map_fingerprint	published json field: cluster_map_fingerprint
 name	code	published json field: code
 name	completed_at	published column: completed_at
 name	conditions	published column: conditions
-name	config	published json field: config
+name	config	published route: config
 name	config_json	published column: config_json
 name	configuration	published plugin protocol: configuration
 name	connected	published json field: connected
@@ -527,7 +527,7 @@ name	handoff_department	published json field: handoff_department
 name	harness	published json field: harness
 name	HealthJson	published openapi schema: HealthJson
 name	healthz	published route: healthz
-name	help	published cli flag: help
+name	help	published json field: help
 name	history	published operation id: history
 name	human_handoff_department_id	published column: human_handoff_department_id
 name	human_handoff_enabled	published column: human_handoff_enabled
@@ -661,6 +661,7 @@ name	level	published toml key: level
 name	limit	published cli flag: limit
 name	limits	published toml key: limits
 name	link	published cli command: link
+name	links	published json field: links
 name	list	flow language word, frozen by P6
 name	ListJson_CategoryJson	published openapi schema: ListJson_CategoryJson
 name	ListJson_DepartmentJson	published openapi schema: ListJson_DepartmentJson
@@ -671,6 +672,8 @@ name	ListJson_Value	published openapi schema: ListJson_Value
 name	llm	published toml key: llm
 name	loaded_agents	published json field: loaded_agents
 name	log	published toml key: log
+name	login_url	published json field: login_url
+name	logo_url	published json field: logo_url
 name	manifest	published plugin protocol: manifest
 name	manifests	published route: manifests
 name	manifests_list	published operation id: manifests_list
@@ -751,6 +754,7 @@ name	openapi	published cli command: openapi
 name	opened_at	published column: opened_at
 name	operation_healthz	published operation id: operation_healthz
 name	operation_metrics	published operation id: operation_metrics
+name	operation_ui_config	published operation id: operation_ui_config
 name	operational	published route: operational
 name	OperationalSummaryJson	published openapi schema: OperationalSummaryJson
 name	order	published column: order
@@ -879,6 +883,7 @@ name	product	published cli command: product
 name	product_categories	published table: product_categories
 name	product_category_ids	published json field: product_category_ids
 name	product_id	published column: product_id
+name	product_name	published json field: product_name
 name	ProductData	published openapi schema: ProductData
 name	products	published table: products
 name	products_create	published operation id: products_create
@@ -925,6 +930,7 @@ name	result	published column: result
 name	retention	published cli command: retention
 name	retries	published toml key: retries
 name	retrieved_json	published column: retrieved_json
+name	return_param	published json field: return_param
 name	reversed	flow language word, frozen by P6
 name	revision_cache_mb	published toml key: revision_cache_mb
 name	revision_id	published column: revision_id
@@ -1008,12 +1014,14 @@ name	test_chat_message	published operation id: test_chat_message
 name	test_chat_reopen	published operation id: test_chat_reopen
 name	TestMessageData	published openapi schema: TestMessageData
 name	text	published column: text
+name	theme	published json field: theme
 name	timeout_seconds	published toml key: timeout_seconds
 name	timings_json	published column: timings_json
 name	title	published column: title
 name	to	published cli flag: to
 name	token	published json field: token
 name	token_hash	published column: token_hash
+name	token_param	published json field: token_param
 name	TokenCreatedJson	published openapi schema: TokenCreatedJson
 name	TokenJson	published openapi schema: TokenJson
 name	tokens	published route: tokens
@@ -1046,6 +1054,10 @@ name	turns	published table: turns
 name	type	published json field: type
 name	TYPESAFE_API_KEY	published environment variable: TYPESAFE_API_KEY
 name	typing	published plugin protocol: typing
+name	ui	published route: ui
+name	UiConfigJson	published openapi schema: UiConfigJson
+name	UiHelpJson	published openapi schema: UiHelpJson
+name	UiLinkJson	published openapi schema: UiLinkJson
 name	unit	published column: unit
 name	unit_price_cents	published column: unit_price_cents
 name	unlink	published cli command: unlink

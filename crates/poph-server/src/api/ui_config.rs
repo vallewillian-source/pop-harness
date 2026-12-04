@@ -1,0 +1,162 @@
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::State;
+use poph_types::config::{UiConfig, UiHelpConfig, UiLinkConfig};
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use crate::state::ServerState;
+
+#[doc = " Resolved `[ui]` configuration of the Console."]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct UiConfigJson {
+    #[doc = " Product name shown by the Console."]
+    pub product_name: String,
+    #[doc = " Absolute `http(s)` address of the logo, or empty for the built-in one."]
+    pub logo_url: String,
+    #[doc = " Absolute `http(s)` address of the external login, or empty for the built-in one."]
+    pub login_url: String,
+    #[doc = " Query parameter that carries the Console return address."]
+    pub return_param: String,
+    #[doc = " Query parameter that carries the token handed over by the external login."]
+    pub token_param: String,
+    #[doc = " Support text and address."]
+    pub help: UiHelpJson,
+    #[doc = " Theme tokens: token name to colour."]
+    pub theme: BTreeMap<String, String>,
+    #[doc = " Links rendered by the Console."]
+    pub links: Vec<UiLinkJson>,
+}
+
+#[doc = " Support text and address of the Console."]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct UiHelpJson {
+    #[doc = " Text of the support entry."]
+    pub text: String,
+    #[doc = " Absolute `http(s)` address of the support page."]
+    pub url: String,
+}
+
+#[doc = " Link rendered by the Console."]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct UiLinkJson {
+    #[doc = " Label of the link."]
+    pub label: String,
+    #[doc = " Absolute `http(s)` address of the link."]
+    pub url: String,
+}
+
+impl From<&UiConfig> for UiConfigJson {
+    fn from(config: &UiConfig) -> Self {
+        Self {
+            product_name: config.product_name.clone(),
+            logo_url: config.logo_url.clone(),
+            login_url: config.login_url.clone(),
+            return_param: config.return_param.clone(),
+            token_param: config.token_param.clone(),
+            help: UiHelpJson::from(&config.help),
+            theme: config.theme.clone(),
+            links: config.links.iter().map(UiLinkJson::from).collect(),
+        }
+    }
+}
+
+impl From<&UiHelpConfig> for UiHelpJson {
+    fn from(config: &UiHelpConfig) -> Self {
+        Self {
+            text: config.text.clone(),
+            url: config.url.clone(),
+        }
+    }
+}
+
+impl From<&UiLinkConfig> for UiLinkJson {
+    fn from(config: &UiLinkConfig) -> Self {
+        Self {
+            label: config.label.clone(),
+            url: config.url.clone(),
+        }
+    }
+}
+
+#[doc = " `GET /admin/v1/ui-config` — the resolved `[ui]` configuration, without authentication."]
+#[utoipa::path(
+    get,
+    path = "/admin/v1/ui-config",
+    tag = "operation",
+    operation_id = "operation_ui_config",
+    responses((status = 200, description = "Resolved `[ui]` configuration of the Console", body = UiConfigJson))
+)]
+pub async fn show(State(state): State<ServerState>) -> Json<UiConfigJson> {
+    Json(UiConfigJson::from(&state.config.ui))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UiConfigJson, UiLinkJson};
+    use poph_types::config::{UiConfig, UiHelpConfig, UiLinkConfig};
+    use serde_json::json;
+
+    #[test]
+    fn defaults_keep_the_published_shape() {
+        let body = serde_json::to_value(UiConfigJson::from(&UiConfig::default())).expect("json");
+        assert_eq!(
+            body,
+            json!({
+                "product_name": "POP Harness",
+                "logo_url": "",
+                "login_url": "",
+                "return_param": "return_to",
+                "token_param": "token",
+                "help": { "text": "", "url": "" },
+                "theme": {},
+                "links": []
+            })
+        );
+    }
+
+    #[test]
+    fn every_configured_value_reaches_the_response() {
+        let config = UiConfig {
+            product_name: "POP Atende".to_owned(),
+            logo_url: "https://cdn.example.com/logo.svg".to_owned(),
+            login_url: "https://auth.example.com/login".to_owned(),
+            return_param: "return_to".to_owned(),
+            token_param: "access_token".to_owned(),
+            help: UiHelpConfig {
+                text: "Talk to our support team".to_owned(),
+                url: "https://help.example.com".to_owned(),
+            },
+            theme: [("accent".to_owned(), "#0af".to_owned())]
+                .into_iter()
+                .collect(),
+            links: vec![UiLinkConfig {
+                label: "Docs".to_owned(),
+                url: "https://docs.example.com".to_owned(),
+            }],
+        };
+        let body = UiConfigJson::from(&config);
+        assert_eq!(body.product_name, "POP Atende");
+        assert_eq!(body.logo_url, "https://cdn.example.com/logo.svg");
+        assert_eq!(body.login_url, "https://auth.example.com/login");
+        assert_eq!(body.return_param, "return_to");
+        assert_eq!(body.token_param, "access_token");
+        assert_eq!(body.help.text, "Talk to our support team");
+        assert_eq!(body.help.url, "https://help.example.com");
+        assert_eq!(body.theme.get("accent"), Some(&"#0af".to_owned()));
+        assert_eq!(
+            body.links,
+            vec![UiLinkJson {
+                label: "Docs".to_owned(),
+                url: "https://docs.example.com".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn empty_links_are_published_as_an_array() {
+        let text = serde_json::to_string(&UiConfigJson::from(&UiConfig::default())).expect("json");
+        assert!(text.contains("\"links\":[]"), "body: {text}");
+    }
+}
