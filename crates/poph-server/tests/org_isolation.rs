@@ -857,6 +857,14 @@ fn cases() -> Vec<IsolationCase> {
             &format!("{CV}/transfer"),
             Json(r#"{"department_id":"018f0000-0000-7000-8000-000000000002","reason":"Invadido"}"#),
         ),
+        isolation_case(
+            "post",
+            &format!("{CV}/messages"),
+            Json(r#"{"text":"Invadido","client_message_id":"invasion"}"#),
+        ),
+        isolation_case("post", &format!("{CV}/takeover"), Empty),
+        isolation_case("post", &format!("{CV}/handback"), Empty),
+        isolation_case("post", &format!("{CV}/read"), Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/departments", Empty),
         isolation_case(
             "post",

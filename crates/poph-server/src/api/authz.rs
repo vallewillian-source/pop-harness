@@ -45,6 +45,9 @@ pub(crate) fn required_level(method: &str, path: &str) -> AuthLevel {
     if is_platform_route(method, path) {
         return AuthLevel::Platform;
     }
+    if is_personal_read_route(method, path) {
+        return AuthLevel::Read;
+    }
     if is_admin_route(method, path) {
         return AuthLevel::Admin;
     }
@@ -52,6 +55,20 @@ pub(crate) fn required_level(method: &str, path: &str) -> AuthLevel {
         return AuthLevel::Read;
     }
     AuthLevel::Write
+}
+
+fn is_personal_read_route(method: &str, path: &str) -> bool {
+    if method != "POST" {
+        return false;
+    }
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    matches!(
+        segments.as_slice(),
+        ["admin", "v1", "orgs", org, conversations, conversation, "read"]
+            if !org.is_empty()
+                && !conversation.is_empty()
+                && matches!(*conversations, "conversations" | "internal-conversations")
+    )
 }
 
 fn is_platform_route(method: &str, path: &str) -> bool {
@@ -157,6 +174,18 @@ mod tests {
         assert_eq!(
             required_level("GET", "/admin/v1/orgs/abc/usage/tokens"),
             AuthLevel::Read
+        );
+        assert_eq!(
+            required_level("POST", "/admin/v1/orgs/abc/conversations/c1/read"),
+            AuthLevel::Read
+        );
+        assert_eq!(
+            required_level("POST", "/admin/v1/orgs/abc/internal-conversations/c1/read"),
+            AuthLevel::Read
+        );
+        assert_eq!(
+            required_level("POST", "/admin/v1/orgs/abc/conversations/c1/takeover"),
+            AuthLevel::Write
         );
         assert_eq!(
             required_level("POST", "/admin/v1/orgs"),

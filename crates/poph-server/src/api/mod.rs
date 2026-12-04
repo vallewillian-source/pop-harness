@@ -2,6 +2,7 @@ mod adapter_chat;
 mod agent_flows;
 mod agents;
 mod analytics;
+mod attachments;
 mod audit;
 mod authz;
 mod backup;
@@ -16,14 +17,18 @@ mod flows;
 mod health;
 mod instructions;
 mod integrations;
+mod internal_chat;
 mod knowledge;
 mod library;
 mod manifests;
 mod matrix;
 pub mod matrix_as;
+mod members;
+mod org_events;
 mod orgs;
 mod pagination;
 mod products;
+mod push;
 mod site_chat;
 mod sla_analytics;
 pub mod test_chat;
@@ -272,7 +277,7 @@ pub fn router(state: ServerState) -> Router {
         )
         .route(
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages",
-            get(conversations::messages),
+            get(conversations::messages).post(conversations::post_message),
         )
         .route(
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns",
@@ -289,6 +294,18 @@ pub fn router(state: ServerState) -> Router {
         .route(
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/transfer",
             axum::routing::post(conversations::transfer),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/takeover",
+            axum::routing::post(conversations::takeover),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback",
+            axum::routing::post(conversations::handback),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read",
+            axum::routing::post(conversations::read),
         )
         .route(
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat",
@@ -345,6 +362,11 @@ pub fn router(state: ServerState) -> Router {
         )
         .merge(adapter_chat::routes())
         .merge(site_chat::routes())
+        .merge(attachments::routes())
+        .merge(internal_chat::routes())
+        .merge(members::routes())
+        .merge(org_events::routes())
+        .merge(push::routes())
         .with_state(state.clone())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -485,6 +507,10 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::list,
         conversations::show,
         conversations::messages,
+        conversations::post_message,
+        conversations::takeover,
+        conversations::handback,
+        conversations::read,
         conversations::turns,
         conversations::reopen,
         conversations::close,
@@ -567,6 +593,8 @@ pub fn document() -> utoipa::openapi::OpenApi {
         adapter_chat::CreateBody,
         adapter_chat::MessageBody,
         adapter_chat::TurnBody,
+        conversations::BodyHumanMessage,
+        conversations::BodyConversationRead,
         matrix::MatrixStateJson,
         matrix::DelayJson,
         matrix::SpaceJson,
