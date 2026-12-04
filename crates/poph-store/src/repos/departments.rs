@@ -80,6 +80,41 @@ impl Departments<'_> {
         })
     }
 
+    pub fn list_query(
+        &self,
+        org: OrgId,
+        search: Option<&str>,
+        status: Option<Status>,
+        limit: u32,
+    ) -> TransitionOutcome<(Vec<Department>, u64)> {
+        let text_org = org.to_string();
+        let status = status.map(|value| value.as_text().to_owned());
+        let search = search.map(|text| text.trim().to_lowercase());
+        let limit = i64::from(limit.clamp(1, 20));
+        let conditions = "org_id = ?1
+            AND (?2 IS NULL OR status = ?2)
+            AND (?3 IS NULL OR instr(lower(name), ?3) > 0
+                 OR instr(lower(COALESCE(description, '')), ?3) > 0)";
+        let count_sql = format!("SELECT COUNT(*) FROM departments WHERE {conditions}");
+        let list_sql = format!(
+            "SELECT {COLUMNS} FROM departments WHERE {conditions} ORDER BY name, id LIMIT ?4"
+        );
+        self.0.read(move |conn| {
+            let total: i64 = conn
+                .query_row(&count_sql, params![text_org, status, search], |row| {
+                    row.get(0)
+                })
+                .map_err(StoreError::from)?;
+            let mut statement = conn.prepare(&list_sql)?;
+            let rows = statement.query_map(params![text_org, status, search, limit], row)?;
+            let mut departments = Vec::new();
+            for department in rows {
+                departments.push(department?);
+            }
+            Ok((departments, u64::try_from(total).unwrap_or(0)))
+        })
+    }
+
     pub fn update(
         &self,
         org: OrgId,
