@@ -27,6 +27,9 @@ pub struct OrgJson {
     #[doc = " Configuração da org (retenção, limites, padrões)."]
     #[schema(value_type = Object)]
     pub config: Value,
+    #[doc = " External tenant identifier (unique, optional)."]
+    #[serde(default)]
+    pub external_tenant_id: Option<String>,
     #[doc = " Versão para `If-Match`."]
     pub version: u64,
     #[doc = " Criação (ms desde a época Unix)."]
@@ -57,6 +60,7 @@ impl OrgJson {
             slug: org.slug.clone(),
             status: status_text(org.status).to_owned(),
             config,
+            external_tenant_id: org.external_tenant_id.clone(),
             version: org.version,
             created_at: org.created_at,
             updated_at: org.updated_at,
@@ -150,6 +154,8 @@ pub struct CreateOrg {
     #[doc = " Configuração inicial (objeto JSON)."]
     #[schema(value_type = Option<Object>)]
     pub config: Option<Value>,
+    #[doc = " External tenant identifier (unique, optional)."]
+    pub external_tenant_id: Option<String>,
 }
 
 #[doc = " Corpo de alteração de org (só o que vier muda)."]
@@ -163,6 +169,8 @@ pub struct UpdateOrg {
     #[doc = " Nova configuração (objeto JSON)."]
     #[schema(value_type = Option<Object>)]
     pub config: Option<Value>,
+    #[doc = " External tenant identifier (unique, optional)."]
+    pub external_tenant_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -222,13 +230,14 @@ pub async fn list(
     Query(query): Query<OrgsQuery>,
     header: HeaderMap,
 ) -> Result<Json<OrgsListJson>, ApiError> {
-    if let Some(own_org) = identity.org {
+    if let Some(own_org) = identity.org() {
         let org = state.store.orgs().get(own_org)?;
         return Ok(Json(OrgsListJson::local(ListJson {
             items: items_with_active_agents(&state, std::slice::from_ref(&org), None)?,
             next_cursor: None,
         })));
     }
+    identity.require_global()?;
     if query.cluster.unwrap_or(false) {
         return list_in_cluster(&state, &header).await.map(Json);
     }
@@ -406,7 +415,7 @@ async fn instance_orgs(
         (status = 201, description = "Org criada", body = OrgJson),
         (status = 400, description = "Campo inválido", body = crate::error::ErrorResponse),
         (status = 403, description = "Token de org não cria org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Slug já existe", body = crate::error::ErrorResponse)
+        (status = 409, description = "Slug ou identificador externo já existe", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn create(
@@ -442,11 +451,15 @@ pub async fn create(
             ));
         }
     };
-    let org = state.store.orgs().create(NewOrg {
-        name,
-        slug,
-        config_json,
-    })?;
+    let external_tenant_id = normalize_external_tenant(body.external_tenant_id)?;
+    let org = state.store.orgs().create_with_external_tenant(
+        NewOrg {
+            name,
+            slug,
+            config_json,
+        },
+        external_tenant_id,
+    )?;
     super::audit::register(
         &state,
         &identity,
@@ -500,6 +513,7 @@ pub async fn show(
     request_body = UpdateOrg,
     responses(
         (status = 200, description = "Org alterada", body = OrgJson),
+        (status = 409, description = "Identificador externo já existe", body = crate::error::ErrorResponse),
         (status = 412, description = "Versão desatualizada", body = crate::error::ErrorResponse),
         (status = 428, description = "Faltou If-Match", body = crate::error::ErrorResponse)
     )
@@ -533,7 +547,12 @@ pub async fn update(
         status,
         config_json,
     };
-    let org = state.store.orgs().update(id, expected, change)?;
+    let external_tenant_id = normalize_external_tenant(body.external_tenant_id)?;
+    let org =
+        state
+            .store
+            .orgs()
+            .update_with_external_tenant(id, expected, change, external_tenant_id)?;
     super::audit::register(&state, &identity, Some(id), "update", "org", id.to_string())?;
     let item = items_with_active_agents(&state, std::slice::from_ref(&org), None)?
         .pop()
@@ -595,6 +614,17 @@ pub(crate) fn validate_name(text: &str) -> Result<String, ApiError> {
         ));
     }
     Ok(clean.to_owned())
+}
+
+fn normalize_external_tenant(value: Option<String>) -> Result<Option<String>, ApiError> {
+    match value.as_deref().map(str::trim) {
+        None => Ok(None),
+        Some("") => Err(ApiError::validation(
+            "external_tenant_id",
+            "must not be empty",
+        )),
+        Some(text) => Ok(Some(text.to_owned())),
+    }
 }
 
 pub(crate) fn valid_slug(slug: &str) -> bool {

@@ -66,22 +66,37 @@ Regras que o servidor garante (provadas em `crates/poph-server/tests/console.rs`
 
 ## Autenticação e escopo
 
-- Login por token administrativo (`pophg_…` global, `poph_…` de org) — não há cadastro de usuário.
+- A mesma tela de login aceita **token administrativo** (`pophg_…` global, `poph_…` de organização)
+  ou **token de identidade externa** (JWT emitido pelo emissor configurado em `[auth.external]`).
+  Não há cadastro de usuário no Console: a identidade externa é emitida pelo serviço de identidade.
+- O modo de aceitação é do servidor. `[auth].mode = "token"` (padrão) aceita só token
+  administrativo; `external` aceita só o JWT do emissor (token administrativo responde `401`);
+  `token+external` aceita os dois durante a migração. A configuração e os claims estão em
+  `docs/API.md`, seção Authentication.
 - O token fica **em memória e no `sessionStorage` da aba**; fechar a aba encerra a sessão. Nada vai
   para `localStorage` permanente, e a tela de login diz isso.
-- A validação do token é uma chamada real à API (`GET /admin/v1/orgs`). Erro de digitação mostra
-  mensagem inline; instância fora do ar mostra aviso de conexão com o endereço.
+- A validação do token é uma chamada real à API (`GET /admin/v1/orgs?limit=200`). Erro de digitação
+  mostra mensagem inline; instância fora do ar mostra aviso de conexão com o endereço.
 - `401` em qualquer chamada de uma sessão aberta encerra a sessão e volta ao login com aviso de
   "sessão encerrada".
-- Escopo vem do prefixo do token (`pophg_` global, `poph_` de org). Com token global, o rail tem
-  seletor de organização; com token de org, o seletor fica travado na própria organização — a UI
-  não oferece o que o servidor recusaria.
+- **Escopo do token administrativo** vem do prefixo: `pophg_` é global e `poph_` é de organização.
+- **Escopo do token de identidade externa** não tem prefixo e vem das organizações que a instância
+  devolve para aquela identidade na validação: mais de uma organização vira escopo global (o rail
+  mostra o seletor); uma vira escopo de organização, com o seletor travado nela; nenhuma também cai
+  no escopo de organização, com a lista vazia. É a regra de `tokenScope` em
+  `console/src/session/Session.tsx`.
+- Com qualquer escopo global, o rail tem seletor de organização; com escopo de organização, o
+  seletor fica travado na própria organização — a UI não oferece o que o servidor recusaria.
+- Um token externo sem organização e sem o escopo de plataforma (`poph:platform`) recebe `403` na
+  validação e não entra. Um token de plataforma que enxerga uma única organização entra como escopo
+  de organização pela contagem; o servidor continua autorizando as ações de plataforma, mas a tela
+  trava o seletor (limite conhecido).
 - `403` (token válido, org errada) **não** encerra a sessão: mostra o erro da chamada. Só `401`
   significa token inválido.
 
 ## Telas desta rodada (HR-38)
 
-- `/login` — token, com aviso de armazenamento e erro claro.
+- `/login` — token administrativo ou de identidade externa, com aviso de armazenamento e erro claro.
 - `/orgs` — lista de organizações com estado de carga (skeleton da tabela), vazio e erro com
   "tentar de novo".
 - `/orgs/:org_id` — resumo da organização (slug, situação, versão, retenção, criação).
@@ -1533,7 +1548,7 @@ Regras que antes estavam nos comentários de `console/src/api`, `console/src/ses
 
 **Sessão e idioma**
 - O token vive na memória da aba e no `sessionStorage`; nunca vai para o `localStorage`. Fechar a aba encerra a sessão.
-- O prefixo do token diz o escopo: `pophg_` é global e `poph_` é de organização. Sem prefixo reconhecido, o escopo vem da resposta: uma organização só significa token de organização.
+- O prefixo do token administrativo diz o escopo: `pophg_` é global e `poph_` é de organização. Sem prefixo reconhecido (token de identidade externa), o escopo vem da resposta da validação: mais de uma organização significa escopo global; uma ou nenhuma significa escopo de organização.
 - A última organização aberta vai na URL; a rota `/login` fica fora da casca autenticada e `/orgs/:orgId/agents/:agentId` abre a aba de Instruções.
 - O idioma fica no `localStorage` (chave `poph-console.locale`), com padrão `pt-BR`. Texto que vem do servidor não é traduzido.
 - Na entrada, a ordem do CSS importa: os estilos da SofaUI vêm primeiro e o CSS do app depois.

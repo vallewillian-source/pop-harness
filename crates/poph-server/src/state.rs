@@ -10,8 +10,10 @@ use poph_evolution::EvolutionClient;
 use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limites, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_store::Store;
+use poph_types::config::{AuthMode, ExternalAuthConfig};
 use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry};
 
+use crate::auth_external::{ExternalAuthConfig as ExternalVerifierConfig, ExternalJwtVerifier};
 use crate::cipher::CipherKey;
 use crate::cluster::LiveCluster;
 use crate::evolution::{EvolutionChannel, EvolutionRuntime};
@@ -25,6 +27,33 @@ pub struct GlobalToken {
     pub hash: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthSettings {
+    pub mode: AuthMode,
+    pub external: Option<ExternalAuthConfig>,
+}
+
+impl AuthSettings {
+    pub fn from_config(config: &HarnessConfig) -> Self {
+        Self {
+            mode: config.auth.mode,
+            external: config
+                .auth
+                .mode
+                .uses_external()
+                .then(|| config.auth.external.clone()),
+        }
+    }
+
+    pub fn accepts_tokens(&self) -> bool {
+        self.mode.uses_tokens()
+    }
+
+    pub fn accepts_external(&self) -> bool {
+        self.external.is_some()
+    }
+}
+
 #[derive(Clone)]
 pub struct ServerState {
     pub store: Arc<Store>,
@@ -32,6 +61,8 @@ pub struct ServerState {
     pub registry: Arc<Registry>,
     pub metrics: BaseMetrics,
     pub global_tokens: Vec<GlobalToken>,
+    pub auth: AuthSettings,
+    pub external_verifier: Option<Arc<ExternalJwtVerifier>>,
     pub started_at: SystemTime,
     pub evolution_channels: Arc<Vec<EvolutionChannel>>,
     evolution_runtime: Option<Arc<EvolutionRuntime>>,
@@ -59,6 +90,25 @@ pub struct ServerState {
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
 
+fn build_external_verifier(
+    config: Option<&ExternalAuthConfig>,
+) -> Result<Option<Arc<ExternalJwtVerifier>>, String> {
+    let Some(config) = config else {
+        return Ok(None);
+    };
+    let verifier = ExternalVerifierConfig::new(&config.issuer, &config.audience)
+        .with_clock_skew_seconds(config.clock_skew_seconds);
+    if let Some(url) = config.jwks_url.as_deref() {
+        return Ok(Some(Arc::new(ExternalJwtVerifier::from_url(verifier, url))));
+    }
+    if let Some(path) = config.jwks_file.as_deref() {
+        return Ok(Some(Arc::new(ExternalJwtVerifier::from_file(
+            verifier, path,
+        ))));
+    }
+    Err("[auth.external] requires jwks_url or jwks_file".to_owned())
+}
+
 impl ServerState {
     pub fn new(store: Arc<Store>, config: HarnessConfig) -> Result<Self, String> {
         let mut global_tokens = Vec::with_capacity(config.admin.tokens_globais.len());
@@ -78,6 +128,14 @@ impl ServerState {
             tracing::warn!(
                 "nenhum token global configurado ([admin].tokens_globais): só tokens de org \
                  autenticam na API"
+            );
+        }
+        let auth = AuthSettings::from_config(&config);
+        let external_verifier = build_external_verifier(auth.external.as_ref())?;
+        if auth.accepts_tokens() && auth.accepts_external() && !global_tokens.is_empty() {
+            tracing::warn!(
+                "[auth].mode = \"token+external\" keeps global tokens alongside external \
+                 identities; this mode is for migration only"
             );
         }
         let manifests = Arc::new(ManifestCatalog::new(&config.plugins));
@@ -104,6 +162,8 @@ impl ServerState {
             registry,
             metrics,
             global_tokens,
+            auth,
+            external_verifier,
             started_at: SystemTime::now(),
             evolution_channels: Arc::new(Vec::new()),
             evolution_runtime: None,
@@ -367,5 +427,31 @@ impl std::fmt::Debug for ServerState {
             .field("tokens_globais", &self.global_tokens.len())
             .field("inicio", &self.started_at)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auth_settings_expose_external_only_when_enabled() {
+        let mut config = HarnessConfig::default();
+        let settings = AuthSettings::from_config(&config);
+        assert_eq!(settings.mode, AuthMode::Token);
+        assert!(settings.accepts_tokens());
+        assert!(!settings.accepts_external());
+        assert!(settings.external.is_none());
+
+        config.auth.mode = AuthMode::TokenAndExternal;
+        let settings = AuthSettings::from_config(&config);
+        assert!(settings.accepts_tokens());
+        assert!(settings.accepts_external());
+        assert!(settings.external.is_some());
+
+        config.auth.mode = AuthMode::External;
+        let settings = AuthSettings::from_config(&config);
+        assert!(!settings.accepts_tokens());
+        assert!(settings.accepts_external());
     }
 }

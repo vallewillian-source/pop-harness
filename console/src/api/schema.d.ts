@@ -1551,6 +1551,8 @@ export interface components {
         AtualizarOrg: {
             /** @description Nova configuração (objeto JSON). */
             config?: Record<string, never> | null;
+            /** @description External tenant identifier (unique, optional). */
+            external_tenant_id?: string | null;
             /** @description Novo nome. */
             name?: string | null;
             /** @description Nova situação. */
@@ -1620,6 +1622,8 @@ export interface components {
         CriarOrg: {
             /** @description Configuração inicial (objeto JSON). */
             config?: Record<string, never> | null;
+            /** @description External tenant identifier (unique, optional). */
+            external_tenant_id?: string | null;
             /** @description Nome de exibição (1 a 120 caracteres). */
             name: string;
             /** @description Identificador na URL; sem ele, é derivado do nome. */
@@ -2037,6 +2041,8 @@ export interface components {
                  * @description Criação (ms desde a época Unix).
                  */
                 created_at: number;
+                /** @description External tenant identifier (unique, optional). */
+                external_tenant_id?: string | null;
                 /** @description Id (UUID v7). */
                 id: string;
                 /**
@@ -2164,6 +2170,8 @@ export interface components {
              * @description Criação (ms desde a época Unix).
              */
             created_at: number;
+            /** @description External tenant identifier (unique, optional). */
+            external_tenant_id?: string | null;
             /** @description Id (UUID v7). */
             id: string;
             /**
@@ -2409,7 +2417,7 @@ export interface operations {
                     "application/json": components["schemas"]["RespostaErro"];
                 };
             };
-            /** @description Slug já existe */
+            /** @description Slug ou identificador externo já existe */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2520,6 +2528,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrgJson"];
+                };
+            };
+            /** @description Identificador externo já existe */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaErro"];
                 };
             };
             /** @description Versão desatualizada */
