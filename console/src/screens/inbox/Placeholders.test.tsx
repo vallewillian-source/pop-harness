@@ -1,33 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import type { ReactElement } from "react";
-import { ConversationView } from "./ConversationView";
 import { InternalChat } from "./InternalChat";
 
-function build(path: string, element: ReactElement) {
+function build(path: string) {
     return render(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
-                <Route path="/orgs/:orgId/inbox/:conversationId" element={element} />
-                <Route path="/orgs/:orgId/inbox/internal" element={element} />
+                <Route path="/orgs/:orgId/inbox/internal" element={<InternalChat />} />
             </Routes>
         </MemoryRouter>,
     );
 }
 
-describe("Inbox placeholders", () => {
-    it("renders the conversation placeholder", () => {
-        build("/orgs/org_1/inbox/conv_1", <ConversationView />);
-
-        expect(
-            screen.getByRole("heading", { level: 1, name: "Conversation screen under construction" }),
-        ).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Back to conversations" })).toBeInTheDocument();
-    });
-
+describe("Internal chat placeholder", () => {
     it("renders the internal chat placeholder", () => {
-        build("/orgs/org_1/inbox/internal", <InternalChat />);
+        build("/orgs/org_1/inbox/internal");
 
         expect(
             screen.getByRole("heading", { level: 1, name: "Internal chat" }),
