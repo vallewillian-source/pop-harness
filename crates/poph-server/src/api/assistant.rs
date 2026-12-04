@@ -213,7 +213,7 @@ fn forget_conversation(conversation: ConversationId) {
         .retain(|_, entry| entry.conversation != conversation);
 }
 
-fn enabled(state: &ServerState) -> Result<(), ApiError> {
+pub(super) fn enabled(state: &ServerState) -> Result<(), ApiError> {
     if state.config.assistant.enabled {
         Ok(())
     } else {
@@ -221,7 +221,11 @@ fn enabled(state: &ServerState) -> Result<(), ApiError> {
     }
 }
 
-fn scoped_org(state: &ServerState, identity: &Identity, raw: &str) -> Result<OrgId, ApiError> {
+pub(super) fn scoped_org(
+    state: &ServerState,
+    identity: &Identity,
+    raw: &str,
+) -> Result<OrgId, ApiError> {
     enabled(state)?;
     let org = parse_path_id::<OrgId>(raw)?;
     identity.require_org(org)?;

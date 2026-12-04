@@ -88,6 +88,7 @@ define_id!(MessageId, "message");
 define_id!(AttachmentId, "attachment");
 define_id!(TurnId, "turn");
 define_id!(AssistantThreadId, "assistant thread");
+define_id!(AssistantTrayItemId, "assistant tray item");
 define_id!(OutboxId, "outbox item");
 define_id!(InboxId, "inbox item");
 define_id!(AuditId, "audit record");

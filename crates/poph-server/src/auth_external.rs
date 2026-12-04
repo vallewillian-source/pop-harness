@@ -67,6 +67,8 @@ pub struct ExternalClaims {
     pub jti: Option<String>,
     pub iat: i64,
     #[serde(default)]
+    pub auth_time: Option<i64>,
+    #[serde(default)]
     pub nbf: Option<i64>,
     pub exp: i64,
 }

@@ -172,6 +172,7 @@ Single format across the API (PRD §8.1):
 | `validation_error` | 400 | field refused by the validation |
 | `invalid_request` | 400 | invalid JSON, body that does not match the contract |
 | `version_conflict` | 412 | `If-Match` different from the current version |
+| `reauth_required` | 403 | tray approval with a destructive item and a missing or stale JWT `auth_time`; nothing executes |
 | `conflict` | 409 | repeated slug/name, org with agents without `?force=true`, category with products or linked agents without `?force=true`, product in cart items without `?force=true` |
 | `integration_not_whatsapp` | 409 | WhatsApp route on an integration of another `kind` |
 | `whatsapp_not_configured` | 409 | integration without `evolution_instance_name` in the configuration (and without a declaration in `[evolution].instances`), or server without `[evolution].url_base`/`EVOLUTION_API_KEY` |
@@ -483,6 +484,10 @@ Columns:
 | Assistant | POST | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/messages` | exception: the CLI has no assistant command | n/a | yes | yes |
 | Assistant | POST | `/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/cancel` | exception: the CLI has no assistant command | n/a | yes | yes |
 | Assistant | POST | `/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results` | exception: the CLI has no assistant command | n/a | yes | yes |
+| Assistant tray | GET | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray` | exception: the CLI has no assistant command | n/a | n/a | yes |
+| Assistant tray | POST | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray` | exception: the CLI has no assistant command | n/a | yes | yes |
+| Assistant tray | DELETE | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/{item_id}` | exception: the CLI has no assistant command | n/a | yes | yes |
+| Assistant tray | POST | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/approve` | exception: the CLI has no assistant command | n/a | yes | yes |
 | Matrix module | GET | `/admin/v1/orgs/{org_id}/matrix` | yes | n/a | n/a | yes |
 | Matrix module | PUT | `/admin/v1/orgs/{org_id}/matrix` | yes | yes | yes | yes |
 | Matrix spaces | GET | `/admin/v1/orgs/{org_id}/matrix/spaces` | yes | n/a | n/a | yes |

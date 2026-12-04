@@ -3,6 +3,7 @@ mod agent_flows;
 mod agents;
 mod analytics;
 pub mod assistant;
+mod assistant_changes;
 mod attachments;
 mod audit;
 mod authz;
@@ -362,6 +363,7 @@ pub fn router(state: ServerState) -> Router {
             axum::routing::delete(matrix::disable_space),
         )
         .merge(assistant::routes())
+        .merge(assistant_changes::routes())
         .merge(adapter_chat::routes())
         .merge(site_chat::routes())
         .merge(attachments::routes())
@@ -548,6 +550,10 @@ pub fn document() -> utoipa::openapi::OpenApi {
         assistant::send_message,
         assistant::cancel,
         assistant::ui_results,
+        assistant_changes::list,
+        assistant_changes::create,
+        assistant_changes::remove,
+        assistant_changes::approve,
         products::create,
         products::update,
         products::delete,
@@ -614,6 +620,8 @@ pub fn document() -> utoipa::openapi::OpenApi {
         assistant::UpdateThreadBody,
         assistant::MessageBody,
         assistant::UiResultBody,
+        assistant_changes::CreateTrayItemBody,
+        assistant_changes::ApproveBody,
         site_chat::CreateBody,
         site_chat::MessageBody,
         adapter_chat::CreateBody,

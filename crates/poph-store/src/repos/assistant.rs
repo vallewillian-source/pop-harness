@@ -1,15 +1,28 @@
-use poph_types::{AgentId, AssistantThreadId, ConversationId, OrgId, TurnId};
+use poph_types::{AgentId, AssistantThreadId, AssistantTrayItemId, ConversationId, OrgId, TurnId};
 use rusqlite::{OptionalExtension, Row, named_params, params};
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
-use crate::model::{Agent, AssistantThread, AssistantThreadStatus, NewAgent};
+use crate::model::{
+    Agent, AssistantRisk, AssistantThread, AssistantThreadStatus, AssistantTrayItem,
+    AssistantTrayKind, AssistantTrayState, NewAgent, NewAssistantTrayItem,
+};
 use crate::repos::{column_id, column_u64};
 
 const COLUMNS: &str = "id, org_id, user_sub, title, status, conversation_id, created_at,
     updated_at, version";
 
+const TRAY_COLUMNS: &str = "id, org_id, thread_id, turn_id, kind, affordance_id, summary, diff,
+    risk, destructive, state, payload, error, created_at, updated_at, applied_at, version";
+
 pub struct Assistant<'a>(pub(crate) &'a Store);
+
+struct TrayTransition<'a> {
+    state: AssistantTrayState,
+    error: Option<String>,
+    applied_at: Option<i64>,
+    guard: &'a str,
+}
 
 impl Assistant<'_> {
     pub fn create(
@@ -204,6 +217,251 @@ impl Assistant<'_> {
         }
     }
 
+    pub fn create_tray_item(
+        &self,
+        org: OrgId,
+        new: NewAssistantTrayItem,
+    ) -> TransitionOutcome<AssistantTrayItem> {
+        let id = AssistantTrayItemId::generate();
+        let now = self.0.now();
+        let text_id = id.to_string();
+        let text_org = org.to_string();
+        let thread = new.thread_id.to_string();
+        let thread_id = new.thread_id;
+        let turn = new.turn_id.to_string();
+        let kind = new.kind.as_text();
+        let risk = new.risk.as_text();
+        let destructive = i64::from(new.destructive);
+        self.0.write(move |conn| {
+            conn.execute(
+                "INSERT INTO assistant_tray_items
+                    (id, org_id, thread_id, turn_id, kind, affordance_id, summary, diff, risk,
+                     destructive, state, payload, error, created_at, updated_at, applied_at,
+                     version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, NULL, ?12,
+                         ?12, NULL, 1)",
+                params![
+                    text_id,
+                    text_org,
+                    thread,
+                    turn,
+                    kind,
+                    new.affordance_id,
+                    new.summary,
+                    new.diff,
+                    risk,
+                    destructive,
+                    new.payload,
+                    now
+                ],
+            )
+            .map_err(StoreError::from)
+        })?;
+        self.get_tray_item(org, thread_id, id)
+    }
+
+    pub fn get_tray_item(
+        &self,
+        org: OrgId,
+        thread: AssistantThreadId,
+        id: AssistantTrayItemId,
+    ) -> TransitionOutcome<AssistantTrayItem> {
+        let text_org = org.to_string();
+        let text_thread = thread.to_string();
+        let text_id = id.to_string();
+        let located = self.0.read(move |conn| {
+            conn.query_row(
+                &format!(
+                    "SELECT {TRAY_COLUMNS} FROM assistant_tray_items
+                      WHERE org_id = ?1 AND thread_id = ?2 AND id = ?3"
+                ),
+                params![text_org, text_thread, text_id],
+                tray_row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })?;
+        super::require(located, "assistant tray item", &id.to_string())
+    }
+
+    pub fn list_tray_items(
+        &self,
+        org: OrgId,
+        thread: AssistantThreadId,
+    ) -> TransitionOutcome<Vec<AssistantTrayItem>> {
+        let text_org = org.to_string();
+        let text_thread = thread.to_string();
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&format!(
+                "SELECT {TRAY_COLUMNS} FROM assistant_tray_items
+                  WHERE org_id = ?1 AND thread_id = ?2
+                  ORDER BY CASE state WHEN 'pending' THEN 0 ELSE 1 END,
+                           created_at DESC, id DESC"
+            ))?;
+            let rows = statement.query_map(params![text_org, text_thread], tray_row)?;
+            let mut items = Vec::new();
+            for row in rows {
+                items.push(row?);
+            }
+            Ok(items)
+        })
+    }
+
+    pub fn delete_tray_item(
+        &self,
+        org: OrgId,
+        thread: AssistantThreadId,
+        id: AssistantTrayItemId,
+    ) -> TransitionOutcome<()> {
+        let text_org = org.to_string();
+        let text_thread = thread.to_string();
+        let text_id = id.to_string();
+        let removed = self.0.write(move |conn| {
+            conn.execute(
+                "DELETE FROM assistant_tray_items
+                  WHERE org_id = ?1 AND thread_id = ?2 AND id = ?3",
+                params![text_org, text_thread, text_id],
+            )
+            .map_err(StoreError::from)
+        })?;
+        if removed == 0 {
+            return Err(StoreError::Domain(poph_types::DomainError::NotFound {
+                entity: "assistant tray item",
+                id: id.to_string(),
+            }));
+        }
+        Ok(())
+    }
+
+    pub fn claim_tray_item(
+        &self,
+        org: OrgId,
+        thread: AssistantThreadId,
+        id: AssistantTrayItemId,
+        expected: u64,
+    ) -> TransitionOutcome<bool> {
+        self.set_tray_state(
+            org,
+            thread,
+            id,
+            expected,
+            TrayTransition {
+                state: AssistantTrayState::Applied,
+                error: None,
+                applied_at: Some(self.0.now()),
+                guard: "state = 'pending'",
+            },
+        )
+    }
+
+    pub fn mark_tray_stale(
+        &self,
+        org: OrgId,
+        thread: AssistantThreadId,
+        id: AssistantTrayItemId,
+        expected: u64,
+    ) -> TransitionOutcome<bool> {
+        self.set_tray_state(
+            org,
+            thread,
+            id,
+            expected,
+            TrayTransition {
+                state: AssistantTrayState::Stale,
+                error: None,
+                applied_at: None,
+                guard: "state = 'pending'",
+            },
+        )
+    }
+
+    pub fn mark_tray_failed(
+        &self,
+        org: OrgId,
+        thread: AssistantThreadId,
+        id: AssistantTrayItemId,
+        expected: u64,
+        error: String,
+    ) -> TransitionOutcome<bool> {
+        self.set_tray_state(
+            org,
+            thread,
+            id,
+            expected,
+            TrayTransition {
+                state: AssistantTrayState::Failed,
+                error: Some(error),
+                applied_at: None,
+                guard: "state = 'pending'",
+            },
+        )
+    }
+
+    pub fn fail_claimed_tray_item(
+        &self,
+        org: OrgId,
+        thread: AssistantThreadId,
+        id: AssistantTrayItemId,
+        expected: u64,
+        error: String,
+    ) -> TransitionOutcome<bool> {
+        self.set_tray_state(
+            org,
+            thread,
+            id,
+            expected,
+            TrayTransition {
+                state: AssistantTrayState::Failed,
+                error: Some(error),
+                applied_at: None,
+                guard: "state = 'applied'",
+            },
+        )
+    }
+
+    fn set_tray_state(
+        &self,
+        org: OrgId,
+        thread: AssistantThreadId,
+        id: AssistantTrayItemId,
+        expected: u64,
+        change: TrayTransition<'_>,
+    ) -> TransitionOutcome<bool> {
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_thread = thread.to_string();
+        let text_id = id.to_string();
+        let state_text = change.state.as_text();
+        let expected_i64 = expected as i64;
+        let guard = change.guard.to_owned();
+        self.0.write(move |conn| {
+            conn.execute(
+                &format!(
+                    "UPDATE assistant_tray_items SET
+                            state = ?4,
+                            error = ?5,
+                            applied_at = COALESCE(?6, applied_at),
+                            updated_at = ?7,
+                            version = version + 1
+                          WHERE org_id = ?1 AND thread_id = ?2 AND id = ?3
+                            AND {guard} AND version = ?8"
+                ),
+                params![
+                    text_org,
+                    text_thread,
+                    text_id,
+                    state_text,
+                    change.error,
+                    change.applied_at,
+                    now,
+                    expected_i64
+                ],
+            )
+            .map(|changed| changed > 0)
+            .map_err(StoreError::from)
+        })
+    }
+
     pub fn ensure_agent(
         &self,
         org: OrgId,
@@ -350,4 +608,40 @@ fn row(row: &Row<'_>) -> rusqlite::Result<AssistantThread> {
         updated_at: row.get(7)?,
         version: column_u64(row, 8)?,
     })
+}
+
+fn tray_row(row: &Row<'_>) -> rusqlite::Result<AssistantTrayItem> {
+    let kind: String = row.get(4)?;
+    let risk: String = row.get(8)?;
+    let state: String = row.get(10)?;
+    Ok(AssistantTrayItem {
+        id: column_id(row, 0)?,
+        org_id: column_id(row, 1)?,
+        thread_id: column_id(row, 2)?,
+        turn_id: column_id(row, 3)?,
+        kind: AssistantTrayKind::from_text(&kind).map_err(|_| conversion_error(4, "kind"))?,
+        affordance_id: row.get(5)?,
+        summary: row.get(6)?,
+        diff: row.get(7)?,
+        risk: AssistantRisk::from_text(&risk).map_err(|_| conversion_error(8, "risk"))?,
+        destructive: row.get::<_, i64>(9)? != 0,
+        state: AssistantTrayState::from_text(&state).map_err(|_| conversion_error(10, "state"))?,
+        payload: row.get(11)?,
+        error: row.get(12)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
+        applied_at: row.get(15)?,
+        version: column_u64(row, 16)?,
+    })
+}
+
+fn conversion_error(index: usize, field: &'static str) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        index,
+        rusqlite::types::Type::Text,
+        Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("unknown assistant tray {field}"),
+        )),
+    )
 }

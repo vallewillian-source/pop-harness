@@ -1,8 +1,9 @@
 use poph_types::{
-    ActionActor, AgentId, AssistantThreadId, AttachmentId, ClosedBy, ConversationId, DepartmentId,
-    EffectId, EffectState, EventActor, ExecutionId, ExecutionStatus, FileId, FlowId, IntegrationId,
-    KnowledgeGroupId, KnowledgeItemId, MessageId, OrgId, ProductCategoryId, ProductId,
-    RecordEventId, RecordEventKind, RecordId, RecordStatus, RevisionId, StepStatus, TurnId,
+    ActionActor, AgentId, AssistantThreadId, AssistantTrayItemId, AttachmentId, ClosedBy,
+    ConversationId, DepartmentId, EffectId, EffectState, EventActor, ExecutionId, ExecutionStatus,
+    FileId, FlowId, IntegrationId, KnowledgeGroupId, KnowledgeItemId, MessageId, OrgId,
+    ProductCategoryId, ProductId, RecordEventId, RecordEventKind, RecordId, RecordStatus,
+    RevisionId, StepStatus, TurnId,
 };
 
 use crate::error::{StoreError, TransitionOutcome};
@@ -429,6 +430,124 @@ pub struct AssistantThread {
     pub created_at: i64,
     pub updated_at: i64,
     pub version: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssistantTrayKind {
+    Ui,
+    Server,
+}
+
+impl AssistantTrayKind {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            AssistantTrayKind::Ui => "ui",
+            AssistantTrayKind::Server => "server",
+        }
+    }
+
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
+        match value {
+            "ui" => Ok(AssistantTrayKind::Ui),
+            "server" => Ok(AssistantTrayKind::Server),
+            other => Err(StoreError::Internal(format!(
+                "unknown assistant tray kind in the database: `{other}`"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssistantRisk {
+    R1,
+    R2,
+    R3,
+}
+
+impl AssistantRisk {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            AssistantRisk::R1 => "R1",
+            AssistantRisk::R2 => "R2",
+            AssistantRisk::R3 => "R3",
+        }
+    }
+
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
+        match value {
+            "R1" => Ok(AssistantRisk::R1),
+            "R2" => Ok(AssistantRisk::R2),
+            "R3" => Ok(AssistantRisk::R3),
+            other => Err(StoreError::Internal(format!(
+                "unknown assistant risk in the database: `{other}`"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssistantTrayState {
+    Pending,
+    Applied,
+    Stale,
+    Failed,
+}
+
+impl AssistantTrayState {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            AssistantTrayState::Pending => "pending",
+            AssistantTrayState::Applied => "applied",
+            AssistantTrayState::Stale => "stale",
+            AssistantTrayState::Failed => "failed",
+        }
+    }
+
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
+        match value {
+            "pending" => Ok(AssistantTrayState::Pending),
+            "applied" => Ok(AssistantTrayState::Applied),
+            "stale" => Ok(AssistantTrayState::Stale),
+            "failed" => Ok(AssistantTrayState::Failed),
+            other => Err(StoreError::Internal(format!(
+                "unknown assistant tray state in the database: `{other}`"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantTrayItem {
+    pub id: AssistantTrayItemId,
+    pub org_id: OrgId,
+    pub thread_id: AssistantThreadId,
+    pub turn_id: TurnId,
+    pub kind: AssistantTrayKind,
+    pub affordance_id: Option<String>,
+    pub summary: String,
+    pub diff: String,
+    pub risk: AssistantRisk,
+    pub destructive: bool,
+    pub state: AssistantTrayState,
+    pub payload: String,
+    pub error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub applied_at: Option<i64>,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewAssistantTrayItem {
+    pub thread_id: AssistantThreadId,
+    pub turn_id: TurnId,
+    pub kind: AssistantTrayKind,
+    pub affordance_id: Option<String>,
+    pub summary: String,
+    pub diff: String,
+    pub risk: AssistantRisk,
+    pub destructive: bool,
+    pub payload: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1056,6 +1175,7 @@ pub struct AuditEntry {
     pub entity: String,
     pub entity_id: Option<String>,
     pub detail_json: String,
+    pub via: Option<String>,
     pub created_at: i64,
 }
 

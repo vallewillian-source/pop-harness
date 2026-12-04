@@ -25,3 +25,4 @@
 26|0026_english_columns
 27|0027_inbox
 28|0028_assistant
+29|0029_assistant_tray

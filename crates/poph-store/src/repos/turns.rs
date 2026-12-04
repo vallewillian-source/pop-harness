@@ -11,7 +11,7 @@ const COLUMNS_TURN: &str = "id, org_id, conversation_id, agent_id, state, jev_js
     started_at, finished_at";
 
 const COLUMNS_AUDIT: &str =
-    "id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, created_at";
+    "id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, via, created_at";
 
 pub struct Turns<'a>(pub(crate) &'a Store);
 
@@ -147,6 +147,28 @@ impl Turns<'_> {
         })
     }
 
+    pub fn latest(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+    ) -> TransitionOutcome<Option<Turn>> {
+        let text_org = org.to_string();
+        let text_conversation = conversation.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                &format!(
+                    "SELECT {COLUMNS_TURN} FROM turns
+                      WHERE org_id = ?1 AND conversation_id = ?2
+                      ORDER BY id DESC LIMIT 1"
+                ),
+                params![text_org, text_conversation],
+                turn_row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
     pub fn list(
         &self,
         org: OrgId,
@@ -196,6 +218,15 @@ impl Audit<'_> {
         org: Option<OrgId>,
         new: NewAuditEntry,
     ) -> TransitionOutcome<AuditEntry> {
+        self.register_via(org, new, None)
+    }
+
+    pub fn register_via(
+        &self,
+        org: Option<OrgId>,
+        new: NewAuditEntry,
+        via: Option<String>,
+    ) -> TransitionOutcome<AuditEntry> {
         let registration = AuditEntry {
             id: AuditId::generate(),
             org_id: org,
@@ -205,15 +236,16 @@ impl Audit<'_> {
             entity: new.entity,
             entity_id: new.entity_id,
             detail_json: new.detail_json,
+            via,
             created_at: self.0.now(),
         };
         let for_write = registration.clone();
         self.0.write(move |conn| {
             conn.execute(
                 "INSERT INTO audit_log
-                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, via,
                      created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     for_write.id.to_string(),
                     for_write.org_id.map(|org| org.to_string()),
@@ -223,6 +255,7 @@ impl Audit<'_> {
                     for_write.entity,
                     for_write.entity_id,
                     for_write.detail_json,
+                    for_write.via,
                     for_write.created_at
                 ],
             )
@@ -288,6 +321,7 @@ fn audit_row(row: &Row<'_>) -> rusqlite::Result<AuditEntry> {
         entity: row.get(5)?,
         entity_id: row.get(6)?,
         detail_json: row.get(7)?,
-        created_at: row.get(8)?,
+        via: row.get(8)?,
+        created_at: row.get(9)?,
     })
 }
