@@ -17,6 +17,7 @@ import { ConnectWhatsapp } from "./screens/channels/ConnectWhatsapp";
 import { ElementMatrix } from "./screens/channels/ElementMatrix";
 import { Help } from "./screens/Help";
 import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
+import { AdminOnly, OrgAdminOnly, OrgWriteOnly } from "./session/gate";
 import { AgentLayout } from "./screens/agents/AgentLayout";
 import { AgentSpeech } from "./screens/agents/AgentSpeech";
 import { AgentKnowledgeTab } from "./screens/agents/AgentKnowledgeTab";
@@ -45,7 +46,8 @@ function RememberLastOrg() {
 }
 
 function Protegido() {
-    const { session } = useSession();
+    const { session, booting } = useSession();
+    if (booting && session === null) return null;
     if (!session) {
         return <Navigate to="/login" replace />;
     }
@@ -75,7 +77,8 @@ function MatrixRedirect() {
 }
 
 function LoginOrSignIn() {
-    const { session } = useSession();
+    const { session, booting } = useSession();
+    if (booting && session === null) return null;
     return session ? <Navigate to={resolveDefaultOrgPath(session.orgs)} replace /> : <Login />;
 }
 
@@ -86,8 +89,22 @@ export function App() {
             <Route element={<Protegido />}>
                 <Route path="/" element={<SessionHome />} />
                 <Route path="/inicio" element={<SessionHome />} />
-                <Route path="/orgs" element={<CompaniesScreen />} />
-                <Route path="/empresas" element={<CompaniesScreen />} />
+                <Route
+                    path="/orgs"
+                    element={
+                        <AdminOnly>
+                            <CompaniesScreen />
+                        </AdminOnly>
+                    }
+                />
+                <Route
+                    path="/empresas"
+                    element={
+                        <AdminOnly>
+                            <CompaniesScreen />
+                        </AdminOnly>
+                    }
+                />
                 <Route path="/orgs/:orgId" element={<Home />} />
                 <Route path="/orgs/:orgId/inicio" element={<Home />} />
                 <Route path="/orgs/:orgId/empresa" element={<CompanyScreen tab="data" />} />
@@ -98,11 +115,19 @@ export function App() {
                 <Route path="/orgs/:orgId/empresa/ia" element={<CompanyScreen tab="ai" />} />
                 <Route
                     path="/orgs/:orgId/empresa/acesso"
-                    element={<CompanyScreen tab="access" />}
+                    element={
+                        <OrgAdminOnly>
+                            <CompanyScreen tab="access" />
+                        </OrgAdminOnly>
+                    }
                 />
                 <Route
                     path="/orgs/:orgId/empresa/backup"
-                    element={<CompanyScreen tab="backup" />}
+                    element={
+                        <OrgAdminOnly>
+                            <CompanyScreen tab="backup" />
+                        </OrgAdminOnly>
+                    }
                 />
                 <Route path="/orgs/:orgId/knowledge" element={<KnowledgeScreen />} />
                 <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
@@ -124,15 +149,30 @@ export function App() {
                 />
                 <Route
                     path="/orgs/:orgId/operacao"
-                    element={<DiagnosticsScreen />}
+                    element={
+                        <OrgAdminOnly>
+                            <DiagnosticsScreen />
+                        </OrgAdminOnly>
+                    }
                 />
                 <Route
                     path="/orgs/:orgId/diagnostico"
-                    element={<DiagnosticsScreen />}
+                    element={
+                        <OrgAdminOnly>
+                            <DiagnosticsScreen />
+                        </OrgAdminOnly>
+                    }
                 />
                 <Route path="/orgs/:orgId/matrix" element={<MatrixRedirect />} />
                 <Route path="/orgs/:orgId/agents" element={<AgentsList />} />
-                <Route path="/orgs/:orgId/agents/new" element={<AgentWizard />} />
+                <Route
+                    path="/orgs/:orgId/agents/new"
+                    element={
+                        <OrgWriteOnly>
+                            <AgentWizard />
+                        </OrgWriteOnly>
+                    }
+                />
                 <Route path="/orgs/:orgId/agents/:agentId" element={<AgentLayout />}>
                     <Route index element={<Navigate to="instructions" replace />} />
                     <Route path="instructions" element={<AgentSpeech />} />

@@ -40,7 +40,7 @@ export function AccountMenu({
     global = false,
 }: AccountMenuProps) {
     const { translate, locale, setLocale } = useI18n();
-    const { session, signOut } = useSession();
+    const { session, signOut, canAdmin } = useSession();
     const { advanced, toggleMode } = useConsoleMode();
     const navigate = useNavigate();
     const nextLocale = locale === "pt-BR" ? "en-US" : "pt-BR";
@@ -72,7 +72,7 @@ export function AccountMenu({
                               : navigate("/orgs"),
                   },
               ]
-            : session?.scope === "global"
+            : session?.scope === "global" && canAdmin
               ? [
                     {
                         id: "companies",
@@ -94,7 +94,7 @@ export function AccountMenu({
             icon: <IconSliders size={14} />,
             onSelect: toggleMode,
         },
-        ...(!global
+        ...(!global && canAdmin
             ? [
                   {
                       id: "access",

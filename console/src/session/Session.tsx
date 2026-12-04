@@ -1,37 +1,68 @@
-
 import {
     createContext,
     useCallback,
     useContext,
     useEffect,
     useMemo,
+    useRef,
     useState,
     type ReactNode,
 } from "react";
 import {
     ApiError,
-    setToken,
+    getToken,
     request,
+    setRefreshHandler,
+    setToken,
     whenExpired,
     type OrgList,
     type Org,
 } from "../api/client";
 import { translate } from "../i18n";
+import {
+    canAdmin as levelCanAdmin,
+    canWrite as levelCanWrite,
+    highestRole,
+    isAccessLevel,
+    isSessionRole,
+    levelForRole,
+    type AccessLevel,
+    type SessionRole,
+} from "./access";
+import {
+    loginWithPassword,
+    logoutHumanSession,
+    refreshHumanSession,
+    type HumanAuth,
+    type HumanUser,
+} from "./human";
 
 const KEY = "poph-console.sessao";
 
 export type Scope = "global" | "org";
 
+export type SessionKind = "token" | "human";
+
 export type Session = {
     token: string;
     scope: Scope;
     orgs: Org[];
+    kind: SessionKind;
+    role: SessionRole | null;
+    level: AccessLevel;
+    user: HumanUser | null;
 };
 
 type Context = {
     session: Session | null;
     "expired": boolean;
+    "booting": boolean;
+    "role": SessionRole | null;
+    "level": AccessLevel;
+    "canWrite": boolean;
+    "canAdmin": boolean;
     "signIn": (token: string) => Promise<Session>;
+    "signInWithPassword": (email: string, password: string) => Promise<Session>;
     "signOut": () => void;
     "reloadOrgs": () => Promise<void>;
     "clearExpiryNotice": () => void;
@@ -45,16 +76,70 @@ function tokenScope(token: string, orgs: Org[]): Scope {
     return orgs.length > 1 ? "global" : "org";
 }
 
+function humanRole(user: HumanUser): SessionRole | null {
+    return highestRole(user.organizations.flatMap((organization) => organization.roles));
+}
+
+function tokenSession(token: string, orgs: Org[]): Session {
+    return {
+        token,
+        scope: tokenScope(token, orgs),
+        orgs,
+        kind: "token",
+        role: null,
+        level: "admin",
+        user: null,
+    };
+}
+
+function humanSession(auth: HumanAuth, orgs: Org[]): Session {
+    const role = humanRole(auth.user);
+    return {
+        token: auth.access_token,
+        scope: tokenScope(auth.access_token, orgs),
+        orgs,
+        kind: "human",
+        role,
+        level: levelForRole(role),
+        user: auth.user,
+    };
+}
+
+function readUser(value: unknown): HumanUser | null {
+    if (value === null || typeof value !== "object") return null;
+    const candidate = value as Partial<HumanUser>;
+    if (typeof candidate.id !== "string" || !Array.isArray(candidate.organizations)) return null;
+    return {
+        id: candidate.id,
+        email: typeof candidate.email === "string" ? candidate.email : "",
+        display_name: typeof candidate.display_name === "string" ? candidate.display_name : "",
+        organizations: candidate.organizations.filter(
+            (item): item is HumanUser["organizations"][number] =>
+                item !== null &&
+                typeof item === "object" &&
+                typeof item.org_id === "string" &&
+                Array.isArray(item.roles),
+        ),
+    };
+}
+
 function readFromTab(): Session | null {
     try {
         const text = window.sessionStorage.getItem(KEY);
         if (!text) return null;
         const loaded = JSON.parse(text) as Partial<Session>;
-        if (typeof loaded.token !== "string" || !Array.isArray(loaded.orgs)) return null;
+        if (!Array.isArray(loaded.orgs)) return null;
+        const kind: SessionKind = loaded.kind === "human" ? "human" : "token";
+        if (kind === "token" && typeof loaded.token !== "string") return null;
+        const role = isSessionRole(loaded.role) ? loaded.role : null;
         return {
-            token: loaded.token,
+            token: typeof loaded.token === "string" ? loaded.token : "",
             scope: loaded["scope"] === "org" ? "org" : "global",
             orgs: loaded.orgs as Org[],
+            kind,
+            role,
+            level: isAccessLevel(loaded.level) ? loaded.level : levelForRole(role),
+            user: readUser(loaded.user),
         };
     } catch {
         return null;
@@ -64,12 +149,32 @@ function readFromTab(): Session | null {
 function saveToTab(session: Session | null): void {
     try {
         if (session) {
-            window.sessionStorage.setItem(KEY, JSON.stringify(session));
+            const stored =
+                session.kind === "human"
+                    ? {
+                          scope: session.scope,
+                          orgs: session.orgs,
+                          kind: session.kind,
+                          role: session.role,
+                          level: session.level,
+                          user: session.user,
+                      }
+                    : session;
+            window.sessionStorage.setItem(KEY, JSON.stringify(stored));
         } else {
             window.sessionStorage.removeItem(KEY);
         }
     } catch {
     }
+}
+
+async function loadOrgs(closeSession = false): Promise<Org[]> {
+    const list = await request<OrgList>(
+        "/admin/v1/orgs?limit=200",
+        {},
+        { "closeSession": closeSession },
+    );
+    return list.items;
 }
 
 export const LAST_ORG_STORAGE_KEY = "poph-console.lastOrgId";
@@ -98,16 +203,32 @@ export function resolveDefaultOrgPath(orgs: Org[]): string {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
+    const initial = useMemo(readFromTab, []);
     const [session, setSession] = useState<Session | null>(() => {
-        const initial = readFromTab();
-        setToken(initial?.token ?? null);
-        return initial;
+        if (initial !== null && initial.kind === "token") {
+            setToken(initial.token);
+            return initial;
+        }
+        setToken(null);
+        return null;
     });
+    const [booting, setBooting] = useState(true);
     const [expired, setExpired] = useState(false);
+    const sessionRef = useRef<Session | null>(session);
+
+    useEffect(() => {
+        sessionRef.current = session;
+    }, [session]);
 
     const signOut = useCallback(() => {
+        const current = sessionRef.current;
+        const token = getToken();
+        if (current !== null && current.kind === "human" && token !== null) {
+            void logoutHumanSession(token);
+        }
         setToken(null);
         saveToTab(null);
+        sessionRef.current = null;
         setSession(null);
     }, []);
 
@@ -119,20 +240,102 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return () => whenExpired(null);
     }, [signOut]);
 
+    useEffect(() => {
+        let cancelled = false;
+
+        async function restore(): Promise<void> {
+            if (initial !== null && initial.kind === "token") {
+                setBooting(false);
+                return;
+            }
+            try {
+                const auth = await refreshHumanSession();
+                if (cancelled) return;
+                if (sessionRef.current !== null) return;
+                setToken(auth.access_token);
+                const orgs = await loadOrgs();
+                if (cancelled || sessionRef.current !== null) return;
+                const restored = humanSession(auth, orgs);
+                saveToTab(restored);
+                sessionRef.current = restored;
+                setSession(restored);
+                setExpired(false);
+            } catch (error) {
+                if (cancelled) return;
+                if (sessionRef.current !== null || getToken() !== null) return;
+                if (initial !== null) {
+                    saveToTab(null);
+                    setExpired(error instanceof ApiError && error.unauthorized);
+                }
+            } finally {
+                if (!cancelled) setBooting(false);
+            }
+        }
+
+        void restore();
+        return () => {
+            cancelled = true;
+        };
+    }, [initial]);
+
+    const renew = useCallback(async (): Promise<string | null> => {
+        if (sessionRef.current === null || sessionRef.current.kind !== "human") return null;
+        try {
+            const auth = await refreshHumanSession();
+            setToken(auth.access_token);
+            setSession((current) => {
+                if (current === null || current.kind !== "human") return current;
+                const next = humanSession(auth, current.orgs);
+                saveToTab(next);
+                sessionRef.current = next;
+                return next;
+            });
+            return auth.access_token;
+        } catch {
+            return null;
+        }
+    }, []);
+
+    useEffect(() => {
+        setRefreshHandler(renew);
+        return () => setRefreshHandler(null);
+    }, [renew]);
+
     const signIn = useCallback(async (token: string) => {
         const clean = token.trim();
         if (!clean) {
-            throw new ApiError(400, "token_vazio", translate("login.emptyToken"));
+            throw new ApiError(400, "empty_token", translate("login.emptyToken"));
         }
         setToken(clean);
         try {
-            const list = await request<OrgList>("/admin/v1/orgs?limit=200", {}, { "closeSession": false });
-            const copy: Session = {
-                token: clean,
-                scope: tokenScope(clean, list.items),
-                orgs: list.items,
-            };
+            const orgs = await loadOrgs();
+            const copy = tokenSession(clean, orgs);
             saveToTab(copy);
+            sessionRef.current = copy;
+            setSession(copy);
+            setExpired(false);
+            return copy;
+        } catch (error) {
+            setToken(null);
+            throw error;
+        }
+    }, []);
+
+    const signInWithPassword = useCallback(async (email: string, password: string) => {
+        const clean = email.trim();
+        if (!clean) {
+            throw new ApiError(400, "empty_email", translate("login.emptyEmail"));
+        }
+        if (password === "") {
+            throw new ApiError(400, "empty_password", translate("login.emptyPassword"));
+        }
+        const auth = await loginWithPassword(clean, password);
+        setToken(auth.access_token);
+        try {
+            const orgs = await loadOrgs();
+            const copy = humanSession(auth, orgs);
+            saveToTab(copy);
+            sessionRef.current = copy;
             setSession(copy);
             setExpired(false);
             return copy;
@@ -143,10 +346,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const reloadOrgs = useCallback(async () => {
-        const list = await request<OrgList>("/admin/v1/orgs?limit=200");
+        const orgs = await loadOrgs(true);
         setSession((current) => {
             if (!current) return current;
-            const copy: Session = { ...current, orgs: list.items };
+            const copy: Session = { ...current, orgs };
             saveToTab(copy);
             return copy;
         });
@@ -154,9 +357,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const clearExpiryNotice = useCallback(() => setExpired(false), []);
 
+    const level = session?.level ?? "read";
     const value = useMemo<Context>(
-        () => ({ session, "expired": expired, "signIn": signIn, "signOut": signOut, "reloadOrgs": reloadOrgs, "clearExpiryNotice": clearExpiryNotice }),
-        [session, expired, signIn, signOut, reloadOrgs, clearExpiryNotice],
+        () => ({
+            session,
+            "expired": expired,
+            "booting": booting,
+            "role": session?.role ?? null,
+            level,
+            "canWrite": levelCanWrite(level),
+            "canAdmin": levelCanAdmin(level),
+            "signIn": signIn,
+            "signInWithPassword": signInWithPassword,
+            "signOut": signOut,
+            "reloadOrgs": reloadOrgs,
+            "clearExpiryNotice": clearExpiryNotice,
+        }),
+        [
+            session,
+            expired,
+            booting,
+            level,
+            signIn,
+            signInWithPassword,
+            signOut,
+            reloadOrgs,
+            clearExpiryNotice,
+        ],
     );
 
     return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -165,7 +392,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 export function useSession(): Context {
     const context = useContext(SessionContext);
     if (!context) {
-        throw new Error("useSessao precisa estar dentro de <SessaoProvider>");
+        throw new Error("useSession must be used inside <SessionProvider>");
     }
     return context;
 }

@@ -1,4 +1,3 @@
-
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -11,6 +10,7 @@ import {
     SofaIconButton,
     SofaInput,
     SofaStatusIndicator,
+    type SofaFieldControlProps,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../api/client";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
@@ -22,42 +22,97 @@ function instance(): string {
     return window.location.origin;
 }
 
+type Mode = "password" | "token";
+
+function withoutDescribedBy(control: SofaFieldControlProps) {
+    const { describedBy, ...rest } = control;
+    return { ...rest, "aria-describedby": describedBy };
+}
+
 export function Login() {
     const { translate } = useI18n();
-    const { signIn, expired, clearExpiryNotice } = useSession();
+    const { "signIn": signIn, signInWithPassword, expired, clearExpiryNotice } = useSession();
     const navigate = useNavigate();
+    const [mode, setMode] = useState<Mode>("password");
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
     const [token, setToken] = useState("");
     const [visible, setVisible] = useState(false);
-    const [errorToken, setTokenError] = useState<string | null>(null);
+    const [errorField, setErrorField] = useState<string | null>(null);
     const [networkError, setNetworkError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
 
-    async function send(event: FormEvent) {
-        event.preventDefault();
-        setTokenError(null);
+    function clearErrors(): void {
+        setErrorField(null);
         setNetworkError(null);
+    }
+
+    function failure(error: unknown): void {
+        if (error instanceof ApiError) {
+            if (error.noServer) {
+                setNetworkError(
+                    translate("login.unreachableInstance", { origin: instance() }),
+                );
+                return;
+            }
+            if (error.unauthorized) {
+                setErrorField(
+                    translate(
+                        mode === "password"
+                            ? "login.invalidCredentials"
+                            : "login.invalidToken",
+                    ),
+                );
+                return;
+            }
+            if (error.forbidden) {
+                setErrorField(translate("login.forbidden"));
+                return;
+            }
+            setErrorField(error.message);
+            return;
+        }
+        setNetworkError(translate("login.unexpectedError"));
+    }
+
+    async function enter(tokenValue: string): Promise<void> {
+        const session = await signIn(tokenValue);
+        clearExpiryNotice();
+        navigate(resolveDefaultOrgPath(session.orgs), { replace: true });
+    }
+
+    async function sendPassword(event: FormEvent): Promise<void> {
+        event.preventDefault();
+        clearErrors();
         setSending(true);
         try {
-            const session = await signIn(token);
+            const session = await signInWithPassword(email, password);
             clearExpiryNotice();
             navigate(resolveDefaultOrgPath(session.orgs), { replace: true });
         } catch (error) {
-            if (error instanceof ApiError) {
-                if (error.unauthorized) {
-                    setTokenError(translate("login.invalidToken"));
-                } else if (error.noServer) {
-                    setNetworkError(
-                        translate("login.unreachableInstance", { origin: instance() }),
-                    );
-                } else {
-                    setTokenError(error.message);
-                }
-            } else {
-                setNetworkError(translate("login.unexpectedError"));
-            }
+            failure(error);
         } finally {
             setSending(false);
         }
+    }
+
+    async function sendToken(event: FormEvent): Promise<void> {
+        event.preventDefault();
+        clearErrors();
+        setSending(true);
+        try {
+            await enter(token);
+        } catch (error) {
+            failure(error);
+        } finally {
+            setSending(false);
+        }
+    }
+
+    function changeMode(next: Mode): void {
+        clearErrors();
+        setVisible(false);
+        setMode(next);
     }
 
     return (
@@ -92,72 +147,174 @@ export function Login() {
                     </div>
                 )}
 
-                <form className="poph-login__form" onSubmit={send} noValidate>
-                    <SofaField
-                        label={translate("login.tokenLabel")}
-                        hint={translate("login.tokenHint")}
-                        error={errorToken ?? undefined}
-                        required
-                        htmlFor="poph-token"
-                    >
-                        {(control) => (
-                            <div className="poph-login__field">
+                {mode === "password" ? (
+                    <form className="poph-login__form" onSubmit={sendPassword} noValidate>
+                        <SofaField
+                            label={translate("login.emailLabel")}
+                            htmlFor="poph-email"
+                            required
+                        >
+                            {(control) => (
                                 <SofaInput
-                                    {...control}
-                                    id="poph-token"
-                                    type={visible ? "text" : "password"}
-                                    value={token}
-                                    autoComplete="off"
+                                    {...withoutDescribedBy(control)}
+                                    id="poph-email"
+                                    type="email"
+                                    value={email}
+                                    autoComplete="username"
                                     autoFocus
                                     spellCheck={false}
-                                    placeholder={translate("login.tokenPlaceholder")}
-                                    onChange={(event) => setToken(event.target.value)}
+                                    placeholder={translate("login.emailPlaceholder")}
+                                    onChange={(event) => setEmail(event.target.value)}
                                 />
-                                <SofaIconButton
-                                    label={
-                                        visible
-                                            ? translate("login.hideToken")
-                                            : translate("login.showToken")
-                                    }
-                                    size={36}
-                                    type="button"
-                                    onClick={() => setVisible((current) => !current)}
-                                >
-                                    {visible ? (
-                                        <IconEyeOff aria-hidden="true" />
-                                    ) : (
-                                        <IconEye aria-hidden="true" />
-                                    )}
-                                </SofaIconButton>
-                            </div>
-                        )}
-                    </SofaField>
+                            )}
+                        </SofaField>
 
-                    <div className="poph-fact">
-                        <span className="poph-fact__label">
-                            {translate("login.instanceLabel")}
-                        </span>
-                        <span className="poph-fact__value poph-fact__value--mono">
-                            {instance()}
-                        </span>
-                    </div>
+                        <SofaField
+                            label={translate("login.passwordLabel")}
+                            error={errorField ?? undefined}
+                            htmlFor="poph-password"
+                            required
+                        >
+                            {(control) => (
+                                <div className="poph-login__field">
+                                    <SofaInput
+                                        {...withoutDescribedBy(control)}
+                                        id="poph-password"
+                                        type={visible ? "text" : "password"}
+                                        value={password}
+                                        autoComplete="current-password"
+                                        placeholder={translate("login.passwordPlaceholder")}
+                                        onChange={(event) => setPassword(event.target.value)}
+                                    />
+                                    <SofaIconButton
+                                        label={
+                                            visible
+                                                ? translate("login.hidePassword")
+                                                : translate("login.showPassword")
+                                        }
+                                        size={36}
+                                        type="button"
+                                        onClick={() => setVisible((current) => !current)}
+                                    >
+                                        {visible ? (
+                                            <IconEyeOff aria-hidden="true" />
+                                        ) : (
+                                            <IconEye aria-hidden="true" />
+                                        )}
+                                    </SofaIconButton>
+                                </div>
+                            )}
+                        </SofaField>
 
-                    <SofaButton
-                        type="submit"
-                        variant="primary"
-                        fullWidth
-                        loading={sending}
-                        icon={<IconKey aria-hidden="true" />}
-                    >
-                        {translate("login.submit")}
-                    </SofaButton>
+                        <div className="poph-fact">
+                            <span className="poph-fact__label">
+                                {translate("login.instanceLabel")}
+                            </span>
+                            <span className="poph-fact__value poph-fact__value--mono">
+                                {instance()}
+                            </span>
+                        </div>
 
-                    <p className="poph-login__notice">{translate("login.sessionNotice")}</p>
+                        <SofaButton
+                            type="submit"
+                            variant="primary"
+                            fullWidth
+                            loading={sending}
+                            icon={<IconKey aria-hidden="true" />}
+                        >
+                            {translate("login.submit")}
+                        </SofaButton>
 
-                    <SofaStatusIndicator tone="muted">
-                        {translate("login.scopeNotice")}
-                    </SofaStatusIndicator>
-                </form>
+                        <p className="poph-login__notice">{translate("login.humanSessionNotice")}</p>
+
+                        <SofaStatusIndicator tone="muted">
+                            {translate("login.roleNotice")}
+                        </SofaStatusIndicator>
+
+                        <button
+                            type="button"
+                            className="poph-login__switch"
+                            onClick={() => changeMode("token")}
+                        >
+                            {translate("login.useToken")}
+                        </button>
+                    </form>
+                ) : (
+                    <form className="poph-login__form" onSubmit={sendToken} noValidate>
+                        <SofaField
+                            label={translate("login.tokenLabel")}
+                            hint={translate("login.tokenHint")}
+                            error={errorField ?? undefined}
+                            required
+                            htmlFor="poph-token"
+                        >
+                            {(control) => (
+                                <div className="poph-login__field">
+                                    <SofaInput
+                                        {...withoutDescribedBy(control)}
+                                        id="poph-token"
+                                        type={visible ? "text" : "password"}
+                                        value={token}
+                                        autoComplete="off"
+                                        autoFocus
+                                        spellCheck={false}
+                                        placeholder={translate("login.tokenPlaceholder")}
+                                        onChange={(event) => setToken(event.target.value)}
+                                    />
+                                    <SofaIconButton
+                                        label={
+                                            visible
+                                                ? translate("login.hideToken")
+                                                : translate("login.showToken")
+                                        }
+                                        size={36}
+                                        type="button"
+                                        onClick={() => setVisible((current) => !current)}
+                                    >
+                                        {visible ? (
+                                            <IconEyeOff aria-hidden="true" />
+                                        ) : (
+                                            <IconEye aria-hidden="true" />
+                                        )}
+                                    </SofaIconButton>
+                                </div>
+                            )}
+                        </SofaField>
+
+                        <div className="poph-fact">
+                            <span className="poph-fact__label">
+                                {translate("login.instanceLabel")}
+                            </span>
+                            <span className="poph-fact__value poph-fact__value--mono">
+                                {instance()}
+                            </span>
+                        </div>
+
+                        <SofaButton
+                            type="submit"
+                            variant="primary"
+                            fullWidth
+                            loading={sending}
+                            icon={<IconKey aria-hidden="true" />}
+                        >
+                            {translate("login.submit")}
+                        </SofaButton>
+
+                        <p className="poph-login__notice">{translate("login.sessionNotice")}</p>
+
+                        <SofaStatusIndicator tone="muted">
+                            {translate("login.scopeNotice")}
+                        </SofaStatusIndicator>
+
+                        <button
+                            type="button"
+                            className="poph-login__switch"
+                            onClick={() => changeMode("password")}
+                        >
+                            {translate("login.usePassword")}
+                        </button>
+                    </form>
+                )}
             </section>
         </main>
     );

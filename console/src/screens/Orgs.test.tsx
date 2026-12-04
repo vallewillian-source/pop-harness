@@ -712,7 +712,7 @@ describe("Orgs · board 01 layout (CF-03b)", () => {
         expect(screen.getByText("Matrix Synapse mirror")).toBeInTheDocument();
         expect(screen.getByText("unavailable")).toBeInTheDocument();
         expect(screen.getByText("poph org list")).toBeInTheDocument();
-        expect(screen.getByText('poph org create --name "nome"')).toBeInTheDocument();
+        expect(screen.getByText('poph org create --name "name"')).toBeInTheDocument();
         expect(screen.getByText("poph doctor")).toBeInTheDocument();
     });
 });

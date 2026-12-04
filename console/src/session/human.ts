@@ -1,0 +1,146 @@
+import { ApiError } from "../api/client";
+import { translate } from "../i18n";
+
+export type HumanOrganization = {
+    org_id: string;
+    name: string;
+    roles: string[];
+};
+
+export type HumanUser = {
+    id: string;
+    email: string;
+    display_name: string;
+    organizations: HumanOrganization[];
+};
+
+export type HumanAuth = {
+    access_token: string;
+    token_type: string;
+    expires_in: number;
+    user: HumanUser;
+};
+
+export const AUTH_BASE = (import.meta.env.VITE_AUTH_BASE ?? "").trim().replace(/\/+$/, "");
+
+function endpoint(path: string): string {
+    return `${AUTH_BASE}${path}`;
+}
+
+function networkError(reason: unknown): ApiError {
+    const text = reason instanceof Error ? reason.message : String(reason);
+    return new ApiError(0, "network", translate("client.networkError", { reason: text }));
+}
+
+async function parse<T>(response: Response): Promise<T> {
+    const text = await response.text();
+    let body: unknown = undefined;
+    if (text !== "") {
+        try {
+            body = JSON.parse(text);
+        } catch {
+            body = undefined;
+        }
+    }
+    if (!response.ok) {
+        const payload = body as { code?: unknown; message?: unknown; error?: unknown } | undefined;
+        const status = response.status;
+        const code =
+            typeof payload?.code === "string"
+                ? payload.code
+                : typeof payload?.error === "string"
+                  ? payload.error
+                  : `http_${status}`;
+        const message =
+            typeof payload?.message === "string" && payload.message !== ""
+                ? payload.message
+                : typeof payload?.error === "string" && payload.error !== ""
+                  ? payload.error
+                  : translate("client.httpError", { status });
+        throw new ApiError(status, code, message);
+    }
+    return body as T;
+}
+
+function result(value: unknown): HumanAuth {
+    const body = value as Partial<HumanAuth> | undefined;
+    if (typeof body?.access_token !== "string" || body.access_token === "") {
+        throw new ApiError(500, "invalid_response", translate("login.unexpectedError"));
+    }
+    const user = body.user;
+    if (
+        user === undefined ||
+        typeof user.id !== "string" ||
+        !Array.isArray(user.organizations)
+    ) {
+        throw new ApiError(500, "invalid_response", translate("login.unexpectedError"));
+    }
+    return {
+        access_token: body.access_token,
+        token_type: typeof body.token_type === "string" ? body.token_type : "Bearer",
+        expires_in: typeof body.expires_in === "number" ? body.expires_in : 0,
+        user: {
+            id: user.id,
+            email: typeof user.email === "string" ? user.email : "",
+            display_name: typeof user.display_name === "string" ? user.display_name : "",
+            organizations: user.organizations.filter(
+                (item): item is HumanOrganization =>
+                    item !== null &&
+                    typeof item === "object" &&
+                    typeof item.org_id === "string" &&
+                    Array.isArray(item.roles),
+            ),
+        },
+    };
+}
+
+export async function loginWithPassword(email: string, password: string): Promise<HumanAuth> {
+    let response: Response;
+    try {
+        response = await fetch(endpoint("/v1/auth/login"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ email, password }),
+        });
+    } catch (error) {
+        throw networkError(error);
+    }
+    return result(await parse<unknown>(response));
+}
+
+let refreshPending: Promise<HumanAuth> | null = null;
+
+export async function refreshHumanSession(): Promise<HumanAuth> {
+    if (refreshPending !== null) return refreshPending;
+    refreshPending = performRefresh().finally(() => {
+        refreshPending = null;
+    });
+    return refreshPending;
+}
+
+async function performRefresh(): Promise<HumanAuth> {
+    let response: Response;
+    try {
+        response = await fetch(endpoint("/v1/auth/refresh"), {
+            method: "POST",
+            credentials: "include",
+            headers: { accept: "application/json" },
+        });
+    } catch (error) {
+        throw networkError(error);
+    }
+    return result(await parse<unknown>(response));
+}
+
+export async function logoutHumanSession(accessToken: string): Promise<void> {
+    try {
+        await fetch(endpoint("/v1/auth/logout"), {
+            method: "POST",
+            credentials: "include",
+            headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+        });
+    } catch {
+        return;
+    }
+}

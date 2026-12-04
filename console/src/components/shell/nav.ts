@@ -35,7 +35,15 @@ export type ShellNavItem = {
     section: 1 | 2 | 3 | 4;
     counter?: ShellNavCounter;
     exact?: boolean;
+    requiresAdmin?: boolean;
 };
+
+export function allowedShellNav(
+    items: readonly ShellNavItem[],
+    admin: boolean,
+): ShellNavItem[] {
+    return items.filter((item) => item.requiresAdmin !== true || admin);
+}
 
 export function shellRoute(id: ShellNavId, orgId: string): string {
     const base = `/orgs/${encodeURIComponent(orgId)}`;
@@ -130,6 +138,7 @@ export const SHELL_NAV_ADVANCED: readonly ShellNavItem[] = [
         icon: IconBarChart,
         route: (orgId) => shellRoute("diagnostics", orgId),
         section: 4,
+        requiresAdmin: true,
     },
 ];
 

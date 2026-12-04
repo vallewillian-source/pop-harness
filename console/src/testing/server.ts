@@ -6,6 +6,7 @@ export type Call = {
     url: string;
     "headers": Record<string, string>;
     "body": unknown;
+    "credentials"?: string;
     "raw"?: unknown;
 };
 
@@ -62,7 +63,14 @@ export class FakeServer {
                         body = init.body;
                     }
                 }
-                const call: Call = { "method": method, url, "headers": headers, "body": body, "raw": init?.body };
+                const call: Call = {
+                    "method": method,
+                    url,
+                    "headers": headers,
+                    "body": body,
+                    "credentials": init?.credentials,
+                    "raw": init?.body,
+                };
                 this["calls"].push(call);
 
                 const route = this["routes"].find(

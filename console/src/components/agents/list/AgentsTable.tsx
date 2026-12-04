@@ -39,6 +39,7 @@ export type AgentsTableProps = {
     onToggleStatus: (agent: Agent) => void;
     onDelete: (agent: Agent) => void;
     onClearFilters: () => void;
+    canWrite?: boolean;
 };
 
 function agentPath(orgId: string, agentId: string, segment: string): string {
@@ -55,6 +56,7 @@ export function AgentsTable({
     onToggleStatus,
     onDelete,
     onClearFilters,
+    canWrite = true,
 }: AgentsTableProps) {
     const { translate } = useI18n();
     const navigate = useNavigate();
@@ -254,30 +256,34 @@ export function AgentsTable({
                                                     icon: <IconCopy size={14} />,
                                                     onSelect: () => onCopyId(agent),
                                                 },
-                                                {
-                                                    id: "status",
-                                                    label: translate(
-                                                        agent.status === "active"
-                                                            ? "assistantsScreen.menuPause"
-                                                            : "assistantsScreen.menuActivate",
-                                                    ),
-                                                    icon:
-                                                        agent.status === "active" ? (
-                                                            <IconPause size={14} />
-                                                        ) : (
-                                                            <IconPlay size={14} />
-                                                        ),
-                                                    disabled: busy,
-                                                    onSelect: () => onToggleStatus(agent),
-                                                },
-                                                {
-                                                    id: "delete",
-                                                    label: translate("assistantsScreen.menuDelete"),
-                                                    icon: <IconTrash size={14} />,
-                                                    danger: true,
-                                                    disabled: busy,
-                                                    onSelect: () => onDelete(agent),
-                                                },
+                                                ...(canWrite
+                                                    ? [
+                                                          {
+                                                              id: "status",
+                                                              label: translate(
+                                                                  agent.status === "active"
+                                                                      ? "assistantsScreen.menuPause"
+                                                                      : "assistantsScreen.menuActivate",
+                                                              ),
+                                                              icon:
+                                                                  agent.status === "active" ? (
+                                                                      <IconPause size={14} />
+                                                                  ) : (
+                                                                      <IconPlay size={14} />
+                                                                  ),
+                                                              disabled: busy,
+                                                              onSelect: () => onToggleStatus(agent),
+                                                          },
+                                                          {
+                                                              id: "delete",
+                                                              label: translate("assistantsScreen.menuDelete"),
+                                                              icon: <IconTrash size={14} />,
+                                                              danger: true,
+                                                              disabled: busy,
+                                                              onSelect: () => onDelete(agent),
+                                                          },
+                                                      ]
+                                                    : []),
                                             ]}
                                             trigger={
                                                 <SofaIconButton
