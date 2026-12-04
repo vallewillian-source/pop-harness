@@ -205,6 +205,46 @@ impl Agents<'_> {
         })
     }
 
+    pub fn list_customer_query(
+        &self,
+        org: OrgId,
+        search: Option<&str>,
+        status: Option<Status>,
+        limit: u32,
+    ) -> TransitionOutcome<(Vec<Agent>, u64)> {
+        let text_org = org.to_string();
+        let status = status.map(|value| value.as_text().to_owned());
+        let search = search.map(|text| text.trim().to_lowercase());
+        let limit = i64::from(limit.clamp(1, 20));
+        let conditions = "org_id = ?1 AND kind = 'customer' AND slug <> ?2
+            AND (?3 IS NULL OR status = ?3)
+            AND (?4 IS NULL OR instr(lower(name), ?4) > 0
+                 OR instr(lower(slug), ?4) > 0
+                 OR instr(lower(COALESCE(description, '')), ?4) > 0)";
+        let count_sql = format!("SELECT COUNT(*) FROM agents WHERE {conditions}");
+        let list_sql =
+            format!("SELECT {COLUMNS} FROM agents WHERE {conditions} ORDER BY name, id LIMIT ?5");
+        self.0.read(move |conn| {
+            let total: i64 = conn
+                .query_row(
+                    &count_sql,
+                    params![text_org, SLUG_RESERVED_AGENT, status, search],
+                    |row| row.get(0),
+                )
+                .map_err(StoreError::from)?;
+            let mut statement = conn.prepare(&list_sql)?;
+            let rows = statement.query_map(
+                params![text_org, SLUG_RESERVED_AGENT, status, search, limit],
+                row,
+            )?;
+            let mut agents = Vec::new();
+            for agent in rows {
+                agents.push(agent?);
+            }
+            Ok((agents, u64::try_from(total).unwrap_or(0)))
+        })
+    }
+
     pub fn assistant(&self, org: OrgId) -> TransitionOutcome<Option<Agent>> {
         let text_org = org.to_string();
         self.0.read(move |conn| {

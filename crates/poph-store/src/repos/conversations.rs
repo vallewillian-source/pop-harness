@@ -119,17 +119,18 @@ impl Conversation {
 
 type ValueSql = rusqlite::types::Value;
 
-fn build_listing(
+fn build_conditions(
     org: String,
     filter: &FilterConversations,
-    order: OrderConversations,
-    after: Option<String>,
-    limit: i64,
-) -> (String, Vec<ValueSql>) {
+    hide_assistant: bool,
+) -> (Vec<String>, Vec<ValueSql>) {
     let mut conditions = vec!["org_id = ?1".to_owned()];
     let mut values = vec![ValueSql::Text(org)];
     values.push(ValueSql::Text(super::CHANNEL_INTERNAL.to_owned()));
     conditions.push(format!("channel <> ?{}", values.len()));
+    if hide_assistant {
+        conditions.push("channel <> 'assistant'".to_owned());
+    }
     if let Some(status) = filter.status {
         values.push(ValueSql::Text(status.as_text().to_owned()));
         conditions.push(format!("status = ?{}", values.len()));
@@ -212,6 +213,17 @@ fn build_listing(
             ));
         }
     }
+    (conditions, values)
+}
+
+fn build_listing(
+    org: String,
+    filter: &FilterConversations,
+    order: OrderConversations,
+    after: Option<String>,
+    limit: i64,
+) -> (String, Vec<ValueSql>) {
+    let (mut conditions, mut values) = build_conditions(org, filter, false);
     let ordenacao = match order {
         OrderConversations::Id => {
             if let Some(after) = after {
@@ -996,6 +1008,41 @@ impl Conversations<'_> {
             i64::from(limit.clamp(1, 200)),
         );
         self.query(sql, values)
+    }
+
+    pub fn assistant_list(
+        &self,
+        org: OrgId,
+        filter: &FilterConversations,
+        limit: u32,
+    ) -> TransitionOutcome<(Vec<Conversation>, u64)> {
+        let limit = i64::from(limit.clamp(1, 20));
+        let (conditions, values) = build_conditions(org.to_string(), filter, true);
+        let where_clause = conditions.join(" AND ");
+        let count_sql = format!("SELECT COUNT(*) FROM conversations WHERE {where_clause}");
+        let list_sql = format!(
+            "SELECT {COLUMNS} FROM conversations WHERE {where_clause}
+              ORDER BY COALESCE(last_message_at, created_at) DESC, id DESC LIMIT ?{}",
+            values.len() + 1
+        );
+        self.0.read(move |conn| {
+            let total: i64 = conn
+                .query_row(
+                    &count_sql,
+                    rusqlite::params_from_iter(values.iter()),
+                    |row| row.get(0),
+                )
+                .map_err(StoreError::from)?;
+            let mut list_values = values;
+            list_values.push(ValueSql::Integer(limit));
+            let mut statement = conn.prepare(&list_sql)?;
+            let rows = statement.query_map(rusqlite::params_from_iter(list_values.iter()), row)?;
+            let mut conversations = Vec::new();
+            for conversation in rows {
+                conversations.push(conversation?);
+            }
+            Ok((conversations, u64::try_from(total).unwrap_or(0)))
+        })
     }
 
     pub fn listing_plan(

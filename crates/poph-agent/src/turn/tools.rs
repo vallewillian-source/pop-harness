@@ -279,9 +279,13 @@ pub fn offered(registration: &dyn ToolRegistry, enabled: &[String]) -> Vec<Tool>
 }
 
 pub fn offered_for_channel(offered: &mut Vec<Tool>, channel: &str) {
-    offered.retain(|tool| !super::client_tools::is_client_tool(&tool.name));
+    offered.retain(|tool| {
+        !super::client_tools::is_client_tool(&tool.name)
+            && !super::assistant_tools::is_query(&tool.name)
+    });
     if channel == super::client_tools::CHANNEL_ASSISTANT {
         offered.extend(super::client_tools::definitions());
+        offered.push(super::assistant_tools::definition());
     }
 }
 
@@ -408,6 +412,29 @@ mod tests {
         );
         assert!(summary.ends_with(MARK_OF_CUTOFF));
         assert_eq!(cut("curto"), "curto");
+    }
+
+    #[test]
+    fn assistant_channel_offers_query_and_other_channels_do_not() {
+        let mut assistant = Vec::new();
+        offered_for_channel(
+            &mut assistant,
+            super::super::client_tools::CHANNEL_ASSISTANT,
+        );
+        assert!(
+            assistant
+                .iter()
+                .any(|tool| tool.name == super::super::assistant_tools::NAME_QUERY),
+            "the assistant channel offers `query`"
+        );
+        let mut whatsapp = Vec::new();
+        offered_for_channel(&mut whatsapp, "whatsapp");
+        assert!(
+            whatsapp
+                .iter()
+                .all(|tool| tool.name != super::super::assistant_tools::NAME_QUERY),
+            "another channel does not offer `query`"
+        );
     }
 
     #[test]
