@@ -2,6 +2,7 @@ mod adapter_chat;
 mod agent_flows;
 mod agents;
 mod analytics;
+mod assistant;
 mod attachments;
 mod audit;
 mod authz;
@@ -361,6 +362,7 @@ pub fn router(state: ServerState) -> Router {
             axum::routing::delete(matrix::disable_space),
         )
         .merge(adapter_chat::routes())
+        .merge(assistant::routes())
         .merge(site_chat::routes())
         .merge(attachments::routes())
         .merge(internal_chat::routes())
@@ -519,6 +521,14 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::assign,
         members::list_members,
         members::replace_members,
+        internal_chat::create,
+        internal_chat::list,
+        internal_chat::messages,
+        internal_chat::send_message,
+        internal_chat::read,
+        internal_chat::add_participants,
+        internal_chat::leave,
+        internal_chat::remove_participant,
         matrix::show,
         matrix::update,
         matrix::list_space,
@@ -599,6 +609,10 @@ pub fn document() -> utoipa::openapi::OpenApi {
         adapter_chat::TurnBody,
         conversations::BodyHumanMessage,
         conversations::BodyConversationRead,
+        internal_chat::BodyNewInternalConversation,
+        internal_chat::BodyInternalMessage,
+        internal_chat::BodyInternalParticipants,
+        internal_chat::BodyInternalRead,
         matrix::MatrixStateJson,
         matrix::DelayJson,
         matrix::SpaceJson,
@@ -626,6 +640,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "matrix", description = "Matrix module: state per org and spaces per department"),
         (name = "flows", description = "Flows: script, validation, publishing, revisions, diff and preview"),
         (name = "cases", description = "Interaction Cases, flow executions and human actions"),
+        (name = "internal-chat", description = "Internal chat between attendants: conversations, messages, reads and participants"),
         (name = "usage", description = "Aggregated token usage"),
         (name = "analytics", description = "Aggregated reading of the interaction: counters and active executions per node"),
         (name = "adapter-conversations", description = "Conversations of trusted adapters: e-mail and POP Bot, with an optional Case"),

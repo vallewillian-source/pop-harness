@@ -96,7 +96,7 @@ describe("Topbar", () => {
 
         expect(screen.getByText("Global token")).toBeInTheDocument();
         expect(screen.getByTitle(/^Local :\d+ · Global token/)).toBeInTheDocument();
-        expect(screen.getByText("POP HARNESS")).toBeInTheDocument();
+        expect(screen.getByText("POP Harness")).toBeInTheDocument();
         expect(document.querySelector(".poph-topbar__monograma")).toBeNull();
     });
 

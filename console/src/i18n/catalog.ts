@@ -37,6 +37,7 @@ import { agentServiceTab as ptBRAgentServiceTab } from "./pt-BR/agentServiceTab"
 import { agentFilesTab as ptBRAgentFilesTab } from "./pt-BR/agentFilesTab";
 import { agentTestTab as ptBRAgentTestTab } from "./pt-BR/agentTestTab";
 import { agentAdvancedTab as ptBRAgentAdvancedTab } from "./pt-BR/agentAdvancedTab";
+import { assistant as ptBRAssistant } from "./pt-BR/assistant";
 import { agents as enUSAgents } from "./en-US/agents";
 import { client as enUSClient } from "./en-US/client";
 import { common as enUSCommon } from "./en-US/common";
@@ -76,6 +77,7 @@ import { agentServiceTab as enUSAgentServiceTab } from "./en-US/agentServiceTab"
 import { agentFilesTab as enUSAgentFilesTab } from "./en-US/agentFilesTab";
 import { agentTestTab as enUSAgentTestTab } from "./en-US/agentTestTab";
 import { agentAdvancedTab as enUSAgentAdvancedTab } from "./en-US/agentAdvancedTab";
+import { assistant as enUSAssistant } from "./en-US/assistant";
 import type { Locale } from "./types";
 
 export const ptBR = {
@@ -118,6 +120,7 @@ export const ptBR = {
     agentFilesTab: ptBRAgentFilesTab,
     agentTestTab: ptBRAgentTestTab,
     agentAdvancedTab: ptBRAgentAdvancedTab,
+    assistant: ptBRAssistant,
 };
 
 export const enUS = {
@@ -160,6 +163,7 @@ export const enUS = {
     agentFilesTab: enUSAgentFilesTab,
     agentTestTab: enUSAgentTestTab,
     agentAdvancedTab: enUSAgentAdvancedTab,
+    assistant: enUSAssistant,
 };
 
 export type Catalog = {

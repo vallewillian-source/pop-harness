@@ -258,6 +258,10 @@ impl Store {
         InstructionsRepo(self)
     }
 
+    pub fn internal_chat(&self) -> InternalChat<'_> {
+        InternalChat(self)
+    }
+
     pub fn site_chat(&self) -> SiteChat<'_> {
         SiteChat(self)
     }

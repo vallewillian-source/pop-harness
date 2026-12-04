@@ -10,6 +10,7 @@ import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
 import { useHealth } from "../health";
+import { useUiConfig } from "../../ui/UiConfigProvider";
 import { IconBotOutline } from "./icons";
 import { useConsoleMode } from "./mode";
 import type { HomeCounts } from "./homeData";
@@ -70,6 +71,7 @@ export function AppSidebarRail({ orgId, counts, onOpenShortcuts }: AppSidebarRai
     const { advanced } = useConsoleMode();
     const { canAdmin } = useSession();
     const { pathname } = useLocation();
+    const ui = useUiConfig();
     const version = health?.version ?? "—";
     const items = allowedShellNav(advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV, canAdmin);
 
@@ -106,6 +108,24 @@ export function AppSidebarRail({ orgId, counts, onOpenShortcuts }: AppSidebarRai
                     </Fragment>
                 );
             })}
+            {ui.links.length > 0 && (
+                <>
+                    <div className="poph-navrail__divider" aria-hidden="true" />
+                    {ui.links.map((link, index) => (
+                        <a
+                            key={`${link.label}-${index}`}
+                            className="poph-navrail__item poph-navrail__link"
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            <span className="poph-navrail__label">
+                                <span className="poph-navrail__text">{link.label}</span>
+                            </span>
+                        </a>
+                    ))}
+                </>
+            )}
         </SofaSidebarRail>
     );
 }

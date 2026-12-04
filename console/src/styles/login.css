@@ -23,32 +23,6 @@
     gap: var(--pop-spacing-md, 8px);
 }
 
-.poph-login__monogram {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border: 1px solid var(--pop-line-strong);
-    border-radius: 4px;
-    background: var(--pop-surface-raised);
-    color: var(--pop-accent);
-    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
-    font-size: 14px;
-    font-weight: var(--pop-font-weight-bold, 700);
-    line-height: 1;
-}
-
-.poph-login__name {
-    color: var(--pop-text-primary);
-    font-size: 13px;
-    font-weight: var(--pop-font-weight-bold, 700);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-}
-
-
 .poph-login__title {
     margin: 2px 0 0;
     color: var(--poph-text-primary);

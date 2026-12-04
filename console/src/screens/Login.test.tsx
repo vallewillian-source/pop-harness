@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { setLocale, translate } from "../i18n";
 import { LAST_ORG_STORAGE_KEY, SessionProvider, useSession } from "../session/Session";
 import { FakeServer } from "../testing/server";
+import { UiConfigProvider } from "../ui/UiConfigProvider";
+import { DEFAULT_UI_CONFIG, type UiConfig } from "../ui/config";
 import { Login } from "./Login";
 
 const ORGS = [
@@ -118,12 +120,47 @@ afterEach(() => {
 });
 
 describe("Login", () => {
-    it("shows the POP HARNESS brand and uses no card", () => {
+    it("shows the default product name and uses no card", () => {
         build();
 
-        expect(screen.getByText("POP HARNESS")).toBeInTheDocument();
+        expect(screen.getByText("POP Harness")).toBeInTheDocument();
+        expect(screen.getByText("P")).toHaveAttribute("aria-hidden", "true");
         expect(screen.getByRole("heading", { level: 1, name: "POP Harness Console" })).toBeInTheDocument();
         expect(document.querySelector(".sofa-card")).toBeNull();
+    });
+
+    it("renders the product name and logo from the UI configuration", () => {
+        const config: UiConfig = {
+            ...DEFAULT_UI_CONFIG,
+            product_name: "Acme Ops",
+            logo_url: "https://cdn.example.com/acme.svg",
+        };
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input: RequestInfo | URL) =>
+                String(input).includes("/admin/v1/ui-config")
+                    ? new Response(JSON.stringify(config), {
+                          status: 200,
+                          headers: { "Content-Type": "application/json" },
+                      })
+                    : new Response("", { status: 401 }),
+            ),
+        );
+
+        render(
+            <MemoryRouter initialEntries={["/login"]}>
+                <UiConfigProvider initialConfig={config}>
+                    <SessionProvider>
+                        <Routes>
+                            <Route path="/login" element={<Login />} />
+                        </Routes>
+                    </SessionProvider>
+                </UiConfigProvider>
+            </MemoryRouter>,
+        );
+
+        const image = screen.getByRole("img", { name: "Acme Ops" });
+        expect(image).toHaveAttribute("src", "https://cdn.example.com/acme.svg");
     });
 
     it("offers e-mail and password, with the e-mail in focus and the password masked", () => {

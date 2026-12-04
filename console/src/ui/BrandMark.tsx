@@ -4,13 +4,19 @@ export type BrandMarkProps = {
     name: string;
     logoUrl?: string;
     className?: string;
+    showMonogram?: boolean;
 };
 
 function classNames(base: string, extra?: string): string {
     return extra ? `${base} ${extra}` : base;
 }
 
-export function BrandMark({ name, logoUrl = "", className }: BrandMarkProps) {
+export function BrandMark({
+    name,
+    logoUrl = "",
+    className,
+    showMonogram = true,
+}: BrandMarkProps) {
     if (logoUrl) {
         return (
             <img
@@ -22,9 +28,11 @@ export function BrandMark({ name, logoUrl = "", className }: BrandMarkProps) {
     }
     return (
         <span className={classNames("poph-brand", className)}>
-            <span className="poph-brand__monogram" aria-hidden="true">
-                {name.charAt(0).toUpperCase()}
-            </span>
+            {showMonogram && (
+                <span className="poph-brand__monogram" aria-hidden="true">
+                    {name.charAt(0).toUpperCase()}
+                </span>
+            )}
             <span className="poph-brand__name">{name}</span>
         </span>
     );

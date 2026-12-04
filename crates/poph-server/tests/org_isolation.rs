@@ -876,6 +876,46 @@ fn cases() -> Vec<IsolationCase> {
             "/admin/v1/orgs/{org_id}/departments/{department_id}/members",
             Json(r#"{"actor_ids":[]}"#),
         ),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/internal-conversations",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations",
+            Json(r#"{"title":"Invadido","participant_ids":["user:invasion"]}"#),
+        ),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+            Json(r#"{"text":"Invadido"}"#),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants",
+            Json(r#"{"actor_ids":["user:invasion"]}"#),
+        ),
+        isolation_case(
+            "delete",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave",
+            Empty,
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/departments", Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/events", Empty),
         isolation_case(
@@ -1246,6 +1286,9 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
         return None;
     }
     if model.contains("/adapter-conversations/{id}") {
+        return Some(404);
+    }
+    if model.ends_with("/internal-conversations/{conversation_id}/messages") {
         return Some(404);
     }
     Some(200)
