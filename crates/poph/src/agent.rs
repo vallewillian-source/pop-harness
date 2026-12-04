@@ -380,6 +380,7 @@ fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Create
         name: args.name,
         slug,
         description: args.description,
+        kind: "customer".to_owned(),
         agent_type: args.kind,
         category: args.category,
         default_department: args.department,

@@ -79,7 +79,8 @@
           "jev_json": "{}",
           "version": 2,
           "created_at": 1700000000000,
-          "updated_at": 1700000000000
+          "updated_at": 1700000000000,
+          "kind": "customer"
         }
       ],
       "departments": [

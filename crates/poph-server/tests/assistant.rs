@@ -1,0 +1,592 @@
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
+use poph_agent::actors::{ActorOptions, Actors};
+use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
+use poph_agent::entry_output::{Flow, FlowOptions};
+use poph_agent::limits::{LimitOptions, Limiter};
+use poph_agent::metrics::{MetricsMemory, MetricsTurn};
+use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
+use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Request, Script};
+use poph_server::ServerState;
+use poph_server::api::assistant::CHANNEL_OF_ASSISTANT;
+use poph_server::api::assistant::CONSOLE_MAP;
+use poph_store::{NewOrg, Store};
+use poph_types::config::GlobalTokenConfig;
+use poph_types::{HarnessConfig, OrgId, TurnId};
+use rand_core::OsRng;
+use reqwest::{Client, Method, StatusCode};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const TOKEN_GLOBAL: &str = "pophg_assistant-global";
+const CLIENT_MESSAGE_ID: &str = "client-message-1";
+
+#[derive(Debug, Clone)]
+struct SseEvent {
+    name: String,
+    data: Value,
+}
+
+fn events(text: &str) -> Vec<SseEvent> {
+    let mut output = Vec::new();
+    let mut name: Option<String> = None;
+    let mut data = String::new();
+    for line in text.lines().chain(std::iter::once("")) {
+        if line.is_empty() {
+            if let Some(name) = name.take() {
+                output.push(SseEvent {
+                    name,
+                    data: serde_json::from_str(&data).unwrap_or(Value::Null),
+                });
+                data.clear();
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("event:") {
+            name = Some(rest.trim().to_owned());
+        } else if let Some(rest) = line.strip_prefix("data:") {
+            data.push_str(rest.trim_start());
+        }
+    }
+    output
+}
+
+fn hash_argon2(value: &str) -> String {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(value.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
+}
+
+fn request_text(request: &Request) -> String {
+    let mut text = String::new();
+    for message in &request.messages {
+        match message {
+            poph_core::llm::Message::User(parts) => {
+                for part in parts {
+                    if let poph_core::llm::Part::Text(excerpt) = part {
+                        text.push_str(excerpt);
+                        text.push('\n');
+                    }
+                }
+            }
+            poph_core::llm::Message::System(instructions) => text.push_str(instructions),
+            _ => {}
+        }
+    }
+    text
+}
+
+struct Scenario {
+    base: String,
+    client: Client,
+    store: Arc<Store>,
+    org: OrgId,
+    llm: Arc<FakeProvider>,
+    folder: PathBuf,
+    shutdown: Option<oneshot::Sender<()>>,
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            let _ = shutdown.send(());
+        }
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+impl Scenario {
+    async fn new(label: &str, scripts: Vec<Script>, enabled: bool) -> Self {
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let folder = std::env::temp_dir().join(format!(
+            "poph-assistant-{label}-{}-{stamp}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = folder.join("dados");
+        config.server.port = 7484;
+        config.admin.global_tokens = vec![GlobalTokenConfig {
+            label: "assistant-test".to_owned(),
+            hash: hash_argon2(TOKEN_GLOBAL),
+        }];
+        config.assistant.enabled = enabled;
+        config.assistant.model = Some("assistant-model".to_owned());
+        config.validate().expect("valid configuration");
+
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let org = store
+            .orgs()
+            .create(NewOrg {
+                name: "Assistant Org".to_owned(),
+                slug: "assistant-org".to_owned(),
+                config_json: "{}".to_owned(),
+            })
+            .expect("org")
+            .id;
+
+        let fake = Arc::new(FakeProvider::with_scripts(scripts));
+        let mut state = ServerState::new(Arc::clone(&store), config).expect("server state");
+        if enabled {
+            let provider: Arc<dyn LlmProvider> = fake.clone();
+            let engine = TurnEngine::new(
+                Arc::clone(&store),
+                ConfigHot::new(
+                    Arc::clone(&store),
+                    HotConfigOptions::default(),
+                    MetricsMemory::own(),
+                ),
+                Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own())),
+                provider,
+                TurnOptions::default(),
+                MetricsTurn::own(),
+            );
+            let engine = Arc::new(engine);
+            let processor = Arc::new(TurnProcessor::new(Arc::clone(&engine)));
+            let actors = Actors::new(
+                processor.clone(),
+                ActorOptions::default(),
+                MetricsMemory::own(),
+            );
+            let flow = Flow::new(Arc::clone(&store), actors, FlowOptions::default());
+            processor.attach_io(flow.clone());
+            state = state
+                .with_engine(engine)
+                .with_turn(flow, Duration::from_millis(20));
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (shutdown, signal) = oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+        let scenario = Self {
+            base: format!("http://{address}"),
+            client: Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .expect("HTTP client"),
+            store,
+            org,
+            llm: fake,
+            folder,
+            shutdown: Some(shutdown),
+        };
+        scenario.wait_boot().await;
+        scenario
+    }
+
+    async fn wait_boot(&self) {
+        let start = Instant::now();
+        loop {
+            match self
+                .client
+                .get(format!("{}/healthz", self.base))
+                .send()
+                .await
+            {
+                Ok(response) if response.status().is_success() => return,
+                _ if start.elapsed() < Duration::from_secs(10) => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                other => panic!("server did not start: {other:?}"),
+            }
+        }
+    }
+
+    fn root(&self) -> String {
+        format!("{}/admin/v1/orgs/{}/assistant", self.base, self.org)
+    }
+
+    fn other_token(&self) -> String {
+        let secret = "other-secret";
+        let hash = hash_argon2(secret);
+        let token = self
+            .store
+            .tokens()
+            .create(Some(self.org), "other", &hash)
+            .expect("org token");
+        format!("poph_{}_{}", token.id, secret)
+    }
+
+    async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        body: Option<Value>,
+        if_match: Option<u64>,
+    ) -> (StatusCode, Value) {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.root()));
+        request = request.bearer_auth(token);
+        if let Some(version) = if_match {
+            request = request.header("If-Match", version.to_string());
+        }
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.expect("http request");
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
+        };
+        (status, json)
+    }
+
+    async fn create_thread(&self, token: &str, title: Option<&str>) -> Value {
+        let body = title
+            .map(|title| json!({ "title": title }))
+            .unwrap_or(json!({}));
+        let (status, thread) = self
+            .request(Method::POST, "/threads", token, Some(body), None)
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{thread}");
+        thread
+    }
+
+    async fn send_message(&self, token: &str, thread: &str, text: &str) -> reqwest::Response {
+        self.client
+            .post(format!("{}/threads/{thread}/messages", self.root()))
+            .bearer_auth(token)
+            .json(&json!({ "text": text, "client_message_id": CLIENT_MESSAGE_ID }))
+            .send()
+            .await
+            .expect("send message")
+    }
+}
+
+#[tokio::test]
+async fn disabled_assistant_answers_404_on_every_route() {
+    let c = Scenario::new("disabled", Vec::new(), false).await;
+    let thread = uuid::Uuid::now_v7().to_string();
+    let turn = uuid::Uuid::now_v7().to_string();
+    let cases = vec![
+        (Method::GET, "/threads".to_owned(), None),
+        (Method::POST, "/threads".to_owned(), Some(json!({}))),
+        (Method::GET, format!("/threads/{thread}"), None),
+        (
+            Method::PATCH,
+            format!("/threads/{thread}"),
+            Some(json!({ "title": "Renamed" })),
+        ),
+        (Method::DELETE, format!("/threads/{thread}"), None),
+        (
+            Method::POST,
+            format!("/threads/{thread}/messages"),
+            Some(json!({ "text": "hello", "client_message_id": CLIENT_MESSAGE_ID })),
+        ),
+        (Method::POST, format!("/turns/{turn}/cancel"), None),
+    ];
+    for (method, path, body) in cases {
+        let (status, error) = c.request(method, &path, TOKEN_GLOBAL, body, Some(1)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {error}");
+        assert_eq!(error["code"], "not_found", "{path}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn thread_lifecycle_is_private_to_the_caller() {
+    let c = Scenario::new("lifecycle", Vec::new(), true).await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("First thread")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    assert_eq!(thread["title"], "First thread");
+    assert_eq!(thread["status"], "open");
+    assert_eq!(thread["version"], 1);
+    assert!(thread["created_at"].is_number());
+    assert!(thread["conversation_id"].is_string());
+
+    let (status, page) = c
+        .request(Method::GET, "/threads", TOKEN_GLOBAL, None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let items = page["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], id);
+
+    let other = c.other_token();
+    let hidden = c.create_thread(&other, Some("Other user")).await;
+    let hidden_id = hidden["id"].as_str().expect("hidden id").to_owned();
+    let (status, error) = c
+        .request(
+            Method::GET,
+            &format!("/threads/{hidden_id}"),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+
+    let (status, page) = c
+        .request(Method::GET, "/threads", TOKEN_GLOBAL, None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let items = page["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], id);
+
+    let (status, renamed) = c
+        .request(
+            Method::PATCH,
+            &format!("/threads/{id}"),
+            TOKEN_GLOBAL,
+            Some(json!({ "title": "Renamed" })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["title"], "Renamed");
+    assert_eq!(renamed["version"], 2);
+
+    let (status, old) = c
+        .request(
+            Method::PATCH,
+            &format!("/threads/{id}"),
+            TOKEN_GLOBAL,
+            Some(json!({ "title": "Outdated" })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{old}");
+
+    let (status, archived) = c
+        .request(
+            Method::PATCH,
+            &format!("/threads/{id}"),
+            TOKEN_GLOBAL,
+            Some(json!({ "status": "archived" })),
+            Some(2),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{archived}");
+    assert_eq!(archived["status"], "archived");
+    assert_eq!(archived["version"], 3);
+
+    let (status, removed) = c
+        .request(
+            Method::DELETE,
+            &format!("/threads/{id}"),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(removed["removed"], true);
+    let (status, _) = c
+        .request(
+            Method::GET,
+            &format!("/threads/{id}"),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+fn answer_script() -> Vec<Script> {
+    vec![Script::Events(vec![
+        LlmEvent::Text("The console is ".into()),
+        LlmEvent::Text("on the agents screen.".into()),
+        LlmEvent::End(FinishReason::Completed),
+    ])]
+}
+
+#[tokio::test]
+async fn stream_emits_start_text_and_end_and_hides_the_assistant_agent() {
+    let c = Scenario::new("stream", answer_script(), true).await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Stream")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    let conversation = thread["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let response = c.send_message(TOKEN_GLOBAL, &id, "where am I?").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/event-stream")),
+        "content-type of the stream"
+    );
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    let names: Vec<&str> = parsed.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "message.start",
+            "message.text",
+            "message.text",
+            "message.end"
+        ],
+        "events: {body}"
+    );
+    assert_eq!(parsed[0].data["thread_id"], id);
+    assert!(parsed[0].data["turn_id"].is_string());
+    assert!(parsed[0].data["message_id"].is_string());
+    assert_eq!(parsed[1].data["delta"], "The console is ");
+    assert_eq!(parsed[2].data["delta"], "on the agents screen.");
+    assert_eq!(parsed[3].data["state"], "done");
+    assert_eq!(parsed[3].data["tokens"]["output"].as_u64(), Some(0));
+    assert_eq!(parsed[3].data["timings"]["tool_rounds"], 0);
+
+    let prompt = request_text(&c.llm.received()[0]);
+    assert!(
+        prompt.contains(CONSOLE_MAP),
+        "the static console map is missing from the prompt"
+    );
+    assert!(prompt.contains("where am I?"));
+
+    let stored = c
+        .store
+        .conversations()
+        .get(c.org, conversation.parse().expect("conversation id"))
+        .expect("conversation");
+    assert_eq!(stored.channel, CHANNEL_OF_ASSISTANT);
+    let agent = c
+        .store
+        .agents()
+        .assistant(c.org)
+        .expect("assistant query")
+        .expect("assistant agent");
+    assert_eq!(agent.kind, "assistant");
+    assert_eq!(stored.agent_id, agent.id);
+
+    let agents = c
+        .client
+        .get(format!("{}/admin/v1/orgs/{}/agents", c.base, c.org))
+        .bearer_auth(TOKEN_GLOBAL)
+        .send()
+        .await
+        .expect("agents")
+        .json::<Value>()
+        .await
+        .expect("agents json");
+    for listed in agents["items"].as_array().expect("agents") {
+        assert_eq!(listed["kind"], "customer", "{listed}");
+    }
+    assert!(
+        agents["items"]
+            .as_array()
+            .expect("agents")
+            .iter()
+            .all(|listed| listed["id"] != agent.id.to_string()),
+        "the assistant agent must stay out of GET /agents"
+    );
+
+    let turn: TurnId = parsed[3].data["turn_id"]
+        .as_str()
+        .expect("turn id")
+        .parse()
+        .expect("turn id parse");
+    assert_eq!(
+        c.store
+            .assistant()
+            .turn_bucket(c.org, turn)
+            .expect("bucket"),
+        Some("assistant".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn cancel_stops_the_stream_and_a_running_turn_answers_409() {
+    let c = Scenario::new(
+        "cancel",
+        vec![Script::Pending {
+            events: vec![LlmEvent::Text("partial ".into())],
+            after: Duration::from_secs(30),
+            error: poph_core::llm::LlmError::TimedOut { seconds: 30 },
+        }],
+        true,
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, None).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    assert_eq!(thread["title"], "New conversation");
+
+    let response = c.send_message(TOKEN_GLOBAL, &id, "start").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    use futures::StreamExt;
+    let mut stream = response.bytes_stream();
+    let mut received = String::new();
+    let start = Instant::now();
+    while !received.contains("message.text") {
+        let chunk = tokio::time::timeout(Duration::from_secs(5), stream.next())
+            .await
+            .expect("the stream opens")
+            .expect("the SSE emits")
+            .expect("SSE bytes");
+        received.push_str(&String::from_utf8_lossy(&chunk));
+        assert!(start.elapsed() < Duration::from_secs(10), "SSE: {received}");
+    }
+    let parsed = events(&received);
+    let turn_id = parsed
+        .iter()
+        .find(|event| event.name == "message.start")
+        .and_then(|event| event.data["turn_id"].as_str())
+        .expect("turn id in message.start")
+        .to_owned();
+
+    let second = c.send_message(TOKEN_GLOBAL, &id, "again").await;
+    assert_eq!(second.status(), StatusCode::CONFLICT);
+    let conflict: Value = second.json().await.expect("conflict body");
+    assert_eq!(conflict["code"], "turn_in_progress");
+
+    let (status, cancelled) = c
+        .request(
+            Method::POST,
+            &format!("/turns/{turn_id}/cancel"),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["state"], "cancelled");
+
+    let mut tail = String::new();
+    let deadline = Instant::now();
+    while !tail.contains("message.end") {
+        let next = tokio::time::timeout(Duration::from_secs(10), stream.next()).await;
+        match next {
+            Ok(Some(Ok(chunk))) => tail.push_str(&String::from_utf8_lossy(&chunk)),
+            Ok(None) | Ok(Some(Err(_))) => break,
+            Err(_) => panic!("the cancelled stream did not end: {tail}"),
+        }
+        assert!(deadline.elapsed() < Duration::from_secs(15), "SSE: {tail}");
+    }
+    let tail_events = events(&tail);
+    let end = tail_events
+        .iter()
+        .find(|event| event.name == "message.end")
+        .expect("message.end after cancel");
+    assert_eq!(end.data["state"], "failed");
+}
