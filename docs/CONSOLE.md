@@ -80,8 +80,9 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
 - **Logo.** `logo_url` is rendered under the Console CSP, `img-src 'self' data: https:`, so an `https` origin is the
   one that loads. The Console document keeps `Referrer-Policy: no-referrer`.
 - **External links.** A link of `ui.links` opens in a new tab with `rel="noopener noreferrer"`.
-- **Help and support.** `help.text` fills the Help support card. Without `help.url` the card is text; with it, the
-  card becomes an external link to that address and opens in a new tab with `rel="noopener noreferrer"`.
+- **Help and support.** Without `help.url`, the support card keeps today's behaviour and opens Diagnostics.
+  `help.text` replaces the text of the card; with `help.url`, the card becomes an external link to that address,
+  opened in a new tab with `rel="noopener noreferrer"`.
 - **Theme.** The Console applies the colours of `ui.theme` over the SofaUI tokens; a token that is not set keeps the
   SofaUI value. The accepted tokens and colour forms are in
   [`CONFIGURATION.md`](CONFIGURATION.md#console-customization-ui).
