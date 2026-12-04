@@ -957,6 +957,7 @@ fn agent_json(agent: &Agent) -> Value {
         "description": agent.description,
         "status": agent.status.as_text(),
         "opens_turn": agent.can_open_turn(),
+        "kind": agent.kind,
         "agent_type": agent.agent_type,
         "category": agent.category,
         "default_department_id": agent.default_department.map(|id| id.to_string()),
