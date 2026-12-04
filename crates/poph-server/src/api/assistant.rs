@@ -13,10 +13,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures::stream;
 use poph_agent::turn::client_tools::{ClientError, Outcome, UiResult, apply_ui_result};
-use poph_agent::turn::{TurnEvent, TurnInput, TurnObserver, TurnSummary};
+use poph_agent::turn::{AssistantCaller, TurnEvent, TurnInput, TurnObserver, TurnSummary};
 use poph_store::{
     AssistantThread, AssistantThreadStatus, Direction, NewConversation, NewMessage, Origin, Role,
 };
+use poph_types::config::AuthLevel;
 use poph_types::{AssistantThreadId, ConversationId, OrgId, TurnId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -541,7 +542,10 @@ pub async fn send_message(
         message.id.to_string(),
     )?;
 
-    let entry = TurnInput::new(org, thread.conversation_id, message.id).without_outbox();
+    let level = super::authz::level_of(&state, &identity).unwrap_or(AuthLevel::Read);
+    let entry = TurnInput::new(org, thread.conversation_id, message.id)
+        .with_caller(AssistantCaller::new(level, identity.actor_id()))
+        .without_outbox();
     guard.entry = Some(entry.clone());
 
     let (tx, rx) = mpsc::unbounded_channel::<StreamOutput>();

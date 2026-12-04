@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -5,26 +6,35 @@ use std::time::{Duration, Instant, SystemTime};
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
-use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Request, Script};
+use poph_core::llm::{
+    FakeProvider, FinishReason, LlmEvent, LlmProvider, Message, Request, Script, ToolCall,
+};
 use poph_server::ServerState;
 use poph_server::api::assistant::CHANNEL_OF_ASSISTANT;
 use poph_server::api::assistant::CONSOLE_MAP;
-use poph_store::{NewOrg, Store};
-use poph_types::config::GlobalTokenConfig;
+use poph_store::{NewConversation, NewOrg, Page, Store};
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
 use poph_types::{HarnessConfig, OrgId, TurnId};
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
+use ring::signature::KeyPair as _;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 const TOKEN_GLOBAL: &str = "pophg_assistant-global";
 const CLIENT_MESSAGE_ID: &str = "client-message-1";
+const EXTERNAL_ISSUER: &str = "https://auth.example.test";
+const EXTERNAL_AUDIENCE: &str = "test-harness";
+const EXTERNAL_TENANT: &str = "assistant-tenant";
 
 #[derive(Debug, Clone)]
 struct SseEvent {
@@ -64,6 +74,78 @@ fn hash_argon2(value: &str) -> String {
         .to_string()
 }
 
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair = ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks")
+    }
+
+    fn token(&self, subject: &str, roles: &[&str]) -> String {
+        let issued_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": EXTERNAL_ISSUER,
+            "aud": [EXTERNAL_AUDIENCE],
+            "sub": subject,
+            "org_id": EXTERNAL_TENANT,
+            "roles": roles,
+            "scope": [],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": issued_at,
+            "nbf": issued_at - 30,
+            "exp": issued_at + 300,
+        });
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("token")
+    }
+}
+
+fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
+    ExternalAuthConfig {
+        issuer: EXTERNAL_ISSUER.to_owned(),
+        audience: EXTERNAL_AUDIENCE.to_owned(),
+        jwks_file: Some(jwks_file),
+        clock_skew_seconds: 60,
+        levels: BTreeMap::from([
+            ("viewer".to_owned(), AuthLevel::Read),
+            ("operator".to_owned(), AuthLevel::Write),
+            ("admin".to_owned(), AuthLevel::Admin),
+            ("owner".to_owned(), AuthLevel::Admin),
+        ]),
+        ..ExternalAuthConfig::default()
+    }
+}
+
 fn request_text(request: &Request) -> String {
     let mut text = String::new();
     for message in &request.messages {
@@ -89,6 +171,7 @@ struct Scenario {
     store: Arc<Store>,
     org: OrgId,
     llm: Arc<FakeProvider>,
+    signer: Signer,
     folder: PathBuf,
     shutdown: Option<oneshot::Sender<()>>,
 }
@@ -104,6 +187,14 @@ impl Drop for Scenario {
 
 impl Scenario {
     async fn new(label: &str, scripts: Vec<Script>, enabled: bool) -> Self {
+        Self::build(label, scripts, enabled, false).await
+    }
+
+    async fn new_external(label: &str, scripts: Vec<Script>, enabled: bool) -> Self {
+        Self::build(label, scripts, enabled, true).await
+    }
+
+    async fn build(label: &str, scripts: Vec<Script>, enabled: bool, external: bool) -> Self {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -118,24 +209,38 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7484;
-        config.admin.global_tokens = vec![GlobalTokenConfig {
-            label: "assistant-test".to_owned(),
-            hash: hash_argon2(TOKEN_GLOBAL),
-        }];
+        if !external {
+            config.admin.global_tokens = vec![GlobalTokenConfig {
+                label: "assistant-test".to_owned(),
+                hash: hash_argon2(TOKEN_GLOBAL),
+            }];
+        }
         config.assistant.enabled = enabled;
         config.assistant.model = Some("assistant-model".to_owned());
+        let signer = Signer::new("key-1");
+        if external {
+            let jwks = folder.join("jwks.json");
+            fs::write(&jwks, signer.jwks_document()).expect("jwks file");
+            config.auth.mode = AuthMode::External;
+            config.auth.external = external_config(jwks);
+        }
         config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
-        let org = store
-            .orgs()
-            .create(NewOrg {
-                name: "Assistant Org".to_owned(),
-                slug: "assistant-org".to_owned(),
-                config_json: "{}".to_owned(),
-            })
-            .expect("org")
-            .id;
+        let new_org = NewOrg {
+            name: "Assistant Org".to_owned(),
+            slug: "assistant-org".to_owned(),
+            config_json: "{}".to_owned(),
+        };
+        let org = if external {
+            store
+                .orgs()
+                .create_with_external_tenant(new_org, Some(EXTERNAL_TENANT.to_owned()))
+                .expect("org")
+                .id
+        } else {
+            store.orgs().create(new_org).expect("org").id
+        };
 
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
         let mut state = ServerState::new(Arc::clone(&store), config).expect("server state");
@@ -187,6 +292,7 @@ impl Scenario {
             store,
             org,
             llm: fake,
+            signer,
             folder,
             shutdown: Some(shutdown),
         };
@@ -225,6 +331,10 @@ impl Scenario {
             .create(Some(self.org), "other", &hash)
             .expect("org token");
         format!("poph_{}_{}", token.id, secret)
+    }
+
+    fn external_token(&self, subject: &str, roles: &[&str]) -> String {
+        self.signer.token(subject, roles)
     }
 
     async fn request(
@@ -421,6 +531,40 @@ fn answer_script() -> Vec<Script> {
     ])]
 }
 
+fn query_script(prefix: &str, resources: &[&str]) -> Script {
+    let mut events: Vec<LlmEvent> = resources
+        .iter()
+        .map(|resource| {
+            LlmEvent::Tool(ToolCall {
+                id: format!("{prefix}-{resource}"),
+                name: "query".to_owned(),
+                arguments: json!({ "resource": resource }),
+            })
+        })
+        .collect();
+    events.push(LlmEvent::End(FinishReason::ToolCalls));
+    Script::Events(events)
+}
+
+fn done_script(text: &str) -> Script {
+    Script::Events(vec![
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
+    ])
+}
+
+fn tool_outputs(requests: &[Request]) -> BTreeMap<String, String> {
+    let mut output = BTreeMap::new();
+    for request in requests {
+        for message in &request.messages {
+            if let Message::TransitionOutcome { id, content } = message {
+                output.insert(id.clone(), content.clone());
+            }
+        }
+    }
+    output
+}
+
 #[tokio::test]
 async fn stream_emits_start_text_and_end_and_hides_the_assistant_agent() {
     let c = Scenario::new("stream", answer_script(), true).await;
@@ -594,4 +738,135 @@ async fn cancel_stops_the_stream_and_a_running_turn_answers_409() {
         .find(|event| event.name == "message.end")
         .expect("message.end after cancel");
     assert_eq!(end.data["state"], "failed");
+}
+
+#[tokio::test]
+async fn an_admin_jwt_reaches_the_administration_resources_and_never_another_thread() {
+    let c = Scenario::new_external(
+        "caller-admin",
+        vec![
+            query_script("admin", &["usage", "members", "conversations", "queue"]),
+            done_script("done"),
+        ],
+        true,
+    )
+    .await;
+    let admin = c.external_token("usr_admin", &["admin"]);
+    let other = c.external_token("usr_other", &["viewer"]);
+    let other_thread = c.create_thread(&other, Some("Other user")).await;
+    let other_id = other_thread["id"]
+        .as_str()
+        .expect("other thread id")
+        .to_owned();
+
+    let thread = c.create_thread(&admin, Some("Admin")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    let response = c.send_message(&admin, &id, "what is happening?").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    assert!(body.contains("message.end"), "{body}");
+
+    let outputs = tool_outputs(&c.llm.received());
+    let usage = outputs.get("admin-usage").expect("usage result");
+    assert!(usage.starts_with("usage:total"), "{usage}");
+    let members = outputs.get("admin-members").expect("members result");
+    assert_eq!(members, "no rows for members");
+    assert!(
+        !outputs
+            .get("admin-conversations")
+            .expect("conversations result")
+            .contains("requires the admin level")
+    );
+    assert!(
+        !outputs
+            .get("admin-queue")
+            .expect("queue result")
+            .contains("requires the admin level")
+    );
+
+    let (status, error) = c
+        .request(
+            Method::GET,
+            &format!("/threads/{other_id}"),
+            &admin,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+
+    let records = c
+        .store
+        .audit()
+        .list(c.org, Page::default())
+        .expect("audit records");
+    assert!(
+        records.iter().any(|record| {
+            record.action == "assistant_message"
+                && record.actor_id.as_deref() == Some("user:usr_admin")
+        }),
+        "the message audit does not carry the JWT actor: {records:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_read_jwt_is_refused_the_administration_resources_and_still_reads_the_console() {
+    let c = Scenario::new_external(
+        "caller-read",
+        vec![
+            query_script("read", &["usage", "members", "conversations", "queue"]),
+            done_script("done"),
+        ],
+        true,
+    )
+    .await;
+    let reader = c.external_token("usr_reader", &["viewer"]);
+    let thread = c.create_thread(&reader, Some("Reader")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+
+    let agent = c
+        .store
+        .agents()
+        .assistant(c.org)
+        .expect("assistant query")
+        .expect("assistant agent");
+    let conversation = c
+        .store
+        .conversations()
+        .create(
+            c.org,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999999999".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("conversation");
+
+    let response = c.send_message(&reader, &id, "what can I see?").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    assert!(body.contains("message.end"), "{body}");
+
+    let outputs = tool_outputs(&c.llm.received());
+    for resource in ["usage", "members"] {
+        let output = outputs
+            .get(&format!("read-{resource}"))
+            .unwrap_or_else(|| panic!("{resource} result"));
+        assert!(
+            output.contains("requires the admin level"),
+            "{resource}: {output}"
+        );
+    }
+    let conversations = outputs
+        .get("read-conversations")
+        .expect("conversations result");
+    assert!(
+        conversations.contains(&format!("conv:{}", conversation.id)),
+        "{conversations}"
+    );
+    let queue = outputs.get("read-queue").expect("queue result");
+    assert!(!queue.contains("requires the admin level"), "{queue}");
 }
