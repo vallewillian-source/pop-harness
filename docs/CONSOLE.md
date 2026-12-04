@@ -64,6 +64,37 @@ Rules that the server guarantees (proven in `crates/poph-server/tests/console.rs
 - the page carries `Content-Security-Policy` (no inline script, `frame-ancestors 'none'`),
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
 
+## Runtime configuration
+
+The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults and validation rules are in
+[`CONFIGURATION.md`](CONFIGURATION.md#console-customization-ui); this section says what the Console does with them.
+
+- **Public route.** `GET /admin/v1/ui-config` needs no token and returns the resolved values: product name, logo,
+  external login, help card, theme and links. The response carries presentation values only, never a token, a key or
+  organization data. The shape is in
+  [`API.md`](API.md#console-runtime-configuration-get-adminv1ui-config).
+- **Defaults.** Without `[ui]`, the Console behaves exactly as it does today: the product name `POP Harness`, no
+  logo, the built-in login, no help text, no extra links and the SofaUI theme.
+- **Restart.** The values are resolved when `poph serve` starts. After changing `poph.toml`, restart the process and
+  reload the Console.
+- **Logo.** `logo_url` is rendered under the Console CSP, `img-src 'self' data: https:`, so an `https` origin is the
+  one that loads. The Console document keeps `Referrer-Policy: no-referrer`.
+- **External links.** A link of `ui.links` opens in a new tab with `rel="noopener noreferrer"`.
+- **Help and support.** `help.text` fills the Help support card. Without `help.url` the card is text; with it, the
+  card becomes an external link to that address and opens in a new tab with `rel="noopener noreferrer"`.
+- **Theme.** The Console applies the colours of `ui.theme` over the SofaUI tokens; a token that is not set keeps the
+  SofaUI value. The accepted tokens and colour forms are in
+  [`CONFIGURATION.md`](CONFIGURATION.md#console-customization-ui).
+- **Login handoff.** With no session and `login_url` set, the Console redirects to
+  `<login_url>?<return_param>=<console-url>`, with the Console address URL-encoded as the value. The identity
+  service authenticates the person and returns to `<console-url>#<token_param>=<jwt>`. The Console reads the
+  fragment, validates the token through `GET /admin/v1/orgs?limit=200` (the same call as a typed token), keeps it in
+  memory and `sessionStorage` and erases the fragment from the address. The token never goes to a server through the
+  fragment, and no cookie shared across a parent domain is assumed. An invalid token shows the same error as a typed
+  one, and the fragment is erased too.
+- **Product text.** `product_name`, `help.text` and the link labels are product text: they are rendered verbatim and
+  stay out of the Console translation catalogue, so switching language does not translate them.
+
 ## Authentication and scope
 
 - The same login screen accepts an **administrative token** (`pophg_…` global, `poph_…` org) or an
