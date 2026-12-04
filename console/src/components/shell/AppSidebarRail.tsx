@@ -30,6 +30,7 @@ const RAIL_ICONS: Partial<Record<TranslationKey, ComponentType<SofaIconProps>>> 
 export type AppSidebarRailProps = {
     orgId: string;
     counts: HomeCounts;
+    unreadCount?: number;
     onOpenShortcuts: () => void;
 };
 
@@ -38,16 +39,24 @@ function RailItem({
     orgId,
     pathname,
     counts,
+    unreadCount,
 }: {
     item: ShellNavItem;
     orgId: string;
     pathname: string;
     counts: HomeCounts;
+    unreadCount: number;
 }) {
     const { translate } = useI18n();
     const label = translate(item.labelKey);
     const active = isShellNavActive(item, pathname, orgId);
-    const count = item.counter === undefined ? 0 : counts[item.counter];
+    const count =
+        item.counter === undefined
+            ? 0
+            : item.counter === "inbox"
+              ? unreadCount
+              : counts[item.counter];
+    const attention = item.counter === "inbox" && count > 0;
     const Icon = RAIL_ICONS[item.labelKey] ?? item.icon;
 
     return (
@@ -60,12 +69,27 @@ function RailItem({
                 <Icon size={16} className="poph-navrail__icon" />
                 <span className="poph-navrail__text">{label}</span>
             </span>
-            {count > 0 && <SofaCountChip className="poph-navrail__count">{count}</SofaCountChip>}
+            {count > 0 && (
+                <SofaCountChip
+                    className={
+                        attention
+                            ? "poph-navrail__count poph-navrail__count--attention"
+                            : "poph-navrail__count"
+                    }
+                >
+                    {count}
+                </SofaCountChip>
+            )}
         </Link>
     );
 }
 
-export function AppSidebarRail({ orgId, counts, onOpenShortcuts }: AppSidebarRailProps) {
+export function AppSidebarRail({
+    orgId,
+    counts,
+    unreadCount = 0,
+    onOpenShortcuts,
+}: AppSidebarRailProps) {
     const { translate } = useI18n();
     const { health } = useHealth();
     const { advanced } = useConsoleMode();
@@ -104,7 +128,13 @@ export function AppSidebarRail({ orgId, counts, onOpenShortcuts }: AppSidebarRai
                     <Fragment key={item.id}>
                         {divider && <div className="poph-navrail__divider" aria-hidden="true" />}
                         {heading && <span className="poph-navrail__section">{translate("shell.advancedGroup")}</span>}
-                        <RailItem item={item} orgId={orgId} pathname={pathname} counts={counts} />
+                        <RailItem
+                            item={item}
+                            orgId={orgId}
+                            pathname={pathname}
+                            counts={counts}
+                            unreadCount={unreadCount}
+                        />
                     </Fragment>
                 );
             })}

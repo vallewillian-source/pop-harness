@@ -1,4 +1,7 @@
 import { agents as ptBRAgents } from "./pt-BR/agents";
+import { inbox as ptBRInbox } from "./pt-BR/inbox";
+import { conversation as ptBRConversation } from "./pt-BR/conversation";
+import { internal as ptBRInternal } from "./pt-BR/internal";
 import { client as ptBRClient } from "./pt-BR/client";
 import { common as ptBRCommon } from "./pt-BR/common";
 import { files as ptBRFiles } from "./pt-BR/files";
@@ -39,6 +42,9 @@ import { agentTestTab as ptBRAgentTestTab } from "./pt-BR/agentTestTab";
 import { agentAdvancedTab as ptBRAgentAdvancedTab } from "./pt-BR/agentAdvancedTab";
 import { assistant as ptBRAssistant } from "./pt-BR/assistant";
 import { agents as enUSAgents } from "./en-US/agents";
+import { inbox as enUSInbox } from "./en-US/inbox";
+import { conversation as enUSConversation } from "./en-US/conversation";
+import { internal as enUSInternal } from "./en-US/internal";
 import { client as enUSClient } from "./en-US/client";
 import { common as enUSCommon } from "./en-US/common";
 import { files as enUSFiles } from "./en-US/files";
@@ -121,6 +127,9 @@ export const ptBR = {
     agentTestTab: ptBRAgentTestTab,
     agentAdvancedTab: ptBRAgentAdvancedTab,
     assistant: ptBRAssistant,
+    inbox: ptBRInbox,
+    conversation: ptBRConversation,
+    internal: ptBRInternal,
 };
 
 export const enUS = {
@@ -164,6 +173,9 @@ export const enUS = {
     agentTestTab: enUSAgentTestTab,
     agentAdvancedTab: enUSAgentAdvancedTab,
     assistant: enUSAssistant,
+    inbox: enUSInbox,
+    conversation: enUSConversation,
+    internal: enUSInternal,
 };
 
 export type Catalog = {

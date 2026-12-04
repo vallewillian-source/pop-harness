@@ -29,7 +29,7 @@ vi.mock("../../session/Session", () => ({
 
 const COUNTS: HomeCounts = { agents: 0, knowledge: 0, channels: 0 };
 
-function build(config: UiConfig) {
+function build(config: UiConfig, unreadCount = 0) {
     vi.stubGlobal(
         "fetch",
         vi.fn(
@@ -43,7 +43,12 @@ function build(config: UiConfig) {
     return render(
         <MemoryRouter initialEntries={["/orgs/org_1/inicio"]}>
             <UiConfigProvider initialConfig={config}>
-                <AppSidebarRail orgId="org_1" counts={COUNTS} onOpenShortcuts={() => {}} />
+                <AppSidebarRail
+                    orgId="org_1"
+                    counts={COUNTS}
+                    unreadCount={unreadCount}
+                    onOpenShortcuts={() => {}}
+                />
             </UiConfigProvider>
         </MemoryRouter>,
     );
@@ -56,6 +61,15 @@ afterEach(() => {
 });
 
 describe("AppSidebarRail external links", () => {
+    it("shows the inbox unread counter and highlights it", () => {
+        build(DEFAULT_UI_CONFIG, 7);
+
+        const inbox = screen.getByRole("link", { name: /^Inbox/ });
+        expect(inbox).toHaveAttribute("href", "/orgs/org_1/inbox");
+        expect(inbox).toHaveTextContent("7");
+        expect(inbox.querySelector(".poph-navrail__count--attention")).not.toBeNull();
+    });
+
     it("renders each configured link as an external anchor", () => {
         build({
             ...DEFAULT_UI_CONFIG,

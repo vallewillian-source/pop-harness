@@ -24,6 +24,7 @@ const DURATION_NOTICE_MS = 3000;
 
 const NAV_KEYWORDS: Record<ShellNavId, string[]> = {
     home: ["home", "start", "overview"],
+    inbox: ["inbox", "conversations", "queue", "unread"],
     assistants: ["agents", "assistants"],
     knowledge: ["knowledge", "base", "passages"],
     channels: ["whatsapp", "channels", "channel", "site", "connect"],

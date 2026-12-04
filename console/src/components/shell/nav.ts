@@ -11,11 +11,13 @@ import {
     IconBookOpen,
     IconCircleHelp,
     IconHome,
+    IconInbox,
     IconLayoutGrid,
 } from "./icons";
 
 export type ShellNavId =
     | "home"
+    | "inbox"
     | "assistants"
     | "knowledge"
     | "channels"
@@ -25,7 +27,7 @@ export type ShellNavId =
     | "help"
     | "diagnostics";
 
-export type ShellNavCounter = "agents" | "knowledge" | "channels";
+export type ShellNavCounter = "inbox" | "agents" | "knowledge" | "channels";
 
 export type ShellNavItem = {
     id: ShellNavId;
@@ -50,6 +52,8 @@ export function shellRoute(id: ShellNavId, orgId: string): string {
     switch (id) {
         case "home":
             return `${base}/inicio`;
+        case "inbox":
+            return `${base}/inbox`;
         case "assistants":
             return `${base}/agents`;
         case "knowledge":
@@ -77,6 +81,14 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         route: (orgId) => shellRoute("home", orgId),
         section: 1,
         exact: true,
+    },
+    {
+        id: "inbox",
+        labelKey: "shell.navInbox",
+        icon: IconInbox,
+        route: (orgId) => shellRoute("inbox", orgId),
+        section: 1,
+        counter: "inbox",
     },
     {
         id: "assistants",

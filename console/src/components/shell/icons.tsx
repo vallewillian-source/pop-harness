@@ -104,3 +104,12 @@ export function IconMenu(props: SofaIconProps) {
         </SofaIcon>
     );
 }
+
+export function IconInbox(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <path d="M3.5 13h4.5l2 3h4l2-3h4.5" />
+            <path d="M5.5 5h13l2 8v5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-5z" />
+        </SofaIcon>
+    );
+}

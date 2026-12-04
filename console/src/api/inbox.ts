@@ -33,6 +33,7 @@ export type InboxQuery = {
     unassigned?: boolean;
     unread?: boolean;
     q?: string;
+    queue?: boolean;
 };
 
 export type InboxPage = {
@@ -67,6 +68,7 @@ function queryString(query: InboxQuery): string {
     if (query.unassigned !== undefined) parameters.set("unassigned", String(query.unassigned));
     if (query.unread !== undefined) parameters.set("unread", String(query.unread));
     if (query.q) parameters.set("q", query.q);
+    if (query.queue !== undefined) parameters.set("queue", String(query.queue));
     const text = parameters.toString();
     return text ? `?${text}` : "";
 }
