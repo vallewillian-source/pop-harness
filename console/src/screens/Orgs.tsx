@@ -833,7 +833,7 @@ export function Orgs() {
                                 <code>poph org list</code>
                             </li>
                             <li>
-                                <code>poph org create --name &quot;nome&quot;</code>
+                                <code>poph org create --name &quot;name&quot;</code>
                             </li>
                             <li>
                                 <code>poph doctor</code>

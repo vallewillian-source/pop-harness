@@ -22,13 +22,13 @@ change; it is always marked **Breaking** in the notes.
 - **The stored values and keys are English too.** Migration `0024_english_stored_values` rebuilds
   `cases`, `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` and
   `matrix_failure_notices` with English checks and values, and translates the rows it finds
-  (`ativa`→`active`, `mensagem_ao_cliente`→`message_to_customer`, `sem_sala`→`without_room`). The
+  (the stored texts become `active`, `message_to_customer` and `without_room`). The
   plugin protocol, the flow event payloads, the tool-call record, the outbox and library file payloads and
   the agent configuration keys are English as well; the Jev wire format keeps the names the external Jev
   service expects.
 - **The last Portuguese database columns are English too.** Migration `0026_english_columns` renames
-  `flows.nome` to `name`, `flows.descricao` to `description`, `flow_revisions.fonte` to `source`,
-  `flow_revisions.schema_versao` to `schema_version` and `flow_execution_steps.no_id` to `node_id` in a
+  the five remaining Portuguese columns — the flow name and description, the revision source and schema
+  version and the step node id — to `name`, `description`, `source`, `schema_version` and `node_id` in a
   database created by an older version, preserving the rows, indexes and triggers. The migration files
   create the English names directly in a new database.
 - **The last Portuguese names in running artefacts are English too.** Forwarding sends `x-poph-map`; the

@@ -378,13 +378,12 @@ Rules that the database guarantees on its own (test `crates/poph-store/tests/flo
   transition generates no second message.
 - **Coherence between situation and instant**: `CHECK`s tie `flow_executions.status` to `completed_at`,
   `flow_execution_steps.status` to `finished_at` and `flow_effects.state` to `sent_at`, in both directions.
-- **The columns are English** since `0026_english_columns`: it renames `flows.nome` to `name`,
-  `flows.descricao` to `description`, `flow_revisions.fonte` to `source`, `flow_revisions.schema_versao` to
-  `schema_version` and `flow_execution_steps.no_id` to `node_id`, preserving every row, index and trigger.
+- **The columns are English** since `0026_english_columns`: it renames the five remaining Portuguese
+  columns to `name`, `description`, `source`, `schema_version` and `node_id`, preserving every row, index
+  and trigger.
 - **The stored values are English** since migration `0024_english_stored_values`: it rebuilds `cases`,
   `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` and `matrix_failure_notices`
-  with the English checks and translates the stored texts (`ativa`→`active`, `pendente`→`pending`,
-  `mensagem_ao_cliente`→`message_to_customer`, `sem_sala`→`without_room`, and so on).
+  with the English checks and translates the stored texts (the stored texts become `active`, `pending`, `message_to_customer`, `without_room` and so on).
 - **The situation texts** (`status`, `state`) and the effect types (`kind`) are a closed list; the test crosses
   them with the `poph-types` vocabulary (FX-03) and confirms that an invented value is refused.
   The effect types are `message_to_customer`, `notify_whatsapp` and `forward` (migration `0013`), plus
