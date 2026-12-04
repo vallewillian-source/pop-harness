@@ -83,6 +83,7 @@ pub struct ServerState {
     matrix_spaces: Option<Arc<crate::matrix_beginning::ModuleSpaces>>,
     pub flow_cache: Arc<RevisionCache>,
     pub http_effects: Arc<HttpEffectRegistry>,
+    pub push: Option<Arc<crate::push_service::PushService>>,
     flow_metrics: Option<Arc<FlowMetrics>>,
     cluster: Arc<RwLock<LiveCluster>>,
     seen_nonces: Arc<Mutex<HashMap<String, Instant>>>,
@@ -154,6 +155,20 @@ impl ServerState {
             None
         };
         let http_effects = Arc::new(HttpEffectRegistry::from_environment(&config.http_effects)?);
+        let push = match crate::push_service::PushSettings::from_environment() {
+            Ok(None) => None,
+            Ok(Some(settings)) => match crate::push_service::PushService::new(settings) {
+                Ok(service) => Some(Arc::new(service)),
+                Err(error) => {
+                    tracing::warn!(%error, "Web Push is configured but did not start");
+                    None
+                }
+            },
+            Err(error) => {
+                tracing::warn!(%error, "Web Push is configured but did not start");
+                None
+            }
+        };
         Ok(Self {
             store,
             config: Arc::new(config),
@@ -186,6 +201,7 @@ impl ServerState {
             seen_nonces: Arc::new(Mutex::new(HashMap::new())),
             flow_cache,
             http_effects,
+            push,
             flow_metrics,
         })
     }

@@ -891,7 +891,11 @@ name	PublicationData	published openapi schema: PublicationData
 name	publish	published route: publish
 name	published_at	published column: published_at
 name	published_by	published column: published_by
+name	push	published route: push
+name	push_key	published operation id: push_key
+name	push_subscribe	published operation id: push_subscribe
 name	push_subscriptions	published table: push_subscriptions
+name	push_unsubscribe	published operation id: push_unsubscribe
 name	qrcode	published route: qrcode
 name	quantity	published column: quantity
 name	queued_outbox	published json field: queued_outbox
@@ -987,6 +991,7 @@ name	stream	published route: stream
 name	structured	published json field: structured
 name	structured_json	published column: structured_json
 name	submit	published operation id: submit
+name	subscriptions	published route: subscriptions
 name	summary	published column: summary
 name	SummaryJson	published openapi schema: SummaryJson
 name	sync_calendar	flow language word, frozen by P6

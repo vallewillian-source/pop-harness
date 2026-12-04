@@ -550,6 +550,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flows::diff, flows::preview, flows::format,
         cases::list, cases::show, cases::events, cases::start_flow, cases::apply_action,
         cases::abandon, cases::close,
+        push::key, push::subscribe, push::unsubscribe,
         adapter_chat::create,
         adapter_chat::show,
         adapter_chat::write_message,

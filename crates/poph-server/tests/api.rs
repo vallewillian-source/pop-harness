@@ -1692,6 +1692,12 @@ const INBOX_ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
         "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave",
     ),
     ("get", "/admin/v1/orgs/{org_id}/events"),
+    ("get", "/admin/v1/orgs/{org_id}/push/key"),
+    ("post", "/admin/v1/orgs/{org_id}/push/subscriptions"),
+    (
+        "delete",
+        "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
+    ),
 ];
 
 #[tokio::test]
@@ -1913,6 +1919,14 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "post".to_owned(),
             "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read".to_owned(),
+        ),
+        (
+            "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/push/subscriptions".to_owned(),
+        ),
+        (
+            "delete".to_owned(),
+            "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}".to_owned(),
         ),
     ]);
     let mut published = BTreeSet::new();
@@ -3742,6 +3756,12 @@ async fn org_isolation_covers_all_published_operations() {
         ("get", "/admin/v1/orgs/{org_id}/analytics/conversations"),
         ("get", "/admin/v1/orgs/{org_id}/analytics/sla"),
         ("get", "/admin/v1/orgs/{org_id}/usage/tokens"),
+        ("get", "/admin/v1/orgs/{org_id}/push/key"),
+        ("post", "/admin/v1/orgs/{org_id}/push/subscriptions"),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
+        ),
         (
             "get",
             "/admin/v1/orgs/{org_id}/analytics/operational-summary",
